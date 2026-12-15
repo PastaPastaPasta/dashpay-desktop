@@ -89,7 +89,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const rows = read.data ?? [];
   const opened = rows.find((r) => r.tokenId === open) ?? null;
   const compact = useCompact();
-  const empty = read.isSuccess && rows.length === 0 && (
+  const known = read.data !== undefined;
+  const empty = (compact ? known : read.isSuccess) && rows.length === 0 && (
     <div className={compact ? "ph-item tokens-empty" : "tokens-empty"} data-testid="tokens-empty">
       <p className={compact ? "ph-item-title" : "profile-row-title"}>{t("tokens.empty")}</p>
     </div>
@@ -118,9 +119,9 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
         {t("tokens.title")}
       </h2>}
       {compact ? (
-        read.isError && !read.data ? (
-          <TokensRetry text={t("tokens.error")} testId="tokens-error" retryTestId="tokens-retry" onRetry={() => void read.refetch()} />
-        ) : (
+        <>
+          {read.isError && <TokensRetry text={t("tokens.error")} testId="tokens-error" retryTestId="tokens-retry" onRetry={() => void read.refetch()} />}
+          {(known || !read.isError) && (
           <div className="ph-group tokens-group" data-testid="tokens-group">
             {read.isPending && (
               <p className="ph-item tokens-note" role="status">
@@ -129,11 +130,12 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
             )}
             {empty}
             {list}
-            <ActionOnPhone variant="tintedBlue" link chevron={false} data-testid="tokens-add" disabled={!read.isSuccess} onClick={() => setAdding(true)}>
+            <ActionOnPhone variant="tintedBlue" link chevron={false} data-testid="tokens-add" disabled={!known} onClick={() => setAdding(true)}>
               {t("tokens.add")}
             </ActionOnPhone>
           </div>
-        )
+          )}
+        </>
       ) : (
         <>
           {read.isPending && (
@@ -254,12 +256,28 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
   );
 }
 
-function TokenFact({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
-  if (!useCompact()) return <DetailRow label={label} testId={testId}>{children}</DetailRow>;
+/** `text` with a break opportunity after each separator, so a long figure wraps at a digit group. */
+function atGroups(text: string): ReactNode[] {
+  return text
+    .split(/(\D)/)
+    .filter((part) => part !== "")
+    .flatMap((part, i) => (/\D/.test(part) ? [part, <wbr key={i} />] : [part]));
+}
+
+function TokenFact({ label, testId, figure }: { label: string; testId?: string; figure: string }) {
+  if (!useCompact()) {
+    return (
+      <DetailRow label={label} testId={testId}>
+        <bdi dir="ltr">{figure}</bdi>
+      </DetailRow>
+    );
+  }
   return (
     <div className="ph-item tokens-fact" data-testid={testId}>
       <span className="ph-item-title">{label}</span>
-      <span className="ph-item-value">{children}</span>
+      <bdi dir="ltr" className="tokens-fact-figure">
+        {atGroups(figure)}
+      </bdi>
     </div>
   );
 }
@@ -312,15 +330,9 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
   const hasFacts = !!token?.hasShieldedPool || (!!token && row.shieldedReserved !== "0") || !!identity;
   const facts = (
     <>
-      {token?.hasShieldedPool && <TokenFact label={t("tokens.detail.shielded")} testId="token-shielded-balance">
-        <bdi dir="ltr">{balanceText({ ...row, balance: row.shieldedBalance }, show.discreet, show.masked)}</bdi>
-      </TokenFact>}
-      {token && row.shieldedReserved !== "0" && <TokenFact label={t("tokens.detail.held")} testId="token-reserved">
-        <bdi dir="ltr">{show.discreet ? show.masked : formatTokenAmount(row.shieldedReserved, token.decimals)}</bdi>
-      </TokenFact>}
-      {identity && <TokenFact label={t("tokens.detail.balance")} testId="token-balance">
-        <bdi dir="ltr">{balanceText(row, show.discreet, show.masked)}</bdi>
-      </TokenFact>}
+      {token?.hasShieldedPool && <TokenFact label={t("tokens.detail.shielded")} testId="token-shielded-balance" figure={balanceText({ ...row, balance: row.shieldedBalance }, show.discreet, show.masked)} />}
+      {token && row.shieldedReserved !== "0" && <TokenFact label={t("tokens.detail.held")} testId="token-reserved" figure={show.discreet ? show.masked : formatTokenAmount(row.shieldedReserved, token.decimals)} />}
+      {identity && <TokenFact label={t("tokens.detail.balance")} testId="token-balance" figure={balanceText(row, show.discreet, show.masked)} />}
     </>
   );
   const details = (
@@ -434,7 +446,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   return (
     <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" onClose={onClose}>
       <form className="tokens-add-form" onSubmit={submit}>
-        <TokenField label={t("tokens.addSheet.label")} paste={(pasted) => pasted && edit(pasted)} pasteTestId="token-add-paste">
+        <TokenField label={t("tokens.addSheet.label")} shown={text} paste={(pasted) => pasted && edit(pasted)} pasteTestId="token-add-paste">
           <input
             data-testid="token-add-input"
             className="mono"

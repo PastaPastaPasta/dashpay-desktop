@@ -103,18 +103,31 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`tokens ${theme}: a failed refresh keeps the list it already shows`, async ({ page }) => {
-    await page.clock.install();
-    const errors = await openTokens(page, "dashpay-tokens", theme);
-    await expect(page.getByTestId("tokens-row")).toHaveCount(3);
-    await page.evaluate(() => (window.__dwFixture!.world.tokens!.failBalances = true));
-    await page.clock.runFor(31_000);
-    await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", "error");
-    await expect(page.getByTestId("tokens-row")).toHaveCount(3);
-    await expect(page.getByTestId("tokens-add")).toBeVisible();
-    await expect(page.getByTestId("tokens-error")).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
+  for (const [scenario, listed] of [["dashpay-tokens", 3], ["dashpay-registered", 0]] as const) {
+    test(`tokens ${theme}: a failed refresh with ${listed} listed keeps the list, says so with Try again, and Add still works`, async ({ page }) => {
+      await page.clock.install();
+      const errors = await openTokens(page, scenario, theme);
+      await expect(page.getByTestId("tokens-row")).toHaveCount(listed);
+      await page.evaluate(() => (window.__dwFixture!.world.tokens!.failBalances = true));
+      await page.clock.runFor(31_000);
+      await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", "error");
+      await expect(page.getByTestId("tokens-error").getByRole("alert")).toHaveText("Couldn't load tokens.");
+      await expect(page.getByTestId("tokens-row")).toHaveCount(listed);
+      await expect(page.getByTestId("tokens-empty")).toHaveCount(listed === 0 ? 1 : 0);
+      await expect(page.getByTestId("tokens-add")).toBeEnabled();
+      await page.getByTestId("tokens-add").tap();
+      await expect(page.getByTestId("token-add-sheet")).toBeVisible();
+      await page.getByTestId("token-add-sheet-header").locator(".sheet-close").tap();
+      await expect(page.getByTestId("token-add-sheet")).toHaveCount(0);
+
+      await page.evaluate(() => (window.__dwFixture!.world.tokens!.failBalances = false));
+      await page.getByTestId("tokens-retry").tap();
+      await expect(page.getByTestId("tokens-error")).toHaveCount(0);
+      await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", listed === 0 ? "empty" : "ready");
+      await expect(page.getByTestId("tokens-row")).toHaveCount(listed);
+      expect(errors).toEqual([]);
+    });
+  }
 
   test(`tokens ${theme}: send takes the recipient with Paste and the amount on the keypad; add has no hint`, async ({ page }, info) => {
     await clipboardHolds(page, SHIELDED_TO);
@@ -139,6 +152,14 @@ for (const theme of THEMES) {
     await sheet.getByTestId("token-send-paste").tap();
     await expect(recipient).toHaveValue(SHIELDED_TO);
     await expect(page.getByTestId("amount-keypad")).toBeVisible();
+    // Paste is Send's in-field tool; out of focus, the pasted address is one line with its middle elided.
+    const control = sheet.locator(".pay-recipient-control");
+    const paste = sheet.getByTestId("token-send-paste");
+    await expect(control.locator(".pay-recipient-tools .pay-recipient-tool.paste-button")).toHaveCount(1);
+    const [box, tool] = [(await control.boundingBox())!, (await paste.boundingBox())!];
+    expect(tool.x >= box.x && tool.x + tool.width <= box.x + box.width && tool.y >= box.y && tool.y + tool.height <= box.y + box.height).toBe(true);
+    await expect(control.locator(".tokens-field-shown .address-line")).toBeVisible();
+    await expect(control.locator(".address-line-head")).toHaveAttribute("data-cut", /…$/);
     for (const key of ["1", "0", "0"]) await page.getByTestId(`amount-key-${key}`).tap();
     await expect(page.getByTestId("token-send-amount")).toHaveValue("100");
     await expect(page.getByTestId("token-send-problem")).toHaveText("");
@@ -159,8 +180,43 @@ for (const theme of THEMES) {
     await expect(add.locator(".field-hint")).toHaveCount(0);
     await expect(add.getByTestId("token-add-input")).toHaveAttribute("placeholder", "Token ID");
     await expect(add.getByTestId("token-add-cancel")).toBeHidden();
-    await expect(add.getByTestId("token-add-paste")).toBeVisible();
+    await expect(add.locator(".pay-recipient-control .pay-recipient-tools").getByTestId("token-add-paste")).toBeVisible();
     await shot(page, info, theme, "token-add");
+    expect(errors).toEqual([]);
+  });
+}
+
+// The longest balance a token can hold, at 8 decimals: every digit shows, at text size 1 and 1.3.
+const MOST = "18446744073709551615";
+for (const scale of ["1", "1.3"]) {
+  test(`a token's longest balance shows whole at text size ${scale}`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await openPhone(page, "dashpay-tokens", "light", `&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
+    await page.evaluate(({ most, gem }) => {
+      const t = window.__dwFixture!.world.tokens!;
+      for (const identity of Object.keys(t.balances)) t.balances[identity][gem] = most;
+      for (const walletId of Object.keys(t.shielded)) {
+        t.shielded[walletId][gem] = most;
+        t.reserved[walletId] = { ...t.reserved[walletId], [gem]: most };
+      }
+    }, { most: MOST, gem: TOKEN.gem });
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-tokens-row").tap();
+    await row(page, TOKEN.gem).tap();
+    const sheet = page.getByTestId("token-sheet");
+    await settle(page);
+    for (const id of ["token-shielded-balance", "token-reserved", "token-balance"]) {
+      const fact = sheet.getByTestId(id);
+      await expect(fact, id).toContainText("184,467,440,737.09551615");
+      const fit = await fact.evaluate((el) => {
+        const figure = el.querySelector("bdi")!;
+        const box = figure.getBoundingClientRect();
+        const row = el.getBoundingClientRect();
+        return { whole: figure.scrollWidth <= figure.clientWidth + 1, inside: box.left >= row.left - 1 && box.right <= row.right + 1 };
+      });
+      expect(fit, id).toEqual({ whole: true, inside: true });
+    }
+    expect(await horizontalOverflow(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 }

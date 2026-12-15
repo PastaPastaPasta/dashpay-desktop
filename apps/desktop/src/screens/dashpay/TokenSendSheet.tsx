@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ShieldedSpendQuote, TokenBalance, TokenInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { ChoiceOnPhone } from "../../components/adaptive";
+import { AddressLine } from "../../components/AddressLine";
 import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { PasteButton } from "../../components/PasteButton";
@@ -171,6 +172,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             )}
             <TokenField
               label={t("tokens.detail.sendSheet.recipient")}
+              shown={recipient}
               paste={(text) => {
                 if (!text) return;
                 setRecipient(text);
@@ -285,8 +287,10 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
 
 /** A field and its label. On a phone the label is read out, not shown (the field's placeholder says
  * what it takes), and where the clipboard can be read Paste sits at the field's end. */
-export function TokenField({ label, paste, pasteTestId, children }: { label: string; paste: (text: string | null) => void; pasteTestId: string; children: ReactNode }) {
+export function TokenField({ label, shown, paste, pasteTestId, children }: { label: string; shown: string; paste: (text: string | null) => void; pasteTestId: string; children: ReactElement<InputHTMLAttributes<HTMLInputElement>> }) {
   const t = useT();
+  const id = useId();
+  const [editing, setEditing] = useState(false);
   if (!useCompact()) {
     return (
       <label className="form-field">
@@ -297,13 +301,22 @@ export function TokenField({ label, paste, pasteTestId, children }: { label: str
   }
   return (
     <div className="form-field tokens-field">
-      <label className="tokens-field-input">
-        <span className="sr-only">{label}</span>
-        {children}
+      <label className="sr-only" htmlFor={id}>
+        {label}
       </label>
-      {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
-        <PasteButton className="dash-button dash-button-tintedBlue tokens-field-paste" data-testid={pasteTestId} label={t("components.scanner.paste")} onText={paste} />
-      )}
+      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}>
+        {cloneElement(children, { id })}
+        {!editing && shown.trim() !== "" && (
+          <span className="tokens-field-shown" aria-hidden="true">
+            <AddressLine address={shown.trim()} mono />
+          </span>
+        )}
+        {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+          <span className="pay-recipient-tools">
+            <PasteButton className="pay-recipient-tool" data-testid={pasteTestId} label={t("components.scanner.paste")} onMouseDown={(e) => e.preventDefault()} onText={paste} />
+          </span>
+        )}
+      </div>
     </div>
   );
 }

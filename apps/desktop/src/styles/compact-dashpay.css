@@ -1528,31 +1528,57 @@
   min-width: 0;
 }
 
+/* A balance is never cut: every fact row puts its label over its figure, the figure whole on the row's
+   width, breaking at a digit group past it (compact-list.css, imported later, sets the row's own flow). */
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item > .ph-item-title {
+  flex: none;
+  min-width: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .tokens-fact > .tokens-fact-figure {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Send's source row stands with the fields under it: their edge and their stroke. */
 [data-layout="compact"] .token-send-source.ph-group {
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--ph-radius-field);
 }
 
-[data-layout="compact"] .tokens-field {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--dw-space-xs);
+/* Send's and Add's field is Send's recipient field: Paste in it, at its end. Out of focus, a long ID shows
+   on one line with its middle elided over the field's own text. */
+[data-layout="compact"] .tokens-field-control {
+  position: relative;
 }
 
-[data-layout="compact"] .tokens-field > .tokens-field-input {
+[data-layout="compact"] .tokens-field-control:has(> .tokens-field-shown) > input {
+  color: transparent;
+}
+
+[data-layout="compact"] .tokens-field-shown {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0 calc(var(--ph-tap) + 2 * var(--dw-space-xxs));
   display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
+  align-items: center;
+  padding-inline-start: var(--dw-space-m);
+  pointer-events: none;
 }
 
-[data-layout="compact"] .tokens-field > .tokens-field-input > input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-[data-layout="compact"] .tokens-field > .tokens-field-paste {
-  flex: none;
+[data-layout="compact"] .tokens-field-shown > .address-line {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--dw-role-text-primary);
+  font-size: max(16px, var(--dw-type-callout-size));
 }
 
 /* ------------------------------------------------------------------ Notifications */
