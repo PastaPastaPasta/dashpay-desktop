@@ -119,6 +119,8 @@ export interface ShieldedWorld {
   /** The next move of several transitions stops before its transition of this index (0-based), as a
    * lapsed grant leaves it: unfinished, the rest in Shielded. */
   moveStopsAt?: number;
+  /** The next move of several transitions finds this transition's notes spent elsewhere: it stops for good. */
+  moveBlocksAt?: number;
 }
 
 /** A move of several transitions as the fixture keeps it. */
@@ -134,6 +136,8 @@ export interface FixtureMove {
   blocked?: boolean;
   /** A note received since takes the next transition's notes' place: a finish would refuse. */
   pickTaken?: boolean;
+  /** Another version of the app wrote the record: shown, never run. */
+  unreadable?: boolean;
   /** The move's address is not the wallet's yet (a sync resolves it): a finish would refuse. */
   resolving?: boolean;
 }
@@ -806,7 +810,7 @@ function moveView(s: ShieldedWorld, m: FixtureMove): ShieldedMoveView {
       return n + BigInt(v);
     }, 0n);
   const sum = (xs: { credits: string; fee: string }[], fee: boolean) => xs.reduce((n, st) => n + BigInt(st.credits) + (fee ? BigInt(st.fee) : 0n), 0n);
-  const state = done.length === m.steps.length ? "done" : m.dismissed || m.blocked ? "stopped" : "unfinished";
+  const state = m.unreadable ? "unreadable" : done.length === m.steps.length ? "done" : m.dismissed || m.blocked ? "stopped" : "unfinished";
   return {
     id: m.id,
     to: m.to,
@@ -835,6 +839,11 @@ function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): 
     if (s.moveStopsAt === i) {
       s.moveStopsAt = undefined;
       return "platform.lease_expired";
+    }
+    if (s.moveBlocksAt === i) {
+      s.moveBlocksAt = undefined;
+      m.blocked = true;
+      return SHIELDED_CODES.coinsChanged;
     }
     const tip = st.source === 1;
     const free = (tip ? tipsOf(s) : notesOf(s)) ?? [];

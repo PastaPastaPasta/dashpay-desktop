@@ -1838,6 +1838,23 @@ const SCENARIOS = {
   "shielded-move-landed-core": (t) => landedMove(base(t), "core"),
   /** The same to the wallet's Platform address, both receipts listed there. */
   "shielded-move-landed-platform": (t) => landedMove(base(t), "platform"),
+  /** As `shielded-nine-notes`, and the next move of several transitions finds its second transition's notes
+   * spent elsewhere: it stops for good, the rest in Shielded. */
+  "shielded-nine-notes-blocks": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveBlocksAt = 1;
+    return w;
+  },
+  /** A move another version of the app recorded: Home names it and never runs it. */
+  "shielded-move-unreadable": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.moves = [{ id: "move-other", to: "core", address: "yOtherVersionMove01", createdAt: Math.floor(FIXTURE_NOW.getTime() / 1000) - 3_600, dismissed: false, unreadable: true, steps: [{ credits: "599625240000", fee: "374760000", taken: [], done: true }, { credits: "149699380000", fee: "300620000", taken: ["50000000000"], done: false }] }];
+    return w;
+  },
   /** As `shielded-nine-notes-stops`, to the wallet's Platform address, one of 64 characters. */
   "shielded-nine-notes-stops-platform": (t) => {
     const w = base(t);
