@@ -188,6 +188,34 @@ test.describe("DashPay design audit", () => {
       ).toBe(1);
   });
 
+  test("C2-09 Connected apps: every id is one line, the ids of a key sit behind its Details, and no row says None", async ({ page }, info) => {
+    await openPhone(page, "dashpay-connected-apps", "light", "", os(info.project.name));
+    await fromMore(page, "settings-advanced");
+    const card = page.getByTestId("connected-apps-card");
+    await card.waitFor();
+    const oneLine = (scope: Locator) =>
+      scope.locator(".address-line").evaluateAll((list) =>
+        list.map((e) => {
+          // Text lines: rect tops more than half a line apart.
+          const r = document.createRange();
+          r.selectNodeContents(e);
+          const half = parseFloat(getComputedStyle(e).lineHeight) / 2 || 8;
+          const tops = [...r.getClientRects()].filter((x) => x.width > 0).map((x) => x.top).sort((a, b) => a - b);
+          return tops.filter((t, i) => i === 0 || t - tops[i - 1] > half).length;
+        }),
+      );
+    await expect(card.getByTestId("connect-group")).toHaveCount(0);
+    await expect(card).not.toContainText("None");
+    const ids = await oneLine(card);
+    expect(ids.length, "the app ids").toBeGreaterThan(0);
+    for (const n of ids) expect(n).toBe(1);
+    await card.getByTestId("connected-app-key-details").first().tap();
+    const sheet = page.getByTestId("connected-app-key-details-sheet");
+    await expect(sheet.getByTestId("connect-group-owner")).toBeVisible();
+    for (const n of await oneLine(sheet)) expect(n).toBe(1);
+    await expect(sheet.locator(".copy-value-line")).toHaveCount(4);
+  });
+
   test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");

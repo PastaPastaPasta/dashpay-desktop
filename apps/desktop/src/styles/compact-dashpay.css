@@ -2373,3 +2373,18 @@
     forced-color-adjust: none;
   }
 }
+
+/* Connected apps: a key's ids in its Details sheet, at the sheet's inset. */
+[data-layout="compact"] .sheet .connect-group {
+  padding-inline-start: 0;
+}
+
+/* An app's id: one line beside its copy, its middle elided. */
+[data-layout="compact"] .connect-app-id-value {
+  align-items: center;
+}
+
+[data-layout="compact"] .connect-app-id-value > bdi {
+  flex: 1 1 auto;
+  min-width: 0;
+}

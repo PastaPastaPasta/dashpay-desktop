@@ -12,6 +12,8 @@ import { resetAppConnectQueries } from "../../app/retryQueries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
+import { AddressLine } from "../../components/AddressLine";
+import { CopyValue } from "../../components/detail";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
 import { useCompact } from "../../app/layout";
@@ -103,34 +105,34 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
 
 export function GroupDetails({ group }: { group: ConnectGroup }) {
   const t = useT();
-  const rows: [string, string, string[]][] = [
-    ["owner", t("dashpay.connect.group.owner"), [group.owner]],
-    ["admins", t("dashpay.connect.group.admins"), group.admins],
-    ["contracts", t("dashpay.connect.group.contracts"), group.contracts],
-    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => `${d.documentType} · ${d.contract}`)],
-    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => `${k.contract} · ${k.position}`)],
+  // Ids, each on one line (a phone elides its middle) with its copy; a kind with none has no row.
+  const rows: [string, string, string[], boolean][] = [
+    ["owner", t("dashpay.connect.group.owner"), [group.owner], true],
+    ["admins", t("dashpay.connect.group.admins"), group.admins, true],
+    ["contracts", t("dashpay.connect.group.contracts"), group.contracts, true],
+    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => `${d.documentType} · ${d.contract}`), false],
+    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => `${k.contract} · ${k.position}`), false],
   ];
   return (
     <dl className="connect-group" data-testid="connect-group">
-      {rows.map(([key, label, ids]) => (
-        <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
-          <dt className="field-hint">{label}</dt>
-          {ids.length === 0 ? (
-            <dd data-testid="connect-group-none">{t("dashpay.connect.group.none")}</dd>
-          ) : (
-            ids.map((id) => (
-              <dd key={id} className="mono">
-                <bdi dir="ltr">{id}</bdi>
+      {rows
+        .filter(([, , ids]) => ids.length > 0)
+        .map(([key, label, ids, copy]) => (
+          <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
+            <dt className="field-hint">{label}</dt>
+            {ids.map((id) => (
+              <dd key={id} className="connect-group-id">
+                {copy ? <CopyValue value={id} label={label} mono line ltr /> : <AddressLine address={id} mono />}
               </dd>
-            ))
-          )}
-        </div>
-      ))}
+            ))}
+          </div>
+        ))}
     </dl>
   );
 }
 
 function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBinding }) {
+  const t = useT();
   const { scope } = binding;
   const critical = criticalText(binding);
   const tokenCost = tokenCostText(binding);
@@ -148,8 +150,8 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
         <span>{bindingText(binding)}</span>
       </label>
       {contract !== null && (
-        <span className="connect-binding-detail mono">
-          <bdi dir="ltr">{contract}</bdi>
+        <span className="connect-binding-detail">
+          <CopyValue value={contract} label={t("dashpay.connect.group.contracts")} mono line ltr />
         </span>
       )}
       {scope.kind === "group" && <GroupDetails group={scope.group} />}
