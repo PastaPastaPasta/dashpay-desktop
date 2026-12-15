@@ -2092,6 +2092,9 @@ pub(crate) async fn views(
             }
         }
     }
+    // The call that flags an opening holds the lock until it notes the
+    // outcome: while the lock is held, a flagged opening is in flight.
+    let busy = idle.is_none();
     drop(idle);
     if settles {
         notes = notes_now(lib).await?;
@@ -2099,7 +2102,10 @@ pub(crate) async fn views(
     let version = pool::priced_gate(lib).await.ok();
     let mut out = Vec::with_capacity(known.len() + all.other.len());
     for mut r in known {
-        let states = states(&r, &notes);
+        let mut states = states(&r, &notes);
+        if busy && opening_never_went(&r, &states) {
+            states[0] = StepState::Pending;
+        }
         let unfinished = move_state(&r, &states) == ShieldedMoveState::Unfinished;
         // An unfinished one whose address is never the wallet's reads
         // stopped; one not resolved yet waits, and offers no Finish; one
