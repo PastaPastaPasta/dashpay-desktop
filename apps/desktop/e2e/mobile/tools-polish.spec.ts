@@ -133,3 +133,19 @@ test("masternode keys: equal role segments, whole rows with a chevron, Reveal fu
   const room = await reveal.evaluate((e) => e.parentElement!.clientWidth - parseFloat(getComputedStyle(e.parentElement!).paddingLeft) - parseFloat(getComputedStyle(e.parentElement!).paddingRight));
   expect((await box(reveal)).width).toBeGreaterThanOrEqual(room - 1);
 });
+
+test("Send's Address book picker: titled by the row that opened it, on one line, over the one 44 pt search (C2-44)", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").tap();
+  await page.getByTestId("pay-shortcut-address-book").tap();
+  await page.getByTestId("address-book-picker").waitFor();
+  await settle(page);
+  const title = page.locator("#address-book-picker-title");
+  await expect(title).toHaveText("Address book");
+  const lines = await title.evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+  expect(Math.round(lines)).toBe(1);
+  const search = (await page.getByTestId("address-book-search").boundingBox())!;
+  expect(search.height).toBeGreaterThanOrEqual(44);
+});
