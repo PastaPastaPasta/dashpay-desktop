@@ -44,6 +44,8 @@ for (const theme of THEMES) {
     for (const who of ["Google Firebase", "CTX", "PiggyCards", "Bitrefill", "CardsRelay", "NEAR Intents", "Maya Protocol", "OpenFreeMap", "IP address"]) await expect(privacy).toContainText(who);
     await expect(privacy).not.toContainText("googleapis.com");
     await expect(privacy.locator(".explore-privacy-lines > p")).toHaveCount(5);
+    // The directory's own logos come from three hosts whatever the gift card settings: all named first.
+    await expect(privacy.locator(".explore-privacy-lines > p").first()).toHaveText("Store list: Google Firebase. Logos: Google, CTX and PiggyCards. Each sees your IP address.");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
