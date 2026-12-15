@@ -258,7 +258,7 @@ export const onboarding = {
   error: {
     generic: "Something went wrong.",
     withCode: "Something went wrong ({code}).",
-    walletOpening: "A wallet is still opening; close the network once it is open.",
+    walletOpening: "A wallet is still opening. Try again once it opens.",
   },
   /** The renderer's own text for a failure, by its code: the engine's `message` is never shown. */
   failure: {

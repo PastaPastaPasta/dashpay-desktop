@@ -8,6 +8,7 @@ export const zh: Record<string, Message> = {
   "shell.status.connecting": "正在连接…", "shell.status.upToDate": "已是最新", "shell.status.offline": "离线", "shell.status.synced": "已同步", "shell.toolbar.wallet": "钱包", "shell.toolbar.lockWallet": "锁定钱包",
   "app.file.dialog": "无法显示文件对话框。", "app.file.read": "无法读取文件。", "app.file.write": "无法保存文件。",
   "app.errorBoundary.checkActivity": "查看活动", "app.errorBoundary.transferMessage": "显示此转账时出现问题。请前往“活动”查看是否已发送。", "app.errorBoundary.lockFailed": "无法锁定钱包。继续前请重试锁定。",
+  "onboarding.error.walletOpening": "钱包正在打开。请在打开后重试。",
   "onboarding.restore.bip39Hint": "如果您的钱包使用 BIP39 密码短语，请在下方的高级选项中输入该短语。",
   "onboarding.restore.bip39Hint@mobile": "如果您添加了额外的恢复词，请在下方的高级选项中输入该词。",
   "onboarding.phrase.wordCount": "恢复短语包含 12、15、18、21 或 24 个单词。", "onboarding.forgot.title": "重置密码", "onboarding.unfinished.title": "未完成的转账",
