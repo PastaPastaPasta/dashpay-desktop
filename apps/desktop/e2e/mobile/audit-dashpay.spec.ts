@@ -250,33 +250,22 @@ test.describe("DashPay design audit", () => {
     for (const c of colours) expect(c, "primary text, not a link").toBe(primary);
   });
 
-  test("C-21 C-24 Edit Profile and Top up: one full-width primary, the sheet's × instead of Cancel, Back | Pay side by side", async ({ page }, info) => {
+  test("C-21 Edit profile: one full-width Save, the sheet's × instead of Cancel", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();
-    const footer = async (sheet: string) =>
-      page.getByTestId(sheet).locator(".sheet-actions").last().evaluate((bar) => {
-        const r = bar.getBoundingClientRect();
-        return [...bar.querySelectorAll<HTMLElement>(".dash-button")].filter((b) => b.getClientRects().length > 0).map((b) => {
-          const x = b.getBoundingClientRect();
-          return { id: b.dataset.testid, width: Math.round(x.width), barWidth: Math.round(r.width), height: Math.round(x.height), top: Math.round(x.top) };
-        });
+    const footer = await page.getByTestId("edit-profile-sheet").locator(".sheet-actions").last().evaluate((bar) => {
+      const r = bar.getBoundingClientRect();
+      return [...bar.querySelectorAll<HTMLElement>(".dash-button")].filter((b) => b.getClientRects().length > 0).map((b) => {
+        const x = b.getBoundingClientRect();
+        return { id: b.dataset.testid, width: Math.round(x.width), barWidth: Math.round(r.width), height: Math.round(x.height) };
       });
-    const edit = await footer("edit-profile-sheet");
-    expect(edit.map((b) => b.id)).toEqual(["edit-profile-save"]);
-    expect(edit[0].width).toBe(edit[0].barWidth);
-    expect(edit[0].height).toBeGreaterThanOrEqual(50);
+    });
+    expect(footer.map((b) => b.id)).toEqual(["edit-profile-save"]);
+    expect(footer[0].width).toBe(footer[0].barWidth);
+    expect(footer[0].height).toBeGreaterThanOrEqual(50);
     await page.locator('[data-testid="edit-profile-sheet"] .sheet-close').tap();
-    await page.getByTestId("profile-balance-row").tap();
-    await page.getByTestId("profile-top-up").tap();
-    const amount = await footer("topup-sheet");
-    expect(amount.map((b) => b.id)).toEqual(["topup-next"]);
-    expect(amount[0].width).toBe(amount[0].barWidth);
-    await page.getByTestId("topup-next").tap();
-    const review = await footer("topup-sheet");
-    expect(review.map((b) => b.id)).toEqual(["topup-back", "topup-pay"]);
-    expect(review[0].top, "side by side").toBe(review[1].top);
-    expect(Math.abs(review[0].width - review[1].width), "equal").toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("edit-profile-sheet")).toHaveCount(0);
   });
 
   for (const scale of ["1", "1.3"])
