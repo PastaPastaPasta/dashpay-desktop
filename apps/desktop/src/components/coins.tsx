@@ -7,7 +7,7 @@ import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
-import { t as tNow, useT } from "../i18n";
+import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
 import { AmountText } from "./basics";
@@ -39,6 +39,41 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+/** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
+ * `formatToParts`) put the separator before the time: the day with the separator's own characters,
+ * the space the line may break at, and the time with its day period. Joined, they are `text`.
+ * `null` where the time does not follow the day across a plain space, one a line may break at (the
+ * caller draws `text` as it is). */
+export function dayAndTime(parts: Intl.DateTimeFormatPart[], text: string): [string, string, string] | null {
+  const at = parts.findIndex((p) => p.type === "hour" || p.type === "dayPeriod");
+  if (at < 2 || parts[at - 1].type !== "literal" || parts.reduce((n, p) => n + p.value.length, 0) !== text.length) return null;
+  const sep = parts[at - 1].value;
+  const start = parts.slice(0, at - 1).reduce((n, p) => n + p.value.length, 0);
+  const gap = /^([^ ]*)( +)$/u.exec(text.slice(start, start + sep.length));
+  if (!gap) return null;
+  const day = start + gap[1].length;
+  const time = start + sep.length;
+  return [text.slice(0, day), text.slice(day, time), text.slice(time)];
+}
+
+/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one).
+ * Its day and its time each stay whole, so a narrow row breaks it only between them. */
+const coinPhoneDate = (u: Utxo): ReactNode => {
+  if (u.timestamp === null) return "—";
+  const at = new Date(u.timestamp * 1000);
+  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  const format = new Intl.DateTimeFormat(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const text = format.format(at);
+  const split = dayAndTime(format.formatToParts(at), text);
+  if (!split) return text;
+  return (
+    <>
+      <span className="coin-date-part">{split[0]}</span>
+      {split[1]}
+      <span className="coin-date-part">{split[2]}</span>
+    </>
+  );
+};
 
 function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
   const t = useT();
@@ -112,7 +147,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
         {g.label} <bdi className="mono">{shortAddress(g.address)}</bdi>
       </span>
       <span className="coin-group-total">
-        <bdi dir="ltr">{shown.compact(g.total)}</bdi> · {t("components.coins.count", { count: g.coins.length })}
+        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} /> · {t("components.coins.count", { count: g.coins.length })}
       </span>
     </div>
   );
@@ -122,6 +157,9 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
+  // Coin control is where the exact figure is the point: every coin on a phone shows all its
+  // decimals and the unit, in figures that line up.
+  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} />;
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
@@ -135,18 +173,20 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,
-        { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phone: "title", sortable: true },
-        { id: "label", header: columnTitle("label"), cell: coinLabel, phone: "subtitle", sortable: true },
+        { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
+        // A change coin whose status already says "Change" does not say it twice; a locked, reserved
+        // or unspendable change coin keeps its "(change)" beside that status.
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (status(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
-        { id: "date", header: columnTitle("date"), cell: coinDate, phone: "trailingSub", sortable: true },
+        { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },
         conf,
         statusColumn,
         { id: "actions", header: t("tools.coins.columns.actions"), headerHidden: true, className: "coin-actions", cell: (u) => detail.actions(u), phone: "none" },
       ]
     : [
         check,
-        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phone: "title" },
+        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title" },
         {
           id: "party",
           header: t("components.coins.party"),

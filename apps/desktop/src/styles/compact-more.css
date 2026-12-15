@@ -719,7 +719,8 @@
   gap: var(--dw-space-m);
   width: 100%;
   min-height: 76px;
-  padding: var(--dw-space-m) var(--dw-space-m) var(--dw-space-m) var(--dw-space-l);
+  /* Its chevron on the list rows' line (C2-28). */
+  padding: var(--dw-space-m) var(--dw-space-l);
   border: 0;
   background: transparent;
   color: var(--dw-role-text-primary);

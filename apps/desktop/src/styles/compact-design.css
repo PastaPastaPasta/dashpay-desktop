@@ -58,6 +58,7 @@
   --ph-toast-text: var(--dw-role-card);
   --ph-tab-idle: var(--dw-role-text-tertiary);
   --ph-tab-active: var(--dw-role-accent);
+  --ph-choice-check: var(--dw-role-accent);
   --ph-money-shadow: 0 2px 8px color-mix(in srgb, var(--dw-role-accent) 35%, transparent);
 
   /* iOS by default: a 52 pt tab bar, a tinted glyph for the selected tab, a capsule label size of
@@ -123,6 +124,7 @@
   --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
   --ph-toast-text: var(--dw-role-text-primary);
   --ph-tab-active: var(--dw-role-text-link);
+  --ph-choice-check: var(--dw-role-text-link);
   --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
 }
 
@@ -142,6 +144,7 @@
     --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
     --ph-toast-text: var(--dw-role-text-primary);
     --ph-tab-active: var(--dw-role-text-link);
+    --ph-choice-check: var(--dw-role-text-link);
     --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
   }
 }

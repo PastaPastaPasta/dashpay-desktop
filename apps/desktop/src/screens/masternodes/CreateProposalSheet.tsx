@@ -566,7 +566,7 @@ export function CreateProposalSheet({
   const tryAgain = t("masternodes.governance.tryAgain");
   const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` });
   return (
-    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
+    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" stepped testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -597,9 +597,9 @@ export function CreateProposalSheet({
         </div>
         <footer className="mg-sheet-footer">
           <span className="mg-sheet-footer-note">
-            {t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}
+            <span className="mg-step-of">{t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}</span>
           </span>
-          <span className="mg-actions">
+          <span className="mg-actions ph-footer is-pair">
             {step > 1 ? (
               <DashButton
                 variant="tintedGray"
