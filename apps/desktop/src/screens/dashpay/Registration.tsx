@@ -3,7 +3,7 @@
 // result for its row (the design's R1–R11). The view model is dashpay/registration.ts, the flow
 // dashpay/wizard.ts; the passphrase prompt is U-05's GrantSheet.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { RegistrationQuote } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
@@ -20,6 +20,7 @@ import { useCoreGapText } from "../../payments/coreGap";
 import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
+import { placePageFocus } from "../../app/currentPage";
 import { useCostTable } from "../../dashpay/profileQueries";
 import { known } from "../../format/homeBalance";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor } from "../../dashpay/queries";
@@ -118,11 +119,22 @@ export function InstantOfferSheet({ wiz, network, votePollMs }: { wiz: Registrat
   );
 }
 
+function useNameField() {
+  const field = useRef<HTMLInputElement>(null);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (!placed.current) placePageFocus(field.current);
+    placed.current = true;
+  }, []);
+  return field;
+}
+
 /** The instant username's form (D4 reversed): iOS's explainer, the suggestion, and one line for
  * the checks in iOS's order (`instantCheck`). */
 function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: string }) {
   useT();
   const id = useId();
+  const field = useNameField();
   const candidate = (wiz.temporaryLabel ?? "").trim();
   const { check, availability, pending } = useInstantChecks(walletId, wiz.label, candidate);
   const c = instantCheck(wiz.label, candidate, check, availability, pending);
@@ -146,7 +158,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
             data-testid="registration-instant-field"
             value={wiz.temporaryLabel ?? ""}
             maxLength={MAX_LABEL}
-            autoFocus
+            ref={field}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -175,13 +187,13 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
 function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
   useT();
   const id = useId();
-  const field = useRef<HTMLInputElement>(null);
+  const field = useNameField();
   const focusedOnEntry = useRef(false);
   const layered = useLayeredSheet();
   useEffect(() => {
     if (layered || focusedOnEntry.current) return;
     focusedOnEntry.current = true;
-    if (focusIsLost(field.current)) field.current?.focus();
+    if (focusIsLost(field.current)) placePageFocus(field.current);
   }, [layered]);
   const [votingInfo, setVotingInfo] = useState(false);
   const waitingForSync = isWaitingForSync(inputs.status);
@@ -223,7 +235,6 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             data-testid="registration-name-field"
             value={wiz.label}
             maxLength={MAX_LABEL}
-            autoFocus
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
