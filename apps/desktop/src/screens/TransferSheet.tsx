@@ -215,12 +215,14 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
   // Lower than Home's Dash: what it leaves out, said under the figure, on a line the row holds anyway.
   const gap = end !== "from" || pool !== "core" ? null : pools.coreGapText ?? null;
-  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
+  // To's second line is what arrives once an amount is typed, and the pool's own balance until then: two lines in
+  // both states, so nothing moves and the row's words stay centred on its label.
+  const shown = end === "to" && receive !== null ? `+${fmt(receive)}` : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
   const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
-    const amount = p === "mixing" ? undefined : endBalance(p, pools);
+    const amount = endBalance(p, pools);
     return {
       value: p,
       text: T.pools[p],
@@ -235,11 +237,9 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
               <Chip>{MAINNET_OFF_COPY.chip}</Chip>
             </span>
           )}
-          {amount !== undefined && (
-            <span className="transfer-end-balance">
-              <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
-            </span>
-          )}
+          <span className="transfer-end-balance">
+            <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+          </span>
           {/* The Dash wallet's difference from Home's figure, here too, beside the choice it explains. */}
           {compact && end === "from" && p === "core" && (pools.coreGapText || pools.coreGapCoinJoin) && (
             <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
@@ -252,14 +252,14 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
     };
   });
   const describedBy = gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined;
-  const ariaLabel = shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown });
+  const ariaLabel = tr("transfer.endLabel", { ...label, balance: shown === T.unknownBalance ? tr("transfer.balanceNotKnown") : shown });
   // The end's words: the same in a window's anchored list and in a phone's dropdown.
   const body = (
     <>
       <span className="transfer-end-label">{T[end]}</span>
       <span className="transfer-end-pool">{T.pools[pool]}</span>
       <span className="transfer-end-balance">
-        {shown !== null && <bdi dir="ltr">{shown}</bdi>}
+        <bdi dir="ltr">{shown}</bdi>
       </span>
       {gap !== null ? (
         <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
@@ -363,8 +363,8 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
   return (
     <ul ref={list} className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
       {listedPools(pools, end, t.from).map((pool) => {
-        // Each balance with its amount, in both lists (Mixing has none of its own).
-        const amount = pool === "mixing" ? undefined : endBalance(pool, pools);
+        // Each balance with its amount, in both lists.
+        const amount = endBalance(pool, pools);
         return (
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} disabled={end === "from" && !offeredAsSource(pool, pools)} onClick={() => t.pick(end, pool, pools)}>
@@ -374,11 +374,9 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
               )}
-              {amount !== undefined && (
-                <span className="transfer-end-balance">
-                  <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
-                </span>
-              )}
+              <span className="transfer-end-balance">
+                <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+              </span>
               {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
             </button>
           </li>
@@ -765,7 +763,9 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   );
 }
 
-function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | null, walletId: string, network: NetworkInfo): number | null {
+/** What To says arrives: `null` (To shows its own balance) while nothing is typed, and while the amount is refused or
+ * is more than From holds, so To never promises what will not happen. */
+function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | null, pools: Pools, walletId: string, network: NetworkInfo): number | null {
   const amountRoute = route === "unsupported" || route === "platformToCore" || route === "coreToMixing" ? null : route;
   const flow = amountRoute ? t.flowOf(amountRoute) : t.flows.mix;
   const { text } = useModel(flow);
@@ -775,6 +775,9 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
   if (route === "coreToMixing") return parsed ?? null;
   if (route === "platformToCore") return move.data?.expectedDuffs ?? null;
   if (amountRoute === null || parsed === null) return null;
+  const from = ROUTES[amountRoute].from;
+  const source = from === "core" ? pools.core : balanceOf(from, pools);
+  if (line.state.kind === "refused" || (parsed !== undefined && source !== null && parsed > source)) return null;
   if (line.state.kind !== "quoted") return parsed ?? null;
   const q = line.state.quote;
   return "expectedDuffs" in q ? q.expectedDuffs ?? creditsToDuffs(q.credits) : creditsToDuffs(q.credits);
@@ -785,7 +788,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const compact = useCompact();
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
-  const receive = useTransferReceive(t, routeNow, walletId, network);
+  const receive = useTransferReceive(t, routeNow, pools, walletId, network);
   if (t.awaitingDefault)
     return (
       <>

@@ -25,7 +25,6 @@ export const transfer = {
   },
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
-  endLabelWithoutAmount: "{end}: {pool}. {pick}",
   balanceNotKnown: "balance not known",
   mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
   mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",

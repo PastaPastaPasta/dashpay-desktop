@@ -100,6 +100,60 @@ for (const scale of ["1", "1.3", "1.6"])
     await walk(page);
   });
 
+/** Each end's label and the lines of words it is drawn beside: only lines that show text, so a held empty line
+ * counts for nothing (it once pushed To's "Shielded" 9 px above its label). And every part of the two rows:
+ * its top, its bottom and its end edge (the words are end-aligned; a figure's width changes as it is typed). */
+async function endLines(page: Page) {
+  return page.evaluate(() => {
+    const end = (id: string) => {
+      const row = document.querySelector(`[data-testid="transfer-${id}"]`)!;
+      const label = row.querySelector(".transfer-end-label")!.getBoundingClientRect();
+      const lines = [...row.querySelectorAll(":scope > :is(.transfer-end-pool, .transfer-end-balance, .field-hint)")]
+        .filter((e) => (e.textContent ?? "").trim() !== "" && e.getBoundingClientRect().height > 0)
+        .map((e) => e.getBoundingClientRect());
+      return {
+        label: (label.top + label.bottom) / 2,
+        stack: (Math.min(...lines.map((r) => r.top)) + Math.max(...lines.map((r) => r.bottom))) / 2,
+        lines: lines.length,
+      };
+    };
+    const rtl = getComputedStyle(document.querySelector(".transfer-ends")!).direction === "rtl";
+    const parts = Object.fromEntries(
+      [...document.querySelectorAll(".transfer-ends *")]
+        .filter((e) => e.getBoundingClientRect().height > 0 && !e.closest(".dropdown-menu"))
+        .map((e, i) => {
+          const r = e.getBoundingClientRect();
+          return [`${i} ${e.tagName.toLowerCase()}.${[...e.classList].join(".")}`, { top: r.top, bottom: r.bottom, end: rtl ? r.left : r.right }];
+        }),
+    );
+    return { from: end("from"), to: end("to"), parts };
+  });
+}
+
+function expectLabelsOnTheirLines(m: Awaited<ReturnType<typeof endLines>>, state: string) {
+  for (const id of ["from", "to"] as const) expect(Math.abs(m[id].label - m[id].stack), `${state}: ${id}'s label on its lines' centre`).toBeLessThanOrEqual(1);
+  expect(m.to.lines, `${state}: To has two lines`).toBe(2);
+}
+
+for (const scale of ["1", "1.3"])
+  test(`To has two lines at rest and typed, its label on their centre, and nothing in From or To moves (text size ${scale})`, async ({ page }) => {
+    await open(page, `&textScale=${scale}`);
+    const to = page.getByTestId("transfer-to").locator(".transfer-end-balance");
+    // At rest: Shielded's own balance, as From shows its own.
+    await expect(to).toHaveText("1.25 tDASH");
+    const rest = await endLines(page);
+    expectLabelsOnTheirLines(rest, "at rest");
+    await key(page, "0.5");
+    await expect(to).toHaveText(/^\+0\.4\d* tDASH$/);
+    await settle(page);
+    const typed = await endLines(page);
+    expectLabelsOnTheirLines(typed, "typed");
+    expect(Object.keys(typed.parts), "the same parts").toEqual(Object.keys(rest.parts));
+    // Not a pixel: the bottom-anchored sheet's layout rounds to 1/64 px at some text sizes.
+    for (const [k, b] of Object.entries(rest.parts))
+      for (const edge of ["top", "bottom", "end"] as const) expect(Math.abs(typed.parts[k][edge] - b[edge]), `${k}: ${edge} does not move`).toBeLessThanOrEqual(0.05);
+  });
+
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
   await walk(page);

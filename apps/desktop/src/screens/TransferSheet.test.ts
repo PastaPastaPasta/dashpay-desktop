@@ -135,11 +135,11 @@ describe("Transfer endpoints", () => {
     expect(from).not.toMatch(/data-testid="transfer-picker-shielded"[^>]*disabled=""/);
   });
 
-  it("keeps the To amount row empty until an amount is available", () => {
+  it("To's second line is its own balance until an amount is available, then what arrives", () => {
     const transfer = model();
     const empty = render(transfer);
-    expect(empty).toContain('aria-label="To: Shielded. Transfer to"');
-    expect(empty).toContain('<span class="transfer-end-balance"></span>');
+    expect(empty).toContain('aria-label="To: Shielded, 1.25000000 DASH. Transfer to"');
+    expect(empty).toContain('<span class="transfer-end-balance"><bdi dir="ltr">1.25000000 DASH</bdi></span>');
     expect(empty).not.toContain("+0.00000000 DASH");
     expect(render(transfer, 50_000_000)).toContain('<span class="transfer-end-balance"><bdi dir="ltr">+0.50000000 DASH</bdi></span>');
   });

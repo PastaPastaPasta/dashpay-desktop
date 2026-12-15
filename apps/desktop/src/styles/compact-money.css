@@ -1850,11 +1850,6 @@
   inset-inline-end: 0;
 }
 
-/* To always says what arrives on its second line: held while nothing is typed. */
-[data-layout="compact"] .transfer-end-menu-to .transfer-end > .transfer-end-balance {
-  min-block-size: var(--dw-type-footnote-line);
-}
-
 /* The two ends are one height, held at three lines (name, balance, From's caption) from
    the first frame, so neither the caption nor an amount moves anything; each end's words are centred
    on its row (the owner: "the uncentered 'to'"), and the swap sits on the line between them (D-12). */
