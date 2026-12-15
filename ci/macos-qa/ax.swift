@@ -13,8 +13,10 @@
 //   ax buttons PID REGEX                     button titles that match
 //   ax value PID REGEX                       the value of the first popup button or field that matches
 //   ax select PID POPUP_REGEX ITEM_REGEX     choose a menu item of a popup button (an HTML select)
-//   ax key PID CODE [MODS]                   one key press posted to the app; MODS: cmd, shift, cmd+shift
-//   ax type PID TEXT                         key events for TEXT, to the app's focused field
+//   ax key PID CODE [MODS] [hid]             one key press posted to the app; MODS: cmd, shift, cmd+shift, -
+//   ax type PID TEXT [hid]                   key events for TEXT, to the app's focused field
+//                                            (hid: typed through the system, for the frontmost window)
+//   ax pick PID REGEX [SECONDS]              select the list row that shows REGEX (a file in a panel)
 //   ax menu PID MENU_REGEX ITEM_REGEX        AXPress an item of the app's menu bar
 //   ax show PID REGEX [SECONDS]              scroll the first match into view; prints its text
 //   ax role PID ROLE [SECONDS] [gone]        an element of that role (AXSheet), or none any more
@@ -86,14 +88,17 @@ func poll<T>(_ seconds: Double, _ probe: () -> T?) -> T? {
 
 let pressable: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXLink", "AXMenuItem", "AXPopUpButton", "AXTab", "AXDisclosureTriangle"]
 
+/// Key events go to the app's own queue, or with `hid` through the system as typed keys, which also
+/// reach panels the system hosts for the app (the open panel).
+var hid = false
 func post(_ pid: pid_t, _ code: CGKeyCode, _ flags: CGEventFlags = [], unicode: UInt16? = nil) {
     let src = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         guard let ev = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else { continue }
         ev.flags = flags
         if var c = unicode { ev.keyboardSetUnicodeString(stringLength: 1, unicodeString: &c) }
-        ev.postToPid(pid)
-        usleep(12_000)
+        if hid { ev.post(tap: .cghidEventTap) } else { ev.postToPid(pid) }
+        usleep(hid ? 25_000 : 12_000)
     }
 }
 func typeText(_ pid: pid_t, _ text: String) {
@@ -300,13 +305,15 @@ case "probe":
     let k = AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &v)
     print("children: error \(k.rawValue), \(((v as? [AXUIElement]) ?? []).map { role($0) })")
 case "key":
-    let mods = a.count > 4 ? a[4].split(separator: "+") : []
+    hid = a.count > 5 && a[5] == "hid"
+    let mods = a.count > 4 && a[4] != "-" ? a[4].split(separator: "+") : []
     var flags: CGEventFlags = []
     if mods.contains("cmd") { flags.insert(.maskCommand) }
     if mods.contains("shift") { flags.insert(.maskShift) }
     post(pid, CGKeyCode(a[3])!, flags)
     print("key \(a[3])\(mods.isEmpty ? "" : " with " + a[4])")
 case "type":
+    hid = a.count > 4 && a[4] == "hid"
     typeText(pid, a[3])
     print("typed \(a[3].count) characters")
 case "menu":
@@ -326,6 +333,16 @@ case "show":
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
     usleep(400_000)
     print(label(e))
+case "pick":
+    let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 30
+    guard let e = poll(secs, { all(pid).first { hit(r, $0) } }) else { die("timed out waiting for /\(a[3])/") }
+    var row: AXUIElement? = e
+    while let x = row, role(x) != "AXRow" { row = attr(x, kAXParentAttribute).map { $0 as! AXUIElement } }
+    guard let target = row else { die("/\(a[3])/ is not in a list row") }
+    let err = AXUIElementSetAttributeValue(target, kAXSelectedAttribute as CFString, kCFBooleanTrue)
+    usleep(400_000)
+    print("selected the row of \(label(e).prefix(80)) (\(err.rawValue)); selected now \((attr(target, kAXSelectedAttribute) as? Bool) ?? false)")
+    if err != .success { die("could not select the row: \(err.rawValue)") }
 case "role":
     let want = a[3], secs = a.count > 4 ? Double(a[4])! : 60, gone = a.count > 5 && a[5] == "gone"
     var seen = ""

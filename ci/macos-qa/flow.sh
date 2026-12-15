@@ -443,7 +443,8 @@ image_panel_gone() {
 }
 send_image() {
   local to; to=$(shown_address) || return 1
-  local png="${RUNNER_TEMP:-$out}/qa-qr/address.png"
+  # In Documents, where the chooser opens.
+  local png="$HOME/Documents/dw-qa-address.png"
   mkdir -p "$(dirname "$png")"
   "$ax" qr "$to" "$png" || return 1
   "$ax" press "$pid" '^Send$' 30 >/dev/null || return 1
@@ -460,16 +461,24 @@ send_image() {
   echo "cancelled; app alive, Send shown"
   "$ax" press "$pid" '^Image$' 30 AXButton || return 1
   image_panel_up || return 1
-  # Go to the file: Cmd+Shift+G, its path, Return; then Open unless the chooser already closed.
-  "$ax" key "$pid" 5 cmd+shift || return 1
+  # Go to the file as a person types it (the chooser is hosted by the system, so the keys go through
+  # it): Cmd+Shift+G, its path, Return. Else select its row in the chooser. Then Open.
+  "$ax" key "$pid" 5 cmd+shift hid || return 1
   sleep 2
-  "$ax" key "$pid" 0 cmd >/dev/null
-  "$ax" type "$pid" "$png" || return 1
+  "$ax" key "$pid" 0 cmd hid >/dev/null
+  "$ax" type "$pid" "$png" hid || return 1
   sleep 1
-  "$ax" key "$pid" 36 || return 1
+  "$ax" key "$pid" 36 - hid || return 1
   sleep 2
-  shot send-image-chosen screen
-  if image_panel_up >/dev/null 2>&1; then "$ax" press "$pid" '^Open$' 30 AXButton@last || return 1; fi
+  if image_panel_up >/dev/null 2>&1; then
+    shot send-image-chosen screen
+    "$ax" press "$pid" '^Open$' 5 AXButton@last 2>/dev/null || {
+      echo "Open not enabled after Go to Folder; selecting the file's row"
+      "$ax" pick "$pid" '^dw-qa-address(\.png)?$' 20 || return 1
+      shot send-image-row screen
+      "$ax" press "$pid" '^Open$' 20 AXButton@last || return 1
+    }
+  fi
   image_panel_gone || return 1
   local held=""
   for _ in $(seq 30); do
@@ -486,6 +495,7 @@ send_image() {
   echo "crash reports of the app now: $(tr '\n' ' ' <"$out/.crashes-after")"
   local new; new=$(comm -13 "$out/.crashes-before" "$out/.crashes-after")
   [[ -z "$new" ]] || { echo "new crash report: $new"; return 1; }
+  rm -f "$png"
   echo "Image: chooser cancelled, then a QR image filled the recipient with $to; app alive; no crash report"
 }
 
