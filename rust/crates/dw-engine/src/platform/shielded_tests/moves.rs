@@ -1961,8 +1961,12 @@ fn the_ceilings_count_transitions_of_every_account() {
         [0, 0, 0, TIP, TIP, TIP, TIP, TIP]
     );
     assert!(plan_of_sources(&sources, 8 * one, To::Core, v, 5).is_none());
+    // More than eight move: the ceiling, not a shortfall, so the most one move takes.
     let e = quote(&fx, &lib, To::Core, 8 * one + 1).unwrap_err();
-    assert_eq!(e.code(), "shielded.insufficient_funds");
+    assert!(
+        matches!(e, ShieldedError::TooManyNotes { most, .. } if most == 8 * one),
+        "{e:?}"
+    );
 }
 
 /// Max floored to whole duffs always plans: a transition is counted only
@@ -2088,4 +2092,113 @@ fn a_start_that_needs_more_than_the_review_stays_within_its_grant() {
     assert!(fx.unused(&grant));
     assert!(lib.spent().is_empty());
     assert!(records(&fx).is_empty());
+}
+
+// MARK: one withdrawal's limit and the ceiling's refusal
+
+/// Platform's limit is for one withdrawal, not for the move: six notes of a
+/// fifth of it move whole in two transitions (five, then one), each under
+/// the limit, and Max is all six less the two fees, as the plan moves.
+#[test]
+fn notes_over_one_withdrawals_limit_move_whole_in_more_transitions() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let cap = Rules::at(v).unwrap().max;
+    let each = cap / 5;
+    let notes: Vec<ShieldedNote> = (10..16).map(|n| note(n, each)).collect();
+    let max = 6 * each - wfee(5) - wfee(1);
+    assert_eq!(whole_of(&notes, To::Core, v), (max, true));
+    let steps = plan_of(&notes, max, To::Core, v).unwrap();
+    assert_eq!(
+        steps
+            .iter()
+            .map(|s| (s.notes.len(), s.credits))
+            .collect::<Vec<_>>(),
+        vec![(5, 5 * each - wfee(5)), (1, each - wfee(1))]
+    );
+    assert!(steps.iter().all(|s| s.credits <= cap));
+    let lib = wallet_of(notes);
+    let most = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Core,
+        moves::MAX_TRANSITIONS,
+    );
+    assert_eq!((most.whole, most.whole_every), (max, true));
+    let floored = max - max % 1000;
+    let q = quote(&fx, &lib, To::Core, floored).unwrap();
+    assert_eq!(q.fee_credits, wfee(5) + wfee(1));
+}
+
+/// The notes each step names, worth exactly its amount and fee: no change.
+fn whole_step(sources: &moves::Sources, step: &MoveStep) -> bool {
+    let value: HashMap<String, u64> = (sources[&step.account].iter())
+        .map(|n| (hex::encode(n.nullifier), n.value))
+        .collect();
+    step.notes.iter().map(|n| value[n]).sum::<u64>() == step.credits + step.fee
+}
+
+/// No plan leaves change on a transition but its last, whatever the
+/// amount, over one account or two, small notes or notes over one
+/// withdrawal's limit.
+#[test]
+fn no_plan_leaves_change_but_on_its_last_transition() {
+    let v = version(LATEST);
+    let cap = Rules::at(v).unwrap().max;
+    let mut over = account_0(&(10..16).map(|n| note(n, cap / 5)).collect::<Vec<_>>());
+    over.insert(TIP, nine());
+    let wallets = [
+        account_0(&nine()),
+        mixed(),
+        account_0(&(0..60).map(|n| note(n, DASH / 10 + n)).collect::<Vec<_>>()),
+        over,
+    ];
+    for (w, sources) in wallets.iter().enumerate() {
+        for to in [To::Core, To::Platform] {
+            let (max, _) = whole_of_sources(sources, to, v, moves::MAX_TRANSITIONS);
+            let mut planned = 0;
+            for k in 1..=40u64 {
+                let credits = max / 40 * k + k * 7_777_777;
+                let credits = credits.min(max);
+                let Some(steps) = plan_of_sources(sources, credits, to, v, moves::MAX_TRANSITIONS)
+                else {
+                    continue;
+                };
+                planned += 1;
+                assert_eq!(steps.iter().map(|s| s.credits).sum::<u64>(), credits);
+                let last = steps.len() - 1;
+                for (i, step) in steps.iter().enumerate().take(last) {
+                    assert!(
+                        whole_step(sources, step),
+                        "wallet {w} {to:?} {credits}: step {i}"
+                    );
+                }
+            }
+            assert!(planned >= 30, "wallet {w} {to:?}: {planned} planned");
+        }
+    }
+}
+
+/// Above what the ceiling's transitions move, when more transitions would
+/// move it: `too_many_notes` naming the most, never a fee. Above every
+/// note's worth: `insufficient_funds`, whose figures give that worth.
+#[test]
+fn the_ceiling_is_refused_as_the_most_one_move_takes_not_as_a_fee() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of((0..60).map(|n| note(n, DASH / 10)).collect());
+    let one = 6 * (DASH / 10) - wfee(6);
+    let e = quote(&fx, &lib, To::Core, 8 * one + DASH / 10).unwrap_err();
+    let ShieldedError::TooManyNotes { most, .. } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(most, 8 * one);
+    let every = 10 * one;
+    let e = quote(&fx, &lib, To::Core, 6 * DASH).unwrap_err();
+    let ShieldedError::InsufficientFunds { needed, available } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        (available, available - (needed - 6 * DASH)),
+        (6 * DASH, every)
+    );
 }

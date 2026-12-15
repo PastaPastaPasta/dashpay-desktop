@@ -363,11 +363,13 @@ fn sorted_notes<'a>(notes: impl IntoIterator<Item = &'a ShieldedNote>) -> Vec<St
     out
 }
 
-/// The most one transition moves from `pool` with no change, and how many of
-/// its largest notes it spends (the fewest that reach it).
+/// The most one transition moves from `pool` with no change, at most `cap`
+/// (Platform's limit for one withdrawal), and how many of its largest notes
+/// it spends (the fewest that reach it).
 fn most_in_one(
     pool: &[&ShieldedNote],
     max: usize,
+    cap: u64,
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
 ) -> Result<(u64, usize), ShieldedError> {
@@ -377,6 +379,9 @@ fn most_in_one(
     for (i, value) in values.into_iter().take(max).enumerate() {
         sum = sum.saturating_add(value);
         let moved = sum.saturating_sub(bound::fee(kind, i + 1, version)?);
+        if moved > cap {
+            break;
+        }
         if moved > most {
             (most, taken) = (moved, i + 1);
         }
@@ -395,9 +400,11 @@ fn unspent(notes: &[ShieldedNote]) -> Vec<&ShieldedNote> {
 pub(crate) type Sources = BTreeMap<u32, Vec<ShieldedNote>>;
 
 /// What each transition of `kind` moves from one account's `notes`, the
-/// most it can, largest notes first, at most `transitions` of them: one
-/// that would move less than `limits.min` and a duff ([`SLACK`]) ends
-/// them, and one above `limits.max` moves that and ends them. With whether
+/// most it can with no change, largest notes first, at most `limits.max`
+/// (the limit of one withdrawal), at most `transitions` of them: one that
+/// would move less than `limits.min` and a duff ([`SLACK`]) ends them. A
+/// note so large that it alone moves more than `limits.max` ends them too,
+/// as a last transition of `limits.max` that leaves change. With whether
 /// they take every note. Each moves no more than the one before.
 fn runs(
     notes: &[ShieldedNote],
@@ -410,13 +417,16 @@ fn runs(
     let mut pool = unspent(notes);
     let mut out = Vec::new();
     while out.len() < transitions {
-        let (most, taken) = most_in_one(&pool, max, kind, version)?;
+        let (most, taken) = most_in_one(&pool, max, limits.max, kind, version)?;
+        if taken == 0 && !pool.is_empty() {
+            let (over, _) = most_in_one(&pool[..1], 1, u64::MAX, kind, version)?;
+            if over > limits.max {
+                out.push(limits.max);
+                return Ok((out, false));
+            }
+        }
         if most < limits.min.saturating_add(SLACK) {
             break;
-        }
-        if most > limits.max {
-            out.push(limits.max);
-            return Ok((out, false));
         }
         out.push(most);
         pool.drain(..taken);
@@ -592,8 +602,11 @@ fn lay_out(
                 break;
             }
             slots -= 1;
-            let (most, _) = most_in_one(&pool, max, kind, version)?;
-            let take = left.min(most).min(limits.max);
+            let (whole, _) = most_in_one(&pool, max, limits.max, kind, version)?;
+            // A note that alone moves more than one withdrawal's limit: only
+            // a last transition takes it, leaving change.
+            let most = if whole == 0 { limits.max } else { whole };
+            let take = left.min(most);
             let rest = left - take;
             if rest > 0 && rest < limits.min && slots > 0 {
                 let moved = credits - rest;
@@ -624,9 +637,11 @@ fn lay_out(
 
 /// What a move of `credits` to `to` takes: the plan's transitions and the
 /// quote of their totals. Refused as one transition is (`below_minimum`,
-/// the version gates); above the most the plan moves,
-/// `shielded.insufficient_funds` whose figures give that most
-/// (`available - (needed - credits)`).
+/// the version gates). Above the most `ceiling` transitions move: when more
+/// transitions would move it, `shielded.too_many_notes` whose `most` is
+/// what they move ("move up to … first, then the rest"); else, a shortfall
+/// across every account, `shielded.insufficient_funds` whose figures give
+/// the most every note moves (`available - (needed - credits)`).
 pub(crate) async fn move_plan(
     lib: &impl ShieldedLib,
     to: ShieldedMoveTo,
@@ -648,9 +663,23 @@ pub(crate) async fn move_plan(
     let free = (sources.values().flatten())
         .filter(|n| !n.is_spent)
         .fold(0u64, |t, n| t.saturating_add(n.value));
-    let short = || ShieldedError::InsufficientFunds {
-        needed: credits.saturating_add(free.saturating_sub(most)),
-        available: free,
+    // Every note's worth with no ceiling: above it, a shortfall; under it,
+    // the ceiling is what leaves notes out.
+    let (all, _) = whole(&sources, kind, version, limits, usize::MAX)?;
+    let per = bound::max_notes(kind, version)? as u64;
+    let short = || {
+        if credits <= all {
+            ShieldedError::TooManyNotes {
+                notes: sources.values().map(|n| n.len() as u64).sum(),
+                max: (ceiling as u64).saturating_mul(per),
+                most,
+            }
+        } else {
+            ShieldedError::InsufficientFunds {
+                needed: credits.saturating_add(free.saturating_sub(all)),
+                available: free,
+            }
+        }
     };
     if credits > most {
         return Err(short());
@@ -1735,35 +1764,6 @@ fn from_unshield(quote: &ShieldedSpendQuote, o: UnshieldToPlatformOutcome) -> Sh
     }
 }
 
-/// [`move_plan`] under the move's own `ceiling`. An amount above what that
-/// ceiling moves that a vault-key move of [`MAX_TRANSITIONS`] would take
-/// (the vault locked after the review) is `shielded.too_many_notes` whose
-/// `most` is what this move can take: "move up to … first, then the rest",
-/// not a balance short of it.
-async fn capped_plan(
-    lib: &impl ShieldedLib,
-    to: ShieldedMoveTo,
-    credits: u64,
-    ceiling: usize,
-) -> Result<(ShieldedSpendQuote, Vec<MoveStep>), ShieldedError> {
-    match move_plan(lib, to, credits, ceiling).await {
-        Err(ShieldedError::InsufficientFunds { needed, available })
-            if ceiling < MAX_TRANSITIONS =>
-        {
-            let Ok((_, steps)) = move_plan(lib, to, credits, MAX_TRANSITIONS).await else {
-                return Err(ShieldedError::InsufficientFunds { needed, available });
-            };
-            let version = pool::priced_gate(lib).await?;
-            Err(ShieldedError::TooManyNotes {
-                notes: steps.iter().map(|s| s.notes.len() as u64).sum(),
-                max: (ceiling * bound::max_notes(to.kind(), version)?) as u64,
-                most: available.saturating_sub(needed.saturating_sub(credits)),
-            })
-        }
-        planned => planned,
-    }
-}
-
 /// A move of `credits` to `to` under `grant` ([module doc](self)). A plan
 /// of one transition is the ordinary spend ([`pool::unshield`],
 /// [`pool::unshield_to_platform`]), unchanged. A larger one is refused
@@ -1781,7 +1781,7 @@ pub(crate) async fn start(
 ) -> Result<ShieldedMoveOutcome, ShieldedError> {
     pool::unhooked(lib).await?;
     let ceiling = grant_ceiling(session, wallet, grant).await;
-    let (quote, steps) = capped_plan(lib, to, credits, ceiling).await?;
+    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
@@ -1801,7 +1801,7 @@ pub(crate) async fn start(
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
     pool::confirm_unrecorded(session, wallet, confirmed).await?;
-    let (quote, steps) = capped_plan(lib, to, credits, ceiling).await?;
+    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if quote.total_credits > remaining {
         return Err(PlatformError::GrantExceeded {

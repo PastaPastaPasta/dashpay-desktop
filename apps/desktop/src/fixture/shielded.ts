@@ -756,7 +756,13 @@ function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: stri
   const min = to === "core" ? MOVE_CORE_MIN : 1n;
   const whole = wholeAcross(sources, flat, MAX_TRANSITIONS, min);
   const free = sources.flat().reduce((n, v) => n + v, 0n);
-  if (c > whole.credits) raise(SHIELDED_CODES.insufficientFunds, "insufficient funds", { kind: "credits", needed: String(c + free - whole.credits), available: String(free) });
+  if (c > whole.credits) {
+    // Above what the ceiling's transitions move: more transitions would move it, or it is a shortfall.
+    const all = wholeAcross(sources, flat, Number.MAX_SAFE_INTEGER, min);
+    const notes = sources.reduce((n, src) => n + src.length, 0);
+    if (c <= all.credits) raise(SHIELDED_CODES.tooManyNotes, "more transitions than one move takes", { kind: "spendNotes", notes, max: MAX_TRANSITIONS * MAX_SPEND_NOTES, most: String(whole.credits) });
+    raise(SHIELDED_CODES.insufficientFunds, "insufficient funds", { kind: "credits", needed: String(c + free - all.credits), available: String(free) });
+  }
   let steps: PlannedStep[] | null;
   try {
     steps = movePlanAcross(sources, c, flat, min);
