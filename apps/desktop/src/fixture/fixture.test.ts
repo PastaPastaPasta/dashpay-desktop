@@ -5,6 +5,8 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAppError } from "../api/backend";
+import { pinCredential } from "../app/pin";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
 import type { HistoryRequest, RegistrationFunding, UserRelation, ChannelStateName } from "../api/generated/types";
@@ -406,6 +408,26 @@ describe("fixture backend", () => {
     expect(() => fixtureOptionsFromUrl("?openRestore=refused:diskFull")).toThrow("unknown openRestore=refused:diskFull");
     expect(fixtureOptionsFromUrl("?notPrivate=otherOwner")).toMatchObject({ notPrivate: "otherOwner" });
     expect(() => fixtureOptionsFromUrl("?notPrivate=worldWritable")).toThrow("unknown notPrivate=worldWritable");
+  });
+
+  it("a phone without secure hardware (`pin=noHardware`) says why before a PIN is asked, and refuses a PIN or the device lock", async () => {
+    const opts = fixtureOptionsFromUrl("?scenario=no-wallet&device=android&phoneLock=biometric&pin=noHardware");
+    expect(opts.phone).toMatchObject({ noHardware: true });
+    expect(opts.pinUnsupported).toBeUndefined();
+    const { b, fixture } = backend(opts);
+    // A status says nothing of a new PIN until the probe, asked by a screen about to offer one, has answered.
+    expect(await b.deviceUnlockStatus()).toMatchObject({ available: false, reason: "noHardware", pinUnknown: true });
+    expect(await b.deviceUnlockStatus()).not.toHaveProperty("pinReason");
+    expect(fixture.world.phone?.probeCalls).toBe(0);
+    expect(await b.deviceUnlockPinProbe!()).toEqual({ pinReason: "noHardware", pinUnknown: false });
+    expect(await b.deviceUnlockStatus()).toMatchObject({ available: false, reason: "noHardware", pinReason: "noHardware", pinUnknown: false });
+    await expect(b.createVault(pinCredential("123456"))).rejects.toMatchObject({ code: "app.pin_unavailable" });
+    // As dw-app maps the store's `unavailable: noHardware`.
+    await expect(b.createVault(DEVICE_CREDENTIAL)).rejects.toMatchObject({ code: "app.device_unlock_unsupported" });
+    expect((await b.lockStatus()).state).toBe("noVault");
+    const able = backend(fixtureOptionsFromUrl("?scenario=no-wallet&device=android")).b;
+    expect(await able.deviceUnlockStatus()).not.toHaveProperty("pinReason");
+    expect(await able.deviceUnlockPinProbe!()).toEqual({ pinUnknown: false });
   });
 
   it("carries the sentinel the production bundle check looks for", () => {

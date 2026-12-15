@@ -211,9 +211,11 @@ pub enum SendFailure {
     /// `send.cancelled`).
     #[error("cancelled before anything was sent")]
     Cancelled,
-    /// Not sent, but its saved copy could not be removed: its coins stay
-    /// reserved until a restart lists it pending, to be abandoned.
-    #[error("not sent; its coins stay reserved until a restart")]
+    /// The saved copy could not be removed. A payment already holds its
+    /// coins. A rejected PSBT only holds them from the next start.
+    #[error(
+        "not sent. After restart, abandon the pending transaction in Activity to release its coins."
+    )]
     HeldUntilRestart,
     /// A stored payment's record could not be read, or the sent marks could
     /// not. Its coins stay set aside until DashPay Desktop is opened again (#1221).
