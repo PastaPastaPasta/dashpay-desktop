@@ -65,7 +65,10 @@ async function expectEndsCentred(page: Page) {
     expect(Math.abs((e.label.top + e.label.bottom) / 2 - rowMid), `${id}: label on the row's centre`).toBeLessThanOrEqual(1);
     expect(Math.abs((e.top + e.bottom) / 2 - rowMid), `${id}: words on the row's centre`).toBeLessThanOrEqual(1);
   }
-  expect(Math.abs(m.from.row.bottom - m.from.row.top - (m.to.row.bottom - m.to.row.top)), "From and To one height").toBeLessThanOrEqual(0.5);
+  const [fromHeight, toHeight] = [m.from.row.bottom - m.from.row.top, m.to.row.bottom - m.to.row.top];
+  // One height on a tall phone; a short one (under 760 px) gives To its own two lines' height, never more than From's.
+  if (page.viewportSize()!.height >= 760) expect(Math.abs(fromHeight - toHeight), "From and To one height").toBeLessThanOrEqual(0.5);
+  else expect(toHeight, "To no taller than From").toBeLessThanOrEqual(fromHeight + 0.5);
   expect(Math.abs((m.swap.top + m.swap.bottom) / 2 - m.from.row.bottom), "the swap on the line between them").toBeLessThanOrEqual(0.5);
   if (m.clear !== null) expect(m.clear, "From's caption clear of the swap").toBeGreaterThanOrEqual(3.5);
 }
@@ -86,8 +89,10 @@ async function walk(page: Page) {
     expectSameParts(empty, await parts(page));
     await expectEndsCentred(page);
   }
-  // A swapped route (From Shielded, no caption): the same boxes.
+  // A swapped route (From Shielded, no caption): the same boxes. On a short phone the swap is under the header with
+  // From: scrolled back into view first, as a finger does.
   await clear(page);
+  await page.locator('[data-testid="transfer-sheet"] .sheet-body').evaluate((b) => b.scrollTo({ top: 0 }));
   await page.locator(".transfer-swap").tap();
   await settle(page);
   expectSameParts(empty, await parts(page));
@@ -246,6 +251,44 @@ for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform
     await expect(fee).not.toHaveText(/More than your/);
     await expect(toLine).toHaveText(/^\+/);
   });
+
+// A short phone with the keypad up (B2-06): From stays in view where it fits; where it cannot, the header's edge
+// lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never through a row.
+// Either way the amount row, the limit's line, both fee lines and Continue are whole between the header and the
+// keypad, and the first key moves nothing.
+for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safeBottom=0"], [360, 740, "360×740", ""]] as const)
+  for (const scale of ["1", "1.3"])
+    test(`${device}, text size ${scale}: From in view or the header on a row's edge; the amount to Continue whole over the keypad`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, `&textScale=${scale}${extra}`);
+      const measure = () =>
+        page.evaluate(() => {
+          const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+          const header = r('[data-testid="transfer-sheet-header"]').bottom;
+          const pad = r('[data-testid="amount-keypad"]').top;
+          const ends = r(".transfer-ends");
+          const from = r('[data-testid="transfer-from"]');
+          const whole = Object.fromEntries(
+            (["amount:.ph-amount-row", "limit:[data-testid=\"transfer-limit\"]", "fee:[data-testid=\"transfer-fee\"]", "continue:[data-testid=\"transfer-continue\"]"] as const).map((pair) => {
+              const [name, sel] = pair.split(/:(.*)/s);
+              const b = r(sel);
+              return [name, { top: b.top, bottom: b.bottom, inView: b.top >= header - 0.5 && b.bottom <= pad + 0.5 }];
+            }),
+          );
+          return { header, fromTop: from.top, edges: [ends.top, from.bottom, ends.bottom], whole };
+        });
+      const first = await measure();
+      if (first.fromTop < first.header - 1)
+        expect(Math.min(...first.edges.map((e) => Math.abs(e - first.header))), "the header's edge on a row's edge").toBeLessThanOrEqual(1);
+      for (const [name, b] of Object.entries(first.whole)) expect(b.inView, `${name} whole between the header and the keypad`).toBe(true);
+      await key(page, "1");
+      const keyed = await measure();
+      for (const [name, b] of Object.entries(first.whole)) {
+        expect(Math.abs(keyed.whole[name].top - b.top), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
+        expect(Math.abs(keyed.whole[name].bottom - b.bottom), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
+      }
+      expect(Math.abs(keyed.fromTop - first.fromTop), "From does not move on the first key").toBeLessThanOrEqual(0.05);
+    });
 
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");

@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
@@ -469,6 +469,51 @@ const HOW: Partial<Record<RouteId, () => string>> = {
   coreToPlatform: () => t("transfer.how.coreToPlatform"),
 };
 
+/** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
+ * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
+ * that takes goes above the amount row, so the amount, the limit, the fee and Continue still end just over the
+ * keypad. Measured when the body or the card changes size (the keypad coming up, a route), never on a key. */
+function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HTMLDivElement | null>, on: boolean) {
+  useLayoutEffect(() => {
+    const el = form.current;
+    const amount = row.current;
+    const body = el?.closest<HTMLElement>(".sheet-body");
+    const ends = body?.querySelector<HTMLElement>(".transfer-ends");
+    const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
+    if (!on || !el || !amount || !body || !ends || !from) return;
+    const fit = () => {
+      const slack = parseFloat(el.style.getPropertyValue("--transfer-slack")) || 0;
+      const at = (n: Element) => n.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      const margin = parseFloat(getComputedStyle(amount).scrollMarginBlockEnd) || 0;
+      // How far the body scrolls to show the amount row and what is under it over the keypad, without the room added.
+      const need = Math.max(0, at(amount) + amount.offsetHeight + margin - slack - body.clientHeight);
+      const card = at(ends);
+      const stop = need <= card ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= need) ?? need);
+      const room = stop === null ? 0 : stop - need;
+      if (Math.abs(room - slack) > 0.5) el.style.setProperty("--transfer-slack", `${room}px`);
+      if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
+    };
+    // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
+    const swap = ends.querySelector<HTMLElement>(".transfer-swap");
+    const cover = () => {
+      const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
+      if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
+    };
+    fit();
+    cover();
+    const watch = new ResizeObserver(() => (fit(), cover()));
+    watch.observe(body);
+    watch.observe(ends);
+    body.addEventListener("scroll", cover, { passive: true });
+    return () => {
+      watch.disconnect();
+      body.removeEventListener("scroll", cover);
+      el.style.removeProperty("--transfer-slack");
+      ends.removeAttribute("data-swap-covered");
+    };
+  }, [form, row, on]);
+}
+
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   // The row in view as the route's form lays out, before it is painted: the keypad's reveal then finds it
@@ -477,6 +522,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   useLayoutEffect(() => {
     if (amountRow.current) revealRow(amountRow.current);
   }, [route]);
+  const form = useRef<HTMLFormElement>(null);
+  useWholeRows(form, amountRow, useKeypad());
   const tr = useT();
   const id = useId();
   const keepsKeypad = useKeepsKeypad();
@@ -571,6 +618,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
   return (
     <form
+      ref={form}
       className="topup-form"
       onSubmit={(e) => {
         e.preventDefault();

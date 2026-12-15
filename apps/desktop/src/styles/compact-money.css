@@ -1858,15 +1858,15 @@
   min-height: calc(var(--dw-type-body-line) + 2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
+/* The swap is a row of no height between From and To: centred on the line between them whatever each row's height
+   (To takes two lines on a short phone, From grows with the text), half over each. */
 [data-layout="compact"] .transfer-swap {
-  position: absolute;
+  position: relative;
   z-index: var(--z-raised);
-  top: 50%;
-  left: 50%;
+  justify-self: center;
   width: 36px;
   height: 36px;
-  margin: 0;
-  transform: translate(-50%, -50%);
+  margin: -18px 0;
   border: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
   color: var(--dw-role-text-link);
@@ -1963,17 +1963,47 @@
    picker's choices) is scrolled for it. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form .ph-amount-row {
   scroll-margin-block-end: calc(
-    var(--dw-space-m) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) +
-      max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+    var(--transfer-form-gap, var(--dw-space-m)) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+      var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
 
 /* A form holding Shielded's limit line under the amount brings that line and its gap up too. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form:has(> .transfer-limit) .ph-amount-row {
   scroll-margin-block-end: calc(
-    2 * var(--dw-space-m) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+    2 * var(--transfer-form-gap, var(--dw-space-m)) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
       var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
+}
+
+/* A short phone (an SE, a 360×740 Android) keeps From in view with the keypad up where it can (B2-06): To takes its own
+   two lines' height, not From's three, the swap still on the line between them, and the sheet's gaps close to 8 px.
+   No line is shared or cut: the limit, the fee and a refusal keep their own. */
+@media (max-height: 759px) {
+  [data-layout="compact"] [data-testid="transfer-body"] {
+    --transfer-form-gap: var(--dw-space-s);
+    gap: var(--dw-space-s);
+  }
+
+  [data-layout="compact"] [data-testid="transfer-body"] .topup-form {
+    gap: var(--transfer-form-gap);
+  }
+
+  [data-layout="compact"] .transfer-ends > .transfer-end-menu-to .transfer-end {
+    min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
+  }
+}
+
+/* Scrolled so the header's edge is on the line between From and To, the swap would show half a button under it:
+   it steps out of sight until From is scrolled back (TransferSheet's `useWholeRows`). */
+[data-layout="compact"] .transfer-ends[data-swap-covered] > .transfer-swap {
+  visibility: hidden;
+}
+
+/* Where From still cannot stay in view with the keypad up, the room that keeps the body's scroll on a row's edge
+   (TransferSheet's `useWholeRows`), above the amount row. */
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form > .ph-amount-row {
+  margin-top: var(--transfer-slack, 0px);
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */
