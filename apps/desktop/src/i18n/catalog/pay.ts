@@ -530,7 +530,7 @@ export const pay = {
     title: "Send from Shielded",
     /** Only for a Shielded address: a Dash address takes no memo. */
     memo: "Memo (optional)",
-    memoHint: "Up to 36 bytes, visible to the recipient only.",
+    memoHint: "Up to 36 bytes. DashPay Desktop doesn't show incoming memos.",
     memoTooLong: "The memo is too long.",
     oneRecipient: "Shielded sends to one recipient at a time. Remove the others to send from Shielded.",
   },

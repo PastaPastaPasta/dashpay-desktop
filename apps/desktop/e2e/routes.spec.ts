@@ -267,6 +267,55 @@ test("a key pressed before a page's late landing frame keeps the focus it moved 
   expect(await moved.evaluate((el) => el !== null && el === document.activeElement)).toBe(true);
 });
 
+async function focusBeforeLanding(page: Page) {
+  // Hold the landing until the field is focused. Unlike a timeout, this also works on a busy worker.
+  const release = await page.evaluateHandle(() => {
+    const raf = window.requestAnimationFrame;
+    let resume = () => {};
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    window.requestAnimationFrame = (callback) => raf.call(window, (time) => void gate.then(() => callback(time)));
+    const landed = window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" });
+    return async () => {
+      window.requestAnimationFrame = raf;
+      resume();
+      await landed;
+    };
+  });
+  try {
+    await page.waitForFunction(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-testid="pay-address"]:enabled');
+      if (!input) return false;
+      input.focus();
+      return input === document.activeElement;
+    }, undefined, { polling: 20 });
+  } finally {
+    await release.evaluate((land) => land());
+    await release.dispose();
+  }
+}
+
+test("#2359 direct focus before a late landing keeps the recipient ready for dictation", async ({ page }) => {
+  await open(page, "funded");
+  await focusBeforeLanding(page);
+  const address = page.getByTestId("pay-address");
+  await expect(address).toBeFocused();
+  await page.keyboard.insertText(ADDRESS);
+  await expect(address).toHaveValue(ADDRESS);
+});
+
+test("#2359 menu navigation still lands on Join and Tools headings", async ({ page }) => {
+  await open(page, "dashpay-waiting-for-sync");
+  await command(page, { kind: "navigate", route: "joinDashPay" });
+  await expect(page.getByTestId("page-joinDashPay").locator("h1")).toBeFocused();
+  await page.getByTestId("join-create").click();
+  await expect(page.getByTestId("registration-name-field")).toBeFocused();
+  await command(page, { kind: "tools", tab: "console" });
+  await expect(page.getByTestId("console-line")).toBeVisible();
+  await expect(page.getByTestId("page-tools").locator("h1")).toBeFocused();
+  await command(page, { kind: "navigate", route: "joinDashPay" });
+  await expect(page.getByTestId("page-joinDashPay").locator("h1")).toBeFocused();
+});
+
 test("a menu command settles once its page has the focus, so a field filled next keeps the focus and its text (#2340)", async ({ page }) => {
   const frames = await lateFrames(page, 1500);
   await open(page, "funded");
