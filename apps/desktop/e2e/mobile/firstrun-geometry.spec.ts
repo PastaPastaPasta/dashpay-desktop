@@ -1,5 +1,4 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { box, expectOnePad, expectSameCentre, expectStacked, expectTarget, firstLine } from "./geometry";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
@@ -369,41 +368,4 @@ test("A2-15: a wrong PIN says Wrong PIN, with no count while many tries remain",
   await lockPad(page, info);
   await enterPin(page, "lock-pin", "000000");
   await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
-});
-
-test("A2-17: in dark, a Continue that cannot be pressed yet reads as such", async ({ page }, info) => {
-  await openPhone(page, "no-wallet", "dark", "", osOf(info));
-  await page.getByTestId("onboarding-restore").tap();
-  const go = page.getByTestId("restore-finish");
-  await expect(go).toBeDisabled();
-  /** The label's contrast on the button's fill, both resolved by the browser's own painter. */
-  const contrast = () =>
-    go.evaluate((b) => {
-      const c = document.createElement("canvas").getContext("2d")!;
-      const rgba = (css: string, under: number[]) => {
-        c.clearRect(0, 0, 1, 1);
-        c.fillStyle = `rgb(${under.join(",")})`;
-        c.fillRect(0, 0, 1, 1);
-        c.fillStyle = css;
-        c.fillRect(0, 0, 1, 1);
-        return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
-      };
-      const lum = (rgb: number[]) => {
-        const [r, g, bl] = rgb.map((v) => {
-          const s = v / 255;
-          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-      };
-      const page = rgba(getComputedStyle(document.body).backgroundColor, [0, 0, 0]);
-      const fill = rgba(getComputedStyle(b).backgroundColor, page);
-      const ink = rgba(getComputedStyle(b).color, fill);
-      const [hi, lo] = [lum(fill), lum(ink)].sort((x, y) => y - x);
-      return (hi + 0.05) / (lo + 0.05);
-    });
-  const off = await contrast();
-  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await expect(go).toBeEnabled();
-  const on = await contrast();
-  expect(off, `disabled ${off.toFixed(2)}:1 against enabled ${on.toFixed(2)}:1`).toBeLessThan(on * 0.6);
 });

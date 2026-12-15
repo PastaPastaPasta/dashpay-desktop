@@ -428,20 +428,6 @@
   color: var(--dw-role-text-on-hero);
 }
 
-/* Dark: 70% of the accent on a dark card is as bright as the enabled blue. Fade it further, and the
-   label with it, so it reads as not yet (audit A2-17). */
-@media (prefers-color-scheme: dark) {
-  [data-layout="compact"]:not([data-theme="light"]) .dash-button.dash-button-filledBlue:disabled:not([data-arming], [data-busy], .accept-button) {
-    background: color-mix(in srgb, var(--dw-role-accent) 30%, var(--dw-role-card));
-    color: color-mix(in srgb, var(--dw-role-text-on-hero) 35%, transparent);
-  }
-}
-
-[data-layout="compact"][data-theme="dark"] .dash-button.dash-button-filledBlue:disabled:not([data-arming], [data-busy], .accept-button) {
-  background: color-mix(in srgb, var(--dw-role-accent) 30%, var(--dw-role-card));
-  color: color-mix(in srgb, var(--dw-role-text-on-hero) 35%, transparent);
-}
-
 /* A primary busy with what it started (DashButton `busy`, Sending…) is working, not unavailable: it
    keeps the primary's full fill, its spinner before the label. */
 [data-layout="compact"] .dash-button.dash-button-filledBlue[data-busy]:disabled:not(.accept-button) {
