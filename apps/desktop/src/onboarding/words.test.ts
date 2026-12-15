@@ -12,7 +12,12 @@ describe("deadEndWord", () => {
 
   test("a last word no English word starts with, after English words, is wrong already", () => {
     expect(deadEndWord("address army metal zzzz")).toBe(true);
-    expect(deadEndWord("xq")).toBe(true);
+    expect(deadEndWord("address xq")).toBe(true);
+  });
+
+  test("the first word is never judged while it is typed: the phrase's language is not known yet", () => {
+    expect(deadEndWord("xq")).toBe(false);
+    expect(deadEndWord("ábaco")).toBe(false);
   });
 
   test("another language's phrase is never judged while a word is typed", () => {
