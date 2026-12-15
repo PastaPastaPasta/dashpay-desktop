@@ -283,8 +283,9 @@ jobs:
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
     # A universal release build compiles both architectures one after the other, each from scratch
-    # in about an hour (v1.0.0-rc.5 was cut off at 120 minutes mid-link of the second).
-    timeout-minutes: 210
+    # in about an hour (v1.0.0-rc.5 was cut off at 120 minutes mid-link of the second; v1.0.0-rc.44
+    # at 210 minutes on a slower runner).
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

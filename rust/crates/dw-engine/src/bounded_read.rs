@@ -66,11 +66,21 @@ pub(crate) fn read_handles() -> (ReadCancel, ReadStart) {
     read_handles_for(1)
 }
 
-/// [`read_handles`] for a read of `rounds` rounds, each with its own
-/// [`INTERACTIVE_QUORUM_WAIT`].
+/// [`read_handles`] for a read of `rounds` rounds: its quorum waits share
+/// one deadline, [`INTERACTIVE_QUORUM_WAIT`] per round from now.
 pub(crate) fn read_handles_for(rounds: u32) -> (ReadCancel, ReadStart) {
+    handles(INTERACTIVE_QUORUM_WAIT * rounds.max(1))
+}
+
+/// Tests: a read's handles whose quorum waits end `wait` from now.
+#[cfg(test)]
+pub(crate) fn read_handles_with(wait: Duration) -> (ReadCancel, ReadStart) {
+    handles(wait)
+}
+
+fn handles(wait: Duration) -> (ReadCancel, ReadStart) {
     let (abort, registration) = AbortHandle::new_pair();
-    let waits = WaitBound::new(INTERACTIVE_QUORUM_WAIT * rounds.max(1));
+    let waits = WaitBound::new(wait);
     (
         ReadCancel {
             abort,
@@ -97,15 +107,21 @@ where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    let read = Box::pin(read);
-    async move {
-        tokio::time::timeout(budget, read)
-            .await
-            .unwrap_or_else(|_| {
-                cancel.cancel();
-                Err(PlatformError::Timeout.into())
-            })
-    }
+    timed(budget, cancel, Box::pin(read))
+}
+
+/// [`bounded`] for a read its caller has boxed already.
+async fn timed<T, E, Fut>(budget: Duration, cancel: &ReadCancel, read: Fut) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
+    tokio::time::timeout(budget, read)
+        .await
+        .unwrap_or_else(|_| {
+            cancel.cancel();
+            Err(PlatformError::Timeout.into())
+        })
 }
 
 /// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted:
@@ -164,11 +180,38 @@ where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
+    interactive_within(INTERACTIVE_QUORUM_WAIT, budget, read)
+}
+
+/// Tests: [`interactive`] with its quorum waits ending `wait` after it starts.
+#[cfg(test)]
+pub(crate) fn interactive_with<T, E, Fut>(
+    wait: Duration,
+    budget: Duration,
+    read: Fut,
+) -> impl Future<Output = Result<T, E>>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
+    interactive_within(wait, budget, read)
+}
+
+/// The read is boxed once, here; [`timed`] does not box it again.
+fn interactive_within<T, E, Fut>(
+    wait: Duration,
+    budget: Duration,
+    read: Fut,
+) -> impl Future<Output = Result<T, E>>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
     let read = Box::pin(read);
     async move {
-        let (cancel, start) = read_handles();
+        let (cancel, start) = handles(wait);
         let _left = Left(&cancel);
-        bounded(budget, &cancel, under(start.waits, read)).await
+        timed(budget, &cancel, under(start.waits, read)).await
     }
 }
 
@@ -209,6 +252,40 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Production reads wait exactly [`INTERACTIVE_QUORUM_WAIT`] (10 s) per
+    /// round from their start; only tests reach another duration.
+    #[test]
+    fn production_reads_wait_the_interactive_quorum_wait() {
+        assert_eq!(INTERACTIVE_QUORUM_WAIT, Duration::from_secs(10));
+        let ends_in = |handles: fn() -> (ReadCancel, ReadStart), rounds: u32| {
+            let before = std::time::Instant::now();
+            let (_, start) = handles();
+            let after = std::time::Instant::now();
+            let deadline = start.waits.deadline();
+            let want = INTERACTIVE_QUORUM_WAIT * rounds;
+            assert!(
+                deadline >= before + want && deadline <= after + want,
+                "{rounds} rounds"
+            );
+        };
+        ends_in(read_handles, 1);
+        ends_in(|| read_handles_for(0), 1);
+        ends_in(|| read_handles_for(3), 3);
+        let rt = runtime();
+        let before = std::time::Instant::now();
+        let deadline = rt
+            .block_on(interactive(READ_BUDGET, async {
+                Ok::<_, PlatformError>(WaitBound::current().map(|b| b.deadline()))
+            }))
+            .unwrap()
+            .expect("the read runs under its bound");
+        let after = std::time::Instant::now();
+        assert!(
+            deadline >= before + INTERACTIVE_QUORUM_WAIT
+                && deadline <= after + INTERACTIVE_QUORUM_WAIT
+        );
+    }
 
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()
