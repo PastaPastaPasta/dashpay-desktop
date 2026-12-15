@@ -25,12 +25,14 @@ export type NoticeRowProps = {
   dismissTestId?: string;
   dismissLabel?: string;
   dismissDisabled?: boolean;
+  /** The × is off for now but keeps a keyboard user's focus (`aria-disabled`), rather than `dismissDisabled`. */
+  dismissOff?: boolean;
   /** A failure to show under the row (a dismissal that did not go through). */
   problem?: string | null;
   problemTestId?: string;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, problem, problemTestId }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -61,7 +63,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         <div className="home-join-open">{body}</div>
       )}
       {onDismiss && (
-        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} onClick={onDismiss}>
+        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} aria-disabled={dismissOff || undefined} onClick={dismissOff ? undefined : onDismiss}>
           <VectorIcon name="close" size={16} />
         </button>
       )}

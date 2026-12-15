@@ -114,6 +114,10 @@ export function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
+/** A focused control's own opacity and ring: a ring that dims with the control is hard to see. */
+export const focusRing = (control: Locator) =>
+  control.evaluate((el) => ({ opacity: Number(getComputedStyle(el).opacity), focusVisible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle }));
+
 /** Whether `button` is there and enabled right now. A bare `isEnabled()` waits for a button that has
  * just gone (a step its biometric answered), past the poll that asked. */
 export async function enabledNow(button: Locator): Promise<boolean> {

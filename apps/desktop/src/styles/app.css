@@ -8243,9 +8243,27 @@ button.bell-row-open:focus-visible {
 }
 
 @media (hover: hover) {
-  .transfer-attention-dismiss:hover:not(:disabled) {
+  .transfer-attention-dismiss:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--dw-role-accent-tint);
   }
+}
+
+/* A window ×'s icon is the vector icon set's, which is styled only in the phone's layout
+   (compact-design.css): in a window it draws its stroke here, as there. */
+.transfer-attention-dismiss .vicon,
+.notice-dismiss .vicon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Off while something runs: it keeps its place and focus, and its glyph looks off; the focus ring stays full. */
+.transfer-attention-dismiss[aria-disabled="true"] > .vicon {
+  opacity: var(--dw-opacity-disabled);
 }
 
 /* A balance's sheet: what is on its way to it, Finish at the row's end. */
@@ -8806,6 +8824,12 @@ details[open]:not(.row-menu) > summary::before,
 
 .notice-dismiss:disabled {
   opacity: var(--dw-opacity-disabled);
+}
+
+@media (hover: hover) {
+  .notice-dismiss:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .protocol-advisory-link {

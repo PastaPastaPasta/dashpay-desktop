@@ -15,15 +15,18 @@ const render = (finisherBusy: boolean) => {
   const flow = { ...model, running: false, quietRunning: false } as unknown as ShieldedFlow;
   return renderToStaticMarkup(createElement(ShieldedMoveNotices, { mover, flow, network: NETWORK }));
 };
-const disabled = (html: string, testId: string) => new RegExp(`<button[^>]*data-testid="${testId}"[^>]*disabled=""|<button[^>]*disabled=""[^>]*data-testid="${testId}"`).test(html);
+const button = (html: string, testId: string) => new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`).exec(html)?.[0] ?? "";
+const disabled = (html: string, testId: string) => / disabled=""/.test(button(html, testId));
+/** Off but focusable: a keyboard user's focus stays on it. */
+const off = (html: string, testId: string) => / aria-disabled="true"/.test(button(html, testId)) && !disabled(html, testId);
 
 describe("Home's line for a move that stopped part way", () => {
   it("offers neither Finish nor × while the finisher's own finish or × runs", () => {
     const idle = render(false);
     expect(disabled(idle, "shielded-move-needsUser-action")).toBe(false);
-    expect(disabled(idle, "shielded-move-needsUser-dismiss")).toBe(false);
+    expect(off(idle, "shielded-move-needsUser-dismiss")).toBe(false);
     const busy = render(true);
     expect(disabled(busy, "shielded-move-needsUser-action")).toBe(true);
-    expect(disabled(busy, "shielded-move-needsUser-dismiss")).toBe(true);
+    expect(off(busy, "shielded-move-needsUser-dismiss")).toBe(true);
   });
 });
