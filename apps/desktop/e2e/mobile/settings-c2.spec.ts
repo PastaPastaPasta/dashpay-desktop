@@ -91,7 +91,7 @@ for (const c of CASES)
     const sheet = page.getByTestId("settings-reset-sheet");
     await sheet.waitFor();
     await settle(page);
-    await expect(page.getByTestId("settings-reset-cancel")).toBeHidden();
+    await expect(sheet.getByRole("button", { name: "Cancel", exact: true })).toBeHidden();
     await expect(sheet.locator(".sheet-close")).toBeVisible();
     const go = await box(page.getByTestId("settings-reset-confirm"));
     const body = await box(sheet.locator(".sheet-body"));
@@ -107,7 +107,7 @@ for (const c of CASES)
     await page.getByTestId("page-more").waitFor();
     await settle(page);
     const profile = await box(page.getByTestId("more-profile").locator("svg").last());
-    const row = await box(page.locator(".more-group .ph-item-chevron").first());
+    const row = await box(page.locator('.more-group :not([data-testid="more-profile"]) > .ph-item-chevron').first());
     expect(Math.abs(profile.x + profile.width - (row.x + row.width))).toBeLessThanOrEqual(0.5);
   });
 
