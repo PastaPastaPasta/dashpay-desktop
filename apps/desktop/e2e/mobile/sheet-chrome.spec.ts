@@ -299,6 +299,9 @@ test("A-58: a history that could not be read shows an alert in the warning colou
   const error = page.getByTestId("tx-error");
   await expect(error).toBeVisible();
   await expect(error).toHaveAttribute("data-art", "error");
+  // One sentence and Try again: never what the read answered.
+  await expect(error.locator(".empty-state-message")).toHaveCount(0);
+  await expect(error).not.toContainText(/rpc|fixture/i);
   const [art, warning] = await error.evaluate((el) => {
     const probe = document.createElement("span");
     probe.style.color = "var(--dw-role-warning)";

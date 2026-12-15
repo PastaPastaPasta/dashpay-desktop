@@ -432,6 +432,20 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`a failed history read says so in one sentence, on Home and Activity, never what the read answered (${theme})`, async ({ page }) => {
+    const errors = await open(page, "funded", theme, "&fail=history_page:rpc");
+    const failed = page.getByTestId("history-error");
+    await expect(failed).toContainText("Could not load transactions");
+    await expect(failed.locator(".empty-state-message")).toHaveCount(0);
+    await expect(failed).not.toContainText(/rpc|fixture/i);
+    await page.getByTestId("sidebar-activity").click();
+    const tx = page.getByTestId("tx-error");
+    await expect(tx).toContainText("Could not load transactions");
+    await expect(tx.locator(".empty-state-message")).toHaveCount(0);
+    await expect(tx).not.toContainText(/rpc|fixture/i);
+    expect(errors).toEqual([]);
+  });
+
   test(`a failed history read is not an empty wallet (${theme})`, async ({ page }) => {
     const errors = await open(page, "funded", theme, "&fail=history_page:none");
     const failed = page.getByTestId("history-error");
