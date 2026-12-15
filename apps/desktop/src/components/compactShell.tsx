@@ -22,26 +22,6 @@ import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "./ico
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
 
-/** The bar's place for the action of the tab page on top (Activity's Export), beside the bell: the
- * page fills it while it is on top, so its title row holds the title alone. */
-let pageActions: HTMLElement | null = null;
-const pageActionWatchers = new Set<() => void>();
-function setPageActions(el: HTMLElement | null) {
-  if (el === pageActions) return;
-  pageActions = el;
-  for (const w of pageActionWatchers) w();
-}
-export function useTopBarActions(): HTMLElement | null {
-  return useSyncExternalStore(
-    (w) => {
-      pageActionWatchers.add(w);
-      return () => pageActionWatchers.delete(w);
-    },
-    () => pageActions,
-    () => null,
-  );
-}
-
 /** The title a stacked page shows in the top bar: its route's, or the open Settings or Tools tab's
  * (More lists those tabs one by one). */
 function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, toolsTab: ToolsTab): string {
@@ -154,7 +134,7 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
-            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setPageActions} />
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setEndSlot} />
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />

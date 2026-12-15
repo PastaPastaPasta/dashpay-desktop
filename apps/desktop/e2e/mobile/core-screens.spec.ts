@@ -331,6 +331,21 @@ test("Activity: Export sits in the bar beside the bell, the title row holds the 
   await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
 });
 
+test("a pushed page's action and Activity's Export never share the bar's slot: My profile pushed over Activity and back", async ({ page }) => {
+  await openPhone(page, "fiat-contacts");
+  await openActivity(page);
+  const bar = page.getByTestId("compact-topbar");
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await page.getByTestId("compact-profile").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("My Profile");
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+  expect(await bar.locator(".compact-topbar-end > *").count()).toBeLessThanOrEqual(1);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("compact-back")).toHaveCount(0);
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(1);
+});
+
 test("dark: Move money's sheet is raised over the page, in every sheet's fill, not the page's colour", async ({ page }) => {
   await openPhone(page, "funded", "dark");
   await page.getByTestId("tab-money").tap();
