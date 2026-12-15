@@ -801,11 +801,14 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       ) : (
         <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
-          {t("lock.quickReceive.done")}
-        </DashButton>
-      </div>
+      {/* A phone's sheet closes by its × and a drag: no second close. */}
+      {!compact && (
+        <div className="sheet-actions">
+          <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
+            {t("lock.quickReceive.done")}
+          </DashButton>
+        </div>
+      )}
     </Sheet>
   );
 }

@@ -40,8 +40,8 @@ export const lock = {
   },
   forgot: "Forgot passphrase?",
   quickReceive: {
-    button: "Quick Receive",
-    title: "Quick Receive",
+    button: "Quick receive",
+    title: "Quick receive",
     addressLabel: "Dash receive address",
     loadingQr: "Loading receive QR",
     address: "Address",

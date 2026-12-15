@@ -59,10 +59,12 @@
   text-wrap: balance;
 }
 
-/* The caption sits a step under the dial's outer ring (drawn 16 px out), so it reads as the dial's. */
+/* The caption sits a step (the dial's own margin round its face, about 16 px) under the visible disc,
+   so it reads as the dial's. With rings (--lock-ornament above 0) the outer one is drawn 16 px out:
+   the gap then needs 2 × --dw-space-l to clear it. */
 [data-layout="compact"] .phone-lock .phone-unlock {
   flex-direction: column;
-  gap: calc(2 * var(--dw-space-l));
+  gap: 0;
   font-size: var(--lock-action);
   line-height: 1.3;
   font-weight: var(--ph-weight-semibold);
