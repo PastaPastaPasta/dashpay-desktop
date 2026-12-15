@@ -2472,3 +2472,8 @@
 [data-layout="compact"] .exact-balances > .detail-row[aria-current="true"] .detail-label {
   color: var(--dw-role-accent);
 }
+
+/* A unit smaller than a Dash is written out: on Home's balance and its rows, at the glyph's size. */
+[data-layout="compact"] .page-overview :is(.hero-amount, .breakdown-amount) .amount-unit {
+  font-size: 0.55em;
+}

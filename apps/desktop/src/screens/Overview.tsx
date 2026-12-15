@@ -245,7 +245,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
-  const captioned = markAmounts(shown.phone, fmt);
+  const captioned = markAmounts(shown.phone, unit, fmt);
   const held = balances ? heldLine(balances, captioned) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -358,7 +358,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
-    const exact = markAmounts(shown.phone, (duffs: number) => shown.exact(duffs));
+    const exact = markAmounts(shown.phone, unit, (duffs: number) => shown.exact(duffs));
     const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
     // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)

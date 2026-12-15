@@ -3,7 +3,7 @@
 // currency.
 
 import { Fragment } from "react";
-import { AmountText } from "../components/basics";
+import { AmountText, drawsGlyph } from "../components/basics";
 import { FiatLine, type Fiat } from "../fiat/rates";
 import type { Display } from "../format/display";
 import type { Pool } from "../format/homeBalance";
@@ -22,8 +22,9 @@ export interface ExactEntry {
 /** Where a phone's caption holds an amount: each one is wrapped in this mark, and drawn with the glyph. */
 export const AMOUNT_MARK = "\u2063";
 
-/** `f`, its amounts marked for `AmountWords` on a phone; a window's captions keep their plain figures. */
-export const markAmounts = (phone: boolean, f: (duffs: number) => string) => (phone ? (duffs: number) => `${AMOUNT_MARK}${f(duffs)}${AMOUNT_MARK}` : f);
+/** `f`, its amounts marked for `AmountWords` on a phone in whole Dash; a window's captions, and a smaller
+ * unit's, whose name would not fit beside them, keep their plain figures. */
+export const markAmounts = (phone: boolean, unitName: string, f: (duffs: number) => string) => (phone && drawsGlyph(unitName) ? (duffs: number) => `${AMOUNT_MARK}${f(duffs)}${AMOUNT_MARK}` : f);
 
 /** A caption with its marked amounts drawn as amounts, with the glyph. */
 export function AmountWords({ text, unitName }: { text: string; unitName: string }) {

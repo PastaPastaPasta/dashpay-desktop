@@ -73,6 +73,7 @@ export function VisuallyHidden({ children }: { children: ReactNode }) {
 
 /** The glyph stands for a whole Dash only: any smaller unit is written out by its name. */
 const GLYPH_UNITS: ReadonlySet<string> = new Set(["DASH", "tDASH"]);
+export const drawsGlyph = (unitName: string) => GLYPH_UNITS.has(unitName);
 
 /**
  * `[sign][number]` then the Dash glyph (DASH/tDASH) or a space and the unit name. The view
@@ -106,7 +107,7 @@ export function AmountText({
         {text}
         {minor && <span className="amount-minor">{minor}</span>}
       </span>
-      {glyph && GLYPH_UNITS.has(unitName) ? (
+      {glyph && drawsGlyph(unitName) ? (
         <>
           <Glyph factor={glyphFactor} />
           <VisuallyHidden> {unitName}</VisuallyHidden>
