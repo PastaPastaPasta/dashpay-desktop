@@ -216,6 +216,48 @@ test.describe("DashPay design audit", () => {
     await expect(sheet.locator(".copy-value-line")).toHaveCount(4);
   });
 
+  test("C2-09 every id of a group key, its document types' and tokens' contracts too, can be copied whole: on the approve sheet and in Connected apps' Details", async ({ page }, info) => {
+    await page.addInitScript(() => {
+      const copies: string[] = [];
+      (window as unknown as { __copies: string[] }).__copies = copies;
+      Object.defineProperty(navigator, "clipboard", { value: { readText: async () => copies.at(-1) ?? "", writeText: async (text: string) => void copies.push(text) }, configurable: true });
+    });
+    const copiesWhole = async (scope: Locator) => {
+      const values = scope.locator(".connect-group .copy-value");
+      const n = await values.count();
+      for (let i = 0; i < n; i++) {
+        const value = values.nth(i);
+        await value.scrollIntoViewIfNeeded();
+        const whole = ((await value.locator(".address-line, .mono").first().textContent()) ?? "").trim();
+        await value.locator(".copy-button").tap();
+        await expect.poll(() => page.evaluate(() => (window as unknown as { __copies: string[] }).__copies.at(-1))).toBe(whole);
+        expect(whole, "an id, not a cut").not.toContain("…");
+        expect(whole.length).toBeGreaterThan(20);
+      }
+      return n;
+    };
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await page.evaluate((r) => window.__dwFixture!.deliverLinks([r]), { kind: "appConnect", linkId: "a99c000000000000000000000000000f", returnsTo: "yappr.example" } as const);
+    const sheet = page.getByTestId("connect-sheet");
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await expect(sheet.getByTestId("connect-group-documentTypes")).toContainText("like");
+    await expect(sheet.getByTestId("connect-group-tokens")).toContainText("Position 0");
+    // Owner, admin, two contracts, a document type's and a token's contract.
+    expect(await copiesWhole(sheet)).toBe(6);
+
+    await openPhone(page, "dashpay-connected-apps", "light", "", os(info.project.name));
+    await page.evaluate(() => {
+      for (const app of window.__dwFixture!.world.connectedApps ?? [])
+        for (const key of app.keys)
+          if (key.scope.kind === "group") key.scope = { kind: "group", group: { ...key.scope.group, documentTypes: [{ contract: key.scope.group.contracts[1], documentType: "like" }], tokens: [{ contract: key.scope.group.contracts[0], position: 0 }] } };
+    });
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("connected-apps-card").getByTestId("connected-app-key-details").first().tap();
+    const details = page.getByTestId("connected-app-key-details-sheet");
+    await expect(details.getByTestId("connect-group-tokens")).toContainText("Position 0");
+    expect(await copiesWhole(details)).toBe(6);
+  });
+
   test("C2-11 a contact's page has no frame round its header: no ring, no shadow, no fill", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await tab(page, "contacts");
@@ -275,6 +317,8 @@ test.describe("DashPay design audit", () => {
     await adds.waitFor();
     await settle(page);
     await expect(page.getByTestId("topup-body")).not.toContainText("taken from your balance");
+    // Which balance pays is the review's first row instead.
+    await expect(page.getByTestId("topup-from")).toHaveText("FromDash");
     const lines = await adds.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);

@@ -11807,6 +11807,10 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.connect-group-name {
+  display: block;
+}
+
 .connect-loading,
 .connect-step {
   display: flex;

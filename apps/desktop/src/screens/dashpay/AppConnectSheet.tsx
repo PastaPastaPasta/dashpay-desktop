@@ -12,7 +12,6 @@ import { resetAppConnectQueries } from "../../app/retryQueries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
-import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -105,24 +104,26 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
 
 export function GroupDetails({ group }: { group: ConnectGroup }) {
   const t = useT();
-  // Ids, each on one line (a phone elides its middle) with its copy; a kind with none has no row.
-  const rows: [string, string, string[], boolean][] = [
-    ["owner", t("dashpay.connect.group.owner"), [group.owner], true],
-    ["admins", t("dashpay.connect.group.admins"), group.admins, true],
-    ["contracts", t("dashpay.connect.group.contracts"), group.contracts, true],
-    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => `${d.documentType} · ${d.contract}`), false],
-    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => `${k.contract} · ${k.position}`), false],
+  // Ids, each on one line (a phone elides its middle) with its copy, so every one can be read and copied whole;
+  // a document type or a token names itself over its contract's id. A kind with none has no row.
+  const rows: [string, string, { id: string; name?: string }[]][] = [
+    ["owner", t("dashpay.connect.group.owner"), [{ id: group.owner }]],
+    ["admins", t("dashpay.connect.group.admins"), group.admins.map((id) => ({ id }))],
+    ["contracts", t("dashpay.connect.group.contracts"), group.contracts.map((id) => ({ id }))],
+    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => ({ id: d.contract, name: d.documentType }))],
+    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => ({ id: k.contract, name: t("dashpay.connect.group.position", { position: String(k.position) }) }))],
   ];
   return (
     <dl className="connect-group" data-testid="connect-group">
       {rows
-        .filter(([, , ids]) => ids.length > 0)
-        .map(([key, label, ids, copy]) => (
+        .filter(([, , items]) => items.length > 0)
+        .map(([key, label, items]) => (
           <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
             <dt className="field-hint">{label}</dt>
-            {ids.map((id) => (
-              <dd key={id} className="connect-group-id">
-                {copy ? <CopyValue value={id} label={label} mono line ltr /> : <AddressLine address={id} mono />}
+            {items.map(({ id, name }) => (
+              <dd key={`${name ?? ""}${id}`} className="connect-group-id">
+                {name !== undefined && <span className="connect-group-name">{name}</span>}
+                <CopyValue value={id} label={label} mono line ltr />
               </dd>
             ))}
           </div>
