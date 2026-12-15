@@ -44,8 +44,10 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
+COMPILER = r"(?:CC|CXX|CMAKE_C(?:XX)?_COMPILER_LAUNCHER)"
 CCACHE_ASSIGNMENT = re.compile(
-    r"""\b(?:CC|CXX)\s*=\s*["' \t]*(?:(?:[^\s;&|]*/)?ccache\b|\$\([^)]*\bccache\b)""",
+    rf"(?:\b|-D\s*){COMPILER}(?::\w+)?\s*\+?=\s*"
+    r"(?:[^\s;&|]*/ccache\b|ccache\b|\$\([^)]*\bccache\b|\$\{[^}]*\bccache\b|`[^`]*\bccache\b)",
     re.I,
 )
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -101,8 +103,10 @@ def uses_sites(doc):
 
 
 def has_ccache_command(script: str) -> bool:
-    """Check the compiler word or its command substitution, skipping diagnostic prose."""
-    return CCACHE_ASSIGNMENT.search(script.replace("\\\n", "")) is not None
+    """Match the compiler word or its expansion, leaving later diagnostic prose alone."""
+    # Shell quotes and escapes can split a single word, including the compiler name.
+    joined = script.replace("\\\n", "").replace("$'", "'")
+    return CCACHE_ASSIGNMENT.search(joined.translate(str.maketrans("", "", "'\"\\"))) is not None
 
 
 def env_nodes(doc):
@@ -247,7 +251,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             key_s = str(key)
             if COMPILER_CACHE.search(key_s):
                 errors.append(f"{rel}: env {key_s}: a compiler cache in a release build")
-            elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
+            elif re.fullmatch(COMPILER, key_s, re.I) and re.search(r"\bccache\b", str(val or ""), re.I):
                 errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or has_ccache_command(script):
