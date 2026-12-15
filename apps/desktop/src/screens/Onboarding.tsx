@@ -303,6 +303,9 @@ function Step({
             }}
             coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
+          <p className="onboarding-note" data-testid="restore-bip39-hint">
+            {t("onboarding.restore.bip39Hint")}
+          </p>
           <RestoreAdvanced model={model} />
           <DashButton
             variant="filledBlue"

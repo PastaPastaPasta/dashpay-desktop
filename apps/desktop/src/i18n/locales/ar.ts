@@ -10,6 +10,8 @@ export const ar: Record<string, Message> = {
   "app.file.dialog": "تعذر عرض مربع حوار الملفات.", "app.file.read": "تعذر قراءة الملف.", "app.file.write": "تعذر حفظ الملف.",
   "app.errorBoundary.checkActivity": "التحقق من النشاط", "app.errorBoundary.transferMessage": "حدث خطأ أثناء عرض هذا التحويل. تحقق من النشاط لمعرفة ما إذا كان قد أُرسل.", "app.errorBoundary.lockFailed": "تعذر قفل المحفظة. حاول القفل مرة أخرى قبل المتابعة.",
   "onboarding.error.walletOpening": "لا يزال فتح إحدى المحافظ جاريًا. حاول مرة أخرى بعد فتحها.",
+  "onboarding.restore.bip39Hint": "إذا كانت محفظتك تستخدم عبارة مرور BIP39، فأدخلها في الخيارات المتقدمة أدناه.",
+  "onboarding.restore.bip39Hint@mobile": "إذا أضفت كلمة استرداد إضافية، فأدخلها في الخيارات المتقدمة أدناه.",
   "onboarding.phrase.wordCount": "تتكون عبارات الاسترداد من 12 أو 15 أو 18 أو 21 أو 24 كلمة.", "onboarding.forgot.title": "إعادة تعيين عبارة المرور", "onboarding.unfinished.title": "التحويلات غير المكتملة",
   "pay.coins.fee": "رسوم المعاملة", "pay.coins.recommended": "موصى به", "pay.coins.custom": "مخصص", "pay.coins.targetLabel": "الوقت المستهدف للتأكيد",
   "transfer.outcome.sentToWallet": "تم الإرسال إلى محفظة Dash",
