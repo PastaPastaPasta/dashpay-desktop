@@ -1043,7 +1043,7 @@ impl DashPay {
             )
             .await
         });
-        move_progress::report(
+        move_progress::report_move(
             &self.session,
             wallet,
             progress_id,
@@ -1065,7 +1065,7 @@ impl DashPay {
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::finish(&session, wallet, &lib, &id, &grant).await
         });
-        move_progress::report(
+        move_progress::report_move(
             &self.session,
             wallet,
             progress_id,
