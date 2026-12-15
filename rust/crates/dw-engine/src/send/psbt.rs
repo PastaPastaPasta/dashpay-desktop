@@ -462,6 +462,8 @@ impl TxDraft {
     /// master fingerprint is known). Signs and reserves nothing and needs no
     /// grant, so watch-only wallets can use it. With automatic change the
     /// next change address is used, as `prepare` does.
+    /// Fully mixed payments take recipients only. The shared plan rejects
+    /// proposal data outputs and swap memos for this source.
     pub async fn create_unsigned(
         self: &Arc<Self>,
     ) -> Result<PartiallySignedTransaction, EngineError> {
@@ -736,7 +738,7 @@ impl NetworkSession {
             let _fence = this.coin_fence(wallet_id).await?;
             // Not while a replay may still credit or spend a coin it signs
             // for, as a send or contact payment.
-            this.replay_guard(wallet_id, 0).await?;
+            let guarded = this.replay_guard(wallet_id, 0).await?;
             let snapshot = this.coin_snapshot(&_fence, &w).await?;
             let recovery_excluded = {
                 let state = crate::wallet_read::info_of(&w).await?;
@@ -763,6 +765,8 @@ impl NetworkSession {
             dw_psbt::sign(&mut psbt, &owned.paths, &signer)
                 .await
                 .map_err(PsbtFailure::from)?;
+            this.coin_fences.prepare_pause_point().await;
+            this.replay_guard(wallet_id, guarded).await?;
             Ok(psbt)
         })
         .await

@@ -64,6 +64,7 @@ export interface UnifiedMerchant {
     summary: GiftBrandSummary | null;
   } | null;
   bitrefill: BitrefillMerchant | null;
+  otherBitrefillIds?: string[];
   cardsrelayOffers: CardsRelayMerchant[];
 }
 
@@ -376,6 +377,7 @@ export function mergeMerchants(
       });
     } else {
       const rowKey = `${key}#bitrefill:${br.id}`;
+      if (existing) (existing.otherBitrefillIds ??= []).push(br.id);
       byKey.set(rowKey, {
         key: rowKey,
         name: br.name.trim() || cleaned || br.id,
