@@ -146,8 +146,9 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
     ? [
         check,
         { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
-        // A change coin's status already says "Change".
-        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (u.isChange ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
+        // A change coin whose status already says "Change" does not say it twice; a locked, reserved
+        // or unspendable change coin keeps its "(change)" beside that status.
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (status(u) === tNow("components.coins.change") ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
         { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },
