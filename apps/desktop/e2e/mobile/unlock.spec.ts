@@ -479,3 +479,18 @@ async function protectWalletAndVerify(page: Page) {
     await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${words[n - 1].trim()}$`) }).first().tap();
   }
 }
+
+test("a typed passphrase the engine refuses as device-protected turns the lock screen to the phone's prompt, counting nothing", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&prompt=cancel");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeVisible();
+  // The wallet became device-protected after the screen read its status.
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.protected = true));
+  await field.tap();
+  await field.fill("anything");
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("lock-device")).toBeVisible({ timeout: 15_000 });
+  await expect(field).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.lock.failedAttempts)).toBe(0);
+});

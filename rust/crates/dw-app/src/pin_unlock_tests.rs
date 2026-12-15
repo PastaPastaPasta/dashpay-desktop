@@ -3458,3 +3458,26 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
     );
     assert_eq!(store.probe_count(), probes + 1, "one probe");
 }
+
+/// `pin_to_passphrase` refuses a credential marker as the new passphrase before the PIN is tried:
+/// a wrong PIN beside it counts nothing.
+#[test]
+fn pin_to_passphrase_refuses_a_credential_marker_before_the_pin_counts() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).expect("unlocked");
+    let wrong = if PIN == "000000" { "111111" } else { "000000" };
+    for pin in [PIN, wrong] {
+        demo.err(
+            "pin_to_passphrase",
+            json!({ "pin": pin, "newPassphrase": "\u{0}dw:device-lock" }),
+            "invalid_argument",
+        );
+    }
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["pinAttemptsLeft"]),
+        (&json!(true), &Value::Null),
+        "{status}"
+    );
+}
