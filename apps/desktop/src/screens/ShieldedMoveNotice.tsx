@@ -75,6 +75,8 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
     return (
       <>
         {lines.map((m) => {
+          // Finish may sign at once: its own button, as in a window; the row itself runs nothing.
+          const run = finish(m);
           return (
             <NoticeRow
               key={m.id}
@@ -84,9 +86,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               title={lineText(m)}
               titleTestId={`shielded-move-${m.kind}-text`}
               caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
-              onOpen={finish(m)}
-              openDisabled={busy}
-              openTestId={`shielded-move-${m.kind}-action`}
+              action={run && { label: S.card.finish, testId: `shielded-move-${m.kind}-action`, run, disabled: busy }}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
               dismissOff={xOff(m)}

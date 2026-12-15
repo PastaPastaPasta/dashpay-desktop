@@ -30,11 +30,10 @@ export type NoticeRowProps = {
   /** What the row opens: an action, or a sheet holding `details`. */
   onOpen?: () => void;
   openTestId?: string;
-  /** `onOpen` is off for now (something runs): the row keeps its chevron's room, so its text never reflows. */
-  openDisabled?: boolean;
   /** The sheet the row opens, when it opens no action of its own. */
   details?: { title: string; testId: string; body: (close: () => void) => ReactNode };
-  /** An action that may sign or send at once: its own button, and the row itself opens nothing. */
+  /** An action that may sign or send at once: its own button, and the row itself opens nothing. While it
+   * is off, why is said on the row's second line, in the caption's place. */
   action?: { label: string; testId: string; run: () => void; disabled?: boolean; why?: string | null };
   onDismiss?: () => void;
   dismissTestId?: string;
@@ -47,10 +46,12 @@ export type NoticeRowProps = {
   problemTestId?: string;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
+  const whyId = useId();
+  const why = action?.disabled ? (action.why ?? null) : null;
   const opens = onOpen ?? (details ? () => setOpen(true) : undefined);
   const body = (
     <>
@@ -59,11 +60,17 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         <span className="home-join-title" data-testid={titleTestId} id={titleId}>
           {title}
         </span>
-        {caption && <span className="home-notice-caption">{caption}</span>}
+        {why ? (
+          <span className="home-notice-caption home-notice-why" id={whyId}>
+            {why}
+          </span>
+        ) : (
+          caption && <span className="home-notice-caption">{caption}</span>
+        )}
       </span>
-      {opens && <VectorIcon name="chevronRight" size={18} className={openDisabled ? "home-join-chevron is-off" : "home-join-chevron"} />}
+      {opens && <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />}
       {action && (
-        <DashButton variant="tintedBlue" size="small" className="home-notice-action" data-testid={action.testId} disabled={action.disabled} why={action.why ?? null} onClick={action.run}>
+        <DashButton variant="tintedBlue" size="small" className="home-notice-action" data-testid={action.testId} disabled={action.disabled} why={why} whyId={why ? whyId : undefined} onClick={action.run}>
           {action.label}
         </DashButton>
       )}
@@ -75,7 +82,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
       <span className="sr-only" role="status">
         {title}
       </span>
-      {opens && !openDisabled ? (
+      {opens ? (
         <button type="button" className="home-join-open" data-testid={openTestId} aria-labelledby={titleId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
           {body}
         </button>

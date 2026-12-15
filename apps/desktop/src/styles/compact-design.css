@@ -1709,11 +1709,6 @@
   color: var(--ph-chevron);
 }
 
-/* Off while something runs: hidden, its room kept. */
-[data-layout="compact"] .home-join-chevron.is-off {
-  visibility: hidden;
-}
-
 [data-layout="compact"] .home-join-dismiss {
   display: grid;
   flex: none;
@@ -1774,9 +1769,49 @@
   line-height: var(--ph-footnote-line);
 }
 
-/* An action that may sign or send: its own button at the row's end, its label on one line. */
+/* An action that may sign or send: its own button beside the title, its label on one line. Its caption
+   (where the rest goes, or why the action is off) runs on under the button, so an address keeps its
+   room. One line fits the 48 pt row; a caption gets 12 above and below. */
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--dw-space-m);
+  padding-block: var(--dw-space-s);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action):has(.home-notice-caption) {
+  padding-block: var(--dw-space-m);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > .home-notice-text {
+  display: contents;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > :first-child {
+  grid-row: 1 / span 2;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-join-title {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-notice-caption {
+  grid-column: 2 / 4;
+  grid-row: 2;
+}
+
 [data-layout="compact"] .home-notice-action {
-  flex: none;
+  grid-column: 3;
+  grid-row: 1;
+  /* As tall as the title's line, so the title row is the text's, not the button's. */
+  margin-block: calc((var(--ph-subhead-line) - var(--ph-button-small)) / 2);
+}
+
+/* Why an action is off: in the caption's place, wrapping rather than cut, inside the card. */
+[data-layout="compact"] .home-notice .home-notice-why {
+  white-space: normal;
 }
 
 [data-layout="compact"] .home-notice-problem {

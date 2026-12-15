@@ -74,3 +74,34 @@ test("a phone's × that stops the move puts focus on Home, not on the page", asy
   await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
   await expect.poll(() => focusOnHome(page)).toBe("on Home");
 });
+
+const finishCalls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_move_finish").length);
+
+test("a phone's Finish on a move left to finish is its own button: a tap elsewhere on the row sends nothing", async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios");
+  const row = page.getByTestId("shielded-move-needsUser");
+  await settle(page);
+  await row.getByTestId("shielded-move-needsUser-text").tap();
+  await page.waitForTimeout(500);
+  expect(await finishCalls(page)).toBe(0);
+  await expect(row.locator("button.home-join-open")).toHaveCount(0);
+  await authorize(page, row.getByTestId("shielded-move-needsUser-action"));
+  await expect.poll(() => finishCalls(page)).toBe(1);
+});
+
+test("a phone's move row with Finish and ×: Finish comes before × by keyboard, and its text has room above and below", async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios");
+  const row = page.getByTestId("shielded-move-needsUser");
+  await settle(page);
+  await row.getByTestId("shielded-move-needsUser-action").focus();
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
+  await page.keyboard.press("Shift+Tab");
+  expect(await focused(page)).toBe("shielded-move-needsUser-action");
+  const fit = await row.evaluate((el) => {
+    const open = el.querySelector(".home-join-open")!.getBoundingClientRect();
+    const parts = [...el.querySelector(".home-notice-text")!.children].map((c) => c.getBoundingClientRect());
+    return { above: Math.min(...parts.map((r) => r.top)) - open.top, below: open.bottom - Math.max(...parts.map((r) => r.bottom)), height: open.height };
+  });
+  expect(Math.min(fit.above, fit.below), JSON.stringify(fit)).toBeGreaterThanOrEqual(11.5);
+});
