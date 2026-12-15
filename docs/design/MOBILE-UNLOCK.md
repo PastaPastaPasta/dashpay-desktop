@@ -45,10 +45,10 @@ wherever a passphrase is accepted.
   in one row above the keys; the keys on the page colour below. The biometric asks by itself once
   per appearance, except after a lock the user asked for (below); cancelled, failed or not asked,
   the pad is there, and its biometric key asks. A wrong
-  PIN shakes and clears and says the tries left from the first wrong one ("Wrong PIN · 7 tries
-  left"; for the last three, what the last does: "2 tries, then you need your phrase"); before a
-  try the line says only the last three; beside a wait only the count; a wait is a countdown; after
-  the last attempt only "Restore with recovery phrase" is left.
+  PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
+  three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
+  your phrase"); before a try the line says only the last three; beside a wait only the count; a
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
 - **Onboarding.** Set a PIN, Confirm PIN (a mismatch says "Doesn't match" and asks the
   confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
   before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
@@ -385,8 +385,9 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   one (`null` before any, and always while a wallet's phrase is not backed up, when the last
   destroys nothing). The lock screen and every PIN pad say it in their status line
   (`PinStatus` in `components/PinPad.tsx`, its texts and `FEW_PIN_TRIES` in `app/pin.ts`): before a try only for the last three (`FEW_PIN_TRIES`: "2 tries,
-  then you need your phrase"); after a wrong one always (`pinWrong.attemptsLeft`: "Wrong PIN · 7
-  tries left", the last three as before a try); beside a wait only the count, on one line.
+  then you need your phrase"); after a wrong one "Wrong PIN" alone while more than three remain
+  (`pinWrong.attemptsLeft` above `FEW_PIN_TRIES`), the last three as before a try; beside a wait
+  only the count, on one line.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet

@@ -77,7 +77,7 @@ export const lock = {
     waitAnd: "{wait} · {left}",
     /** A wait of an hour or more, as a person reads it. */
     waitHours: "{hours} h {minutes} min",
-    /** The tries left before the PIN goes, once only a few remain: one short line. */
+    /** The tries left before the PIN goes, beside a wait: one short line. */
     triesLeft: { one: "{count} try left", other: "{count} tries left" },
     /** The last few: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). One line. */
     lastTries: { one: "Last try, then you need your phrase", other: "{count} tries, then you need your phrase" },

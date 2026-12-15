@@ -57,7 +57,7 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(model.message).toBeNull();
   });
 
-  it("says Wrong PIN alone, with the count once only a few tries remain", async () => {
+  it("says Wrong PIN alone, and what the last try does once only a few remain", async () => {
     const world = lockedWorld();
     const model = await lockModel(world);
     world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 9 })];
@@ -65,7 +65,7 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(model.message).toBe("Wrong PIN");
     world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 2 })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
-    expect(model.message).toBe("Wrong PIN · 2 tries left");
+    expect(model.message).toBe("2 tries, then you need your phrase");
   });
 
   it("reading the vault again takes its wait, and drops one it no longer has", async () => {
@@ -130,10 +130,10 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
 });
 
 describe("a sheet's refusal of a PIN", () => {
-  it("says Wrong PIN, the count only for the last few; silent where no try destroys the PIN", () => {
+  it("says Wrong PIN, and what the last try does for the last few; silent where no try destroys the PIN", () => {
     expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: null }))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
     expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 7 }))).toEqual({ kind: "wrongPassphrase", text: "Wrong PIN", waitSecs: 0 });
-    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "Wrong PIN · 1 try left", waitSecs: 0 });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "Last try, then you need your phrase", waitSecs: 0 });
   });
 
   it("a wait is its seconds, not a sentence", () => {
@@ -391,14 +391,18 @@ describe("a wait as a person reads it", () => {
 });
 
 describe("a wrong PIN's line", () => {
-  it("says Wrong PIN alone until only a few tries remain", () => {
-    expect(wrongPinText(t, 9)).toBe("Wrong PIN");
-    expect(wrongPinText(t, 4)).toBe("Wrong PIN");
+  it("says Wrong PIN alone while more than three tries remain", () => {
+    for (const left of [9, 8, 7, 6, 5, 4]) expect(wrongPinText(t, left)).toBe("Wrong PIN");
   });
 
-  it("names the last three tries", () => {
-    expect(wrongPinText(t, 3)).toBe("Wrong PIN · 3 tries left");
-    expect(wrongPinText(t, 2)).toBe("Wrong PIN · 2 tries left");
-    expect(wrongPinText(t, 1)).toBe("Wrong PIN · 1 try left");
+  it("says what the last try does for the last three", () => {
+    expect(wrongPinText(t, 3)).toBe("3 tries, then you need your phrase");
+    expect(wrongPinText(t, 2)).toBe("2 tries, then you need your phrase");
+    expect(wrongPinText(t, 1)).toBe("Last try, then you need your phrase");
+  });
+
+  it("is what every pad's refusal says: Send, Change PIN, a vote (authRefusal)", () => {
+    for (const [left, text] of [[9, "Wrong PIN"], [3, "3 tries, then you need your phrase"], [1, "Last try, then you need your phrase"]] as const)
+      expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: left }))).toEqual({ kind: "wrongPassphrase", text, waitSecs: 0 });
   });
 });

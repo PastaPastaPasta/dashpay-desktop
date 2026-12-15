@@ -144,6 +144,30 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-error")).toBeVisible();
   });
 
+  test("in one sitting, the wrong PIN that leaves the last try says what that try does before it is made", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=8");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+    await page.clock.install();
+    await page.clock.resume();
+    await enterPin(page, "lock-pin", "000000");
+    // Before the try that removes the PIN: the line says so, whether a wait runs first or not.
+    await expect(page.getByTestId("lock-error")).toHaveText(/^(Last try, then you need your phrase|Try again in .* · 1 try left)$/);
+    // The wait runs out: what the last try does is said before it is made.
+    await page.clock.fastForward(800 * 3600 * 1000);
+    await expect(page.getByTestId("lock-error")).toHaveText("Last try, then you need your phrase", { timeout: 10_000 });
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+  });
+
+  test("on Send, the wrong PIN that leaves the last try says what that try does, or its wait counts the one left", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=8");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await toReview(page);
+    await enterPin(page, "pay-confirm-pin", "000000");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^(Last try, then you need your phrase|Try again in .* · 1 try left)$/);
+  });
+
   test("a wallet never backed up keeps its PIN: no count of attempts, the tenth wrong one waits", async ({ page }) => {
     await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=9&backup=pending");
     await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));

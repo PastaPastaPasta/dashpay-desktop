@@ -351,10 +351,10 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots, where the eye is after the dots shake, always one line: "Wrong PIN · 7
- * tries left" (the refusal's own line, else from the phone's `attemptsLeft`, so the count is there
- * before the next attempt too), the last few saying what the last try does, another refusal, or a
- * wait ("Try again in 5:59 · 6 tries left", the count in its short form). The wait
+/** The line under the dots, where the eye is after the dots shake, always one line: "Wrong PIN"
+ * (the refusal's own line, else from the phone's `attemptsLeft`), the last three saying what the
+ * last try does instead (before the next attempt too), another refusal, or a wait ("Try again in
+ * 5:59 · 6 tries left", the count in its short form). The wait
  * is a timer a screen reader does not read out each second: the same words are said when it starts
  * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
 export function PinStatus({
@@ -382,8 +382,8 @@ export function PinStatus({
     const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
     if (said.current?.step !== step) said.current = { step, text: shown };
   }
-  // A wrong PIN says so with the count (the refusal's own line when it gave one); the last few say
-  // what the last try does instead.
+  // A wrong PIN says so (the refusal's own line when it gave one); the last three say what the last
+  // try does instead.
   const line = wrong ? (given ?? (attemptsLeft != null ? wrongPinText(t, attemptsLeft) : t("components.pin.wrong"))) : status;
   return (
     <>
