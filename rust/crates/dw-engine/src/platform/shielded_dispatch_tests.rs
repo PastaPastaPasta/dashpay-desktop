@@ -4245,3 +4245,68 @@ fn a_tip_spend_only_redrives_from_its_own_account() {
     };
     assert!(h.dispatch(h.staged_as(3, &[3], top_up)).is_err());
 }
+
+/// A tip account's spend the library holds without a record, and its rows,
+/// read as account 0's do: the hold is held (`held_spends`, so a failed
+/// tip transition stays pending), its rows are known before a spend
+/// (`activity_ids`, so a move never takes an earlier tip row for its own),
+/// a registration from Shielded waits and the close refuses; once the
+/// library releases the notes, as for account 0's, both go on.
+#[test]
+fn a_tip_accounts_hold_and_rows_read_as_account_0s() {
+    let mut h = Hooked::new();
+    pool::force_keyset_spends(&h.f.session, true);
+    super::add_identity(&h.f, h.f.wallet, 0);
+    assert!(
+        bound_address(&h.f.engine, &h.f.session, h.f.wallet)
+            .0
+            .is_bound()
+    );
+    h.account = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    h.hold_notes(&[1, 2]);
+    let (coordinator, tip, wallet) = (Arc::clone(&h.coordinator), h.subwallet(), h.f.wallet);
+    let held = note(1, NOTE).nullifier;
+    let row = ShieldedActivityEntry {
+        id: [9; 32],
+        ..super::entry(
+            ShieldedActivityKind::Received,
+            NOTE,
+            ShieldedActivityStatus::Confirmed,
+        )
+    };
+    let main = SubwalletId::new(wallet.0, SHIELDED_ACCOUNT);
+    h.f.engine.block_on(async {
+        let mut store = coordinator.store().write().await;
+        store.set_last_synced_note_index(main, 3).unwrap();
+        store.set_last_synced_note_index(tip, 3).unwrap();
+        assert!(store.mark_pending(tip, &held).unwrap());
+        (store.set_pending_spend(tip, &held, [0xa0; 32], [7; 32], None)).unwrap();
+        store.save_activity(tip, &row).unwrap();
+    });
+    let read = || {
+        let (s, manager) = (Arc::clone(&h.f.session), h.f.session.manager().unwrap());
+        h.f.engine.block_on(async move {
+            let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
+            let mut facts = super::super::registration::ShieldedFacts::default();
+            pool::registration_facts(&s, wallet, &lib, &mut facts)
+                .await
+                .unwrap();
+            (
+                lib.held_spends().await.unwrap().contains(&[7; 32]),
+                lib.activity_ids().await.unwrap().contains(&[9; 32]),
+                facts.unsettled,
+                pool::holds_stored_spends(&manager, wallet).await,
+            )
+        })
+    };
+    assert_eq!(
+        read(),
+        (true, true, true, true),
+        "held, known, waits, refuses"
+    );
+    h.f.engine.block_on(async {
+        let mut store = coordinator.store().write().await;
+        store.clear_pending(tip, &held).unwrap();
+    });
+    assert_eq!(read(), (false, true, false, false), "released");
+}

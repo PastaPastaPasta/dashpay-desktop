@@ -5761,12 +5761,13 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let accounts = self.wallet_accounts().await;
         let store = self.coordinator.store().read().await;
-        Ok(store
-            .get_activity_ids(self.subwallet())
-            .map_err(store_error)?
-            .into_iter()
-            .collect())
+        let mut ids = HashSet::new();
+        for subwallet in accounts {
+            ids.extend(store.get_activity_ids(subwallet).map_err(store_error)?);
+        }
+        Ok(ids)
     }
 
     async fn unshield(
@@ -5955,8 +5956,13 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn held_spends(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let accounts = self.wallet_accounts().await;
         let store = self.coordinator.store().read().await;
-        held_without_record(&*store, self.subwallet()).map_err(store_error)
+        let mut held = HashSet::new();
+        for subwallet in accounts {
+            held.extend(held_without_record(&*store, subwallet).map_err(store_error)?);
+        }
+        Ok(held)
     }
 
     /// Upstream keeps no outcome to acknowledge: the library lifts its own
