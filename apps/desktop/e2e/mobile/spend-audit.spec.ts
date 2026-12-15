@@ -67,6 +67,9 @@ async function piggyCard(page: Page, long = false) {
 for (const textScale of ["1", "1.3"])
   test(`B-11, B-76: every Stores row ends in its chevron at one x, the star before it, the units centred (text size ${textScale})`, async ({ page }) => {
     await storesAll(page, `&network=mainnet&textScale=${textScale}`);
+    // The place's label stays whole; at large text the count gives way first.
+    const where = await page.getByTestId("explore-location").locator(".explore-location-text").evaluate((e) => ({ cut: e.scrollWidth > e.clientWidth + 0.5 }));
+    expect(where.cut, "the location label is not cut").toBe(false);
     const list = page.getByTestId("explore-merchants");
     expectOneEdge(await boxes(list.locator(".explore-row .explore-chevron")), "right", "chevrons");
     const pairs = await list.locator(".explore-row-item.has-star").evaluateAll((items) =>
@@ -205,6 +208,16 @@ test("B-62, B-85, B-84: one place's directions and call show once, in slots cent
   expect(c.buttonMask).toBe("none");
   expect(c.glyphMask).toContain("svg");
   expect(c.ink).toBe(c.text);
+  // Its keyboard focus is the app's ring (an outline, kept in forced colours), not only MapLibre's glow.
+  for (const forced of ["none", "active"] as const) {
+    await page.emulateMedia({ forcedColors: forced });
+    await credit.locator(".maplibregl-ctrl-attrib-button").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    const ring = await credit.locator(".maplibregl-ctrl-attrib-button").evaluate((b) => ({ focused: b.matches(":focus-visible"), style: getComputedStyle(b).outlineStyle, width: parseFloat(getComputedStyle(b).outlineWidth) }));
+    expect(ring, `focus ring, forced colours ${forced}`).toEqual({ focused: true, style: "solid", width: 2 });
+  }
+  await page.emulateMedia({ forcedColors: "none" });
   await page.getByTestId("explore-merchant-row").first().tap();
   const sheet = page.getByTestId("explore-merchant-sheet");
   await expect(sheet.getByTestId("explore-locations").locator(".explore-location-row")).toHaveCount(1);
@@ -388,29 +401,67 @@ async function coinJoin(page: Page, scenario = "funded") {
   await settle(page);
 }
 
-for (const textScale of ["1", "1.3"])
-  test(`B-24: typing an amount keeps the amount card's box; one line says what it may take, every duff of it; the stop note only while mixing (text size ${textScale})`, async ({ page }) => {
-    await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
-    await onePlainCoin(page, 1_234_567_891);
+/** Mix's form, on CoinJoin's page or in Transfer ▸ To Mixing; returns what must stand still (the
+ * page's card; the sheet's line slot, since the sheet's own top is the Transfer lane's). */
+async function openMix(page: Page, place: "page" | "transfer") {
+  if (place === "page") {
     await fromMore(page, "coinJoin");
     await page.getByTestId("coinjoin-status").waitFor();
-    await settle(page);
-    const card = page.getByTestId("coinjoin-mix-amount");
-    const line = page.getByTestId("mix-amount-line");
-    // "Up to" a cap never reads below it: the cap is written to the duff, empty and typed.
-    await expect(line).toHaveText("Uses up to 12.34567891 tDASH, plus fees.");
-    await page.getByTestId("mix-amount-amount").tap();
-    await settle(page);
-    const empty = await boxOf(card);
-    const emptyLine = await boxOf(line);
-    await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
-    await page.keyboard.type("5");
-    await expect(line).toHaveText(/^Uses up to \d+(\.\d+)? tDASH, plus fees\.$/);
-    if (textScale === "1") expect((await boxOf(line)).height, "one line").toBeLessThanOrEqual(1.5 * (await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))));
-    await settle(page);
-    expectSameBox(emptyLine, await boxOf(line), "the line");
-    expectSameBox(empty, await boxOf(card), "the amount card");
+    return page.getByTestId("coinjoin-mix-amount");
+  }
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-from").waitFor();
+  await page.getByTestId("transfer-to").tap();
+  await page.getByTestId("transfer-picker-mixing").tap();
+  return page.locator(".mix-amount-slot");
+}
+
+for (const place of ["page", "transfer"] as const)
+  for (const textScale of ["1", "1.3"])
+    for (const wallet of ["funded", "odd"] as const)
+      test(`B-24: Mix's line keeps its place empty, typed, at an 8-decimal cap and refused (${place}, ${wallet} wallet, text size ${textScale})`, async ({ page }) => {
+        await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+        if (wallet === "odd") await onePlainCoin(page, 1_234_567_891);
+        const still = await openMix(page, place);
+        const field = page.getByTestId("mix-amount-amount");
+        const line = page.getByTestId("mix-amount-line");
+        // Screen readers hear the line alone: the sentence holding its place is hidden from them.
+        await expect(page.locator(".mix-amount-sizer")).toHaveAttribute("aria-hidden", "true");
+        if (place === "page" && wallet === "odd") {
+          // At rest the page states the most it can mix; the cap ("up to") is written to the duff.
+          await expect(line).toHaveText("Mixes until 12.00 tDASH is mixed. Moves up to 12.34567891 tDASH into CoinJoin, plus fees.");
+          await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
+        }
+        await field.tap();
+        await settle(page);
+        const measure = async () => (place === "page" ? boxOf(still) : { ...(await boxOf(still)), top: 0 });
+        const empty = await measure();
+        await page.keyboard.type("3");
+        await expect(line).toHaveText(/^Mixes until 3\.00 tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
+        if (wallet === "odd") await expect(line).toContainText("Moves up to 12.34567891 tDASH");
+        await settle(page);
+        expectSameBox(empty, await measure(), "typed");
+        await field.fill("5.25");
+        await expect(line).toHaveClass(/form-problem/);
+        await settle(page);
+        expectSameBox(empty, await measure(), "refused");
+      });
+
+test("B-24: the line states the plan's target, what is already in CoinJoin plus the amount", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&coinjoin=on", os());
+  // 20 tDASH, 2 of them already mixed.
+  await onePlainCoin(page, 2_000_000_000);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const id = f.world.wallets[0].summary.walletId;
+    f.world.coinjoin.mixers[id] = { state: "idle", stopReason: null, status: { kind: "idle" }, progress: { overallPercent: 10, denominatedPercent: 10, partiallyMixedPercent: 0, mixedPercent: 10, averageRounds: 4 }, sessions: [], queueSize: 0 };
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: id });
   });
+  await openMix(page, "page");
+  await page.getByTestId("mix-amount-amount").tap();
+  await page.keyboard.type("3");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until 5\.00 tDASH is mixed\. /);
+});
 
 test("B-50: in discreet mode an empty Mix field shows the hidden figure, not a zero", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on", os());
@@ -472,7 +523,7 @@ test("B-50: CoinJoin's amount is the one amount row with its unit; the button sa
   expectAmountInTrack(empty);
   expect(empty.unit, "the amount carries its unit").not.toBeNull();
   await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
-  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Uses up to [\d.]+ tDASH, plus fees\.$/);
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
   await page.getByTestId("mix-amount-amount").fill("5");
   await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
   const typed = await amountRowBoxes(card);

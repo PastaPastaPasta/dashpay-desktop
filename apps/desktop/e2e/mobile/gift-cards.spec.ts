@@ -37,7 +37,7 @@ async function payCtxRequestOnPhone(page: Page, ack: "acknowledged" | "notYetAck
   await fromMore(page, "settings-advanced");
   await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.evaluate((a) => (window.__dwFixture!.world.ctxPaymentRequest = a), ack);
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "hudson market");
@@ -92,7 +92,7 @@ test("a sent CTX order CTX was not told of yet moves on from My gift cards on a 
   await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
   await page.evaluate(() => window.__dwFixture!.relaunch());
   await page.locator('[data-testid="compact-topbar"]').waitFor();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-my-cards").tap();
   const row = page.getByTestId("gift-order-ctx-order-1");
   await expect(row).not.toContainText("Awaiting payment");

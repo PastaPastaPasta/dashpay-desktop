@@ -6,13 +6,19 @@ export const explore = {
   },
   setup: {
     title: "Find places that take Dash",
-    /** Who Spend & buy contacts and what each one learns; one string for every platform. */
-    who: "The list comes from Google Firebase and logos from Google. Gift cards come from the companies turned on in Settings (CTX, PiggyCards, Bitrefill, CardsRelay). Each one contacted sees your IP address; Bitrefill also sees your country. Swap's prices come from NEAR Intents and Maya Protocol, which see your IP address. The map comes from OpenFreeMap, which sees your IP address and the area shown, which is near you if you use your location. Your searches stay on this device.",
     agree: "Download",
     downloading: "Getting places that take Dash…",
     failedTitle: "The directory could not be downloaded",
     unreadableTitle: "The directory could not be opened",
     retry: "Try again",
+  },
+  /** Who Spend & buy contacts and what each one learns, a line per service; the same on every platform. */
+  privacy: {
+    list: "Store list: Google Firebase. Logos: Google.",
+    giftCards: "Gift cards: the companies turned on (CTX, PiggyCards, Bitrefill, CardsRelay); Settings turns each off. Each one contacted sees your IP address; Bitrefill also sees your country.",
+    swap: "Swap prices: NEAR Intents and Maya Protocol see your IP address.",
+    map: "Map: OpenFreeMap sees your IP address and the area shown, which is near you if you use your location.",
+    searches: "Your searches stay on this device.",
   },
   errors: {
     offline: "Can't reach the directory. Check your internet connection.",

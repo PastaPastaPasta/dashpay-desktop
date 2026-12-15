@@ -1154,6 +1154,13 @@ button.explore-row:hover {
   pointer-events: none;
 }
 
+/* MapLibre's `outline: none` beats the app's :focus-visible; its glow is all a keyboard user got, and
+   forced colours drop box shadows. The app's own focus ring, which forced colours keep. */
+.explore-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus-visible {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
 @media (forced-colors: active) {
   .explore-map .maplibregl-ctrl-attrib-button::after {
     background-color: ButtonText;
@@ -1280,4 +1287,14 @@ button.explore-row:hover {
   margin-top: var(--dw-space-s);
   padding-top: var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
+}
+
+/* The privacy note: a short line per service, set apart a little. */
+.explore-privacy-lines {
+  display: grid;
+  gap: var(--dw-space-xs);
+}
+
+.explore-privacy-lines > p {
+  margin: 0;
 }

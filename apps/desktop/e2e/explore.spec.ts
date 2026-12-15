@@ -43,6 +43,7 @@ for (const theme of THEMES) {
     const privacy = page.getByTestId("explore-privacy-sheet");
     for (const who of ["Google Firebase", "CTX", "PiggyCards", "Bitrefill", "CardsRelay", "NEAR Intents", "Maya Protocol", "OpenFreeMap", "IP address"]) await expect(privacy).toContainText(who);
     await expect(privacy).not.toContainText("googleapis.com");
+    await expect(privacy.locator(".explore-privacy-lines > p")).toHaveCount(5);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
@@ -209,7 +210,7 @@ test("testnet's Buy Dash offers the faucet and the Swap preview", async ({ page 
   await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
   // Each provider shows its own mark.
   await expect(page.getByTestId("explore-buy-providers").locator("img.is-provider-logo")).toHaveCount(4);
-  await page.getByTestId("explore-buy-faucet").click();
+  await page.getByTestId("explore-buy-faucet").getByRole("button").click();
   await expect.poll(async () => (await calls(page)).filter((c) => c === "explore_open_buy").length).toBe(1);
 });
 

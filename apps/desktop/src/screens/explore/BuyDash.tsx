@@ -8,6 +8,7 @@ import { useCompact } from "../../app/layout";
 import * as cmd from "../../api/generated/commands";
 import type { BuyProvider, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
+import { DashButton } from "../../components/basics";
 import { copyWithToast, showToast } from "../../components/toast";
 import { BUY_OPTIONS } from "../../explore/model";
 import { useT } from "../../i18n";
@@ -77,10 +78,68 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
     </span>
   );
 
+  // A window keeps its own layout: Swap's hero, then the providers, the ATMs and the faucet as cards.
+  if (!compact)
+    return (
+      <div className="explore-buy" data-testid="explore-buy">
+        <section className="explore-buy-hero card-l1" aria-labelledby="explore-buy-swap">
+          <div className="explore-buy-hero-text">
+            <h2 id="explore-buy-swap">{t("explore.buy.swapTitle")}</h2>
+          </div>
+          <DashButton variant="filledBlue" size="large" data-testid="explore-buy-swap" onClick={() => navigate("swap")}>
+            {t("explore.buy.swapAction")}
+          </DashButton>
+        </section>
+
+        {testnet && (
+          <section className="explore-buy-card card-l1" data-testid="explore-buy-faucet">
+            <div>
+              <h3>{t("explore.buy.faucetTitle")}</h3>
+            </div>
+            <DashButton variant="tintedBlue" disabled={busy !== null} onClick={() => void open("faucet", t("explore.buy.faucetTitle"))}>
+              {t("explore.buy.faucetAction")}
+            </DashButton>
+          </section>
+        )}
+
+        <section aria-labelledby="explore-buy-providers">
+          <h2 id="explore-buy-providers" className="explore-section-title">
+            {t("explore.buy.providersTitle")}
+          </h2>
+          <ul className="explore-list card-l1" role="list" data-testid="explore-buy-providers">
+            {BUY_OPTIONS.map((o) => (
+              <li key={o.id}>
+                <button type="button" className="explore-row" data-testid={`explore-buy-${o.id}`} disabled={busy !== null} onClick={() => void open(o.id, o.name)}>
+                  <img className="explore-logo is-row is-provider-logo" src={LOGOS[o.id]} alt="" aria-hidden="true" />
+                  <span className="explore-row-text">
+                    <span className="explore-row-title">{o.name}</span>
+                    <span className="explore-row-sub">{t(o.hintKey)}</span>
+                    <span className="sr-only">{t("explore.buy.inBrowser")}</span>
+                  </span>
+                  <span className="explore-row-end">
+                    <Glyph20 className="explore-chevron">{EXPLORE_ICONS.globe}</Glyph20>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="explore-buy-card card-l1" data-testid="explore-buy-atms">
+          <div>
+            <h3>{t("explore.buy.atmsTitle")}</h3>
+          </div>
+          <DashButton variant="tintedBlue" onClick={onAtms}>
+            {t("explore.buy.atmsAction")}
+          </DashButton>
+        </section>
+      </div>
+    );
+
+  // A phone: titled groups of rows, the titles outside their cards. Swap is beside Buy Dash (the money
+  // sheet, More's Spend & buy), not inside it.
   return (
     <div className="explore-buy" data-testid="explore-buy">
-      {/* A phone reaches Swap beside Buy Dash (the money sheet, More's Spend & buy), not inside it. */}
-      {!compact && group("explore-buy-swap-title", t("explore.buy.swapTitle"), row("explore-buy-swap", tile(EXPLORE_ICONS.swap), t("explore.buy.swapAction"), () => navigate("swap")), "explore-buy-swap-group")}
 
       {testnet &&
         group(

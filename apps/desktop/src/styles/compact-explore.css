@@ -37,6 +37,15 @@
   min-height: var(--dw-layout-touch-target-min);
 }
 
+/* With little room (large text, a narrow phone) the count gives way before the place does: the
+   label stays whole while the count can shrink, then ends in an ellipsis. */
+[data-layout="compact"] .explore-location-count {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 [data-layout="compact"] :is(.explore-row-item, .explore-row) {
   --explore-row-pad-inline: var(--dw-space-m);
 }
@@ -57,18 +66,6 @@
 
 [data-layout="compact"] .explore-buy-group > .explore-section-title {
   margin: 0;
-}
-
-[data-layout="compact"] .explore-buy-hero {
-  padding: var(--dw-space-xl) var(--dw-space-l);
-}
-
-[data-layout="compact"] .explore-buy-card {
-  padding: var(--dw-space-l);
-}
-
-[data-layout="compact"] :is(.explore-buy-hero, .explore-buy-card) > .dash-button {
-  flex: 1 1 100%;
 }
 
 [data-layout="compact"] .explore-footer {
@@ -130,8 +127,9 @@
   border-radius: 0;
 }
 
-/* The cashier sheet reads as the other sheets with a card: the canvas under the white paper, the
-   number and PIN one card of rows on it. */
+/* A sheet that holds cards is the canvas they stand on, as every such sheet on a phone (a
+   transaction's details, a review, Transfer, sync): here the code's white paper and the card of the
+   number and PIN. The paper stays white in dark too (barcode.css), the sheet's surface is not why. */
 [data-layout="compact"] .sheet[data-testid="gift-cashier-sheet"] {
   background: var(--dw-role-canvas);
   --ph-sheet-surface: var(--dw-role-canvas);

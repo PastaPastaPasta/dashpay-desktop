@@ -210,7 +210,7 @@ function ExploreGate({ net, aside, children }: { net: string; aside?: ReactNode;
         <h2 id="explore-setup-title" className="explore-setup-title">
           {t("explore.setup.title")}{" "}
           <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-setup-privacy">
-            <p className="sheet-text">{t("explore.setup.who")}</p>
+            <PrivacyLines />
           </InfoTip>
         </h2>
         <div className="explore-setup-actions">
@@ -264,9 +264,25 @@ function DirectoryFooter({ net }: { net: string }) {
       <span>
         {t("explore.footer.updated", { date, count })}{" "}
         <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-privacy">
-          <p className="sheet-text">{t("explore.setup.who")}</p>
+          <PrivacyLines />
         </InfoTip>
       </span>
     </footer>
+  );
+}
+
+const PRIVACY_LINES = ["list", "giftCards", "swap", "map", "searches"] as const;
+
+/** Who Spend & buy contacts and what each learns, a short line per service. */
+function PrivacyLines() {
+  const t = useT();
+  return (
+    <div className="explore-privacy-lines">
+      {PRIVACY_LINES.map((k) => (
+        <p key={k} className="sheet-text">
+          {t(`explore.privacy.${k}`)}
+        </p>
+      ))}
+    </div>
   );
 }
