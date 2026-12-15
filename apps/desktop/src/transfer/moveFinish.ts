@@ -54,6 +54,11 @@ export class MoveFinisher extends Model {
   private unrecorded = false;
   private ready = false;
   private running: string | null = null;
+
+  /** Whether a finish or a × of the finisher's own is running. */
+  get busy(): boolean {
+    return this.running !== null;
+  }
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -141,6 +146,8 @@ export class MoveFinisher extends Model {
     const m = this.moves.find((x) => x.id === id);
     if (!m || !m.canFinish || this.unrecorded || this.running !== null) return;
     await this.run(m, this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: true }, false);
+    // A quiet try that fell due meanwhile found the finisher running: it runs now.
+    this.#next();
   }
 
   /** The user has seen that `id` stopped part way. */
@@ -163,6 +170,7 @@ export class MoveFinisher extends Model {
     } finally {
       this.running = null;
       this.changed();
+      this.#next();
     }
   }
 

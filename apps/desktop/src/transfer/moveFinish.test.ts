@@ -192,6 +192,63 @@ describe("MoveFinisher", () => {
       }
     });
 
+    it("another move's retry falling due while a user's Finish asks still runs once that Finish ends", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable([]);
+        const second = { ...unfinished, id: "m2" };
+        let asked!: (got: QuietFinish<ShieldedMoveOutcome>) => void;
+        const tries: Record<string, number> = {};
+        flow.finishMove.mockImplementation(async (id: string, _rest: string, quiet: boolean) => {
+          tries[id] = (tries[id] ?? 0) + 1;
+          if (id === "m1") return quiet ? { kind: "needsUser" as const } : new Promise<QuietFinish<ShieldedMoveOutcome>>((resolve) => (asked = resolve));
+          return tries[id] === 1 ? refused : done;
+        });
+        f.update([unfinished, second], true);
+        await vi.waitFor(() => expect(tries).toEqual({ m1: 1, m2: 1 }));
+        const finishing = f.byUser("m1");
+        await vi.waitFor(() => expect(tries.m1).toBe(2));
+        // m2's retry falls due while m1's prompt is open.
+        await tick(RETRY_MS);
+        expect(tries.m2).toBe(1);
+        asked({ kind: "needsUser" });
+        await finishing;
+        await tick(0);
+        await vi.waitFor(() => expect(tries.m2).toBe(2));
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("another move's retry falling due while a user's × runs still runs once that × ends", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable([]);
+        const second = { ...unfinished, id: "m2" };
+        let stopped!: () => void;
+        const tries: Record<string, number> = {};
+        flow.finishMove.mockImplementation(async (id: string) => {
+          tries[id] = (tries[id] ?? 0) + 1;
+          return id === "m1" ? { kind: "needsUser" as const } : tries[id] === 1 ? refused : done;
+        });
+        flow.dismissMove.mockImplementation(() => new Promise<null>((resolve) => (stopped = () => resolve(null))));
+        f.update([unfinished, second], true);
+        await vi.waitFor(() => expect(tries).toEqual({ m1: 1, m2: 1 }));
+        const leaving = f.dismiss("m1");
+        // m2's retry falls due while m1's stop runs.
+        await tick(RETRY_MS);
+        expect(tries.m2).toBe(1);
+        stopped();
+        await leaving;
+        await tick(0);
+        await vi.waitFor(() => expect(tries.m2).toBe(2));
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("refused, it runs again RETRY_MS later; a finishable move is never out of sight for longer without a try pending or its line", async () => {
       vi.useFakeTimers();
       try {
