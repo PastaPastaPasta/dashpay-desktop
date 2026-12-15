@@ -438,3 +438,18 @@ test("a contact payment whose prepare fails inside the engine reads as a plain n
   await page.getByTestId("pay-result-error-toggle").tap();
   await expect(page.getByTestId("pay-result-error-code")).toContainText("internal: fixture: an internal error with no data");
 });
+
+test("B2-22: each From card's dot sits on the middle of its card", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-from-fold").tap();
+  const sheet = page.getByTestId("pay-from-fold-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const rows = sheet.locator(".pay-from-row");
+  expect(await rows.count()).toBeGreaterThan(1);
+  for (const row of await rows.all()) {
+    const card = (await row.boundingBox())!;
+    const dot = (await row.locator('input[type="radio"]').boundingBox())!;
+    expect(Math.abs(dot.y + dot.height / 2 - (card.y + card.height / 2)), (await row.getAttribute("data-testid")) ?? "").toBeLessThanOrEqual(1);
+  }
+});

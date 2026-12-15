@@ -793,6 +793,12 @@
 
 [data-layout="compact"] .fold-sheet .pay-from-row {
   min-height: 60px;
+  align-content: center;
+}
+
+/* The dot sits on the middle of its card, beside both lines (B2-22). */
+[data-layout="compact"] .fold-sheet .pay-from-row input {
+  grid-row: 1 / span 2;
 }
 
 [data-layout="compact"] .pay-options {
