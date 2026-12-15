@@ -54,7 +54,7 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
     };
     const box = root.getBoundingClientRect();
     const hero = root.querySelector(".review-summary-amount, .confirm-amount");
-    const card = root.querySelector(".review-summary-rows, [data-testid='pay-confirm-facts']")!;
+    const card = root.querySelector(".review-summary-rows, [data-testid='pay-confirm-facts'], [data-testid='route-sheet-facts']")!;
     const cardBox = card.getBoundingClientRect();
     const pad = getComputedStyle(card);
     const padStart = parseFloat(rtl ? pad.paddingRight : pad.paddingLeft);

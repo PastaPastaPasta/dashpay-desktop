@@ -3,6 +3,7 @@ import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { openPhone, settle } from "./phone";
 import { box, expectSameBox } from "./stateGeometry";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
+import { reviewLayout } from "./reviewGeometry";
 
 // Send on a phone (audit B): the recipient field draws one ring; its suggestions list each person
 // once, in one column, at body size, over the form; Options and Advanced are grouped lists on the
@@ -281,6 +282,28 @@ test("a pending two-step payment's sheet marks its headline amount", async ({ pa
   await expect(total.locator("dt.detail-label")).toHaveText("Total, up to");
   expect(await duffs("route-sheet-total"), "Total = amount + the capped fee").toBe(cap);
   await expect(sheet.getByTestId("route-sheet-fee")).toHaveCount(0);
+});
+
+test("B2-24: an unfinished payment's sheet is a review card, Pending in history's chip", async ({ page }, info) => {
+  await openPhone(page, "two-step-moving", "light", "", os(info.project.name));
+  await page.locator('[data-txid="route:route-1"]').tap();
+  const sheet = page.getByTestId("route-sheet");
+  const chip = sheet.getByTestId("route-sheet-pending");
+  await expect(chip).toBeVisible();
+  await settle(page);
+  const m = await reviewLayout(sheet.locator(".confirm"));
+  expect(m.rows.length).toBe(2);
+  for (const row of m.rows) {
+    expect(Math.abs(row.labelStart - m.card.textStart), `${row.label}: label on the card's start`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueEnd - m.card.textEnd), `${row.label}: value on the card's end`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueCentre - row.labelCentre), `${row.label}: label on its value's centre`).toBeLessThanOrEqual(1);
+  }
+  const [card, pill] = await Promise.all([
+    sheet.getByTestId("route-sheet-facts").evaluate((e) => getComputedStyle(e).backgroundColor),
+    chip.evaluate((e) => { const s = getComputedStyle(e); return { bg: s.backgroundColor, size: s.fontSize }; }),
+  ]);
+  expect(card, "a card").not.toBe("rgba(0, 0, 0, 0)");
+  expect(pill.bg, "a tinted chip").not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("an armed two-step payment's sheet shows no Finish bound: the engine sends step 2 under its own grant", async ({ page }, info) => {

@@ -20,6 +20,7 @@ import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAtten
 import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
+import type { ReactNode } from "react";
 
 const ATTENTION_TEXT: Record<RouteAttention, (amount: string) => string> = {
   notMoved: (amount) => t("pay.route.pending.notMoved", { amount }),
@@ -190,9 +191,12 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
     // A result the user has now seen is put away: a payment sent, or cancelled by them.
     if (refusal === null && (v.state.kind === "sent" || v.state.kind === "cancelled")) void flow.dismiss(v).then(after);
   };
+  const asReview = (facts: ReactNode) => (compact ? <div className="confirm">{facts}</div> : facts);
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" grants={flow.grants} onClose={close}>
-      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
+      {/* A phone draws it as every review: one card of rows, Pending as history's chip (B2-24). */}
+      {asReview(<>
+      <dl className={compact ? "detail-list card-l1" : "detail-list"} data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className={compact ? "detail-value" : "detail-value withdraw-to"} data-testid="route-sheet-to">
@@ -206,7 +210,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
             {onItsWay && (
               <>
                 {" "}
-                <span className="chip" data-testid="route-sheet-pending">
+                <span className={compact ? "chip chip-info" : "chip"} data-testid="route-sheet-pending">
                   {tr("pay.route.pending.chip")}
                 </span>
               </>
@@ -232,6 +236,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           {refusal}
         </p>
       )}
+      </>)}
       <div className="sheet-actions">
         {routeOpen(v) && (
           <DashButton variant="tintedGray" size="large" data-testid="route-sheet-cancel" disabled={flow.busy !== null} onClick={() => setAsking(true)}>
