@@ -186,20 +186,27 @@ for (const theme of THEMES) {
   });
 }
 
-// The longest balance a token can hold, at 8 decimals: every digit shows, at text size 1 and 1.3.
+// The longest balance a token can hold, at 8 decimals and at Platform's most (16): every digit shows,
+// at text size 1, 1.3 and the app's largest, 1.5.
 const MOST = "18446744073709551615";
-for (const scale of ["1", "1.3"]) {
-  test(`a token's longest balance shows whole at text size ${scale}`, async ({ page }, info) => {
+const FIGURES = [
+  [8, "184,467,440,737.09551615"],
+  [16, "1,844.6744073709551615"],
+] as const;
+for (const [decimals, shown] of FIGURES)
+for (const scale of ["1", "1.3", "1.5"]) {
+  test(`a token's longest balance at ${decimals} decimals shows whole at text size ${scale}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-tokens", "light", `&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
-    await page.evaluate(({ most, gem }) => {
+    await page.evaluate(({ most, gem, decimals }) => {
       const t = window.__dwFixture!.world.tokens!;
+      t.known[gem] = { ...t.known[gem], decimals };
       for (const identity of Object.keys(t.balances)) t.balances[identity][gem] = most;
       for (const walletId of Object.keys(t.shielded)) {
         t.shielded[walletId][gem] = most;
         t.reserved[walletId] = { ...t.reserved[walletId], [gem]: most };
       }
-    }, { most: MOST, gem: TOKEN.gem });
+    }, { most: MOST, gem: TOKEN.gem, decimals });
     await fromMore(page, "profile");
     await page.getByTestId("profile-tokens-row").tap();
     await row(page, TOKEN.gem).tap();
@@ -208,9 +215,11 @@ for (const scale of ["1", "1.3"]) {
     const ids = ["token-shielded-balance", "token-reserved", "token-balance", "token-details"];
     for (const [i, id] of ids.entries()) {
       const fact = sheet.getByTestId(id);
-      if (id !== "token-details") await expect(fact, id).toContainText("184,467,440,737.09551615");
-      // The figure is whole and inside its row on every side; the next row starts below it, and a tap on
-      // the next row's label reaches that label, not this figure; the decimals never start a line.
+      if (id !== "token-details") await expect(fact, id).toContainText(shown);
+      // Every character of the figure is inside its row; the next row starts below it, and a tap on the
+      // next row's label reaches that label, not this figure; the run holding the decimal point is on one
+      // line (the last group stays with the decimals, or a short whole part with its point), and no
+      // first line holds a lone group ("1,").
       const fit = await fact.evaluate((el, next) => {
         const after = next ? document.querySelector(`[data-testid="${next}"]`) : null;
         (after ?? el).scrollIntoView({ block: "center" });
@@ -227,15 +236,21 @@ for (const scale of ["1", "1.3"]) {
           range.selectNodeContents(decimals);
           decimalsOnOneLine = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size === 1;
         }
+        const text = document.createRange();
+        if (figure) text.selectNodeContents(figure);
+        const glyphs = figure ? [...text.getClientRects()] : [];
         return {
           whole: !figure || figure.scrollWidth <= figure.clientWidth + 1,
-          inside: box.left >= row.left - 1 && box.right <= row.right + 1 && box.top >= row.top - 1 && box.bottom <= row.bottom + 1,
+          inside:
+            box.left >= row.left - 1 && box.right <= row.right + 1 && box.top >= row.top - 1 && box.bottom <= row.bottom + 1 &&
+            glyphs.every((g) => g.left >= box.left - 1 && g.right <= box.right + 1 && g.bottom <= row.bottom + 1),
           nextBelow: !after || after.getBoundingClientRect().top >= row.bottom - 1,
           nextLabelHit: !label || (!!hit && label.contains(hit)),
           decimalsOnOneLine,
+          loneGroup: !!figure?.querySelector("br") && /^\d{1,3},$/.test(figure.firstChild?.textContent ?? ""),
         };
       }, ids[i + 1] ?? null);
-      expect(fit, id).toEqual({ whole: true, inside: true, nextBelow: true, nextLabelHit: true, decimalsOnOneLine: true });
+      expect(fit, id).toEqual({ whole: true, inside: true, nextBelow: true, nextLabelHit: true, decimalsOnOneLine: true, loneGroup: false });
     }
     expect(await horizontalOverflow(page)).toEqual([]);
     expect(errors).toEqual([]);

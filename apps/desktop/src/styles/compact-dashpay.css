@@ -1529,7 +1529,7 @@
 }
 
 /* A balance is never cut: every fact row is its label over its figure in normal flow, so the row grows
-   with a figure that wraps, at a thousands separator (compact-list.css, imported later, makes rows flex). */
+   with a figure that wraps (TokensCard's Figure picks where; compact-list.css, imported later, makes rows flex). */
 [data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item {
   display: block;
 }
@@ -1553,6 +1553,7 @@
   display: block;
   margin-top: var(--dw-space-xxxs);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 /* Send's source row stands with the fields under it: their edge and their stroke. */

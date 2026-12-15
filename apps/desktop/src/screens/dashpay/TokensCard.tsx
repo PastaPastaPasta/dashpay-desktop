@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useIdentityList } from "../../dashpay/identityQueries";
 import { useDisplay } from "../../format/display";
 import { useUi } from "../../app/ui";
 import { useCompact } from "../../app/layout";
+import { figureBreak } from "./figureBreak";
 import { TokenField, TokenSendSheet } from "./TokenSendSheet";
 import type { NetworkInfo, TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
@@ -12,7 +13,7 @@ import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, groupSeparator, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
+import { addErrorText, addProblem, feeInDash, amountSeparators, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
 import { localId } from "../../app/localId";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
@@ -256,11 +257,58 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
   );
 }
 
-/** `text` with a break opportunity after each thousands separator: a long figure wraps at a digit group,
- * never at its decimal point. */
-function atGroups(text: string): ReactNode[] {
-  const group = groupSeparator();
-  return text.split(group).flatMap((part, i, parts) => (i < parts.length - 1 ? [part, group, <wbr key={i} />] : [part]));
+/** A hidden line in the page that measures text in another element's font. */
+let ruler: HTMLSpanElement | null = null;
+function measureIn(el: HTMLElement): (text: string) => number {
+  if (!ruler) {
+    ruler = document.createElement("span");
+    ruler.setAttribute("aria-hidden", "true");
+    Object.assign(ruler.style, { position: "fixed", left: "-10000px", top: "0", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" });
+    document.body.append(ruler);
+  }
+  const r = ruler;
+  const style = getComputedStyle(el);
+  for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariantNumeric", "fontKerning", "letterSpacing"] as const) r.style[k] = style[k];
+  return (text) => {
+    r.textContent = text;
+    return r.getBoundingClientRect().width;
+  };
+}
+
+/** A balance on a phone: on one line when it fits its row, else on two at the break `figureBreak`
+ * picks, else wrapped wherever it must; never cut. */
+function Figure({ text }: { text: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const [at, setAt] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let live = true;
+    const fit = () => {
+      if (live) setAt(figureBreak(text, el.clientWidth + 0.5, measureIn(el), amountSeparators()));
+    };
+    fit();
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    sizes?.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => {
+      live = false;
+      sizes?.disconnect();
+    };
+  }, [text]);
+  return (
+    <bdi ref={ref} dir="ltr" className="tokens-fact-figure">
+      {at === null ? (
+        text
+      ) : (
+        <>
+          {text.slice(0, at)}
+          <br />
+          {text.slice(at)}
+        </>
+      )}
+    </bdi>
+  );
 }
 
 function TokenFact({ label, testId, figure }: { label: string; testId?: string; figure: string }) {
@@ -274,9 +322,7 @@ function TokenFact({ label, testId, figure }: { label: string; testId?: string; 
   return (
     <div className="ph-item tokens-fact" data-testid={testId}>
       <span className="ph-item-title">{label}</span>
-      <bdi dir="ltr" className="tokens-fact-figure">
-        {atGroups(figure)}
-      </bdi>
+      <Figure text={figure} />
     </div>
   );
 }
