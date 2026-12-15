@@ -49,3 +49,70 @@ test("an unchecked request: Send to is the host, its warning line kept, never th
   await expect(page.getByTestId("pay-confirm-request-unverified")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-request-merchant")).not.toContainText(/verified/i);
 });
+
+const duffs = (text: string) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 1e8);
+const figure = async (page: Page, testId: string) => duffs(await page.getByTestId(testId).locator(".amount").first().innerText());
+
+test("a request with several outputs: the hero is their sum; the review lists each address and exact amount, Fee and Total, before the PIN", async ({ page }, info) => {
+  const outputs = [
+    ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", 10_000_000],
+    ["yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", 2_500_000],
+    [ADDRESS, 500_000],
+  ] as const;
+  const sum = outputs.reduce((s, [, a]) => s + a, 0);
+  await openRequest(page, info.project.name, "dash:?r=https://split.example/basket/77");
+  const panel = page.getByTestId("pay-request");
+  expect(duffs(await panel.locator(".confirm-amount").first().innerText())).toBe(sum);
+  await expect(page.getByTestId("pay-request-name")).toHaveText("Example Market");
+  await page.getByTestId("pay-request-review").tap();
+  const review = page.getByTestId("pay-confirm");
+  await expect(review).toBeVisible();
+  await settle(page);
+  expect(await figure(page, "pay-confirm-amount")).toBe(sum);
+  for (const [i, [address, amount]] of outputs.entries()) {
+    const row = page.getByTestId(`pay-confirm-recipient-${i}`);
+    await expect(row).toBeVisible();
+    const text = (await row.locator(".address-full").innerText()).replace(/\s/g, "");
+    expect(text, `output ${i} address`).toBe(address);
+    expect(duffs(await row.locator(".amount").last().innerText()), `output ${i} amount`).toBe(amount);
+  }
+  await expect(page.getByTestId("pay-confirm-recipient-3")).toHaveCount(0);
+  const fee = await figure(page, "pay-confirm-fee");
+  expect(fee).toBeGreaterThan(0);
+  expect(await figure(page, "pay-confirm-total")).toBe(sum + fee);
+  // Every row comes before the credential (the PIN) in the review.
+  const order = await review.evaluate((sheet) => {
+    const credential = sheet.querySelector('[data-testid="pay-confirm-credential"]');
+    const ids = ["pay-confirm-recipient-0", "pay-confirm-recipient-1", "pay-confirm-recipient-2", "pay-confirm-fee", "pay-confirm-total"];
+    return credential === null ? ["no credential"] : ids.filter((id) => !(sheet.querySelector(`[data-testid="${id}"]`)!.compareDocumentPosition(credential) & Node.DOCUMENT_POSITION_FOLLOWING));
+  });
+  expect(order, "rows after the PIN").toEqual([]);
+});
+
+test("an unchecked request at 360 × 740: its warning shows above the footer with Review, and on the review above the PIN", async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openRequest(page, info.project.name, "dash:?r=https://unsigned.example/invoice/19");
+  const warning = page.getByTestId("pay-request-unverified-note");
+  const reviewButton = page.getByTestId("pay-request-review");
+  await expect(warning).toBeVisible();
+  await expect(reviewButton).toBeVisible();
+  const footerTop = (await reviewButton.locator("xpath=..").boundingBox())!.y;
+  const w = (await warning.boundingBox())!;
+  expect(w.y, "warning below the top").toBeGreaterThanOrEqual(0);
+  expect(w.y + w.height, "warning above the footer").toBeLessThanOrEqual(footerTop);
+  expect((await reviewButton.boundingBox())!.y + (await reviewButton.boundingBox())!.height).toBeLessThanOrEqual(740);
+  await reviewButton.tap();
+  const onReview = page.getByTestId("pay-confirm-request-unverified");
+  await expect(onReview).toBeVisible();
+  await settle(page);
+  await expect(onReview).toHaveText("Nobody confirms who sent this request. Send only if you trust unsigned.example.");
+  await expect(onReview).toHaveClass(/\bfee-warning\b/);
+  const r = (await onReview.boundingBox())!;
+  expect(r.y, "warning below the top").toBeGreaterThanOrEqual(0);
+  expect(r.y + r.height, "warning inside the viewport").toBeLessThanOrEqual(740);
+  const credential = page.getByTestId("pay-confirm-credential");
+  if (await credential.count()) {
+    const c = (await credential.boundingBox())!;
+    expect(r.y + r.height, "warning above the PIN").toBeLessThanOrEqual(c.y);
+  }
+});
