@@ -27,6 +27,8 @@ for (const [scenario, testId, textScale] of [
   ["dropped-one", "dropped-notice", 1],
   ["dropped-one", "dropped-notice", 1.3],
   ["history-gap", "history-gap-notice", 1],
+  ["home-pending-failed", "pending-failed", 1],
+  ["home-pending-failed", "pending-failed", 1.3],
 ] as const)
   test(`A2-10: ${testId}'s text has room above and below, one line or two (text scale ${textScale})`, async ({ page }) => {
     await home(page, scenario, textScale === 1 ? "" : `&textScale=${textScale}`);
@@ -96,3 +98,28 @@ test("A2-02: with the unit set to mDASH, a transfer's line names mDASH to a scre
   await tab(page, "home");
   await expect(page.getByTestId("pending-failed").getByRole("status")).toContainText(/\bmt?DASH\b/);
 });
+
+/** Whether a row's title shows whole: no clamp, nothing scrolled away. */
+const titleWhole = (row: Locator) =>
+  row.locator(".home-join-title").evaluate((el) => ({ clamp: getComputedStyle(el).webkitLineClamp, whole: el.scrollHeight <= el.clientHeight + 0.5 }));
+
+for (const width of [360, 390])
+  for (const textScale of [1, 1.3])
+    test(`A2-02: a row with its own button opens no sheet, so its title is never cut (${width} wide, text scale ${textScale})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.clock.install();
+      const extra = textScale === 1 ? "" : `&textScale=${textScale}`;
+      for (const [scenario, testId, late] of [
+        ["home-pending-failed", "pending-failed", false],
+        ["shielded-checking", "pending-checking", false],
+        ["shielded-syncing-pending", "pending-late", true],
+      ] as const) {
+        await home(page, scenario, extra);
+        if (late) await page.clock.runFor(21 * 60_000);
+        const row = page.getByTestId(testId);
+        await expect(row).toBeVisible();
+        expect(await titleWhole(row), `${testId}`).toEqual({ clamp: "none", whole: true });
+        // Something that failed, can't be confirmed or is late: the warning disc, as other failure notices.
+        await expect(row.locator(".vbadge")).toHaveClass(/is-reward/);
+      }
+    });

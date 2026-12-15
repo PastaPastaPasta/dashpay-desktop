@@ -1771,17 +1771,18 @@
 
 /* An action that may sign or send: its own button beside the title, its label on one line. Its caption
    (where the rest goes, or why the action is off) runs on under the button, so an address keeps its
-   room. One line fits the 48 pt row; a caption gets 12 above and below. */
+   room. The text has 12 above and below; the disc and the button take no more height than a line of
+   it, so one line fits the 48 pt row. The row opens no sheet, so its title is never cut. */
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--dw-space-m);
-  padding-block: var(--dw-space-s);
+  gap: 0 var(--dw-space-m);
+  padding-block: var(--dw-space-m);
 }
 
-[data-layout="compact"] .home-join-open:has(> .home-notice-action):has(.home-notice-caption) {
-  padding-block: var(--dw-space-m);
+[data-layout="compact"] .home-notice > .home-join-open:has(> .home-notice-action):has(~ .home-join-dismiss) {
+  padding-inline-end: var(--dw-space-s);
 }
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) > .home-notice-text {
@@ -1790,11 +1791,17 @@
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) > :first-child {
   grid-row: 1 / span 2;
+  /* The 32 pt disc counts as 24, so one line with its 12 above and below is 48. */
+  margin-block: calc((48px - 2 * var(--dw-space-m) - 32px) / 2);
 }
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-join-title {
+  display: block;
+  overflow: visible;
   grid-column: 2;
   grid-row: 1;
+  -webkit-line-clamp: none;
+  line-clamp: none;
 }
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-notice-caption {

@@ -104,4 +104,9 @@ test("a phone's move row with Finish and ×: Finish comes before × by keyboard,
     return { above: Math.min(...parts.map((r) => r.top)) - open.top, below: open.bottom - Math.max(...parts.map((r) => r.bottom)), height: open.height };
   });
   expect(Math.min(fit.above, fit.below), JSON.stringify(fit)).toBeGreaterThanOrEqual(11.5);
+  expect(Math.abs(fit.above - fit.below), JSON.stringify(fit)).toBeLessThanOrEqual(1);
+  // Finish and × are 8 apart: a thumb aimed at Finish never stops the move.
+  const finish = (await row.getByTestId("shielded-move-needsUser-action").boundingBox())!;
+  const x = (await row.getByTestId("shielded-move-needsUser-dismiss").boundingBox())!;
+  expect(x.x - (finish.x + finish.width)).toBeGreaterThanOrEqual(8);
 });

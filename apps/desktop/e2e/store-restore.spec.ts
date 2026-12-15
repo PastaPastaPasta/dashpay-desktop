@@ -347,6 +347,10 @@ test.describe("what RESTORED waits for", () => {
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("restored-finish-without-platform")).toBeEnabled();
     expect((await world(page)).noPlatform).toBeUndefined();
+    // Closed on the refusal it showed: seen, so Home doesn't bring the panel back.
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("restored-state")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

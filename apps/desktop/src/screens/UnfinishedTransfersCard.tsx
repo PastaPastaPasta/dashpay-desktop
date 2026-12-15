@@ -280,6 +280,10 @@ interface AttentionLine {
   run: () => void;
 }
 
+/** Lines that only say where something is (on its way, a result not seen yet): the transfer disc. Every
+ * other line is something that failed, can't be confirmed or is late: the warning disc. */
+const CALM_LINES = new Set(["route-waiting", "shielded-unseen", "platform-fund-unseen", "platform-move-unseen"]);
+
 /** Draws again when the first of `times` (ms) passes. */
 function useLateTick(times: number[]) {
   const [, tick] = useState(0);
@@ -386,8 +390,8 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
           <NoticeRow
             key={l.key}
             testId={l.id}
-            icon="transfer"
-            tone="accent"
+            icon={CALM_LINES.has(l.id) ? "transfer" : "warning"}
+            tone={CALM_LINES.has(l.id) ? "accent" : "reward"}
             title={l.text}
             action={{ label: l.action, testId: `${l.id}-action`, run: l.run, disabled: l.disabled, why: l.why }}
           />

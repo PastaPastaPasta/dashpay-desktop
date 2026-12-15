@@ -31,7 +31,7 @@ export type NoticeRowProps = {
   onOpen?: () => void;
   openTestId?: string;
   /** The sheet the row opens, when it opens no action of its own. */
-  details?: { title: string; testId: string; body: (close: () => void) => ReactNode };
+  details?: { title: string; testId: string; body: (close: () => void) => ReactNode; onClose?: () => void };
   /** An action that may sign or send at once: its own button, and the row itself opens nothing. While it
    * is off, why is said on the row's second line, in the caption's place. */
   action?: { label: string; testId: string; run: () => void; disabled?: boolean; why?: string | null };
@@ -100,7 +100,15 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         </p>
       )}
       {open && details && (
-        <Sheet title={details.title} width="small" testId={details.testId} onClose={() => setOpen(false)}>
+        <Sheet
+          title={details.title}
+          width="small"
+          testId={details.testId}
+          onClose={() => {
+            setOpen(false);
+            details.onClose?.();
+          }}
+        >
           {details.body(() => setOpen(false))}
         </Sheet>
       )}
