@@ -505,7 +505,7 @@ pub(super) type AfterSpend = Box<dyn FnMut(usize, &FakeShielded) + Send>;
 
 /// A test's hook on [`FakeShielded`]'s next receive address.
 type OnReceiveAddress = Box<dyn FnOnce(&FakeShielded) + Send>;
-type OnNotesRead = Box<dyn Fn() + Send>;
+type OnNotesRead = Arc<dyn Fn() + Send + Sync>;
 
 pub(crate) struct FakeShielded {
     version: u32,
@@ -557,6 +557,8 @@ pub(crate) struct FakeShielded {
     pub(super) on_receive_address: Mutex<Option<OnReceiveAddress>>,
     /// Runs as each read of all the notes begins.
     pub(super) on_notes_read: Mutex<Option<OnNotesRead>>,
+    /// Runs as each refresh of the protocol version (a read of the network) begins.
+    pub(super) on_refresh: Mutex<Option<OnNotesRead>>,
     /// Platform's shielded note count; unknown when `None`.
     pub(super) pool_notes: Mutex<Option<u64>>,
     /// What an identity create asks of the dispatch hook before it signs
@@ -828,6 +830,7 @@ impl Default for FakeShielded {
             on_sync: Mutex::default(),
             on_receive_address: Mutex::default(),
             on_notes_read: Mutex::default(),
+            on_refresh: Mutex::default(),
             pool_notes: Mutex::new(None),
             create_hook: Mutex::new(None),
             hook_reads: Mutex::default(),
@@ -1309,6 +1312,10 @@ impl ShieldedLib for FakeShielded {
 
     async fn refresh_protocol_version(&self) -> u32 {
         self.refreshes.fetch_add(1, Ordering::SeqCst);
+        let hook = self.on_refresh.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         self.refreshed
     }
 
@@ -1706,7 +1713,9 @@ impl ShieldedLib for FakeShielded {
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
         self.notes_reads.fetch_add(1, Ordering::SeqCst);
-        if let Some(hook) = &*self.on_notes_read.lock().unwrap() {
+        // Taken out first: a hook may itself read the notes, on another thread.
+        let hook = self.on_notes_read.lock().unwrap().clone();
+        if let Some(hook) = hook {
             hook();
         }
         if self.notes_unreadable.load(Ordering::SeqCst) {

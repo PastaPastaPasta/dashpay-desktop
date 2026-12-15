@@ -301,6 +301,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_calls: std::sync::Mutex<
         std::collections::HashMap<WalletId, std::sync::Weak<tokio::sync::Mutex<()>>>,
     >,
+    /// Each wallet's running moves out of Shielded, which hand transitions
+    /// off (`shielded_move::Moving`).
+    pub(crate) shielded_moving: std::sync::Mutex<std::collections::HashMap<WalletId, u32>>,
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
@@ -706,6 +709,7 @@ impl PlatformRuntime {
             #[cfg(test)]
             hold_settle_retain: std::sync::Mutex::default(),
             shielded_calls: std::sync::Mutex::default(),
+            shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),

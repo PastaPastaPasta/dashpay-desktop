@@ -2852,6 +2852,21 @@ fn the_ceiling_is_refused_as_the_most_one_move_takes_not_as_a_fee() {
     );
 }
 
+/// `listing` run on `rt`, failing `case` if it waits for long: a listing
+/// never waits for the wallet's lock, so one that does fails rather than
+/// holding up the call it runs inside.
+fn bounded<F: std::future::Future>(
+    rt: &tokio::runtime::Runtime,
+    case: &str,
+    listing: F,
+) -> F::Output {
+    rt.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), listing)
+            .await
+            .unwrap_or_else(|_| panic!("{case}: the listing waited"))
+    })
+}
+
 /// Lists the wallet's moves from inside the library's first call, as Home's
 /// poll would while the move runs (the move holds the wallet's lock), and
 /// then, with `rewrite`, changes the stored record as [`outcome_write_fails`]
@@ -2881,7 +2896,11 @@ fn list_in_send(
                         .enable_all()
                         .build()
                         .unwrap();
-                    rt.block_on(moves::views(&s, wallet, &*lib))
+                    bounded(
+                        &rt,
+                        "a listing inside the opening's call",
+                        moves::views(&s, wallet, &*lib),
+                    )
                 })
                 .join()
                 .unwrap()
@@ -3022,8 +3041,8 @@ fn an_opening_refused_while_its_record_and_the_notes_cannot_be_read_returns_the_
     assert_eq!(lib.spent().len(), sent, "nothing more signed");
 }
 
-/// A flagged opening first read while another call holds the wallet's lock
-/// (no settle) keeps `Sending`; once its notes read spent it is unfinished,
+/// A flagged opening first read while something other than a move holds the
+/// wallet's lock (no settle) keeps `Sending`; once its notes read spent it is unfinished,
 /// and a Finish sends only the rest, never writing the move dismissed. A
 /// record without the flag reads the same from there.
 fn busy_first_read_then_spent(opening: bool) -> (State, State, bool, State, Vec<u64>, bool) {
@@ -3064,11 +3083,12 @@ fn a_flagged_opening_read_while_busy_resumes_once_spent() {
     let notes = nine();
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     let rest = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]).steps[1].credits;
-    for opening in [true, false] {
+    // Another holder of the lock, not a move: read as before the busy rule.
+    for (opening, first) in [(true, State::Stopped), (false, State::Unfinished)] {
         assert_eq!(
             busy_first_read_then_spent(opening),
             (
-                State::Pending,
+                first,
                 State::Unfinished,
                 true,
                 State::Done,
@@ -3152,7 +3172,12 @@ fn a_listing_during_each_hand_off_reads_pending_and_rewrites_nothing() {
                 .enable_all()
                 .build()
                 .unwrap();
-            let shown = rt.block_on(moves::views(&s, wallet, &*lib)).unwrap();
+            let shown = bounded(
+                &rt,
+                "a listing during a hand-off",
+                moves::views(&s, wallet, &*lib),
+            )
+            .unwrap();
             let all = rt.block_on(read_all(&s, wallet));
             at.lock().unwrap().push((
                 shown[0].state,
@@ -3191,10 +3216,12 @@ fn a_listing_during_each_hand_off_reads_pending_and_rewrites_nothing() {
 }
 
 /// An idle listing holds the wallet's lock from its record read through its
-/// last read of the notes: no move or Finish can hand a transition off in
-/// between and leave the listing offering Finish for it.
+/// last read of the notes, so no move or Finish hands a transition off in
+/// between and leaves it offering Finish for it; and lets the lock go before
+/// it reads the network (the protocol version), so a Transfer or a Finish
+/// never waits on that read.
 #[test]
-fn an_idle_listing_holds_the_lock_through_its_last_notes_read() {
+fn an_idle_listing_holds_the_lock_through_its_notes_reads_and_not_the_network() {
     let fx = Fixture::new(0);
     let notes = nine();
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
@@ -3202,25 +3229,168 @@ fn an_idle_listing_holds_the_lock_through_its_last_notes_read() {
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
     put(&fx, &record);
-    let free: Arc<Mutex<Vec<bool>>> = Arc::default();
-    let (s, wallet, seen) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(&free));
-    *lib.on_notes_read.lock().unwrap() = Some(Box::new(move || {
-        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
-        seen.lock().unwrap().push(lock.try_lock().is_ok());
-    }));
+    let free_at = |seen: &Arc<Mutex<Vec<bool>>>| -> OnNotesRead {
+        let (s, wallet, seen) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(seen));
+        Arc::new(move || {
+            let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+            seen.lock().unwrap().push(lock.try_lock().is_ok());
+        })
+    };
+    let (reads, refreshes): (Arc<Mutex<Vec<bool>>>, Arc<Mutex<Vec<bool>>>) = Default::default();
+    *lib.on_notes_read.lock().unwrap() = Some(free_at(&reads));
+    *lib.on_refresh.lock().unwrap() = Some(free_at(&refreshes));
     let shown = views(&fx, &lib);
     *lib.on_notes_read.lock().unwrap() = None;
+    *lib.on_refresh.lock().unwrap() = None;
     assert_eq!(
         (shown[0].state, shown[0].can_finish),
         (State::Unfinished, true)
     );
-    let free = free.lock().unwrap().clone();
-    assert!(
-        free.len() >= 2,
-        "the listing read the notes again after settling: {free:?}"
+    let (reads, refreshes) = (
+        reads.lock().unwrap().clone(),
+        refreshes.lock().unwrap().clone(),
     );
     assert!(
-        free.iter().all(|f| !f),
-        "a read with the lock free: {free:?}"
+        reads.len() >= 2,
+        "the listing read the notes again after settling: {reads:?}"
+    );
+    assert!(
+        reads.iter().all(|f| !f),
+        "a notes read with the lock free: {reads:?}"
+    );
+    assert!(
+        !refreshes.is_empty(),
+        "the listing read the protocol version"
+    );
+    assert!(
+        refreshes.iter().all(|f| *f),
+        "the lock held across a network read: {refreshes:?}"
+    );
+}
+
+/// [`views`] while something holds the wallet's lock that is not a move (a
+/// listing, a spend): as an idle read would, never pending.
+fn views_under_another_holder(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+) -> Vec<moves::ShieldedMoveView> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+        let _held = lock.lock().await;
+        moves::views(&s, wallet, &*lib).await
+    })
+    .unwrap()
+}
+
+/// Two listings overlapping with no move running: the second finds the lock
+/// held by the first, which settles, and reads the record as an idle read
+/// would (a transition handed off and left, its notes free, unfinished with
+/// Finish), never pending.
+#[test]
+fn a_listing_overlapping_another_reads_as_an_idle_read() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let second: Arc<Mutex<Vec<moves::ShieldedMoveView>>> = Arc::default();
+    let (s, wallet, weak, got) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        Arc::downgrade(&lib),
+        Arc::clone(&second),
+    );
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    *lib.on_notes_read.lock().unwrap() = Some(Arc::new(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) > 0 {
+            return;
+        }
+        let lib = weak.upgrade().unwrap();
+        let shown = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    bounded(
+                        &rt,
+                        "a listing inside another",
+                        moves::views(&s, wallet, &*lib),
+                    )
+                })
+                .join()
+                .unwrap()
+        });
+        got.lock().unwrap().extend(shown.unwrap());
+    }));
+    let first = views(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    let second = second.lock().unwrap().clone();
+    assert_eq!(second.len(), 1, "the second listing ran inside the first");
+    assert_eq!(
+        (second[0].state, second[0].can_finish),
+        (State::Unfinished, true),
+        "{second:?}"
+    );
+    assert_eq!(
+        (first[0].state, first[0].can_finish),
+        (State::Unfinished, true),
+        "{first:?}"
+    );
+}
+
+/// A move's run that ends in an error, or panics, leaves no mark: a listing
+/// afterwards, with the lock held by something else, reads as an idle read
+/// would.
+#[test]
+fn a_move_that_errs_or_panics_leaves_no_running_mark() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    is_the_opening_refusal(&start(
+        &fx,
+        &lib,
+        To::Core,
+        all,
+        &fx.grant(7 * DASH + DASH / 2),
+    ));
+    // The refused opening's record (flagged, its notes free) reads stopped.
+    let shown = views_under_another_holder(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Stopped, false),
+        "{shown:?}"
+    );
+
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let lib = wallet_of(notes.clone());
+    *lib.on_receive_address.lock().unwrap() = Some(Box::new(|_| panic!("the library panics")));
+    let grant = fx.grant(7 * DASH + DASH / 2);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        start(&fx, &lib, To::Core, all, &grant)
+    }));
+    assert!(
+        panicked.is_err(),
+        "the move panicked: {:?}",
+        panicked.as_ref().ok()
+    );
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    // A transition handed off and left, its notes free: unfinished, not pending.
+    let shown = views_under_another_holder(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true),
+        "{shown:?}"
     );
 }

@@ -67,14 +67,14 @@
 //! least what is left of the reviewed total); else stopped, with what
 //! moved. A new move's opening transition handed off with its outcome not
 //! noted and its notes free never went: the move reads stopped. A listing
-//! while a call holds the wallet's lock reads any handed-off transition
-//! whose notes read free pending: it may be with the library. A record of
-//! another version is shown unreadable and never acted on.
+//! while a move or a finish of the wallet runs reads any handed-off
+//! transition whose notes read free pending: it may be with the library. A
+//! record of another version is shown unreadable and never acted on.
 //!
 //! [`DashPay::shielded_move_finish`]: super::dashpay::DashPay
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use dpp::version::PlatformVersion;
 use platform_wallet::PlatformWalletError;
@@ -1886,6 +1886,7 @@ pub(crate) async fn start(
     }
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
+    let _running = Moving::mark(session, wallet);
     pool::confirm_unrecorded(session, wallet, confirmed).await?;
     let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
@@ -1945,6 +1946,7 @@ pub(crate) async fn finish(
     pool::unhooked(lib).await?;
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
+    let _running = Moving::mark(session, wallet);
     pool::confirm_unrecorded(session, wallet, false).await?;
     let stored = record(session, wallet, id)
         .await?
@@ -2055,6 +2057,43 @@ pub(crate) async fn dismiss(
     })
 }
 
+/// A move's run of the wallet, under its lock: while it lives a transition
+/// may be with the library, noted handed off with its notes still free.
+/// Dropped on any exit, an error's or a panic's too.
+struct Moving<'s> {
+    session: &'s NetworkSession,
+    wallet: WalletId,
+}
+
+impl<'s> Moving<'s> {
+    fn mark(session: &'s NetworkSession, wallet: WalletId) -> Self {
+        *(session.platform.shielded_moving.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(wallet)
+            .or_default() += 1;
+        Self { session, wallet }
+    }
+
+    fn runs(session: &NetworkSession, wallet: WalletId) -> bool {
+        (session.platform.shielded_moving.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&wallet)
+    }
+}
+
+impl Drop for Moving<'_> {
+    fn drop(&mut self) {
+        let mut moving =
+            (self.session.platform.shielded_moving.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(n) = moving.get_mut(&self.wallet) {
+            *n -= 1;
+            if *n == 0 {
+                moving.remove(&self.wallet);
+            }
+        }
+    }
+}
+
 /// The wallet's moves, oldest first, then those of another version.
 pub(crate) async fn views(
     session: &NetworkSession,
@@ -2097,12 +2136,16 @@ pub(crate) async fn views(
     }
     // A call holding the lock may have a transition with the library, noted
     // handed off and its notes still free until it goes: in flight.
-    let busy = idle.is_none();
-    // Held to the end: no transition is handed off between the reads above
-    // and those below. Never waited for, so a listing never blocks.
+    // A move of the wallet runs (not another listing, nor a spend): its
+    // transitions may be with the library.
+    let busy = idle.is_none() && Moving::runs(session, wallet);
+    // Held through the last read of the notes, so no transition is handed
+    // off between the records read above and the notes below; let go before
+    // anything that may go to the network. Never waited for.
     if settles {
         notes = notes_now(lib).await?;
     }
+    drop(idle);
     let version = pool::priced_gate(lib).await.ok();
     let mut out = Vec::with_capacity(known.len() + all.other.len());
     for mut r in known {
