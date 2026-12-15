@@ -2340,6 +2340,11 @@
   display: none;
 }
 
+/* The Mixing step's Cancel is the sheet's ×, as on every other Transfer step (the same handler closes it). */
+[data-layout="compact"] [data-testid="transfer-body"] [data-testid="mix-amount-cancel"] {
+  display: none;
+}
+
 /* Receive: no requests yet, no section; Shielded's "about" card says plumbing. The request form's
    amount is its display, its field label for a screen reader; Clear and "enter an amount" go. */
 [data-layout="compact"] .page-receive .requests:has([data-testid="requests-empty"]),

@@ -311,6 +311,38 @@ for (const scale of ["1", "1.3"])
     expect(Math.abs((await height()) - before), "the action row's height").toBeLessThanOrEqual(0.5);
   });
 
+// The Mixing step has no Cancel of its own on a phone: the sheet's × and Escape close it, as Cancel did.
+for (const how of ["×", "Escape"] as const)
+  test(`Mixing: no Cancel on the step; ${how} closes it`, async ({ page }) => {
+    await open(page);
+    await pick(page, "to", "mixing");
+    await expect(page.getByTestId("mix-amount-start")).toBeVisible();
+    await expect(page.getByTestId("mix-amount-cancel")).toBeHidden();
+    if (how === "×") await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).tap();
+    else await page.keyboard.press("Escape");
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  });
+
+// The Mixing step keeps From and To in view with the keypad up, with the Mix form's line at three lines (the height
+// the CoinJoin form holds for it at text size 1.3), on an SE at 1 and a 360×740 at 1.3.
+for (const [width, height, device, extra, scale] of [[375, 667, "SE", "&safeTop=20&safeBottom=0", "1"], [360, 740, "360×740", "", "1.3"]] as const)
+  test(`Mixing, ${device} at text size ${scale}: From and To in view with a three-line line under the amount`, async ({ page }) => {
+    test.skip(device === "SE" && os(test.info().project.name) !== "ios");
+    await page.setViewportSize({ width, height });
+    await open(page, `&textScale=${scale}${extra}`);
+    await page.addStyleTag({ content: '[data-testid="mix-amount-line"] { min-height: calc(3 * var(--dw-type-footnote-line)); }' });
+    await pick(page, "to", "mixing");
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    const m = await page.evaluate(() => {
+      const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      return { header: r('[data-testid="transfer-sheet-header"]').bottom, ends: r(".transfer-ends"), pad: r('[data-testid="amount-keypad"]').top };
+    });
+    expect(m.ends.top, "From under the header").toBeGreaterThanOrEqual(m.header - 0.5);
+    expect(m.ends.bottom, "To over the keypad").toBeLessThanOrEqual(m.pad + 0.5);
+  });
+
 // A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
 // From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
 // header's edge lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never
