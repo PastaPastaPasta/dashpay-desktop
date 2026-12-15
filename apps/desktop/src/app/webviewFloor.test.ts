@@ -43,7 +43,7 @@ function element(tag: string): FakeElement {
 const text = (e: FakeElement): string => e.children.map((c) => (typeof c === "string" ? c : text(c))).join("");
 
 /** Runs the script in a fresh context: `ua`, and what the engine lacks. `frame()` draws the next
- * animation frame; `timers` holds what an engine without requestAnimationFrame set to run. */
+ * animation frame; `timers` holds the fallback callbacks and delays. */
 function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false, frames = true }: { ua: string; syntax?: boolean; toSorted?: boolean; colorMix?: boolean; dark?: boolean; frames?: boolean }) {
   const body = element("body");
   const invoked: [string, unknown][] = [];
@@ -139,6 +139,19 @@ describe("public/webview-floor.js", () => {
     capable.frame();
     capable.frame();
     expect(capable.invoked).toEqual([]);
+  });
+
+  it.each([0, 1, 2])("marks ready once when the timer runs after %i frames", (frames) => {
+    const r = run({ ua: IPHONE, syntax: false });
+    const marks = () => r.invoked.filter(([cmd]) => cmd === "startup_mark");
+    for (let i = 0; i < frames; i++) r.frame();
+    expect(marks()).toHaveLength(frames === 2 ? 1 : 0);
+    expect(r.timers).toHaveLength(1);
+    r.timers[0][0]();
+    expect(marks()).toEqual([["startup_mark", { mark: "ready" }]]);
+    r.frame();
+    r.frame();
+    expect(marks()).toHaveLength(1);
   });
 
   it("an engine without requestAnimationFrame marks it ready on a timer", () => {

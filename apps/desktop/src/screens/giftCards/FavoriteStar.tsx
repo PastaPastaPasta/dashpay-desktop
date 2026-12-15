@@ -1,11 +1,12 @@
 import { useT } from "../../i18n";
-import { useGiftFavorites } from "./favorites";
+import { isGiftFavorite, useGiftFavorites } from "./favorites";
+import type { UnifiedMerchant } from "./model";
 
 /** A gift card merchant's star: on, the merchant leads Stores. */
-export function FavoriteStar({ walletId, network, merchant }: { walletId: string; network: string; merchant: { key: string; name: string } }) {
+export function FavoriteStar({ walletId, network, merchant }: { walletId: string; network: string; merchant: UnifiedMerchant }) {
   const t = useT();
   const { favorites, toggle } = useGiftFavorites(walletId, network);
-  const on = favorites.has(merchant.key);
+  const on = isGiftFavorite(merchant, favorites);
   return (
     <button
       type="button"
@@ -16,7 +17,7 @@ export function FavoriteStar({ walletId, network, merchant }: { walletId: string
       data-testid="gift-favorite"
       onClick={(event) => {
         const keyboard = event.detail === 0;
-        toggle(merchant.key);
+        toggle(merchant);
         // A keyboard press keeps focus on the star after its row moves.
         if (keyboard) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-favorite-key="${CSS.escape(merchant.key)}"] .gift-star`)?.focus());
       }}

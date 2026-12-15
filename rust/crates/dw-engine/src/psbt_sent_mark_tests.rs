@@ -307,6 +307,10 @@ fn psbt_rejected_broadcast_whose_sent_mark_cannot_be_dropped_is_held_until_resta
         ),
         "expected send.held_until_restart, got {err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "send: not sent. After restart, abandon the pending transaction in Activity to release its coins."
+    );
     let marks = sent_marks(&session, id);
     assert_eq!(
         marks.len(),

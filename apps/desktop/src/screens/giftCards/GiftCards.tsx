@@ -8,12 +8,14 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { giftFavoritesKey } from "../../app/walletLocalState";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { monogramTone } from "../../explore/model";
 import { useT } from "../../i18n";
 import { BitrefillAccountPanel, CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { migrateGiftFavorites } from "./favorites";
 import { MerchantLogo } from "./MerchantLogo";
 import { CARDSRELAY_NETWORKS, combineOrders, findMerchantForOrder, forgetSignedOutOrders, formatMoney, merchantInitials, mergeMerchants, QUERY_ROOT, type ProviderId, type UnifiedMerchant } from "./model";
 import { OrderPane } from "./OrderPane";
@@ -144,6 +146,16 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       : null,
   ].filter((f) => f !== null);
 
+  const loading =
+    (ctxEnabled && isUs && ctxMerchants.isPending) ||
+    (piggySignedIn && isUs && piggyBrands.isPending) ||
+    (bitrefillSupported && bitrefillMerchants.isPending) ||
+    (cardsrelaySupported && isUs && cardsrelayMerchants.isPending);
+  const catalogReady = !loading && !failed.length && (!piggySupported || !isUs || piggyAccount.isSuccess);
+  useEffect(() => {
+    if (catalogReady) migrateGiftFavorites(giftFavoritesKey(walletId, network.dirName, where), merchants, bitrefillMerchants.data ?? []);
+  }, [catalogReady, walletId, network.dirName, where, merchants, bitrefillMerchants.data]);
+
   return {
     on: piggySupported || ctxEnabled || bitrefillSupported || cardsrelaySupported,
     piggySupported,
@@ -160,11 +172,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     bitrefillAccount,
     cardsrelayAccount,
     merchants,
-    loading:
-      (ctxEnabled && isUs && ctxMerchants.isPending) ||
-      (piggySignedIn && isUs && piggyBrands.isPending) ||
-      (bitrefillSupported && bitrefillMerchants.isPending) ||
-      (cardsrelaySupported && isUs && cardsrelayMerchants.isPending),
+    loading,
     failed,
     piggyCatalogReady: !piggySignedIn || piggyCatalog.isFetched,
     orders,
