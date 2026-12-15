@@ -891,6 +891,27 @@
   background: transparent;
 }
 
+/* The claim screen, as Join: its first action full width, Not now the quiet line under it; an
+   invitation says who sent it, and nothing more. */
+[data-layout="compact"] .claim[data-testid="claim"] .registration-actions.action-bar {
+  row-gap: var(--dw-space-xxs);
+  padding-bottom: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .claim[data-testid="claim"] .registration-actions.action-bar > .dash-button {
+  flex-basis: 100%;
+}
+
+[data-layout="compact"] .claim[data-testid="claim"] .registration-actions.action-bar > [data-testid="claim-notNow"] {
+  order: 2;
+  min-height: var(--compact-tap);
+  background: transparent;
+}
+
+[data-layout="compact"] .claim[data-testid="claim"][data-state="invited"] :is([data-testid="claim-inviter-check"], [data-testid="claim-lines"]) {
+  display: none;
+}
+
 [data-layout="compact"] .join-actions.action-bar > .dashpay-card-note {
   order: 1;
   justify-self: center;

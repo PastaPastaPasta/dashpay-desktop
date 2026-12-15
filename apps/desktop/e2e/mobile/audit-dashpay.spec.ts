@@ -162,6 +162,32 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("saved-links")).toHaveCount(0);
   });
 
+  test("C2-03 an invitation offers one full-width Accept with Not now under it, and says who sent it", async ({ page }, info) => {
+    await openPhone(page, "invitation-valid", "light", "", os(info.project.name));
+    await page.getByTestId("home-invitation-card").locator("button, a").first().tap();
+    const claim = page.getByTestId("claim");
+    const accept = claim.getByTestId("claim-accept");
+    await accept.waitFor();
+    await settle(page);
+    await expect(claim.getByTestId("claim-dismiss")).toHaveCount(0);
+    await expect(claim.getByTestId("claim-inviter-primary")).toHaveText("@bob");
+    await expect(claim.getByTestId("claim-inviter-check")).toBeHidden();
+    await expect(claim.getByTestId("claim-lines")).toBeHidden();
+    await expectReachable(page, accept);
+    const [a, n, bar] = await Promise.all([accept.boundingBox(), claim.getByTestId("claim-notNow").boundingBox(), claim.locator(".registration-actions").boundingBox()]);
+    expect(Math.abs(a!.width - (bar!.width - 32)), "Accept spans the bar").toBeLessThanOrEqual(1);
+    expect(n!.y, "Not now under Accept").toBeGreaterThanOrEqual(a!.y + a!.height);
+    // Each label on one line.
+    for (const b of [accept, claim.getByTestId("claim-notNow")])
+      expect(
+        await b.evaluate((e) => {
+          const r = document.createRange();
+          r.selectNodeContents(e);
+          return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size;
+        }),
+      ).toBe(1);
+  });
+
   test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");
