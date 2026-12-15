@@ -129,14 +129,17 @@ test("one list: a provider's merchant joins Stores, a directory merchant gets th
   await expect(corner).toHaveCount(0);
 });
 
-test("a failed download says why and keeps a way to try again", async ({ page, context }) => {
+test("a failed download says why and keeps a way to try again", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-  // Offline once the app's own chunks are in (app/lazyScreens.ts): only the directory is off.
-  await page.waitForLoadState("networkidle");
-  await context.setOffline(true);
-  await page.getByTestId("sidebar-explore").click();
+  const explore = page.getByTestId("sidebar-explore");
+  await expect(explore).toBeVisible();
+  // The directory fixture reads onLine. Keep the server reachable for lazy screen chunks.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+  });
+  await explore.click();
   await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
-  await context.setOffline(false);
+  await page.evaluate(() => Reflect.deleteProperty(navigator, "onLine"));
   await page.getByTestId("explore-retry").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
 });

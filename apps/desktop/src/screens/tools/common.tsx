@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Reac
 import { createPortal } from "react-dom";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
+import { placePageFocus } from "../../app/currentPage";
 import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
@@ -87,7 +88,7 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
     // A keyboard's focus goes to the step; a phone's to the step itself (it is announced), never to
     // a secret field by itself.
     const el = step.current;
-    if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
+    if (el && !device.info.mobile) placePageFocus(el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"));
     else el?.focus({ preventScroll: true });
     return () => {
       watch.disconnect();
