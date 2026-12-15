@@ -398,14 +398,14 @@ after_shield() {
   echo "no unfinished transfer after $((i * 30)) s"
 }
 
-# Settings ▸ About: the version line names the tag's version (and its commit, when it shows one).
+# Settings ▸ About: the Version row names the tag's version followed by its commit (the bare Engine version never matches).
 about() {
   settings_tab About || return 1
   local want="${TAG:-}"
   want=${want#v}
   [[ -n "$want" ]] || want=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
   local v
-  v=$("$ax" show "$pid" "^v?${want//./\\.}(\$|[ (])" 30) || {
+  v=$("$ax" show "$pid" "^v?${want//./\\.}( \\(| \\u00B7 |\\+)[0-9a-f]{7,}" 30) || {
     echo "no version line reading $want; texts: $("$ax" texts "$pid" '^v?[0-9]+\.[0-9]+\.[0-9]+' | head -n 5 | tr '\n' ';')"
     return 1
   }
