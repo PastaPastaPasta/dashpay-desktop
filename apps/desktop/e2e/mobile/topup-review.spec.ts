@@ -44,7 +44,9 @@ for (const source of ["core", "shielded"] as const)
     await expect(page.getByTestId("topup-back")).toBeVisible();
     await expectOneReviewLayout(page.getByTestId("topup-body"));
     // Amount and fee add up to the Total as shown, to the duff.
-    const rows = (await page.getByTestId("topup-quote").locator(".detail-value").allTextContents()).map(shownDuffs);
+    // From Dash the first row names the balance that pays; the figures follow.
+    if (source === "core") await expect(page.getByTestId("topup-from")).toHaveText("FromDash");
+    const rows = (await page.getByTestId("topup-quote").locator('.detail-row:not([data-testid="topup-from"]) .detail-value').allTextContents()).map(shownDuffs);
     expect(rows).toHaveLength(3);
     expect(rows[0] + rows[1], "amount + fee = Total").toBe(rows[2]);
     const figure = shownDuffs((await page.getByTestId("topup-body").locator(".review-summary-total .detail-value").textContent()) ?? "");

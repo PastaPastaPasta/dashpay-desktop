@@ -346,6 +346,7 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
+  await expect(page.getByTestId("topup-from")).toHaveText("FromDash");
   await expect(page.getByTestId("topup-adds")).toHaveText(/^Adds about .+: ≈ .+ contact requests · .+ profile updates$/);
   await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");

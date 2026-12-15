@@ -275,6 +275,11 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
         <>
           <div className="review-summary">
             <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+              {/* Which balance pays, as the Platform and Shielded reviews say theirs. */}
+              <div className="detail-row" data-testid="topup-from">
+                <dt className="detail-label">{TOPUP_COPY.confirm.from}</dt>
+                <dd className="detail-value">{SOURCE_COPY.core}</dd>
+              </div>
               <div className="detail-row">
                 <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
                 <dd className="detail-value">

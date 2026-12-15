@@ -748,6 +748,7 @@ export const dashpay = {
       cancel: "Cancel",
     },
     confirm: {
+      from: "From",
       amount: "Amount",
       fee: "Top-up fee",
       total: "Total",
