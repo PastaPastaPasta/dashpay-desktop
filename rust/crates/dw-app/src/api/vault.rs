@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinMark, Slot,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinMark, PinProbeStatus, Slot,
     SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
@@ -2052,6 +2052,15 @@ commands! {
     fn device_unlock_status(state) -> DeviceUnlockStatus {
         let session = state.session().await?;
         device_unlock_status_of(&state, &session).await
+    }
+
+    /// Whether this phone can keep a new app PIN, asked only by a screen about to offer one
+    /// (docs/design/MOBILE-UNLOCK.md). It answers at once: the probe, a throwaway device-bound
+    /// item written and deleted on the store's own worker, runs in the background, and until it
+    /// answers this says `pinUnknown`. No prompt; on the desktop, `pinReason: notSupported`.
+    #[facade()]
+    fn device_unlock_pin_probe(state) -> PinProbeStatus {
+        Ok(state.device.pin_probe().into())
     }
 
     /// Creates a device-protected vault and leaves it unlocked: a random

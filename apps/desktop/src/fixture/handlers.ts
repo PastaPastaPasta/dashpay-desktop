@@ -15,8 +15,8 @@
 // held identity keys (`identity.keys_missing`), and the lock report, which is the scenario's
 // (`World.cut`), not derived from the leases.
 
-import { shieldedTipAddress } from "./shielded";
-import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts } from "./phone";
+import { shieldedSeam } from "./shieldedSeam";
+import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
@@ -880,7 +880,7 @@ function previewTip({ walletId, identity, kind }: CommandArgs["dashpay_preview_t
   const w = wallet(ctx.world, walletId);
   if (kind === "core") return receiveAddress(w, w.receive.issued + 1, null).address;
   if (kind === "platform") return "tdash1" + "q".repeat(30) + String(dp.platformTipIndex ?? 0).padStart(8, "0");
-  return shieldedTipAddress(ctx, walletId);
+  return shieldedSeam.tipAddress(ctx, walletId);
 }
 
 export const HANDLERS: Handlers = {
@@ -982,6 +982,7 @@ export const HANDLERS: Handlers = {
   // the fixture keeps slot B as `quickUnlockEnrolled`; fixture/index.ts shows the system prompt
   // before these run and ends the call there when the prompt fails.
   device_unlock_status: (_, { world }) => deviceUnlockStatus(world),
+  device_unlock_pin_probe: (_, { world }) => pinProbeStatus(world),
   // dw-app `reset_pin_with_biometric`: only for a PIN the phone dropped, behind the biometric prompt.
   reset_pin_with_biometric: ({ newPin }, { world }) => {
     const phone = world.phone;
@@ -1005,6 +1006,8 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
     if (!world.phone || world.phone.lock === "none") throw noScreenLock();
+    // As dw-app maps the store's `unavailable: noHardware` (`app.device_unlock_unsupported`).
+    if (world.phone.noHardware) throw fail("app.device_unlock_unsupported", "fixture: no secure hardware");
     world.phone.protected = true;
     world.phone.keyLost = false;
     world.passphrase = DEVICE_SECRET;
@@ -1057,6 +1060,7 @@ export const HANDLERS: Handlers = {
   create_vault: ({ passphrase }, ctx) => {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
+    if (isPinCredential(passphrase) && world.phone?.noHardware) throw fail("app.pin_unavailable", "fixture: this phone can't keep an app PIN");
     if (passphrase !== null) world.passphrase = passphrase;
     if (world.phone) {
       world.phone.protected = false;

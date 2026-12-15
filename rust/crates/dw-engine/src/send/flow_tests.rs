@@ -2431,6 +2431,10 @@ fn a_data_output_takes_only_automatic_change() {
         f.engine.block_on(mixed.estimate()),
         Err(EngineError::InvalidArgument(_))
     ));
+    assert!(matches!(
+        f.engine.block_on(mixed.create_unsigned()),
+        Err(EngineError::InvalidArgument(_))
+    ));
 }
 
 // ---- 0.1.x-bal §1: the replay window ----------------------------------------
@@ -2556,6 +2560,32 @@ fn a_replay_refuses_psbt_signing_until_it_reaches_its_target() {
     let mut signed = f.sign_psbt(&psbt, f.spend_grant(55_000_000)).unwrap();
     assert!(dw_psbt::finalize(&mut signed));
     dw_psbt::extract(&signed).unwrap();
+}
+
+#[test]
+fn a_rewind_during_psbt_signing_withholds_the_signed_psbt() {
+    let f = fixture(false);
+    let prev = f.credit_with_prev(1, COIN);
+    f.advance(1_000);
+    let psbt = psbt_spending(
+        &prev,
+        &[(FOREIGN, COIN / 2), (&f.own_address(), 45_000_000)],
+    );
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.session.coin_fences.pause_prepare.lock().unwrap() = Some(Arc::clone(&pause));
+    let session = Arc::clone(&f.session);
+    let wallet = f.wallet;
+    let grant = f.spend_grant(55_000_000);
+    let sign = f
+        .session
+        .rt
+        .spawn(async move { session.sign_psbt(wallet, psbt, grant).await });
+    eventually("the signed PSBT before return", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    f.checkpoint(500);
+    pause.release.notify_one();
+    assert!(replaying(f.engine.block_on(sign).unwrap()));
 }
 
 /// The prepare of `draft` on the runtime, for a test to interleave with.
@@ -5626,7 +5656,12 @@ mod normal_payment_beside_mixing {
             draft.set_fee(RECOMMENDED).unwrap();
             let estimate = f.engine.block_on(draft.estimate()).unwrap();
             let psbt = f.engine.block_on(draft.create_unsigned()).unwrap();
-            (estimate, psbt.unsigned_tx.clone())
+            assert_eq!(estimate.fee, 50_000);
+            assert_eq!(
+                dw_psbt::analyze(&psbt, dashcore::Network::Regtest).fee,
+                Some(estimate.fee)
+            );
+            (estimate, psbt.unsigned_tx)
         };
         let (estimate, unsigned) = unsigned;
         assert_eq!(
