@@ -120,6 +120,36 @@ describe("a wallet's favorite stores", () => {
   const relay = { ...amazon, id: "relay-amz", range: false, delayed: false };
   const ctxOnly = mergeMerchants([amazon], [], []);
 
+  describe.each(["CTX", "CardsRelay"])("%s with same-name Bitrefill products", (provider) => {
+    const sibling = { ...bitrefill, id: "amazon-other" };
+    const products = [{ ...bitrefill, inStock: false }, sibling];
+    const catalog = (offers: typeof products) => mergeMerchants(
+      provider === "CTX" ? [amazon] : [], [], [], offers, provider === "CardsRelay" ? [relay] : [],
+    );
+
+    it("keeps the store starred when a sibling replaces an unavailable product", () => {
+      const key = giftFavoritesKey(provider, "mainnet", "US");
+      const initial = catalog([bitrefill, sibling]);
+      toggleGiftFavorite(key, initial[0]);
+      const remaining = catalog(products);
+      expect(merchantSections(remaining, [], storedGiftFavorites(key)).pinned).toEqual(remaining);
+      toggleGiftFavorite(key, remaining[0]);
+      expect(merchantSections(initial, [], storedGiftFavorites(key)).pinned).toEqual([]);
+    });
+
+    it.each(["amazon", "unresolved:amazon"])("upgrades %s to the store without choosing a product", (entry) => {
+      const key = giftFavoritesKey(provider, "mainnet", "US");
+      store.set(key, JSON.stringify([entry]));
+      const both = [bitrefill, sibling];
+      const initial = catalog(both);
+      migrateGiftFavorites(key, initial, both);
+      expect([...storedGiftFavorites(key)]).toEqual(["merchant:amazon"]);
+      expect(merchantSections(initial, [], storedGiftFavorites(key)).pinned).toEqual([initial[0]]);
+      const remaining = catalog(products);
+      expect(merchantSections(remaining, [], storedGiftFavorites(key)).pinned).toEqual(remaining);
+    });
+  });
+
   it.each([false, true])("keeps a CTX star after PiggyCards sign-out (legacy: %s)", (legacy) => {
     const key = giftFavoritesKey("w-signed-in", "mainnet", "US");
     const combined = mergeMerchants([amazon], [piggy], []);
