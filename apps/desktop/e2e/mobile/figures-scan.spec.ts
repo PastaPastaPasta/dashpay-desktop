@@ -99,6 +99,17 @@ test("Swap's sell caption follows Settings ▸ Decimal places", async ({ page })
   await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.999998 DASH");
 });
 
+test("Send to another chain: Available is short and rounds down: 0.99999810 reads 0.9999", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("0x00000000000000000000000000000000000000ab");
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-external-available")).toContainText("0.9999 DASH");
+  await lineFigures(page, "Send to another chain", ['[data-testid="pay-external-available"]']);
+});
+
 test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
   await fromMore(page, "settings-advanced");
