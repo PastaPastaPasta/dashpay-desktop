@@ -2431,6 +2431,10 @@ fn a_data_output_takes_only_automatic_change() {
         f.engine.block_on(mixed.estimate()),
         Err(EngineError::InvalidArgument(_))
     ));
+    assert!(matches!(
+        f.engine.block_on(mixed.create_unsigned()),
+        Err(EngineError::InvalidArgument(_))
+    ));
 }
 
 // ---- 0.1.x-bal §1: the replay window ----------------------------------------
@@ -5626,7 +5630,12 @@ mod normal_payment_beside_mixing {
             draft.set_fee(RECOMMENDED).unwrap();
             let estimate = f.engine.block_on(draft.estimate()).unwrap();
             let psbt = f.engine.block_on(draft.create_unsigned()).unwrap();
-            (estimate, psbt.unsigned_tx.clone())
+            assert_eq!(estimate.fee, 50_000);
+            assert_eq!(
+                dw_psbt::analyze(&psbt, dashcore::Network::Regtest).fee,
+                Some(estimate.fee)
+            );
+            (estimate, psbt.unsigned_tx)
         };
         let (estimate, unsigned) = unsigned;
         assert_eq!(
