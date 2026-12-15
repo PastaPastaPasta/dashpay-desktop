@@ -1015,6 +1015,8 @@ fn check_domain<E: std::fmt::Debug>(
         let expected = match (name, variant.as_str()) {
             ("ContactError", "IsSelf") => "self".to_string(),
             ("PlatformError", "SessionOff") => "unavailable".to_string(),
+            // A move's last transition under the minimum is a minimum's refusal too.
+            ("ShieldedError", "MoveUnderMinimum") => "below_minimum".to_string(),
             (_, v) => snake(v),
         };
         assert_eq!(
@@ -1284,6 +1286,7 @@ fn error_codes_match_the_contract() {
                 max: 0,
                 most: 0,
             },
+            ShieldedError::MoveUnderMinimum { min: 0, most: 0 },
             ShieldedError::PoolTooSmall {
                 notes: 0,
                 required: 0,

@@ -1064,6 +1064,7 @@ fn shielded_params(e: &ShieldedError) -> Value {
         ShieldedError::TooManyNotes { notes, max, most } => {
             json!({"notes": notes, "max": max, "most": most})
         }
+        ShieldedError::MoveUnderMinimum { min, most } => json!({"min": min, "most": most}),
         ShieldedError::StoreClosed { reason } => json!({"reason": reason.as_str()}),
         ShieldedError::Platform(p) => platform_params(p),
     }
