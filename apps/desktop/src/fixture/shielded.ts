@@ -8,6 +8,7 @@ import type { AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, Pe
 import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
+import { shieldedSeam } from "./shieldedSeam";
 import type { PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
 import { isAssetLockSpendable, moveCoreBalance } from "./send";
@@ -739,11 +740,12 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number, recipient?: st
   return { txid, state: { kind: "applied", balance: s.balance } };
 }
 
-export function shieldedTipAddress(ctx: Ctx, walletId: string): string {
+function shieldedTipAddress(ctx: Ctx, walletId: string): string {
   refuseSpendsOff(ctx, walletId, "dashpay_preview_tip_address");
   ready(shieldedOf(ctx, walletId, "dashpay_preview_tip_address"));
   return "tdash1z" + "q".repeat(76);
 }
+shieldedSeam.tipAddress = shieldedTipAddress;
 
 const moveFlat = (to: ShieldedMoveTo) => (to === "core" ? WITHDRAWAL_DOCUMENT_FEE_CREDITS : UNSHIELD_ADDRESS_FEE_CREDITS);
 

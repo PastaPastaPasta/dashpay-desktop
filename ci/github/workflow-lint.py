@@ -44,8 +44,12 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_ASSIGNMENT = re.compile(r"\b(?:CC|CXX)\s*=", re.I)
-CCACHE_WORD = re.compile(r"\bccache\b", re.I)
+COMPILER = r"(?:CC|CXX|CMAKE_C(?:XX)?_COMPILER_LAUNCHER)"
+CCACHE_ASSIGNMENT = re.compile(
+    rf"(?:\b|-D\s*){COMPILER}(?::\w+)?\s*\+?=\s*"
+    r"(?:[^\s;&|]*/ccache\b|ccache\b|\$\([^)]*\bccache\b|\$\{[^}]*\bccache\b|`[^`]*\bccache\b)",
+    re.I,
+)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))")
 KEY_JOB_ACTIONS = ("actions/checkout", "actions/download-artifact", "actions/upload-artifact")
@@ -99,33 +103,10 @@ def uses_sites(doc):
 
 
 def has_ccache_command(script: str) -> bool:
-    """Find compiler-cache assignments while ignoring ordinary quoted text."""
-    script = script.replace("\\\n", " ")
-    for line in script.splitlines():
-        for match in CCACHE_ASSIGNMENT.finditer(line):
-            before = line[:match.start()]
-            quote = None
-            escaped = False
-            for char in before:
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif quote and char == quote:
-                    quote = None
-                elif not quote and char in "'\"":
-                    quote = char
-            tail = line[match.end():]
-            if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
-                continue
-            # Check the assignment value after optional shell quotes. This catches
-            # assignments nested inside `sh -c` and `bash -c` strings while ignoring
-            # diagnostic text whose value is another compiler.
-            value = tail.lstrip("\"'").split(None, 1)[0]
-            if not value.lower().startswith("ccache"):
-                continue
-            return True
-    return False
+    """Match the compiler word or its expansion, leaving later diagnostic prose alone."""
+    # Shell quotes and escapes can split a single word, including the compiler name.
+    joined = script.replace("\\\n", "").replace("$'", "'")
+    return CCACHE_ASSIGNMENT.search(joined.translate(str.maketrans("", "", "'\"\\"))) is not None
 
 
 def env_nodes(doc):
@@ -240,7 +221,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
         elif action == "astral-sh/setup-uv":
             uv_cache = str(with_.get("enable-cache", "true")).strip().lower()
             if uv_cache != "false":
-                errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
+                errors.append(f"{rel}: {where}: setup-uv auto depends on the action and event. Release builds require an explicit `enable-cache: false`")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -270,7 +251,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             key_s = str(key)
             if COMPILER_CACHE.search(key_s):
                 errors.append(f"{rel}: env {key_s}: a compiler cache in a release build")
-            elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
+            elif re.fullmatch(COMPILER, key_s, re.I) and re.search(r"\bccache\b", str(val or ""), re.I):
                 errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or has_ccache_command(script):
