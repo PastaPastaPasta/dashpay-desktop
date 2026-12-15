@@ -338,10 +338,15 @@ shared `open_slot_b`, so there is one implementation.
   that resolves for this vault id, and the store reports that slot's key
   exactly `Missing` or `Invalidated`. It removes the index, written through
   (the directory synced), and then deletes that one label. A `previous` slot
-  the index names stays in the store as an orphan that opens nothing.
-- Every index removal is written through (the directory synced) before the
+  the index names stays in the store as an orphan that opens nothing. So does
+  the slot of such an index when a recovery onto the device lock replaces it
+  before any typed unlock: the slot no longer resolves, so the recovery
+  records no `previous`, and the old label stays in the store, opening
+  nothing.
+- On Unix-family targets (Android, iOS, and the desktop's Linux and macOS)
+  every index removal is written through (the directory synced) before the
   keys it named are deleted, so a crash can't bring back an index that names
-  deleted keys.
+  deleted keys. Windows has no device store, so no index there to remove.
 - Disclosed limit: if the app stops inside "Add a passphrase" before the vault
   is re-sealed, and the screen lock is then removed before the app is opened
   again, the key is invalidated while the vault still takes the device's

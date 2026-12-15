@@ -1651,8 +1651,9 @@ commands! {
         let status = session
             .vault_op(move |v| v.unlock(&passphrase, scope))
             .await?;
-        forget_keyless_mark(&state, &session).await;
+        // The timer first: removing a stale index may wait on another command's prompt.
         session.relock_after(Duration::from_secs(timeout_secs.min(MAX_RELOCK_SECS)));
+        forget_keyless_mark(&state, &session).await;
         Ok(status.into())
     }
 
@@ -1735,8 +1736,8 @@ commands! {
         "Vault::apply_passphrase_change"
     )]
     fn change_passphrase(state, old_passphrase: String, new_passphrase: String) -> LockStatus {
-        let new = self::new_passphrase(new_passphrase)?;
         let old = Zeroizing::new(old_passphrase.into_bytes());
+        let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
         let _changes = state.device.changes().await;
@@ -2564,8 +2565,8 @@ commands! {
         "Vault::apply_passphrase_change"
     )]
     fn pin_to_passphrase(state, pin: String, new_passphrase: String) -> LockStatus {
-        let new = self::new_passphrase(new_passphrase)?;
         let pin = Zeroizing::new(pin);
+        let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;

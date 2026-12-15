@@ -1412,3 +1412,75 @@ fn a_mark_invalidated_before_its_reseal_counts_guesses_keeps_its_slot_and_restor
     demo.ok("lock", json!({}));
     assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
 }
+
+/// A device-lock wallet after an "Add a passphrase" to `stronger` whose index came back marked
+/// after a crash, its key gone; the network opened again, the vault locked.
+fn keyless_marked(store: &Arc<FakeStore>) -> Demo {
+    let (demo, _, _) = protected(store);
+    let committed = index(&demo).expect("index");
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+    );
+    let mut back = committed;
+    back["superseding"] = json!(true);
+    std::fs::write(data_dir(&demo).join("device-unlock.json"), back.to_string())
+        .expect("write index");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    demo
+}
+
+/// Every typed unlock removes a keyless mark: the mixing-only one and `walletpassphrase` too.
+#[test]
+fn unlock_mixing_only_and_unlock_for_remove_a_keyless_mark_too() {
+    for (cmd, args) in [
+        ("unlock_mixing_only", json!({ "passphrase": "stronger" })),
+        (
+            "unlock_for",
+            json!({ "passphrase": "stronger", "timeoutSecs": 600, "mixingOnly": false }),
+        ),
+    ] {
+        let store = FakeStore::new();
+        let demo = keyless_marked(&store);
+        demo.ok(cmd, args);
+        assert!(index(&demo).is_none(), "{cmd}: the stale index is removed");
+        assert!(store.entries.lock().unwrap().is_empty(), "{cmd}");
+    }
+}
+
+/// `unlock_for` starts its relock timer before it removes a stale index, which may wait on
+/// another command's prompt (the change lock): the vault locks on time meanwhile.
+#[test]
+fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
+    let store = FakeStore::new();
+    let demo = keyless_marked(&store);
+    let handle = demo.handle().clone();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        tauri::async_runtime::block_on(async {
+            let state = handle.state::<AppState>();
+            let changes = state.device.changes().await;
+            held_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let seen = match state.session().await {
+                Ok(session) => Some(session.vault().status().state),
+                Err(_) => None,
+            };
+            drop(changes);
+            seen
+        })
+    });
+    held_rx.recv().unwrap();
+    demo.ok(
+        "unlock_for",
+        json!({ "passphrase": "stronger", "timeoutSecs": 1, "mixingOnly": false }),
+    );
+    let seen = holder.join().unwrap();
+    assert_eq!(
+        seen,
+        Some(dw_vault::LockState::Locked),
+        "the vault 5 s after a 1 s unlock_for"
+    );
+}
