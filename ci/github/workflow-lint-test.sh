@@ -177,6 +177,10 @@ expect fail "exported ccache compiler directory" "$rel" '      - run: export CC=
 expect fail "quoted ccache path" "$rel" '      - run: export CC="/usr/bin/ccache gcc"'
 expect fail "exported ccache lookup" "$rel" '      - run: export CC="$(command -v ccache) gcc"'
 expect fail "ccache lookup after make" "$rel" '      - run: make CC="$(command -v ccache) gcc"'
+expect fail "empty double quotes before ccache" "$rel" '      - run: export CC=""ccache'
+expect fail "empty single quotes before ccache" "$rel" "      - run: export CC=''ccache"
+expect fail "adjacent quotes around ccache" "$rel" '      - run: export CC="""ccache gcc"""'
+expect fail "mixed quotes before ccache" "$rel" "      - run: make CC=\"\"'ccache gcc'"
 expect pass "ordinary compiler path" "$rel" '      - run: export CC=/usr/bin/gcc'
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
