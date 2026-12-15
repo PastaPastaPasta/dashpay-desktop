@@ -9,7 +9,7 @@
 //     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
 //     window renders nothing of it, so its layout stays exactly as is.
 
-import { useId, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
@@ -17,6 +17,7 @@ import { DashButton } from "./button";
 import { VectorIcon, type VectorName } from "./icons/vector";
 import { SearchField } from "./SearchField";
 import { Sheet } from "./sheet";
+import type { Ref } from "react";
 
 export function CompactOnly({ children }: { children: ReactNode }) {
   return useCompact() ? children : null;
