@@ -50,7 +50,6 @@ export const contacts = {
   },
   hint: {
     unlock: { one: "Unlock to finish setting up {count} contact", other: "Unlock to finish setting up {count} contacts" },
-    finishing: { one: "Setting up {count} contact…", other: "Setting up {count} contacts…" },
   },
   groups: {
     requests: "Contact requests ({count})",
@@ -128,7 +127,6 @@ export const contacts = {
     enableFirst: "Enable DashPay first.",
     broken: "Payments to this contact cannot be sent right now.",
     cantPay: "Can't pay {name} right now.",
-    setupPending: "Payments with this contact are still being set up.",
     notEstablished: "Payments with this contact aren't set up yet, so a payment may not go through.",
     announce: "{name}, {relation}",
   },

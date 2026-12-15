@@ -39,17 +39,10 @@ function payeeName(c: Pick<ContactSummaryInfo, "displayName" | "username" | "ali
 }
 
 /** D9, by the DIP-15 channel: only a broken one holds Pay back (DP3-01 D19: a payment finishes a
- * channel's setup); the others say why a payment may not go through yet. */
+ * channel's setup, so one still being set up says nothing); one not set up says a payment may not go
+ * through yet. */
 export function payNote(channel: ContactSummaryInfo["channel"]): string | null {
-  switch (channel) {
-    case "ready":
-    case "broken":
-      return null;
-    case "setupPending":
-      return t("contacts.pane.setupPending");
-    case "notEstablished":
-      return t("contacts.pane.notEstablished");
-  }
+  return channel === "notEstablished" ? t("contacts.pane.notEstablished") : null;
 }
 
 /** The private details' form (D7), from what the engine holds. */

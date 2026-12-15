@@ -185,8 +185,8 @@ describe("Contacts view model", () => {
 
   it("IOS-072 says why contacts still set up: unlock when unlocked for mixing only, finishing when unlocked", () => {
     expect(setupHint(1, "unlockedMixingOnly")).toEqual({ kind: "unlock", text: "Unlock to finish setting up 1 contact" });
-    expect(setupHint(3, "unlocked")).toEqual({ kind: "finishing", text: "Setting up 3 contacts…" });
-    expect(setupHint(2, "unencrypted")?.kind).toBe("finishing");
+    expect(setupHint(3, "unlocked")).toBeNull();
+    expect(setupHint(2, "unencrypted")).toBeNull();
     expect(setupHint(0, "unlockedMixingOnly")).toBeNull();
     expect(setupHint(undefined, "unlocked")).toBeNull();
     expect(setupHint(2, undefined)).toBeNull();

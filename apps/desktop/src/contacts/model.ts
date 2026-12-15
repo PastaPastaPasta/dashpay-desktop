@@ -210,16 +210,16 @@ export function channelTitle(c: ChannelStateName): string {
   return CHANNELS[c];
 }
 
-/** The pending-setup hint (D8). */
+/** The pending-setup hint (D8): only while the setup waits for a full unlock. A setup that finishes on its
+ * own says nothing. */
 export interface SetupHint {
-  kind: "unlock" | "finishing";
+  kind: "unlock";
   text: string;
 }
 
 export function setupHint(count: number | undefined, lock: LockStateName | undefined): SetupHint | null {
   if (!count || count <= 0 || lock === undefined) return null;
   if (lock === "unlockedMixingOnly") return { kind: "unlock", text: t("contacts.hint.unlock", { count }) };
-  if (lock === "unlocked" || lock === "unencrypted") return { kind: "finishing", text: t("contacts.hint.finishing", { count }) };
   return null;
 }
 
