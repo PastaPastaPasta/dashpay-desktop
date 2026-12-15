@@ -25,6 +25,15 @@ test("Activity: one search line; the filters live in a sheet and show as chips t
   await expect(page.getByTestId("tx-filter-sheet")).toBeVisible();
   await page.getByTestId("tx-filter-type-received").check();
   await page.getByTestId("tx-filter-date-thisYear").check();
+  const slips = await page.getByTestId("tx-filter-sheet").evaluate((sheet) =>
+    [...sheet.querySelectorAll<HTMLElement>(".filter-sheet-legend")].map((legend) => {
+      const words = document.createRange();
+      words.selectNodeContents(legend);
+      const under = legend.parentElement!.querySelector<HTMLElement>(".filter-sheet-options > *, .filter-sheet-amount-field")!;
+      return `${legend.textContent}: ${Math.round(words.getBoundingClientRect().left - under.getBoundingClientRect().left)}`;
+    }),
+  );
+  expect(slips).toEqual(["Type: 0", "Date: 0", "Tax category: 0", "Minimum amount: 0"]);
   await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^Done$/);
   await page.getByTestId("tx-filter-done").tap();
   await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
