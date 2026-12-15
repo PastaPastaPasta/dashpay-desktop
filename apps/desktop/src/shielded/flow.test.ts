@@ -391,6 +391,10 @@ describe("shielded refusal copy", () => {
     // In duffs for a shield, in credits for a spend.
     expect(minimum("add", 20_000)).toBe("Too small to add: the smallest amount is 0.0002 tDASH.");
     expect(minimum("send", 2_000_000_000)).toBe("Too small: the smallest amount is 0.02 tDASH.");
+    // A phone's two held lines: the shortfall and the most one move takes say only what to do.
+    const brief = (code: string, data: unknown) => shieldedErrorText(appError(code as never, data as never), credits, duffs, "out", false, false, false, true);
+    expect(brief("shielded.insufficient_funds", { kind: "credits", needed: "2000000", available: "1000000" })).toBe("Not enough in Shielded.");
+    expect(brief("shielded.too_many_notes", { kind: "spendNotes", notes: 60, max: 48, most: "599625240000" })).toBe("Move up to 5.9962524 tDASH.");
     // A move whose last transition would fall under the minimum: the most under it that moves.
     expect(text("shielded.below_minimum", { kind: "creditRange", min: "1190000", max: "599625240000" })).toBe("Move up to 5.9962524 tDASH.");
     expect(text("shielded.invalid_address", { kind: "reason", reason: "x" })).toBe("Enter a Shielded address of this network.");

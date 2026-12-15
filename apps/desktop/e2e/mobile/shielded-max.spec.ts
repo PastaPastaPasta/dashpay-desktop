@@ -269,22 +269,48 @@ for (const scale of ["1", "1.3"])
       await settle(page);
     };
     const empty = await parts();
-    for (const step of [
-      () => key("1"),
-      async () => (await clear(), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page)),
-      async () => (await clear(), await key("0.12345678")),
-      async () => (await clear(), await key("99")),
-    ]) {
+    // One transition of six notes of 0.1; 500 duffs more would leave a last transition under the minimum.
+    const first = ((60_000_000_000n - fee(6)) / 1000n + 500n).toString().padStart(9, "0");
+    const typed = async (amount: string) => (await clear(), await page.getByTestId("transfer-amount").fill(amount), await settle(page));
+    const fee_ = /^Fee about /;
+    for (const [step, says] of [
+      [() => key("1"), fee_],
+      [async () => (await clear(), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page)), fee_],
+      [async () => (await clear(), await key("0.12345678")), fee_],
+      // The engine's refusals, once they land: a shortfall, the most one move takes, the minimum's hint.
+      [async () => (await clear(), await key("99")), /^Not enough in Shielded\.$/],
+      [async () => (await clear(), await key("5")), /^Move up to 4\.\d+ tDASH\.$/],
+      [() => typed(`${first.slice(0, -8)}.${first.slice(-8)}`), /^Move up to 0\.\d+ tDASH\.$/],
+    ] as const) {
       await step();
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(says);
       await settle(page);
       expectSameParts(empty, await parts());
+      // Held to two lines, the clamp idle: nothing of the reason is cut.
+      const cut = await page.getByTestId("transfer-fee").evaluate((el) => el.scrollHeight > el.clientHeight + 0.5);
+      expect(cut, String(says)).toBe(false);
     }
     await clear();
     await page.locator(".transfer-swap").tap();
     await settle(page);
     expectSameParts(empty, await parts());
   });
+
+test("a phone's refusals keep to the fee line's two held lines in the pseudo-locale at text scale 1.3, nothing cut, nothing moved", async ({ page }, info) => {
+  await fromShielded(page, "shielded-many-large-notes", "light", info, "&textScale=1.3&lang=en-XA");
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const before = await partBoxes(page.locator("body"), WALK);
+  for (const amount of ["99999999", "1000000"]) {
+    await page.getByTestId("transfer-amount").fill(amount);
+    await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+    await expect(page.getByTestId("transfer-fee")).not.toHaveText(/…/);
+    await settle(page);
+    expectSameParts(before, await partBoxes(page.locator("body"), WALK));
+    const cut = await page.getByTestId("transfer-fee").evaluate((el) => el.scrollHeight > el.clientHeight + 0.5);
+    expect(cut, amount).toBe(false);
+  }
+});
 
 for (const scale of ["1", "1.3"])
   test(`Home's row for a move left to finish: its title whole with the amount and its unit on one line, and where the rest goes on one line through the shared address line, its start and end in view (text scale ${scale})`, async ({ page }, info) => {

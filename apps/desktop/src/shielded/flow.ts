@@ -422,8 +422,9 @@ function willBeSentText(data: Record<string, unknown> | null): string {
 }
 
 /** A shielded refusal, by code. `credits` shows a credit figure as Dash, `duffs` a duff figure. `max`:
- * the refusal of a Core Max. */
-export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
+ * the refusal of a Core Max. `brief`: a phone's held two lines, where a spend's shortfall and the most
+ * one move takes say only what to do. */
+export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false, brief = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
   if (e instanceof ShieldedMoveStopped) return BigInt(e.left) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) }) : t("transfer.shielded.error.movedOnly", { moved: credits(e.moved) });
   const held = platformHoldText(e);
@@ -444,6 +445,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case SHIELDED_CODES.invalidAddress:
       return t("transfer.shielded.error.invalidAddress");
     case SHIELDED_CODES.insufficientFunds:
+      if (brief) return t("transfer.shielded.error.insufficientShort");
       return d?.kind === "credits" ? t("transfer.shielded.error.insufficient", { needed: credits(String(d.needed)), available: credits(String(d.available)) }) : t("transfer.shielded.error.insufficientShort");
     case SHIELDED_CODES.fundingInsufficient:
       return d?.kind === "duffs" ? t("transfer.shielded.error.fundingInsufficient", { needed: duffs(Number(d.needed)), available: duffs(Number(d.available)) }) : t("transfer.shielded.error.fundingInsufficientShort");
@@ -466,6 +468,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case SHIELDED_CODES.tooManyInputs:
       return t("transfer.shielded.error.tooManyInputs");
     case SHIELDED_CODES.tooManyNotes:
+      if (brief && d?.kind === "spendNotes" && BigInt(d.most as string) > 0n) return t("transfer.shielded.error.moveUpTo", { amount: credits(String(d.most)) });
       return tooManyNotesText(e, credits);
     case SHIELDED_CODES.shieldPending:
       return t("transfer.shielded.error.pending");
