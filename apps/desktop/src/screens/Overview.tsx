@@ -26,7 +26,7 @@ import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
-import { ExactBalances } from "./ExactBalances";
+import { AmountWords, ExactBalances, markAmounts } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
@@ -129,8 +129,14 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
           {fiat}
         </span>
       )}
-      <span className="breakdown-subtitle">{subtitle}</span>
-      {detail && <span className="breakdown-tooltip" role="tooltip" id={detailId}>{detail}</span>}
+      <span className="breakdown-subtitle">
+        <AmountWords text={subtitle} unitName={unitName} />
+      </span>
+      {detail && (
+        <span className="breakdown-tooltip" role="tooltip" id={detailId}>
+          <AmountWords text={detail} unitName={unitName} />
+        </span>
+      )}
     </div>
   );
   // The tile opens its info sheet: its own action sits beside it, not inside it.
@@ -147,7 +153,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
 
 /** The coins a dropped payment holds back, and a link to how to get them back. Shown whenever any
  * coin is held, in discreet mode too (with the amount masked). */
-function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string; awaiting: boolean }) {
+function HeldLine({ text, unitName, walletId, awaiting }: { text: string; unitName: string; walletId: string; awaiting: boolean }) {
   const tr = useT();
   const wallets = useWallets();
   const [open, setOpen] = useState(false);
@@ -158,7 +164,7 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
     <>
       <p className="hero-held" data-testid="hero-held">
         <span className="hero-held-text" id={textId} data-testid="hero-held-text">
-          {text}
+          <AmountWords text={text} unitName={unitName} />
         </span>
         <DashButton variant="tintedWhite" size="small" aria-describedby={textId} data-testid="hero-held-way-out" onClick={() => setOpen(true)}>
           {tr("home.core.heldWhatCanIDo")}
@@ -239,7 +245,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
-  const held = balances ? heldLine(balances, fmt) : "";
+  const captioned = markAmounts(shown.phone, fmt);
+  const held = balances ? heldLine(balances, captioned) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
@@ -326,7 +333,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     }
     if (pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
     if (pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
-    if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
+    if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, shown.phone ? f : (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
     if (!discreet && pool === "platform" && known(reading)) {
       const status = platformHold.activity.isError ? "failed" : platformHold.block;
       subtitle = platformSubtitle(platformHold.activity.data, status);
@@ -346,12 +353,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
   // The lone balance's caption under the total, unless the line above the total says it already.
-  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, fmt) : null;
-  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
+  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, captioned) : null;
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, captioned, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
-    const exact = (duffs: number) => shown.exact(duffs);
+    const exact = markAmounts(shown.phone, (duffs: number) => shown.exact(duffs));
     const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
     // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)
@@ -428,7 +435,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
         {singlePending && (
           <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
-            {singlePending}
+            <AmountWords text={singlePending} unitName={unit} />
           </button>
         )}
       </div>
@@ -459,7 +466,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
             }
             const reading = home.pools[row.pool];
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
-            const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, fmt);
+            const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, captioned);
             const part = partOf.get(row.pool);
             return (
               <Fragment key={row.pool}>
@@ -494,7 +501,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           ))}
         </div>
       )}
-      {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
+      {held && balances && <HeldLine text={held} unitName={unit} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
         <Sheet title={home && shown.phone ? tr("home.poolInfo.balances") : info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           {home && shown.phone && <ExactBalances {...exactBalances(infoPool)} />}

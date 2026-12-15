@@ -185,6 +185,7 @@ test("a kept-figures read that never answers hides no held-back line past that w
   await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
   await expect(page.getByTestId("hero-held")).toBeVisible();
   await expect(page.getByTestId("hero-held-text")).toContainText("0.50");
+  await expect(page.getByTestId("hero-held-text").locator(".glyph")).toHaveCount(1);
 });
 
 const unavailable = (page: Page) => page.locator('[data-testid="hero-amount"].hero-unknown');

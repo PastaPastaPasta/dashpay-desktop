@@ -21,7 +21,7 @@ function inkCentre(d: string): { x: number; y: number } {
     y = ny;
   };
   while (tokens.length) {
-    if (/[a-zA-Z]/.test(tokens[0])) cmd = tokens.shift()!;
+    if (/[a-zA-Z]/.test(tokens[0] ?? "")) cmd = tokens.shift()!;
     if (cmd === "M") [x, y] = [take(), take()];
     else if (cmd === "m") [x, y] = [x + take(), y + take()];
     else if (cmd === "v") stroke(x, y + take());

@@ -55,9 +55,9 @@ test("a transfer to Shielded that goes late stays in Shielded's row, still said 
       await page.clock.runFor(250);
       return shielded.locator(".breakdown-subtitle").textContent();
     })
-    .toBe("1.00 pending");
+    .toBe("1.00 tDASH pending");
   await page.clock.runFor(20 * 60_000 + 1_000);
-  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("1.00 pending");
+  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("1.00 tDASH pending");
   await expect(page.getByTestId("hero")).not.toContainText(/not finished|unfinished/i);
   await expect(shielded.locator(".breakdown-amount")).toContainText("2.25");
   const shown = (await figures(page))!;
@@ -72,5 +72,6 @@ test("a stopped Shield the wallet can try again stays pending: its History row s
   await expect(row).toContainText("Shield");
   await expect(row).toContainText("Pending");
   await expect(row).not.toContainText(/not finished|unfinished|didn't go through/i);
-  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText("1.00 pending");
+  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText("1.00 tDASH pending");
+  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle .glyph")).toHaveCount(1);
 });

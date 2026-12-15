@@ -47,6 +47,8 @@ test("a transaction's Details open over it; the amount, the notes and Details st
   const sheet = page.getByTestId("tx-detail-technical-sheet");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId("tx-detail-txid")).toBeVisible();
+  await expect(sheet.getByTestId("tx-detail-outputs").locator(".amount .glyph").first()).toBeVisible();
+  await expect(sheet.locator(".amount-unit")).toHaveCount(0);
   // The raw transaction on one line.
   const raw = sheet.getByTestId("tx-detail-raw").locator(".address-line");
   expect(new Set((await raw.evaluate((e) => [...e.getClientRects()].map((r) => Math.round(r.top))))).size).toBe(1);
