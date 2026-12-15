@@ -1956,7 +1956,8 @@
   content: none;
 }
 
-[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-amount-actions {
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-amount-actions,
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
   position: sticky;
   bottom: 0;
   z-index: var(--z-raised);
@@ -2340,8 +2341,9 @@
   display: none;
 }
 
-/* The Mixing step's Cancel is the sheet's ×, as on every other Transfer step (the same handler closes it). */
-[data-layout="compact"] [data-testid="transfer-body"] [data-testid="mix-amount-cancel"] {
+/* The Mixing step's Cancel is the sheet's ×, as on every other Transfer step (the same handler closes it); and its
+   intro goes as every Transfer intro does on a phone: From and To say what moves where. */
+[data-layout="compact"] [data-testid="transfer-body"] :is([data-testid="mix-amount-cancel"], [data-testid="mix-amount-intro"]) {
   display: none;
 }
 

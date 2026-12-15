@@ -323,25 +323,54 @@ for (const how of ["×", "Escape"] as const)
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   });
 
-// The Mixing step keeps From and To in view with the keypad up, with the Mix form's line at three lines (the height
-// the CoinJoin form holds for it at text size 1.3), on an SE at 1 and a 360×740 at 1.3.
-for (const [width, height, device, extra, scale] of [[375, 667, "SE", "&safeTop=20&safeBottom=0", "1"], [360, 740, "360×740", "", "1.3"]] as const)
-  test(`Mixing, ${device} at text size ${scale}: From and To in view with a three-line line under the amount`, async ({ page }) => {
-    test.skip(device === "SE" && os(test.info().project.name) !== "ios");
-    await page.setViewportSize({ width, height });
-    await open(page, `&textScale=${scale}${extra}`);
-    await page.addStyleTag({ content: '[data-testid="mix-amount-line"] { min-height: calc(3 * var(--dw-type-footnote-line)); }' });
-    await pick(page, "to", "mixing");
-    await page.getByTestId("mix-amount-amount").tap();
-    await page.getByTestId("amount-keypad").waitFor();
-    await settle(page);
-    const m = await page.evaluate(() => {
-      const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
-      return { header: r('[data-testid="transfer-sheet-header"]').bottom, ends: r(".transfer-ends"), pad: r('[data-testid="amount-keypad"]').top };
+// The Mixing step with the keypad up, whatever height the Mix form holds for its line under the amount (stubbed here at
+// one, two and three lines; the CoinJoin form holds it): Start is pinned over the keypad as Continue is, From and To
+// are in view at open, and the first key moves nothing.
+for (const [width, height, device, extra, scale] of [
+  [375, 667, "SE", "&safeTop=20&safeBottom=0", "1"],
+  [375, 667, "SE", "&safeTop=20&safeBottom=0", "1.3"],
+  [360, 740, "360×740", "", "1.3"],
+  [360, 640, "360×640", "", "1"],
+] as const)
+  for (const lines of [1, 2, 3])
+    test(`Mixing, ${device} at text size ${scale}, a ${lines}-line line under the amount: Start over the keypad, From and To in view, the first key moves nothing`, async ({ page }) => {
+      test.skip(device === "SE" && os(test.info().project.name) !== "ios");
+      await page.setViewportSize({ width, height });
+      await open(page, `&textScale=${scale}${extra}`);
+      await page.addStyleTag({ content: `[data-testid="mix-amount-line"] { min-height: calc(${lines} * var(--dw-type-footnote-line)); }` });
+      await pick(page, "to", "mixing");
+      await page.getByTestId("mix-amount-amount").tap();
+      await page.getByTestId("amount-keypad").waitFor();
+      await settle(page);
+      const measure = () =>
+        page.evaluate(() => {
+          const r = (sel: string) => {
+            const b = document.querySelector(sel)!.getBoundingClientRect();
+            return { top: b.top, bottom: b.bottom };
+          };
+          const line = document.querySelector('[data-testid="mix-amount-line"]')!;
+          return {
+            header: r('[data-testid="transfer-sheet-header"]').bottom,
+            ends: r(".transfer-ends"),
+            amount: r('[data-testid="mix-amount-amount"]'),
+            start: r('[data-testid="mix-amount-start"]'),
+            pad: r('[data-testid="amount-keypad"]').top,
+            // Whether the line's text fits the height held for it (a stub shorter than the plan sentence grows).
+            held: line.scrollHeight <= parseFloat(getComputedStyle(line).minHeight) + 0.5,
+          };
+        });
+      const first = await measure();
+      expect(first.start.bottom, "Start over the keypad").toBeLessThanOrEqual(first.pad + 0.5);
+      expect(first.ends.top, "From under the header").toBeGreaterThanOrEqual(first.header - 0.5);
+      expect(first.ends.bottom, "To over the keypad").toBeLessThanOrEqual(first.pad + 0.5);
+      await key(page, "3");
+      await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+      await settle(page);
+      const keyed = await measure();
+      // Start is pinned: it never moves. With the plan sentence inside the height held for it, nothing else does.
+      for (const part of keyed.held ? (["ends", "amount", "start"] as const) : (["start"] as const))
+        for (const edge of ["top", "bottom"] as const) expect(Math.abs(keyed[part][edge] - first[part][edge]), `${part} ${edge} on the first key`).toBeLessThanOrEqual(0.5);
     });
-    expect(m.ends.top, "From under the header").toBeGreaterThanOrEqual(m.header - 0.5);
-    expect(m.ends.bottom, "To over the keypad").toBeLessThanOrEqual(m.pad + 0.5);
-  });
 
 // A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
 // From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
