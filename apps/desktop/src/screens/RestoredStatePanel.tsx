@@ -72,8 +72,19 @@ export class RestoredStateActions extends Model {
   failedLink: string | null = null;
   /** What the panel showed when Finish without Dash Platform started: shown until it ends. */
   finishing: RestoreStatus | null = null;
-  /** The panel is open in the restored banner's sheet: a failure it shows needs no place on Home. */
+  /** The panel is open in the restored banner's sheet: a failure it shows needs no place on Home. A
+   * failure left when the sheet goes without the user closing it (a read again remounts the banner)
+   * shows on Home; one the user closed the sheet on is `seen`. */
   inSheet = false;
+
+  /** The user closed the sheet that showed the last failure: they have seen it. A sheet that didn't show
+   * the panel (Home shows it) leaves it. Its close runs before the panel leaves the sheet. */
+  seen() {
+    if (!this.inSheet || (this.problem === null && this.failedLink === null)) return;
+    this.problem = null;
+    this.failedLink = null;
+    this.changed();
+  }
 
   setInSheet(open: boolean) {
     if (this.inSheet === open) return;

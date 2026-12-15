@@ -15,7 +15,9 @@ const rowFit = (row: Locator) =>
   row.evaluate((el) => {
     const open = el.querySelector(".home-join-open")!.getBoundingClientRect();
     const box = el.querySelector(".home-notice-text")!;
-    const parts = [...box.children].map((c) => c.getBoundingClientRect());
+    // Its title and caption, and its button when the button sits under the title.
+    const stackedButton = el.querySelector(".home-join-open[data-stacked] > .home-notice-action");
+    const parts = [...box.children, ...(stackedButton ? [stackedButton] : [])].map((c) => c.getBoundingClientRect());
     const text = { top: Math.min(...parts.map((r) => r.top)), bottom: Math.max(...parts.map((r) => r.bottom)) };
     const title = el.querySelector(".home-join-title")!;
     const lines = Math.round(title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight));
@@ -27,6 +29,8 @@ for (const [scenario, testId, textScale] of [
   ["dropped-one", "dropped-notice", 1],
   ["dropped-one", "dropped-notice", 1.3],
   ["history-gap", "history-gap-notice", 1],
+  ["home-pending-failed", "pending-failed", 1],
+  ["home-pending-failed", "pending-failed", 1.3],
 ] as const)
   test(`A2-10: ${testId}'s text has room above and below, one line or two (text scale ${textScale})`, async ({ page }) => {
     await home(page, scenario, textScale === 1 ? "" : `&textScale=${textScale}`);
@@ -95,4 +99,108 @@ test("A2-02: with the unit set to mDASH, a transfer's line names mDASH to a scre
   await page.getByTestId("settings-unit-milliDash").tap();
   await tab(page, "home");
   await expect(page.getByTestId("pending-failed").getByRole("status")).toContainText(/\bmt?DASH\b/);
+});
+
+/** Whether a row's title shows whole: no clamp, nothing scrolled away. */
+const titleWhole = (row: Locator) =>
+  row.locator(".home-join-title").evaluate((el) => ({ clamp: getComputedStyle(el).webkitLineClamp, whole: el.scrollHeight <= el.clientHeight + 0.5 }));
+
+/** Where a row's button sits against its title: beside it (and how many lines the title takes), or under
+ * it from its leading edge. */
+const buttonPlace = (row: Locator) =>
+  row.evaluate((el) => {
+    const open = el.querySelector(".home-join-open")!;
+    const title = el.querySelector(".home-join-title")!;
+    const t = title.getBoundingClientRect();
+    const b = el.querySelector(".home-notice-action")!.getBoundingClientRect();
+    const lines = Math.round(t.height / Number.parseFloat(getComputedStyle(title).lineHeight));
+    return { stacked: open.hasAttribute("data-stacked"), lines, under: b.top >= t.bottom - 0.5, leading: Math.abs(b.left - t.left) <= 0.5, beside: b.left >= t.right - 0.5 };
+  });
+
+for (const width of [360, 390])
+  for (const textScale of [1, 1.3])
+    test(`A2-02: a row with its own button opens no sheet, so its title is never cut (${width} wide, text scale ${textScale})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.clock.install();
+      const extra = textScale === 1 ? "" : `&textScale=${textScale}`;
+      for (const [scenario, testId, late] of [
+        ["home-pending-failed", "pending-failed", false],
+        ["shielded-checking", "pending-checking", false],
+        ["shielded-syncing-pending", "pending-late", true],
+      ] as const) {
+        await home(page, scenario, extra);
+        if (late) await page.clock.runFor(21 * 60_000);
+        const row = page.getByTestId(testId);
+        await expect(row).toBeVisible();
+        expect(await titleWhole(row), `${testId}`).toEqual({ clamp: "none", whole: true });
+        // Beside its button a title takes at most two lines; one that would take more has the row's width,
+        // its button under it from its leading edge. A 390 phone at the usual text size keeps every button beside.
+        const place = await buttonPlace(row);
+        if (place.stacked) expect(place, `${testId}`).toMatchObject({ under: true, leading: true });
+        else expect(place, `${testId}`).toMatchObject({ beside: true, lines: expect.any(Number) });
+        if (!place.stacked) expect(place.lines, `${testId}`).toBeLessThanOrEqual(2);
+        if (width === 390 && textScale === 1) expect(place.stacked, `${testId}`).toBe(false);
+        // Something that failed, can't be confirmed or is late: the warning disc, as other failure notices.
+        await expect(row.locator(".vbadge")).toHaveClass(/is-reward/);
+      }
+    });
+
+/** A title's amount: whether it sits whole on one line, its figure never split from its mark. */
+const amountWhole = (row: Locator) =>
+  row.locator(".home-join-title .amount").evaluate((el) => ({ text: el.textContent, lines: el.getClientRects().length, wrap: getComputedStyle(el).whiteSpace }));
+
+test("A2-02: in a wrapped title at 360 wide and text scale 1.3, an amount, short or long, keeps its figure and mark on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await home(page, "home-pending-failed", "&textScale=1.3");
+  const row = page.getByTestId("pending-failed");
+  expect(await row.locator(".home-join-title").evaluate((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+  expect(await amountWhole(row)).toMatchObject({ lines: 1, wrap: "nowrap" });
+  // The longest figure a unit gives: in duffs.
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId("settings-unit-duffs").tap();
+  await tab(page, "home");
+  const long = await amountWhole(page.getByTestId("pending-failed"));
+  expect(long.text).toMatch(/100.000.000/);
+  expect(long).toMatchObject({ lines: 1, wrap: "nowrap" });
+});
+
+test("A2-02: a move another version started, which this one won't finish, shows its title whole at 360 wide and text scale 1.3", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await home(page, "shielded-move-unreadable", "&textScale=1.3");
+  const row = page.getByTestId("shielded-move-unreadable");
+  await expect(row).toBeVisible();
+  expect(await titleWhole(row)).toEqual({ clamp: "none", whole: true });
+});
+
+test("A2-02: across a resize the first frame at the new width already has the button where it ends up", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await home(page, "shielded-checking");
+  const row = page.getByTestId("pending-checking");
+  await expect(row).toBeVisible();
+  // Each frame's width and arrangement as painted: read just after the frame (a task queued in its
+  // animation callback runs once it has been laid out and drawn).
+  await page.evaluate(() => {
+    const log: { width: number; stacked: boolean }[] = [];
+    (window as unknown as { frames_: typeof log }).frames_ = log;
+    const open = document.querySelector('[data-testid="pending-checking"] .home-join-open')!;
+    const tick = () => {
+      // The width this frame is laid out at, and the arrangement it was drawn with.
+      const width = document.documentElement.clientWidth;
+      setTimeout(() => log.push({ width, stacked: open.hasAttribute("data-stacked") }), 0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  for (const width of [320, 412]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(400);
+    const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
+    const at = frames.filter((f) => f.width === width);
+    expect(at.length, `frames at ${width}`).toBeGreaterThan(2);
+    expect(at[0].stacked, `the first frame at ${width}`).toBe(at[at.length - 1].stacked);
+  }
+  const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
+  expect(frames.find((f) => f.width === 320)?.stacked).toBe(true);
+  expect(frames.find((f) => f.width === 412)?.stacked).toBe(false);
 });

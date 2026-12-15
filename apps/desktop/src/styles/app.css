@@ -8858,12 +8858,6 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
-/* A notice's amount keeps its figure and mark together. */
-.home-join-title .amount,
-.transfer-attention-text .amount {
-  white-space: nowrap;
-}
-
 .restored-state-panel .history-gap-actions {
   margin-top: 0;
 }

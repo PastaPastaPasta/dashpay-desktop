@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useRestored } from "../api/queries";
+import { useQueryClient } from "@tanstack/react-query";
+import { useBackend, useRestored } from "../api/queries";
 import { useCompact } from "../app/layout";
 import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
 import { NoticeRow } from "./HomeNotice";
-import { RestoredStatePanel } from "./RestoredStatePanel";
+import { RestoredStatePanel, restoredStateActions } from "./RestoredStatePanel";
 
 /** While the wallet data restored from before the upgrade is in use and RESTORED is set (until the
  * engine's first full sync): one line, that anything that moves funds is paused. Its sheet says what is
@@ -16,7 +17,12 @@ export function RestoredBanner() {
   const tr = useT();
   const compact = useCompact();
   const [open, setOpen] = useState(false);
+  const actions = restoredStateActions(useBackend(), useQueryClient());
   if (restored.data !== true) return null;
+  const close = () => {
+    setOpen(false);
+    actions.seen();
+  };
   const body = () => (
     <>
       <p className="sheet-text" data-testid="restored-banner-text">
@@ -34,7 +40,7 @@ export function RestoredBanner() {
         title={tr("storeUpgrade.restore.short")}
         titleTestId="restored-banner-paused"
         openTestId="restored-banner-open"
-        details={{ title: tr("storeUpgrade.restore.short"), testId: "restored-banner-sheet", body }}
+        details={{ title: tr("storeUpgrade.restore.short"), testId: "restored-banner-sheet", body, onClose: () => actions.seen() }}
       />
     );
   return (
@@ -54,7 +60,7 @@ export function RestoredBanner() {
         </DashButton>
       </div>
       {open && (
-        <Sheet title={tr("storeUpgrade.restore.short")} width="small" testId="restored-banner-sheet" onClose={() => setOpen(false)}>
+        <Sheet title={tr("storeUpgrade.restore.short")} width="small" testId="restored-banner-sheet" onClose={close}>
           {body()}
         </Sheet>
       )}

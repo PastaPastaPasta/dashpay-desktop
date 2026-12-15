@@ -56,15 +56,25 @@ for (const theme of FUNCTIONAL_THEMES) {
       const notice = page.getByTestId("shielded-closed-notice");
       await expect(notice).toBeVisible();
       await expect(notice).toHaveAttribute("data-reason", r.reason);
-      // Home: the title alone, one line; why and the actions are in its sheet.
       await expect(page.getByTestId("shielded-closed-title")).toHaveText("Shielded couldn't open");
-      await expect(notice.locator(".protocol-advisory-body p")).toHaveCount(1);
-      await expect(notice.getByTestId("shielded-closed-restart")).toHaveCount(0);
-      await expect(notice.getByTestId("shielded-closed-issues-hint")).toHaveCount(0);
       await expect(page.getByTestId("breakdown-core")).toBeVisible();
-      await shoot(page, `home-shielded-closed-${r.reason}-${theme}`);
-      await details(page);
-      await expect(page.getByTestId("shielded-closed-sheet").locator("[data-reason]")).toHaveAttribute("data-reason", r.reason);
+      if (r.reason === "in_use") {
+        // In use by another copy: the fix (close it, then restart) and Restart stay on Home in a window,
+        // drawn as they always were, its title a heading.
+        await expect(notice.getByRole("heading")).toHaveText("Shielded couldn't open");
+        await expect(notice.getByTestId("shielded-closed-text")).toContainText(r.text);
+        await expect(notice.getByTestId("shielded-closed-restart")).toBeVisible();
+        await expect(page.getByTestId("shielded-closed-open")).toHaveCount(0);
+        await shoot(page, `home-shielded-closed-${r.reason}-${theme}`);
+      } else {
+        // Home: the title alone, one line; why and the actions are in its sheet.
+        await expect(notice.locator(".protocol-advisory-body p")).toHaveCount(1);
+        await expect(notice.getByTestId("shielded-closed-restart")).toHaveCount(0);
+        await expect(notice.getByTestId("shielded-closed-issues-hint")).toHaveCount(0);
+        await shoot(page, `home-shielded-closed-${r.reason}-${theme}`);
+        await details(page);
+        await expect(page.getByTestId("shielded-closed-sheet").locator("[data-reason]")).toHaveAttribute("data-reason", r.reason);
+      }
       await expect(page.getByTestId("shielded-closed-text")).toContainText(r.text);
       await expect(page.getByTestId("shielded-closed-text")).toContainText("The rest of your wallet works as usual.");
       if (r.report) await expect(page.getByTestId("shielded-closed-text")).toContainText(KEEP);
@@ -72,7 +82,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(page.getByTestId("shielded-closed-report")).toHaveCount(r.report ? 1 : 0);
       await expect(page.getByTestId("shielded-closed-issues-hint")).toHaveCount(r.report ? 1 : 0);
       if (r.report) await expect(page.getByTestId("shielded-closed-report")).toHaveText("Report a problem");
-      await shoot(page, `home-shielded-closed-${r.reason}-sheet-${theme}`);
+      if (r.reason !== "in_use") await shoot(page, `home-shielded-closed-${r.reason}-sheet-${theme}`);
       expect(errors).toEqual([]);
     });
   }
@@ -80,7 +90,6 @@ for (const theme of FUNCTIONAL_THEMES) {
 
 test("Restart starts again, and the notice goes once Shielded opens", async ({ page }) => {
   const errors = await open(page, "shielded-closed-in-use", "light");
-  await details(page);
   await page.getByTestId("shielded-closed-restart").click();
   await unlockAfterRestart(page);
   await page.getByTestId("hero").waitFor();
