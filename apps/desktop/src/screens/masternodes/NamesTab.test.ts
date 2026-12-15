@@ -31,7 +31,7 @@ describe("the pane's contenders", () => {
     expect(html).toContain(`title="${ID_2}"`);
   });
 
-  it("shows a contender without a spelling by its identity alone, in the identity's mono face", () => {
+  it("shows a contender without a spelling by its identity alone, marked as an identity (mono in a window, the row's face on a phone)", () => {
     const html = pane([
       { identity: ID_1, votes: 9, name: null },
       { identity: ID_2, votes: 4, name: "A11ce" },

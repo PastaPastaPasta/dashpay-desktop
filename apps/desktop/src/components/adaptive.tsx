@@ -56,11 +56,13 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
   return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
 }
 
-/** An on/off setting: a checkbox in a window, a switch on a phone, named by its row's words. */
 /** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
- * never flips back): a value that does not fit beside its title goes under it, whole
- * (`data-value-under`); a row taller than one line keeps its glyph on the title's first line
- * (`data-tall`). */
+ * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
+ * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row
+ * taller than one line keeps its glyph on the title's first line (`data-tall`). */
+/** The share of a row's width a value beside its title may take: compact-list.css's `max-width: 55%`. */
+const VALUE_BESIDE = 0.55;
+
 function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   useLayoutEffect(() => {
     const el = row.current;
@@ -81,8 +83,9 @@ function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
       let under = false;
       if (value) {
         const others = [...el.children].filter((c) => c !== title && c !== value).reduce((w, c) => w + c.getBoundingClientRect().width + gap, 0);
-        const room = el.clientWidth - parseFloat(s.paddingInlineStart) - parseFloat(s.paddingInlineEnd) - others - gap;
-        under = textWidth(title) + textWidth(value) > room + 0.5;
+        const content = el.clientWidth - parseFloat(s.paddingInlineStart) - parseFloat(s.paddingInlineEnd);
+        const wide = textWidth(value);
+        under = textWidth(title) + wide > content - others - gap + 0.5 || wide > content * VALUE_BESIDE + 0.5;
       }
       if (under !== el.hasAttribute("data-value-under")) el.toggleAttribute("data-value-under", under);
       const tall = under || title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 1.5;
@@ -101,6 +104,7 @@ function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   }, [row, drawn]);
 }
 
+/** An on/off setting: a checkbox in a window, a switch on a phone, named by its row's words. */
 export function SwitchRow({
   icon,
   tone,
