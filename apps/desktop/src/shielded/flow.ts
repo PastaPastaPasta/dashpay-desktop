@@ -851,7 +851,10 @@ export class ShieldedFlow extends Model {
     this.quiet = call;
     this.changed();
     try {
-      return await call;
+      const got = await call;
+      // A Finish that moved credits to Platform: the address balance is read now, as a done move's is.
+      if (got.kind === "ran" && got.outcome.view.to === "platform" && BigInt(got.outcome.view.movedCredits) > 0n) this.readPlatform();
+      return got;
     } finally {
       this.quiet = null;
       this.changed();
