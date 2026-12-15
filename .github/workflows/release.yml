@@ -343,7 +343,7 @@ jobs:
           name: macos-bin-${{ matrix.target }}
           path: rust/target/${{ matrix.target }}/release/dashpay-desktop
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
           overwrite: true
 
   macos:
