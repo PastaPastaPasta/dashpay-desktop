@@ -448,6 +448,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case SHIELDED_CODES.fundingInsufficient:
       return d?.kind === "duffs" ? t("transfer.shielded.error.fundingInsufficient", { needed: duffs(Number(d.needed)), available: duffs(Number(d.available)) }) : t("transfer.shielded.error.fundingInsufficientShort");
     case SHIELDED_CODES.belowMinimum:
+      // A move whose last transition would fall under the minimum: the most under it that moves.
+      if (d?.kind === "creditRange") return t("transfer.shielded.error.moveUpTo", { amount: credits(String(d.max)) });
       // The engine's minimum is in duffs for a shield, in credits for a spend.
       if (d?.kind !== "number") return t("transfer.shielded.error.largerAmount");
       return kind === "add" ? t("transfer.shielded.error.belowMinimumAdd", { amount: duffs(Number(d.value)) }) : t("transfer.shielded.error.belowMinimum", { amount: credits(String(d.value)) });

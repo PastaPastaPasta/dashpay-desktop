@@ -52,6 +52,35 @@ for (const theme of THEMES) {
     }
   });
 
+  test(`with a tip account's notes too, Max takes both accounts' notes, the review says every transition, the line shows when eight cannot take them, and a stopped move is Home's to finish (${theme})`, async ({ page }, info) => {
+    const whole = (1_050_000_000_000n - fee(3) - fee(6) - fee(3)) / 1000n;
+    await fromShielded(page, "shielded-tip-mixed", theme, info);
+    await expect(page.getByTestId("transfer-from")).toContainText("10.50");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
+    await page.getByTestId("transfer-max").tap();
+    await expect(page.getByTestId("transfer-amount")).toHaveValue((Number(whole) / 1e8).toFixed(8));
+    await expect(page.getByTestId("transfer-fee")).toBeVisible();
+    await shot(page, info, `${theme}-tip-max`);
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await shot(page, info, `${theme}-tip-review`);
+
+    await fromShielded(page, "shielded-tip-mixed-many", theme, info);
+    await expect(page.getByTestId("transfer-from")).toContainText("18.00");
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to 13\.\d+ tDASH per move$/);
+    await shot(page, info, `${theme}-tip-limit`);
+
+    await fromShielded(page, "shielded-tip-mixed-stops", theme, info);
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await authorize(page, page.getByTestId("shielded-go"));
+    await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^7\.50\u00a0tDASH still in Shielded$/);
+    await settle(page);
+    await shot(page, info, `${theme}-tip-home`);
+  });
+
   test(`a balance too split for eight transitions: From says the balance, the line under the amount the most one move takes, and a tap fills it (${theme})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-many-notes", theme, info);
     await expect(page.getByTestId("transfer-from")).toContainText("6.60");
@@ -67,6 +96,23 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("transfer-amount")).toHaveValue(max);
   });
 }
+
+test("Max never meets the minimum's refusal, from account 0, a tip account or both; an amount that would leave the last transition under the minimum says what moves", async ({ page }, info) => {
+  for (const scenario of ["shielded-nine-notes", "shielded-tip-only", "shielded-tip-mixed", "shielded-tip-mixed-many"]) {
+    await fromShielded(page, scenario, "light", info);
+    await page.getByTestId("transfer-max").tap();
+    await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+    await expect(page.getByTestId("transfer-fee"), scenario).not.toContainText("Move up to");
+  }
+  // Six notes of 1 move 5.99… in one transition; 500 duffs more would leave a last transition under
+  // the 1,190-duff minimum.
+  await fromShielded(page, "shielded-nine-notes", "light", info);
+  const first = (600_000_000_000n - fee(6)) / 1000n;
+  await page.getByTestId("transfer-amount").fill(((Number(first) + 500) / 1e8).toFixed(8));
+  await expect(page.getByTestId("transfer-fee")).toHaveText(`Move up to ${(Number(first) / 1e8).toFixed(8).replace(/0+$/, "")} tDASH.`);
+  await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+});
 
 for (const scale of ["1", "1.3"])
   for (const lang of ["en", "en-XA"])

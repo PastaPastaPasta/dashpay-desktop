@@ -542,6 +542,7 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
+      moveUpTo: "Move up to {amount}.",
       movedPart: "{moved} moved. {left} is still in Shielded.",
       movedOnly: "{moved} moved.",
       unreadable: "Another version of this app started a move out of Shielded. This version won't finish it.",

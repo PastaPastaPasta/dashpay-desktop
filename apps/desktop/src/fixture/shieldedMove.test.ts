@@ -11,7 +11,7 @@ import { protocolBaseFee, WITHDRAWAL_DOCUMENT_FEE_CREDITS } from "./shielded";
 
 let fixture: FixtureHandle;
 let backend: IpcBackend;
-function start(scenario: "shielded-nine-notes" | "shielded-nine-notes-stops" | "shielded-many-notes") {
+function start(scenario: "shielded-nine-notes" | "shielded-nine-notes-stops" | "shielded-many-notes" | "shielded-tip-mixed" | "shielded-tip-mixed-many") {
   fixture = installFixture({ scenario });
   backend = new IpcBackend("fixture");
 }
@@ -67,6 +67,23 @@ describe("fixture move out of Shielded", () => {
     await expect(backend.shieldedMoveFinish(W, id, (await opGrant("149999999999")).id)).rejects.toMatchObject({ code: "platform.grant_exceeded" });
     const done = await backend.shieldedMoveFinish(W, id, (await opGrant("150000000000")).id);
     expect(done.view).toMatchObject({ state: "done", movedCredits: String(WHOLE) });
+  });
+
+  it("with a tip account, Max is every note of both less each transition's fee; account 0's transition runs first", async () => {
+    start("shielded-tip-mixed");
+    const whole = 1_050_000_000_000n - fee(3) - fee(6) - fee(3);
+    expect(await backend.shieldedMost(W, "core")).toMatchObject({ one: String(600_000_000_000n - fee(6)), whole: String(whole), wholeEvery: true });
+    const q = await backend.shieldedMoveQuote(W, "core", String(whole));
+    expect(q).toMatchObject({ feeCredits: String(fee(3) + fee(6) + fee(3)), totalCredits: "1050000000000" });
+    const o = await backend.shieldedMove(W, "core", String(whole), (await opGrant("1050000000000")).id, false);
+    expect(o.view).toMatchObject({ state: "done", transitions: 3, steps: [String(300_000_000_000n - fee(3)), String(600_000_000_000n - fee(6)), String(150_000_000_000n - fee(3))] });
+    expect(fixture.world.pending.shielded!).toMatchObject({ balance: "0", notes: [], tipNotes: [] });
+  });
+
+  it("with a tip account and more notes than eight transitions take, Max is the eight that move the most", async () => {
+    start("shielded-tip-mixed-many");
+    const most = await backend.shieldedMost(W, "core");
+    expect(most).toMatchObject({ whole: String(300_000_000_000n - fee(3) + 7n * (150_000_000_000n - fee(6))), wholeEvery: false });
   });
 
   it("over more notes than eight transitions take, Max is eight transitions' worth", async () => {

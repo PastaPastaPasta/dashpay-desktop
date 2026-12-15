@@ -967,6 +967,16 @@ function withRoute(w: World, source: SendRouteSource, state: SendRouteView["stat
   return w;
 }
 
+/** `w` with Shielded's 10.5 in account 0 (three notes of 1) and an identity's tip account (six of 1, three
+ * of 0.5). */
+function tipMixed(w: World): World {
+  const s = w.pending.shielded!;
+  s.notes = Array(3).fill("100000000000");
+  s.tipNotes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+  s.balance = "1050000000000";
+  return w;
+}
+
 /** `w` with a move of 7.49 to the Dash wallet whose first transition (six notes of 1) went and whose
  * second (three of 0.5) waits as `why` says. */
 function waitingMove(w: World, why: { resolving?: boolean; pickTaken?: boolean }): World {
@@ -1792,6 +1802,34 @@ const SCENARIOS = {
     const s = w.pending.shielded!;
     s.notes = Array(66).fill("10000000000");
     s.balance = "660000000000";
+    return w;
+  },
+  /** Shielded's 10.5 is three notes of 1 in account 0 and an identity's tip account's nine (six of 1, three
+   * of 0.5): a move of all of it takes account 0's transition, then the tip account's two. */
+  "shielded-tip-mixed": (t) => tipMixed(base(t)),
+  /** Shielded's 7.5 is all an identity's tip account's: nine notes (six of 1, three of 0.5). */
+  "shielded-tip-only": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [];
+    s.tipNotes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    return w;
+  },
+  /** As `shielded-tip-mixed`, and the move stops before its second transition, the tip account's first. */
+  "shielded-tip-mixed-stops": (t) => {
+    const w = tipMixed(base(t));
+    w.pending.shielded!.moveStopsAt = 1;
+    return w;
+  },
+  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: Max takes the most
+   * eight transitions move across both, and the line under the amount says so. */
+  "shielded-tip-mixed-many": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(3).fill("100000000000");
+    s.tipNotes = Array(60).fill("25000000000");
+    s.balance = "1800000000000";
     return w;
   },
   /** As `shielded-many-notes` at the longest figures a wallet holds: sixty-six notes of 18,181.81…, so

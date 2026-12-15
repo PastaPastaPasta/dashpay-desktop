@@ -67,6 +67,9 @@ export interface ShieldedWorld {
   /** The notes the balance is made of (credits): a spend is then priced per action, as the engine's
    * note selection prices it. Unset: one flat fee. */
   notes?: string[];
+  /** The notes of an identity's tip account, which a spend takes from after account 0's (credits each);
+   * part of `balance`. */
+  tipNotes?: string[];
   proverReady: boolean;
   /** Spendable credits. */
   balance: string;
@@ -124,7 +127,8 @@ export interface FixtureMove {
   to: ShieldedMoveTo;
   address: string;
   createdAt: number;
-  steps: { credits: string; fee: string; taken: string[]; done: boolean; activity?: string }[];
+  /** `source`: the account a transition's notes are of, 0 or the tip account (1). */
+  steps: { credits: string; fee: string; taken: string[]; done: boolean; activity?: string; source?: number }[];
   dismissed: boolean;
   /** A transition's notes were spent elsewhere: no more run. */
   blocked?: boolean;
@@ -455,12 +459,128 @@ export function movePlan(notes: readonly bigint[], credits: bigint, flat: bigint
   return steps;
 }
 
-/** The notes of the balance: those set, and any credit added since as one more note. */
+/** Account 0's notes: those set, and any credit added since as one more note. */
 function notesOf(s: ShieldedWorld): bigint[] | null {
   if (!s.notes) return null;
   const notes = s.notes.map(BigInt);
-  const extra = BigInt(s.balance) - notes.reduce((n, v) => n + v, 0n);
+  const extra = BigInt(s.balance) - notes.reduce((n, v) => n + v, 0n) - tipsOf(s).reduce((n, v) => n + v, 0n);
   return extra > 0n ? [...notes, extra] : notes;
+}
+
+function tipsOf(s: ShieldedWorld): bigint[] {
+  return (s.tipNotes ?? []).map(BigInt);
+}
+
+/** The notes of each account a spend takes from, account 0's first (the engine's `spend_sources`). */
+function sourcesOf(s: ShieldedWorld): bigint[][] | null {
+  const notes = notesOf(s);
+  return notes && [notes, tipsOf(s)];
+}
+
+/** The least one transition of a move to the Dash wallet moves: Platform's withdrawal minimum, as the
+ * payout's (topup.ts `WITHDRAW_RULES.min`). A move to Platform's is a credit. */
+const MOVE_CORE_MIN = 1_190_000n;
+
+/** A transition counts toward Max only at its minimum and a duff more, so Max in whole duffs plans
+ * (the engine's `SLACK`). */
+const SLACK = CREDITS_PER_DUFF - 1n;
+
+/** What each transition moves from one account's notes, largest first (the engine's `runs`), and whether
+ * they take every note. */
+function runsOf(notes: readonly bigint[], flat: bigint, transitions: number, min: bigint): { run: bigint[]; every: boolean } {
+  let pool = desc(notes);
+  const run: bigint[] = [];
+  while (run.length < transitions) {
+    const { most, taken } = mostOne(pool, flat);
+    if (most <= 0n || most < min + SLACK) break;
+    run.push(most);
+    pool = pool.slice(taken);
+  }
+  return { run, every: pool.length === 0 };
+}
+
+/** How many of each account's transitions the `n` that move the most take (the engine's `best`). */
+function bestOf(runs: { run: bigint[] }[], n: number): number[] {
+  const all = runs.flatMap((r, a) => r.run.map((v, i) => ({ v, a, i })));
+  all.sort((x, y) => (x.v > y.v ? -1 : x.v < y.v ? 1 : x.a - y.a || x.i - y.i));
+  const counts = runs.map(() => 0);
+  for (const { a } of all.slice(0, n)) counts[a]++;
+  return counts;
+}
+
+/** The most up to `transitions` transitions move from every account's notes, each one account's (the
+ * engine's `whole`), and whether that takes every note. */
+export function wholeAcross(sources: readonly (readonly bigint[])[], flat: bigint, transitions = MAX_TRANSITIONS, min = 1n): { credits: bigint; every: boolean } {
+  const runs = sources.map((notes) => runsOf(notes, flat, transitions, min));
+  const counts = bestOf(runs, transitions);
+  let credits = 0n;
+  let every = true;
+  runs.forEach((r, a) => {
+    credits += r.run.slice(0, counts[a]).reduce((n, v) => n + v, 0n);
+    every &&= r.every && counts[a] === r.run.length;
+  });
+  return { credits, every };
+}
+
+type PlannedStep = { credits: bigint; fee: bigint; taken: bigint[]; source: number };
+
+/** The transitions that move `credits` from every account's notes (the engine's `plan`), or `null`: one
+ * transition of the first account that carries it, else the fewest, account 0's first, each but the last
+ * spending its notes whole. One whose last transition would move less than `min` throws `{ under }`, the
+ * most under it that moves, in whole duffs. */
+export function movePlanAcross(sources: readonly (readonly bigint[])[], credits: bigint, flat: bigint, min = 1n): PlannedStep[] | null {
+  for (const [source, notes] of sources.entries()) {
+    try {
+      const pool = desc(notes);
+      const picked = noteSelection(pool, credits, flat, protocolBaseFee);
+      if (picked.taken <= MAX_SPEND_NOTES) return [{ credits, fee: picked.fee, taken: pool.slice(0, picked.taken), source }];
+    } catch {
+      // Not this account's in one transition.
+    }
+  }
+  const runs = sources.map((notes) => runsOf(notes, flat, MAX_TRANSITIONS, min));
+  let under: bigint | null = null;
+  for (let n = 2; n <= MAX_TRANSITIONS; n++) {
+    const counts = bestOf(runs, n);
+    let slots = counts.reduce((a, b) => a + b, 0);
+    let left = credits;
+    const steps: PlannedStep[] = [];
+    let short = false;
+    for (const [source, notes] of sources.entries()) {
+      let pool = desc(notes);
+      for (let k = 0; k < counts[source] && left > 0n && !short && under === null; k++) {
+        slots--;
+        const { most } = mostOne(pool, flat);
+        const take = left < most ? left : most;
+        const rest = left - take;
+        if (rest > 0n && rest < min && slots > 0) {
+          const moved = credits - rest;
+          under = moved - (moved % CREDITS_PER_DUFF);
+          break;
+        }
+        let picked: { fee: bigint; taken: number };
+        try {
+          picked = noteSelection(pool, take, flat, protocolBaseFee);
+        } catch {
+          short = true;
+          break;
+        }
+        const taken = pool.slice(0, picked.taken);
+        const whole = taken.reduce((a, v) => a + v, 0n) === take + picked.fee;
+        if (take < min || (take !== left && !whole)) {
+          short = true;
+          break;
+        }
+        steps.push({ credits: take, fee: picked.fee, taken, source });
+        pool = pool.slice(picked.taken);
+        left -= take;
+      }
+    }
+    if (under !== null) break;
+    if (!short && left === 0n) return steps;
+  }
+  if (under !== null) throw { under };
+  return null;
 }
 
 function spendQuote(ctx: Ctx, walletId: string, credits: string, expected: boolean, call: string, flat = 0n): ShieldedSpendQuote {
@@ -625,19 +745,27 @@ const moveFlat = (to: ShieldedMoveTo) => (to === "core" ? WITHDRAWAL_DOCUMENT_FE
 
 /** A move's quote (the engine's `move_plan`): one transition's quote, unchanged, when one carries it;
  * else the plan's totals, with its steps. */
-function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: string, call: string): { quote: ShieldedSpendQuote; steps: { credits: bigint; fee: bigint; taken: bigint[] }[] | null } {
+function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: string, call: string): { quote: ShieldedSpendQuote; steps: PlannedStep[] | null } {
   const s = shieldedOf(ctx, walletId, call);
   ready(s);
   const flat = moveFlat(to);
   const single = () => ({ quote: to === "core" ? spendQuote(ctx, walletId, credits, true, call, flat) : toPlatformQuote(ctx, walletId, credits, null, call).quote, steps: null });
-  const notes = notesOf(s);
+  const sources = sourcesOf(s);
   const c = BigInt(credits);
-  if (!notes || c <= 0n) return single();
-  const whole = wholeMove(notes, flat);
-  const free = notes.reduce((n, v) => n + v, 0n);
+  if (!sources || c <= 0n) return single();
+  const min = to === "core" ? MOVE_CORE_MIN : 1n;
+  const whole = wholeAcross(sources, flat, MAX_TRANSITIONS, min);
+  const free = sources.flat().reduce((n, v) => n + v, 0n);
   if (c > whole.credits) raise(SHIELDED_CODES.insufficientFunds, "insufficient funds", { kind: "credits", needed: String(c + free - whole.credits), available: String(free) });
-  const steps = movePlan(notes, c, flat);
-  if (!steps || steps.length <= 1) return single();
+  let steps: PlannedStep[] | null;
+  try {
+    steps = movePlanAcross(sources, c, flat, min);
+  } catch (e) {
+    const under = (e as { under?: bigint }).under;
+    if (under === undefined) throw e;
+    steps = raise(SHIELDED_CODES.belowMinimum, "the move's last transition would be under the minimum", { kind: "creditRange", min: String(min), max: String(under) });
+  }
+  if (!steps || (steps.length <= 1 && steps[0]?.source !== 1)) return single();
   if (to === "platform") toPlatformQuote(ctx, walletId, String(steps[0].credits), null, call);
   const fee = steps.reduce((n, st) => n + st.fee, 0n);
   const total = c + fee;
@@ -661,7 +789,7 @@ export function moveAlias(world: World, cmd: string, payload: unknown): string |
 function moveView(s: ShieldedWorld, m: FixtureMove): ShieldedMoveView {
   const done = m.steps.filter((st) => st.done);
   // What of the notes of the transitions not done is still free, read from the notes.
-  const free = [...(notesOf(s) ?? [])];
+  const free = (sourcesOf(s) ?? []).flat();
   const left = m.steps
     .filter((st) => !st.done)
     .flatMap((st) => st.taken)
@@ -702,7 +830,8 @@ function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): 
       s.moveStopsAt = undefined;
       return "platform.lease_expired";
     }
-    const free = notesOf(s) ?? [];
+    const tip = st.source === 1;
+    const free = (tip ? tipsOf(s) : notesOf(s)) ?? [];
     const left = [...free];
     for (const v of st.taken) {
       const at = left.indexOf(BigInt(v));
@@ -717,7 +846,9 @@ function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): 
     const credits = BigInt(st.credits);
     const total = credits + BigInt(st.fee);
     const change = st.taken.reduce((n, v) => n + BigInt(v), 0n) - total;
-    s.notes = (change > 0n ? [...left, change] : left).map(String);
+    const after = (change > 0n ? [...left, change] : left).map(String);
+    if (tip) s.tipNotes = after;
+    else s.notes = after;
     s.balance = String(BigInt(s.balance) - total);
     addRow(s, { kind: m.to === "core" ? "withdrawal" : "unshield", direction: m.to === "core" ? "selfTransfer" : "out", credits: st.credits, feeCredits: st.fee, counterparty: m.address, memo: null, status: "confirmed" });
     st.activity = s.activity[0].id;
@@ -753,9 +884,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const s = shieldedOf(ctx, walletId, "shielded_most");
     ready(s);
     const flat = kind === "core" ? WITHDRAWAL_DOCUMENT_FEE_CREDITS : kind === "platform" ? UNSHIELD_ADDRESS_FEE_CREDITS : 0n;
-    const notes = notesOf(s) ?? [BigInt(s.balance)];
-    const one = wholeMove(notes, flat, 1);
-    const whole = kind === "send" ? one : wholeMove(notes, flat);
+    const sources = sourcesOf(s) ?? [[BigInt(s.balance)]];
+    const min = kind === "core" ? MOVE_CORE_MIN : 1n;
+    const one = wholeAcross(sources, flat, 1, min);
+    const whole = kind === "send" ? one : wholeAcross(sources, flat, MAX_TRANSITIONS, min);
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, spendable: ledgerBalance(s) };
   },
   shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {
@@ -779,7 +911,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     spendGrant(ctx, walletId, grant, BigInt(quote.totalCredits));
     const s = ctx.world.pending.shielded!;
     const address = to === "core" ? HANDLERS.current_receive_address!({ walletId }, ctx).address : ctx.world.pending.platform!.receive.address;
-    const m: FixtureMove = { id: `move${(s.moves?.length ?? 0) + 1}`, to, address, createdAt: NOW, steps: steps.map((st) => ({ credits: String(st.credits), fee: String(st.fee), taken: st.taken.map(String), done: false })), dismissed: false };
+    const m: FixtureMove = { id: `move${(s.moves?.length ?? 0) + 1}`, to, address, createdAt: NOW, steps: steps.map((st) => ({ credits: String(st.credits), fee: String(st.fee), taken: st.taken.map(String), done: false, ...(st.source ? { source: st.source } : {}) })), dismissed: false };
     s.moves = [...(s.moves ?? []), m];
     return moveOutcome(s, m, runMove(ctx, walletId, s, m));
   },

@@ -391,6 +391,8 @@ describe("shielded refusal copy", () => {
     // In duffs for a shield, in credits for a spend.
     expect(minimum("add", 20_000)).toBe("Too small to add: the smallest amount is 0.0002 tDASH.");
     expect(minimum("send", 2_000_000_000)).toBe("Too small: the smallest amount is 0.02 tDASH.");
+    // A move whose last transition would fall under the minimum: the most under it that moves.
+    expect(text("shielded.below_minimum", { kind: "creditRange", min: "1190000", max: "599625240000" })).toBe("Move up to 5.9962524 tDASH.");
     expect(text("shielded.invalid_address", { kind: "reason", reason: "x" })).toBe("Enter a Shielded address of this network.");
     expect(text("shielded.shield_pending", { kind: "txid", txid: "t" })).toBe("An earlier move into Shielded is still pending.");
     expect(text("platform.unavailable")).toBe("Dash Platform did not answer. Try again.");
