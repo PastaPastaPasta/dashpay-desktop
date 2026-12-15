@@ -671,11 +671,6 @@
   min-height: 0;
 }
 
-/* A PSBT's outputs: each address on a line of its own, whole or elided in its middle. */
-[data-layout="compact"] .page-tools .psbt-lines .address-line {
-  display: flex;
-}
-
 /* Its one step full width; Copy and Share a pair under it (compact-list.css `ph-footer`). */
 [data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions.psbt-footer {
   display: flex;

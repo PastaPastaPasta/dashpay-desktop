@@ -125,9 +125,19 @@ for (const scale of [1, 1.3])
         const full = el.getAttribute("title") ?? "";
         // Every character drawn: no elided head, nothing clipped by the line's box.
         const clipped = [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 0.5 || getComputedStyle(s).textOverflow === "ellipsis" && s.scrollWidth > s.clientWidth);
-        return { full, text: el.textContent ?? "", clipped, cut: el.querySelector("[data-cut]") !== null };
+        // One run of text in reading order: the tail starts after the head's last line, never beside its first.
+        const lines = (sel: string) => {
+          const range = document.createRange();
+          range.selectNodeContents(el.querySelector(sel)!);
+          return [...range.getClientRects()].filter((r) => r.width > 0);
+        };
+        const head = lines(".address-line-head").at(-1)!;
+        const tail = lines(".address-line-tail")[0];
+        const inOrder = !tail || tail.top > head.top + 1 || (Math.abs(tail.top - head.top) <= 1 && tail.left >= head.right - 1);
+        return { full, text: el.textContent ?? "", clipped, cut: el.querySelector("[data-cut]") !== null, inOrder };
       });
       expect(shown.text).toBe(shown.full);
+      expect(shown.inOrder, `${shown.full} drawn out of order`).toBe(true);
       expect(shown.clipped, `${shown.full} cut on screen`).toBe(false);
       expect(shown.cut).toBe(false);
     }
