@@ -243,7 +243,7 @@ export function PhraseInput({
     clearClipboard();
   };
   return (
-    <div className="phrase-input">
+    <div className="phrase-input" data-valid={entry.valid || undefined}>
       <div className="form-field">
         <span className="phrase-input-head">
           <label htmlFor={id}>{t("components.phrase.label")}</label>
@@ -295,7 +295,8 @@ export function PhraseInput({
         )}
         </div>
       </div>
-      {entry.suggestions.length > 0 && (
+      {/* A finished phrase needs no suggestions on a phone: nothing floats over what follows it. */}
+      {entry.suggestions.length > 0 && !(compact && entry.valid) && (
         <div className="phrase-suggestions" role="group" aria-label={t("components.phrase.suggestions")}>
           {entry.suggestions.map((word) => (
             <button

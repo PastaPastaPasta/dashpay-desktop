@@ -1437,10 +1437,11 @@
   background: var(--dw-role-card);
 }
 
-/* While the chips float there, the line and the link under them step aside (their room kept), so no
-   half-covered text shows below them. */
-[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note,
-[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note + [data-testid="restore-advanced"] {
+/* While the chips float there over an unfinished phrase, the line and the link under them step aside
+   (their room kept), so no half-covered text shows below them. A phrase Continue can take never hides
+   them: its chips are gone (phrase.tsx), and this rule does not match it either. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note,
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note + [data-testid="restore-advanced"] {
   visibility: hidden;
 }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { MAIN_PHRASE, PREFIX_END_PHRASE } from "../../src/fixture/vault";
 import { box, expectOnePad, expectSameCentre, expectStacked, expectTarget, firstLine } from "./geometry";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
@@ -269,6 +269,26 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
       await expect(page.getByTestId("restore-finish")).toBeEnabled();
       expect(await at()).toEqual(before);
     });
+
+  test("a phrase Continue can take always shows the extra-word line and Advanced options, one tap from the field", async ({ page }, info) => {
+    await restore(page, info);
+    const input = page.getByTestId("restore-input");
+    // A valid phrase whose last word starts other words ("act"), the field then left (the keyboard put away).
+    await input.fill(PREFIX_END_PHRASE);
+    await input.blur();
+    await expect(page.getByTestId("restore-finish")).toBeEnabled();
+    await expect(page.getByTestId("restore-suggestion")).toHaveCount(0);
+    for (const id of ["restore-bip39-hint", "restore-advanced"]) {
+      const part = page.getByTestId(id);
+      await expect(part).toBeVisible();
+      await expect(part).toBeInViewport({ ratio: 1 });
+      const b = await box(part);
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid"), [b.cx, b.cy]);
+      expect(hit, `${id} is what a tap at its centre reaches`).toBe(id);
+    }
+    await page.getByTestId("restore-advanced").tap();
+    await expect(page.getByTestId("restore-bip39")).toBeVisible();
+  });
 
   test("a last word no word starts with is marked and named at once, in the line kept for it", async ({ page }, info) => {
     await restore(page, info);

@@ -16,6 +16,8 @@ export const CREATED_24 =
 export const MAIN_PHRASE = "address army metal boil club conduct ill trash thing dynamic trumpet prevent";
 /** The `two-wallets` scenario's second wallet, and a wallet to restore elsewhere. */
 export const SECOND_PHRASE = "enjoy congress layer crop own prefer lecture diagram slight model swarm knock";
+/** Valid, and its last word ("act") starts other words: the restore's suggestions stay up for it. */
+export const PREFIX_END_PHRASE = "master course raccoon way weather quarter father initial charge sketch festival act";
 /** Passes only Dash Core's legacy checksum (QT-104). */
 export const CORE_ONLY_PHRASE = "enjoy congress layer crop own prefer lecture diagram slight model swarm kiwi";
 
@@ -24,6 +26,7 @@ const CHECKSUMS: Record<string, MnemonicCheck["checksum"]> = {
   [CREATED_24]: "valid",
   [MAIN_PHRASE]: "valid",
   [SECOND_PHRASE]: "valid",
+  [PREFIX_END_PHRASE]: "valid",
   [CORE_ONLY_PHRASE]: "coreOnly",
 };
 
