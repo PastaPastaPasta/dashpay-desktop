@@ -6,16 +6,18 @@ import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
 // move for is "Received" (someone else's payment from Platform arrives as one too). "Internal transfer"
 // is shown for none of them.
 
-// Each move's name, its icon (the same in the row and its details sheet) and its sign.
+// Each move's name, its icon (the same in the row and its details sheet) and its sign: every own move has
+// the transfer icon and no sign.
 const NAMES: [string, string, string, RegExp][] = [
-  ["11", "Shield", "internalTransfer", /^[-−]/],
+  ["11", "Shield", "internalTransfer", /^\d/],
   ["12", "Unshield", "internalTransfer", /^\d/],
-  ["13", "Top Up", "sent", /^[-−]/],
-  ["14", "Top Up", "sent", /^[-−]/],
+  ["13", "Top Up", "internalTransfer", /^\d/],
+  ["14", "Top Up", "internalTransfer", /^\d/],
   ["15", "Withdraw", "internalTransfer", /^\d/],
   ["16", "Received", "received", /^\+/],
   ["17", "Unshield", "internalTransfer", /^\d/],
-  ["18", "Sent to yourself", "internalTransfer", /^[-−]/],
+  // A payment to yourself shows its fee, unsigned as every own move is.
+  ["18", "Sent to yourself", "internalTransfer", /^[\d<]/],
   // No record names it, but it is the payout of the Platform move Activity shows beside it.
   ["19", "Withdraw", "internalTransfer", /^\d/],
 ];
@@ -32,6 +34,8 @@ for (const theme of THEMES)
       await expect(row.locator(".tx-row-title")).toHaveText(name);
       await expect(row).toHaveAttribute("data-icon", icon);
       await expect(row.locator(".tx-row-amount")).toHaveText(sign);
+      // An own move carries no pool chip: its name says where the money went.
+      if (["Shield", "Unshield", "Top Up", "Withdraw"].includes(name)) await expect(row.locator(".chip", { hasText: /Shielded|Platform/ })).toHaveCount(0);
     }
     await expect(page.getByTestId("tx-list")).not.toContainText(/internal transfer/i);
     for (const [n, name, icon, sign] of NAMES) {

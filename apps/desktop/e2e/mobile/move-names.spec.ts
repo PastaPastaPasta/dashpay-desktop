@@ -4,16 +4,18 @@ import { openActivity, openPhone, settle } from "./phone";
 // On a phone, as in the window: the wallet's own moves are named Shield, Unshield, Top Up and Withdraw in
 // Activity and its details sheet, never "Internal transfer".
 
-// Each move's name, its icon (the same in the row and its details sheet) and its sign.
+// Each move's name, its icon (the same in the row and its details sheet) and its sign: every own move has
+// the transfer icon and no sign.
 const NAMES: [string, string, string, RegExp][] = [
-  ["11", "Shield", "internalTransfer", /^[-−]/],
+  ["11", "Shield", "internalTransfer", /^\d/],
   ["12", "Unshield", "internalTransfer", /^\d/],
-  ["13", "Top Up", "sent", /^[-−]/],
-  ["14", "Top Up", "sent", /^[-−]/],
+  ["13", "Top Up", "internalTransfer", /^\d/],
+  ["14", "Top Up", "internalTransfer", /^\d/],
   ["15", "Withdraw", "internalTransfer", /^\d/],
   ["16", "Received", "received", /^\+/],
   ["17", "Unshield", "internalTransfer", /^\d/],
-  ["18", "Sent to yourself", "internalTransfer", /^[-−]/],
+  // A payment to yourself shows its fee, unsigned as every own move is.
+  ["18", "Sent to yourself", "internalTransfer", /^[\d<]/],
   // No record names it, but it is the payout of the Platform move Activity shows beside it.
   ["19", "Withdraw", "internalTransfer", /^\d/],
 ];
@@ -26,6 +28,8 @@ for (const theme of ["light", "dark"] as const)
       const row = page.locator(`button.tx-row[data-txid="${n.repeat(32)}"]`);
       await expect(row.locator(".tx-row-title")).toHaveText(name);
       await expect(row).toHaveAttribute("data-icon", icon);
+      // An own move carries no pool chip: its name says where the money went.
+      if (["Shield", "Unshield", "Top Up", "Withdraw"].includes(name)) await expect(row.locator(".chip", { hasText: /Shielded|Platform/ })).toHaveCount(0);
       // A figure under the short form's step is a bound, drawn isolated: "⁦−⁠<0.0001⁩".
       await expect(row.locator(".tx-row-amount")).toHaveText(new RegExp(`^\u2066?${sign.source.slice(1)}`));
     }
