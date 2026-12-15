@@ -31,6 +31,9 @@ test("the window: a × keeps focus while it runs and after it fails, and lands o
   await expect(x).toHaveAttribute("aria-disabled", "true");
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
   await expect(page.getByTestId("shielded-move-needsUser-action")).toBeDisabled();
+  // It looks off: the app's disabled opacity, as on a phone.
+  const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dw-opacity-disabled").trim());
+  await expect.poll(async () => Number(await x.evaluate((el) => getComputedStyle(el).opacity))).toBe(Number(token));
   expect(await seriousAxeViolations(page)).toEqual([]);
   // A second Enter while it runs does nothing.
   await page.keyboard.press("Enter");

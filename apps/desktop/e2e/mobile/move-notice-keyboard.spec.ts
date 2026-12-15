@@ -37,3 +37,33 @@ test("a phone's × while it runs looks off, keeps its place and focus, and keeps
   await expect(x).not.toHaveAttribute("aria-disabled", "true");
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
 });
+
+async function moveLeftToFinish(page: Page, os: "ios" | "android") {
+  await openPhone(page, "shielded-nine-notes-stops", "light", "", os);
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-max").tap();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("shielded-quote")).toBeVisible();
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect(page.getByTestId("shielded-move-needsUser-dismiss")).toBeVisible();
+}
+
+/** Where focus is: on Home, visible, never the page itself. */
+const focusOnHome = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    if (!at || at === document.body) return "the page";
+    const box = at.getBoundingClientRect();
+    return at.closest("main") && box.width > 0 && box.height > 0 ? "on Home" : `elsewhere: ${at.dataset.testid ?? at.tagName}`;
+  });
+
+test("a phone's × that stops the move puts focus on Home, not on the page", async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios");
+  const x = page.getByTestId("shielded-move-needsUser-dismiss");
+  await x.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
+  await expect.poll(() => focusOnHome(page)).toBe("on Home");
+});
