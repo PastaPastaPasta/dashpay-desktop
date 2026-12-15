@@ -12,8 +12,8 @@ use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
-    account_0, lay_out_of, plan_of, plan_of_sources, read_all, read_raw, rows_added_after,
-    whole_of, whole_of_sources, write, write_raw,
+    account_0, lay_out_of, plan_of, plan_of_sources, prune_now, read_all, read_raw,
+    rows_added_after, run_stored, whole_of, whole_of_sources, write, write_raw,
 };
 use super::super::shielded_move::{
     self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
@@ -109,6 +109,7 @@ fn record_of(notes: &[ShieldedNote], credits: u64, noted: &[StepNote]) -> MoveRe
         created_at: 1,
         steps,
         dismissed: false,
+        opening: false,
     }
 }
 
@@ -549,6 +550,86 @@ fn an_unconfirmed_transition_is_pending_and_never_sent_again() {
     assert_eq!(lib.spent().len(), 2);
 }
 
+/// While the library has a transition, the stored record's text changes:
+/// the outcome's compare-and-swap write is refused, as a write that fails.
+fn outcome_write_fails(fx: &Fixture, lib: &FakeShielded) {
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let db = &s.live().unwrap().appdb;
+        for (key, raw) in db.settings_with_prefix(&scope, "shielded-move:").unwrap() {
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let other = serde_json::to_string_pretty(&value).unwrap();
+            db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some(&other))])
+                .unwrap();
+        }
+        true
+    }));
+}
+
+/// The opening transition refused with nothing sent while its outcome
+/// cannot be written: the move reads stopped, never pending or unfinished,
+/// and a Finish signs nothing (#2411).
+#[test]
+fn an_opening_refused_while_its_record_cannot_be_written_reads_stopped() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() =
+        Some((0, PlatformWalletError::ShieldedBuildError("refused".into())));
+    outcome_write_fails(&fx, &lib);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
+    *lib.probe.lock().unwrap() = None;
+    if let Ok(o) = &got {
+        assert_eq!(o.view.state, State::Stopped, "{o:?}");
+        assert!(o.stopped.is_some(), "{o:?}");
+    }
+    let shown = views(&fx, &lib);
+    assert!(
+        shown
+            .iter()
+            .all(|v| !v.can_finish && v.state != State::Unfinished),
+        "{shown:?}"
+    );
+    let id = records(&fx)[0].id.clone();
+    let sent = lib.spent().len();
+    let _ = finish(&fx, &lib, &id, &fx.grant(10 * DASH));
+    assert_eq!(lib.spent().len(), sent, "a Finish signs nothing");
+}
+
+/// An opening transition that may have gone keeps its own path when its
+/// outcome cannot be written: pending while the library holds it, and,
+/// once it went, the rest finishes.
+#[test]
+fn an_unconfirmed_opening_whose_record_cannot_be_written_resumes_once_it_went() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "withdraw",
+            reason: "timeout".into(),
+        },
+    ));
+    outcome_write_fails(&fx, &lib);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    assert_eq!(got.view.state, State::Pending);
+    let record = records(&fx)[0].clone();
+    hold_notes(&lib, &record.steps[0]);
+    assert_eq!(views(&fx, &lib)[0].state, State::Pending);
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    let got = finish(&fx, &lib, &record.id, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 2, "the opening once, then the rest");
+}
+
 // MARK: kill and resume
 
 /// The app was killed at each boundary of a two-transition move; a finish
@@ -664,6 +745,188 @@ fn a_kill_at_every_boundary_resumes_without_sending_twice() {
     }
 }
 
+/// A kill after a new move's record was written and before its opening
+/// transition went to the library (the record says its opening is in
+/// flight, its notes all read free): nothing moved, and the move reads
+/// stopped, whole in Shielded, never unfinished; a Finish signs nothing.
+#[test]
+fn a_kill_before_a_new_moves_opening_hand_off_reads_stopped() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish, shown[0].moved_credits),
+        (State::Stopped, false, 0)
+    );
+    assert_eq!(shown[0].left_credits, 7 * DASH + DASH / 2);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Stopped);
+    assert!(lib.spent().is_empty());
+}
+
+/// The opening flag only reads the state now. A flagged opening that went
+/// (its notes read spent at the first read after a kill) reads unfinished,
+/// and a Finish sends exactly the rest; nothing was written as dismissed.
+/// One first read with its notes free and spent only later reads as the
+/// same record without the flag does: its step was noted planned again, so
+/// the later spend is another's (a step is moved only by its own
+/// transition).
+#[test]
+fn a_flagged_opening_that_went_after_all_resumes_the_rest() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes.clone());
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    assert!(
+        !records(&fx)[0].dismissed,
+        "the stop is read, never written"
+    );
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(
+        (lib.spent().iter()).map(|s| s.credits).collect::<Vec<_>>(),
+        vec![record.steps[1].credits]
+    );
+    let read = |opening: bool| {
+        let fx = Fixture::new(0);
+        let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+        record.opening = opening;
+        let lib = wallet_of(notes.clone());
+        put(&fx, &record);
+        let first = views(&fx, &lib)[0].state;
+        spend_notes(&lib, &record.steps[0]);
+        let later = views(&fx, &lib)[0].clone();
+        let _ = finish(&fx, &lib, "feed", &fx.grant(10 * DASH));
+        (first, later.state, later.can_finish, lib.spent().len())
+    };
+    assert_eq!(read(false), (State::Unfinished, State::Stopped, false, 0));
+    assert_eq!(read(true), (State::Stopped, State::Stopped, false, 0));
+}
+
+/// No path signs a flagged record's opening while its notes read free: a
+/// Finish stops before it, as the view does, and so does the run itself,
+/// asked directly past a Finish's checks.
+#[test]
+fn a_finish_never_signs_a_flagged_opening_that_never_went() {
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    for (noted, direct) in [
+        (StepNote::Sending, false),
+        (StepNote::Planned, false),
+        (StepNote::Sending, true),
+        (StepNote::Planned, true),
+    ] {
+        let fx = Fixture::new(0);
+        let mut record = record_of(&notes, all, &[noted.clone(), StepNote::Planned]);
+        record.opening = true;
+        let lib = wallet_of(notes.clone());
+        put(&fx, &record);
+        if direct {
+            let (wallet, grant) = (fx.wallet, fx.grant(10 * DASH));
+            let ran = run(&fx, &lib, move |s, lib| async move {
+                run_stored(&s, wallet, &*lib, "feed", &grant).await
+            })
+            .unwrap();
+            assert!(ran.opening);
+        } else {
+            let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+            assert_eq!(got.view.state, State::Stopped);
+        }
+        assert!(lib.spent().is_empty(), "{noted:?}, direct: {direct}");
+    }
+}
+
+/// The opening's outcome clears the flag in the write that notes it: an
+/// unconfirmed opening is noted pending with the flag gone, and reads
+/// pending while the library holds it, as without the flag.
+#[test]
+fn an_unconfirmed_opening_once_noted_reads_as_without_the_flag() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "withdraw",
+            reason: "timeout".into(),
+        },
+    ));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    let kept = records(&fx)[0].clone();
+    assert_eq!(
+        (kept.steps[0].noted.clone(), kept.opening),
+        (StepNote::Pending, false)
+    );
+    assert_eq!(views(&fx, &lib)[0].state, State::Pending);
+}
+
+/// A move read stopped because its opening never went is pruned once old,
+/// as a dismissed one is.
+#[test]
+fn a_flagged_move_that_never_began_is_pruned_once_old() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |s, lib| async move {
+        prune_now(&s, wallet, &*lib).await;
+        Ok::<_, ShieldedError>(())
+    })
+    .unwrap();
+    assert!(records(&fx).is_empty());
+}
+
+/// A record as builds before the opening flag wrote it (no `opening` key)
+/// reads and finishes as it did: one whose opening was handed off with its
+/// notes free, and one mid-move with its opening done.
+#[test]
+fn a_record_without_the_opening_flag_reads_and_finishes_as_before() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    for (noted, sent) in [
+        ([StepNote::Sending, StepNote::Planned], 2),
+        ([StepNote::Done, StepNote::Planned], 1),
+    ] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let record = record_of(&notes, all, &noted);
+        let lib = wallet_of(notes);
+        if noted[0] == StepNote::Done {
+            spend_notes(&lib, &record.steps[0]);
+        }
+        let raw = serde_json::to_string(&record).unwrap();
+        assert!(!raw.contains("\"opening\""));
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        fx.engine
+            .block_on(async move { write_raw(&s, wallet, "feed", &raw).await });
+        let shown = views(&fx, &lib);
+        assert_eq!(
+            (shown[0].state, shown[0].can_finish),
+            (State::Unfinished, true)
+        );
+        let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+        assert_eq!(got.view.state, State::Done);
+        assert_eq!(lib.spent().len(), sent);
+    }
+}
+
 /// A dismissed move runs nothing more.
 #[test]
 fn a_dismissed_move_runs_nothing() {
@@ -684,6 +947,79 @@ fn a_dismissed_move_runs_nothing() {
     let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
     assert_eq!(got.view.state, State::Stopped);
     assert!(lib.spent().is_empty());
+}
+
+/// A dismissal is written before the notes are read: when that read then
+/// fails, the call still answers the stopped move, from its record.
+#[test]
+fn a_dismissal_answers_from_the_record_when_the_notes_cannot_be_read() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    lib.notes_unreadable.store(true, Ordering::SeqCst);
+    let wallet = fx.wallet;
+    let view = run(&fx, &lib, move |s, lib| async move {
+        moves::dismiss(&s, wallet, &*lib, "feed").await
+    })
+    .unwrap();
+    assert_eq!(view.state, State::Stopped);
+    assert!(records(&fx)[0].dismissed);
+}
+
+/// Finishing a move the user already stopped runs nothing, and its progress
+/// closes on no refusal it never met; a stop a refusal made still closes on
+/// that refusal.
+#[test]
+fn finishing_a_dismissed_move_reports_no_refusal() {
+    use super::super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus};
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    record.dismissed = true;
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(
+        (got.view.state, got.stopped.as_deref()),
+        (State::Stopped, None)
+    );
+    let mut refused = got.clone();
+    refused.stopped = Some("shielded.coins_changed".into());
+    let failed = |events: &[EngineEvent]| -> Vec<String> {
+        (events.iter())
+            .filter_map(|e| match e {
+                EngineEvent::MoveProgress {
+                    status: MoveProgressStatus::Failed { code },
+                    ..
+                } => Some(code.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (outcome, want) in [
+        (got, vec![]),
+        (refused, vec!["shielded.coins_changed".to_owned()]),
+    ] {
+        fx.events.0.lock().unwrap().clear();
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        fx.engine
+            .block_on(move_progress::report_move(
+                &s,
+                wallet,
+                Some(7),
+                async move { Ok(outcome) },
+                move_progress::move_outcome,
+            ))
+            .unwrap();
+        assert_eq!(failed(&fx.events.0.lock().unwrap()), want);
+    }
 }
 
 /// A step refused earlier whose notes something else spent is not counted
@@ -837,6 +1173,7 @@ fn a_platform_address_not_in_the_account_yet_waits_and_finishes_once_it_is() {
         created_at: 1,
         steps,
         dismissed: false,
+        opening: false,
     };
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
@@ -1855,6 +2192,34 @@ fn a_step_is_never_paid_from_another_account() {
     assert!(fx.unused(&grant));
 }
 
+/// Each transition is signed with the keys of the account it spends from:
+/// the tip account's with that account's, account 0's with account 0's.
+#[test]
+fn each_transition_signs_with_its_own_accounts_keys() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of_sources(three(), nine());
+    let max = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Core,
+        moves::MAX_TRANSITIONS,
+    )
+    .whole;
+    start(&fx, &lib, To::Core, max - max % 1000, &fx.grant(20 * DASH)).unwrap();
+    let keys: HashMap<u32, [u8; 96]> = (fx.s.vault())
+        .shielded_viewing_keys(&fx.wallet.0, &[dw_vault::SHIELDED_ACCOUNT, TIP])
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_ne!(keys[&dw_vault::SHIELDED_ACCOUNT], keys[&TIP]);
+    let spent = lib.spent();
+    let accounts: HashSet<u32> = spent.iter().map(|s| s.account).collect();
+    assert_eq!(accounts, HashSet::from([dw_vault::SHIELDED_ACCOUNT, TIP]));
+    for s in &spent {
+        assert_eq!(s.fvk, keys[&s.account], "account {}", s.account);
+    }
+}
+
 /// A kill between account 0's transition and the tip account's: the move
 /// resumes on the tip account, with the recorded steps as they were.
 #[test]
@@ -2126,6 +2491,23 @@ fn a_start_that_needs_more_than_the_review_stays_within_its_grant() {
     assert!(fx.unused(&grant));
     assert!(lib.spent().is_empty());
     assert!(records(&fx).is_empty());
+}
+
+/// A one-transition move's view says the fee the transition was armed with
+/// (quoted again under its hold), not the plan's earlier quote: here the
+/// notes change between the two, and the armed transition takes more.
+#[test]
+fn a_one_transition_moves_view_says_its_armed_fee() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(vec![note(10, 6 * DASH)]);
+    *lib.on_receive_address.lock().unwrap() = Some(Box::new(|lib: &FakeShielded| {
+        *lib.notes_now.lock().unwrap() = Some((20..35).map(|n| note(n, 2 * DASH / 5)).collect());
+    }));
+    let got = start(&fx, &lib, To::Core, DASH, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.transitions, 1);
+    assert_eq!(lib.spent().len(), 1);
+    assert_ne!(wfee(3), wfee(1));
+    assert_eq!(got.view.fee_credits, wfee(3));
 }
 
 // MARK: one withdrawal's limit and the ceiling's refusal

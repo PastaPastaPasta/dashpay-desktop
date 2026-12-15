@@ -1903,6 +1903,9 @@ fn pending_reason(e: &PlatformWalletError) -> Option<ShieldedPendingReason> {
 /// What a spend that went out left.
 pub(super) struct Spent {
     pub(super) balance: u64,
+    /// Platform's fee for the transition as it was armed (quoted again
+    /// under the hold), which may differ from an earlier quote's.
+    pub(super) fee: u64,
     pub(super) state: ShieldedSpendState,
     pub(super) unresolved: Option<UnresolvedSpend>,
     pub(super) pending_reason: Option<ShieldedPendingReason>,
@@ -2219,6 +2222,7 @@ pub(super) async fn send_armed(
         quote,
         lease,
     } = armed;
+    let fee = quote.fee_credits;
     let permit = write_permit(&lease, operation, quote.total_credits)?;
     // A pending spend's change is no note of the library's until a pass
     // finds it: its balance after is the one before less what it spends.
@@ -2273,6 +2277,7 @@ pub(super) async fn send_armed(
             drop(hold);
             lib.refresh_later();
             Ok(Spent {
+                fee,
                 balance: after,
                 state: ShieldedSpendState::Pending,
                 unresolved,
@@ -2284,6 +2289,7 @@ pub(super) async fn send_armed(
             drop(hold);
             // The change note is the library's once a pass finds it.
             Ok(Spent {
+                fee,
                 balance: refresh_balance(lib).await,
                 state: ShieldedSpendState::Done,
                 unresolved: None,
@@ -2338,6 +2344,7 @@ pub(super) async fn send_armed(
                 }
             }
             Ok(Spent {
+                fee,
                 balance: after,
                 state: ShieldedSpendState::Pending,
                 unresolved,
@@ -2395,6 +2402,7 @@ pub(super) async fn send_armed(
             let pending_reason = pending_reason(&e);
             drop(hold);
             Ok(Spent {
+                fee,
                 balance: after,
                 state: ShieldedSpendState::Pending,
                 unresolved: armed,
@@ -2550,6 +2558,20 @@ pub(crate) async fn unshield(
     grant: &str,
     confirmed: bool,
 ) -> Result<ShieldedSpendOutcome, ShieldedError> {
+    let (outcome, _) = unshield_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
+    Ok(outcome)
+}
+
+/// [`unshield`], with Platform's fee for the transition as it was armed.
+pub(crate) async fn unshield_fee(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    credits: u64,
+    to: Option<&str>,
+    grant: &str,
+    confirmed: bool,
+) -> Result<(ShieldedSpendOutcome, u64), ShieldedError> {
     unhooked(lib).await?;
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
@@ -2570,7 +2592,8 @@ pub(crate) async fn unshield(
         [0; MEMO_BYTES],
     )
     .await?;
-    Ok(outcome(credits, to.trim().to_owned(), spent))
+    let fee = spent.fee;
+    Ok((outcome(credits, to.trim().to_owned(), spent), fee))
 }
 
 /// Shielded → Platform (C-routes D-C1, C1b): `unshield`'s gates, then the
@@ -2585,6 +2608,22 @@ pub(crate) async fn unshield_to_platform(
     grant: &str,
     confirmed: bool,
 ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
+    let (outcome, _) =
+        unshield_to_platform_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
+    Ok(outcome)
+}
+
+/// [`unshield_to_platform`], with Platform's fee for the transition as it
+/// was armed.
+pub(crate) async fn unshield_to_platform_fee(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    credits: u64,
+    to: Option<&str>,
+    grant: &str,
+    confirmed: bool,
+) -> Result<(UnshieldToPlatformOutcome, u64), ShieldedError> {
     unhooked(lib).await?;
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
@@ -2593,7 +2632,7 @@ pub(crate) async fn unshield_to_platform(
     unshield_to_platform_plan(lib, credits, None).await?;
     let to = To::Platform(address);
     let spent = spend(session, wallet, lib, credits, grant, &to, [0; MEMO_BYTES]).await?;
-    Ok(UnshieldToPlatformOutcome {
+    let outcome = UnshieldToPlatformOutcome {
         credits,
         balance: spent.balance,
         to: address.to_bech32m_string(lib.network()),
@@ -2601,7 +2640,8 @@ pub(crate) async fn unshield_to_platform(
         unresolved: spent.unresolved,
         pending_reason: spent.pending_reason,
         record: spent.record,
-    })
+    };
+    Ok((outcome, spent.fee))
 }
 
 fn outcome(credits: u64, to: String, spent: Spent) -> ShieldedSpendOutcome {
