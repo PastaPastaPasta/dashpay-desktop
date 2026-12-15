@@ -228,7 +228,7 @@ test("A-50, A-51: the balance and sync sheets are label | value lists on cards, 
   }
 });
 
-test("A-48, A-49: notifications put each list's title over its card, a step under the bar", async ({ page }) => {
+test("A-48, A-49: notifications put each list's title over its card, on its edge, a step under the bar", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await page.getByTestId("compact-bell").tap();
   const list = page.getByTestId("notifications");
@@ -241,6 +241,13 @@ test("A-48, A-49: notifications put each list's title over its card, a step unde
     const title = (await section.locator(":scope > .bell-section-title").boundingBox())!;
     const card = (await section.locator(":scope > .bell-rows").boundingBox())!;
     expect(title.y + title.height).toBeLessThanOrEqual(card.y + 1);
+    // A-27 (re-audit): the title's words start on the card's edge, as History's day headings do.
+    const words = await section.locator(":scope > .bell-section-title").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().left;
+    });
+    expect(Math.abs(words - card.x)).toBeLessThanOrEqual(1);
   }
 });
 
