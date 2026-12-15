@@ -322,6 +322,10 @@
   white-space: normal;
 }
 
+[data-layout="compact"] .coin-date-part {
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ Swap */
 
 /* The coin is one row (FoldOnPhone) that opens the list in a sheet; the label and chosen pill above

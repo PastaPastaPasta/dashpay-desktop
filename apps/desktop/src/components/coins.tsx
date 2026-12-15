@@ -39,12 +39,23 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
-/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one). */
-const coinPhoneDate = (u: Utxo) => {
+/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one). Its
+ * day and its time each stay whole, so a narrow row breaks it only between them. */
+const coinPhoneDate = (u: Utxo): ReactNode => {
   if (u.timestamp === null) return "—";
   const at = new Date(u.timestamp * 1000);
   const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return at.toLocaleString(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const parts = new Intl.DateTimeFormat(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).formatToParts(at);
+  const hour = parts.findIndex((p) => p.type === "hour");
+  const text = (from: number, to?: number) => parts.slice(from, to).map((p) => p.value).join("");
+  if (hour < 2 || parts[hour - 1].type !== "literal") return text(0);
+  return (
+    <>
+      <span className="coin-date-part">{text(0, hour - 1)}</span>
+      {parts[hour - 1].value}
+      <span className="coin-date-part">{text(hour)}</span>
+    </>
+  );
 };
 
 function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
