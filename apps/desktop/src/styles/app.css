@@ -8261,8 +8261,8 @@ button.bell-row-open:focus-visible {
   stroke-linejoin: round;
 }
 
-/* Off while something runs: it keeps its place and focus, and looks off. */
-.transfer-attention-dismiss[aria-disabled="true"] {
+/* Off while something runs: it keeps its place and focus, and its glyph looks off; the focus ring stays full. */
+.transfer-attention-dismiss[aria-disabled="true"] > .vicon {
   opacity: var(--dw-opacity-disabled);
 }
 

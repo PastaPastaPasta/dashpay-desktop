@@ -1,9 +1,9 @@
-// A phone's row for a move left to finish while its × runs: the × looks off (the app's disabled
-// opacity), keeps its place and its focus, and a failed × leaves focus on it.
+// A phone's row for a move left to finish while its × runs: the × looks off (its glyph at the app's
+// disabled opacity, its focus ring full), keeps its place and its focus, and a failed × leaves focus on it.
 
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "../axe";
-import { authorize } from "../helpers";
+import { authorize, focusRing } from "../helpers";
 import { openPhone, settle } from "./phone";
 
 const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null);
@@ -21,15 +21,22 @@ test("a phone's × while it runs looks off, keeps its place and focus, and keeps
   await expect(x).toBeVisible();
   await settle(page);
   const idle = await x.boundingBox();
-  const idleOpacity = await x.evaluate((el) => getComputedStyle(el).opacity);
+  const glyph = x.locator(".vicon");
+  const idleOpacity = await glyph.evaluate((el) => getComputedStyle(el).opacity);
   await page.evaluate(() => window.__dwFixture!.fail("shielded_move_dismiss", "none"));
+  // A hardware keyboard's focus (the ring shows only after Tab): back one stop and on again.
   await x.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
   await page.keyboard.press("Enter");
   await expect(x).toHaveAttribute("aria-disabled", "true");
   await settle(page);
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
   expect(await x.boundingBox()).toEqual(idle);
-  const busyOpacity = await x.evaluate((el) => getComputedStyle(el).opacity);
+  // Its glyph looks off; the button and the focus ring a keyboard put there stay full.
+  expect(await focusRing(x)).toEqual({ opacity: 1, focusVisible: true, outline: "solid" });
+  const busyOpacity = await glyph.evaluate((el) => getComputedStyle(el).opacity);
   const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dw-opacity-disabled").trim());
   expect([Number(idleOpacity), Number(busyOpacity)]).toEqual([1, Number(token)]);
   expect(await seriousAxeViolations(page)).toEqual([]);

@@ -1732,8 +1732,8 @@
   background: var(--ph-pressed);
 }
 
-/* Off while something runs: it keeps its place and focus, and looks off. */
-[data-layout="compact"] .home-join-dismiss[aria-disabled="true"] {
+/* Off while something runs: it keeps its place and focus, and its glyph looks off; the focus ring stays full. */
+[data-layout="compact"] .home-join-dismiss[aria-disabled="true"] > .vicon {
   opacity: var(--dw-opacity-disabled);
 }
 

@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, focusRing, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null);
@@ -31,9 +31,10 @@ test("the window: a × keeps focus while it runs and after it fails, and lands o
   await expect(x).toHaveAttribute("aria-disabled", "true");
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
   await expect(page.getByTestId("shielded-move-needsUser-action")).toBeDisabled();
-  // It looks off: the app's disabled opacity, as on a phone.
+  // Its glyph looks off (the app's disabled opacity, as on a phone); the button and its focus ring stay full.
   const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--dw-opacity-disabled").trim());
-  await expect.poll(async () => Number(await x.evaluate((el) => getComputedStyle(el).opacity))).toBe(Number(token));
+  expect(await focusRing(x)).toEqual({ opacity: 1, focusVisible: true, outline: "solid" });
+  await expect.poll(async () => Number(await x.locator(".vicon").evaluate((el) => getComputedStyle(el).opacity))).toBe(Number(token));
   expect(await seriousAxeViolations(page)).toEqual([]);
   // A second Enter while it runs does nothing.
   await page.keyboard.press("Enter");
