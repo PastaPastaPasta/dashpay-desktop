@@ -64,6 +64,7 @@ export interface UnifiedMerchant {
     summary: GiftBrandSummary | null;
   } | null;
   bitrefill: BitrefillMerchant | null;
+  otherBitrefillIds?: string[];
   cardsrelayOffers: CardsRelayMerchant[];
 }
 
@@ -119,6 +120,8 @@ export type ProviderOffer =
 
 export interface UnifiedOrder {
   key: string;
+  bitrefillId?: string;
+  rejected?: boolean;
   provider: ProviderId;
   id: string;
   merchantName: string;
@@ -374,6 +377,7 @@ export function mergeMerchants(
       });
     } else {
       const rowKey = `${key}#bitrefill:${br.id}`;
+      if (existing) (existing.otherBitrefillIds ??= []).push(br.id);
       byKey.set(rowKey, {
         key: rowKey,
         name: br.name.trim() || cleaned || br.id,
@@ -1177,6 +1181,7 @@ export function combineOrders(
       key: `ctx:${o.id}`,
       provider: "ctx",
       id: o.id,
+      rejected: o.status === "rejected",
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: "USD",
       cents: o.cents,
@@ -1207,6 +1212,7 @@ export function combineOrders(
       key: `bitrefill:${o.id}`,
       provider: "bitrefill",
       id: o.id,
+      bitrefillId: o.merchantId,
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: o.currency || "USD",
       cents: o.faceMinor,
@@ -1223,6 +1229,7 @@ export function combineOrders(
       key: `cardsrelay:${o.id}`,
       provider: "cardsrelay",
       id: o.id,
+      rejected: o.status === "rejected",
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: "USD",
       cents: o.cents,

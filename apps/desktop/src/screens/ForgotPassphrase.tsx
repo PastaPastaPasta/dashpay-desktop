@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
-import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useDeviceUnlock, usePinOfferDecided } from "../app/useDeviceUnlock";
 import { device } from "../app/device";
+import { PinAdvanced } from "../components/PinAdvanced";
 import { NewPin } from "../components/PinPad";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
@@ -37,7 +38,12 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [model]);
   const [phrase, setPhrase] = useState("");
   const [bip39, setBip39] = useState("");
-  const pinSupported = backend.pinSupported === true && device.info.mobile;
+  // A new PIN or a passphrase, decided once for the sheet from the engine's answer: a status read
+  // again later (the reset unlocks the vault) never turns a reset into the other kind half way, and
+  // a phone shows nothing until it knows (a passphrase if it never answers), as onboarding's step waits.
+  const decided = usePinOfferDecided();
+  // A phone that has not answered in time resets to a passphrase, for good.
+  const pinSupported = decided === true;
   const [usePassphrase, setUsePassphrase] = useState(false);
   const pinFlow = pinSupported && !usePassphrase;
   // The fields go once the phrase and the new credential are behind: Back from the new PIN or
@@ -50,6 +56,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [entering]);
   // The whole sheet: no step shows until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
+  if (decided === null) return null;
   return (
     <Sheet
       title={pinFlow ? t("onboarding.forgot.titlePin") : t("onboarding.forgot.title")}
@@ -176,12 +183,7 @@ function ForgotStep({
         return (
           <>
             <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} />
-            <details className="onboarding-advanced" data-testid="forgot-pin-advanced">
-              <summary>{t("onboarding.advanced")}</summary>
-              <DashButton variant="tintedGray" data-testid="forgot-use-passphrase" onClick={() => setUsePassphrase(true)}>
-                {t("onboarding.device.usePassphrase")}
-              </DashButton>
-            </details>
+            <PinAdvanced testId="forgot" onPassphrase={() => setUsePassphrase(true)} />
             <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
             </DashButton>

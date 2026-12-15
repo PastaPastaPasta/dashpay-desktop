@@ -3883,6 +3883,7 @@ impl NetworkSession {
             let mut fees: Vec<u64> = Vec::with_capacity(picked.chunks.len());
             // A consolidation's reserved CoinJoin address, per signed chunk.
             let mut addresses: Vec<Address> = Vec::new();
+            let mut wallet_addresses = BTreeSet::new();
             // Return to Core receive addresses already picked in this sweep.
             let mut return_addresses: HashSet<Address> = HashSet::new();
             let mut sign_failure = None;
@@ -3894,11 +3895,15 @@ impl NetworkSession {
             };
             for chunk in &picked.chunks {
                 let dest = match target {
-                    SweepTarget::Bip44 => wallet
-                        .core()
-                        .next_receive_address_for_account(0)
-                        .await
-                        .map_err(EngineError::from),
+                    SweepTarget::Bip44 => {
+                        let addr = this
+                            .current_receiving_address(wallet_id, &wallet_addresses)
+                            .await;
+                        if let Ok(ref a) = addr {
+                            wallet_addresses.insert(a.to_string());
+                        }
+                        addr
+                    }
                     SweepTarget::ReturnToCore => {
                         let addr = this
                             .return_receive_address(wallet_id, &return_addresses)

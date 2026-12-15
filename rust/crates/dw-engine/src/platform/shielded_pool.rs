@@ -1849,6 +1849,15 @@ pub(crate) fn spend_error(e: PlatformWalletError) -> ShieldedError {
             needed: required,
             available,
         },
+        PlatformWalletError::ShieldedTooManyNotes {
+            required_notes,
+            max_notes,
+        } => ShieldedError::TooManyNotes {
+            notes: required_notes as u64,
+            max: max_notes as u64,
+            // The library reports counts only. Zero selects the message without an amount.
+            most: 0,
+        },
         // Retryable: the next sync moves the tree onto a recorded anchor
         // (operations.rs:2736, "wait for the next shielded sync").
         PlatformWalletError::ShieldedNoRecordedAnchor(_) => ShieldedError::not_synced(Wait::Tree),

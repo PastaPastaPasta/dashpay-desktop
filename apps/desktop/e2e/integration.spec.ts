@@ -180,9 +180,9 @@ test.describe("item 8: closing a wallet that cannot close says why", () => {
     await expect(page.getByTestId(`settings-wallet-${SECOND_WALLET_ID.slice(0, 8)}-state`)).not.toHaveText("Closed");
   });
 
-  test("a wallet still opening: the engine's detail, not 'Something went wrong'", async ({ page }) => {
+  test("closing a wallet while another opens tells the user when to retry", async ({ page }) => {
     await closeB(page, "opening");
-    await expect(page.getByTestId("settings-wallets-error")).toHaveText("A wallet is still opening; close the network once it is open.");
+    await expect(page.getByTestId("settings-wallets-error")).toHaveText("A wallet is still opening. Try again once it opens.");
   });
 });
 

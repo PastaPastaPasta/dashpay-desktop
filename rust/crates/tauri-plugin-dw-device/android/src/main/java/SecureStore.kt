@@ -71,6 +71,12 @@ class SecretArgs {
   var prompt: PromptText = PromptText()
 }
 
+@InvokeArg
+class ProbeArgs {
+  var label: String = ""
+  var write: Boolean = false
+}
+
 private class Refused(val code: String, message: String) : Exception(message)
 
 /**
@@ -108,7 +114,10 @@ private class Refused(val code: String, message: String) : Exception(message)
 @TauriPlugin
 class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   private val main = Handler(Looper.getMainLooper())
-  private val worker = Executors.newSingleThreadExecutor()
+  private val worker = Executors.newSingleThreadExecutor { Thread(it, "dw-secure-store") }
+
+  /** The PIN probe's own worker: a slow or stuck probe never holds up a call on [worker]. */
+  private val probeWorker = Executors.newSingleThreadExecutor { Thread(it, "dw-secure-store-probe") }
 
   /** The prompt on screen, touched on the main thread only. */
   private var active: BiometricPrompt? = null
@@ -213,41 +222,84 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(LabelArgs::class.java)
     worker.execute {
       try {
-        checkLabel(args.label)
-        val file = fileOf(args.label)
-        val hadFile = file.exists()
-        if (hadFile && !file.delete()) throw Refused("failed", "the entry was not deleted")
-        val hadKey = deleteKey(aliasOf(args.label))
-        Log.i(TAG, "deleted ${args.label}")
-        invoke.resolve(JSObject().put("deleted", hadFile || hadKey))
+        invoke.resolve(JSObject().put("deleted", remove(args.label)))
       } catch (e: Exception) {
         reject(invoke, e)
       }
     }
   }
 
+  /**
+   * The PIN probe, on [probeWorker], never in line with the store's other calls. With `write`, a
+   * throwaway device-bound entry is kept under the probe's label exactly as a PIN's are
+   * ([keepBound]: the same key, StrongBox first, then the TEE, refused outside secure hardware),
+   * then deleted; `left` when it was kept but not deleted. Without, only the entry is deleted.
+   */
+  @Command
+  fun probe(invoke: Invoke) {
+    val args = invoke.parseArgs(ProbeArgs::class.java)
+    probeWorker.execute {
+      try {
+        if (args.label != PROBE_LABEL) throw Refused("failed", "not the probe's label")
+        if (args.write) keepBound(args.label) { ByteArray(PROBE_BYTES) }
+        val left = try {
+          remove(args.label)
+          false
+        } catch (e: Exception) {
+          if (!args.write) throw e
+          Log.w(TAG, "the probe entry was not deleted: ${causes(e)}")
+          true
+        }
+        Log.i(TAG, "probed on ${Thread.currentThread().name}")
+        invoke.resolve(JSObject().put("left", left))
+      } catch (e: Exception) {
+        reject(invoke, e)
+      }
+    }
+  }
+
+  /** Deletes the label's entry and key; whether there was either. */
+  private fun remove(label: String): Boolean {
+    checkLabel(label)
+    val file = fileOf(label)
+    val hadFile = file.exists()
+    if (hadFile && !file.delete()) throw Refused("failed", "the entry was not deleted")
+    val hadKey = deleteKey(aliasOf(label))
+    Log.i(TAG, "deleted $label")
+    return hadFile || hadKey
+  }
+
   /** A device-bound entry: sealed with the label's key, created once and kept; no prompt. */
   private fun putBound(invoke: Invoke, args: SecretArgs) {
     worker.execute {
-      val alias = aliasOf(args.label)
-      var created = false
       try {
-        checkLabel(args.label)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
-        val key = loadKey(alias) ?: newKey(alias, biometricOnly = false, bound = true).also { created = true }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val secret = SecureStoreNative.take(args.request) ?: throw Refused("failed", "no secret was offered")
-        try {
-          write(args.label, cipher.iv, cipher.doFinal(secret))
-        } finally {
-          secret.fill(0)
-        }
+        keepBound(args.label) { SecureStoreNative.take(args.request) }
         invoke.resolve(JSObject())
       } catch (e: Exception) {
-        if (created) deleteKey(alias)
         reject(invoke, e)
       }
+    }
+  }
+
+  /** The label's device-bound entry, sealed with what `secret` hands over; a key made here goes again on a refusal. */
+  private fun keepBound(label: String, secret: () -> ByteArray?) {
+    val alias = aliasOf(label)
+    var created = false
+    try {
+      checkLabel(label)
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
+      val key = loadKey(alias) ?: newKey(alias, biometricOnly = false, bound = true).also { created = true }
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.ENCRYPT_MODE, key)
+      val bytes = secret() ?: throw Refused("failed", "no secret was offered")
+      try {
+        write(label, cipher.iv, cipher.doFinal(bytes))
+      } finally {
+        bytes.fill(0)
+      }
+    } catch (e: Exception) {
+      if (created) deleteKey(alias)
+      throw e
     }
   }
 
@@ -573,7 +625,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   /** version ‖ iv length ‖ iv ‖ ciphertext and tag, written to a temporary file and renamed. */
   private fun write(label: String, iv: ByteArray, sealed: ByteArray) {
     if (!dir.isDirectory) {
-      if (!dir.mkdirs()) throw Refused("failed", "no store directory")
+      // The probe's worker may make it at the same moment.
+      if (!dir.mkdirs() && !dir.isDirectory) throw Refused("failed", "no store directory")
       dir.parentFile?.let { syncDir(it) }
     }
     val tmp = File(dir, "$label.tmp")
@@ -632,6 +685,9 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     val LABEL = Regex("^[A-Za-z0-9._-]{1,64}$")
     const val BIOMETRIC_PREFIX = "dw-biounlock-"
     const val BOUND_PREFIX = "dw-pin"
+    /** The PIN probe's label (dw-app's `PIN_PROBE`): an attempt record's label no PIN slot has. */
+    const val PROBE_LABEL = "dw-pinstate-ffffffffffffffffffffffffffffffff"
+    const val PROBE_BYTES = 32
 
     /**
      * From this API level a bound key may be usable only while the device is unlocked: Keystore
