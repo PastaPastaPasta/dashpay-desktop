@@ -73,8 +73,6 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
       await p.getByTestId("onboarding-choosePassphrase").waitFor();
-      const advanced = p.getByTestId("onboarding-pin-advanced");
-      if (await advanced.isVisible()) await advanced.tap();
       await p.getByTestId("onboarding-use-passphrase").waitFor({ timeout: 2_000 }).catch(() => undefined);
       if (await visible(p, "onboarding-use-passphrase")) await p.getByTestId("onboarding-use-passphrase").tap();
       await p.getByTestId("onboarding-passphrase-new").waitFor();
