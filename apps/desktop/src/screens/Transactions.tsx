@@ -3,6 +3,9 @@
 // sorted by the engine); pages of 200 records loaded as the list scrolls.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { usePageStack } from "../app/navigation";
+import { useTopBarActions } from "../components/compactShell";
 import { useQuery } from "@tanstack/react-query";
 import type { HistorySortName, NetworkInfo, TxCategoryName, TxNote, TxRow } from "../api/generated/types";
 import { useBackend, useDexOrders, useHistory, usePendingPlatformFunds, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
@@ -242,6 +245,9 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const counted = listShowsCount(historyList, filtered);
   const exportWhy = exporting ? "Exporting…" : counted && !coreTotal ? "There are no transactions to export yet." : routeFilter ? "Remove the masternode filter to export." : null;
   const exportOff = exporting || !coreTotal || routeFilter !== null;
+  const barActions = useTopBarActions();
+  const stack = usePageStack();
+  const onTop = stack[stack.length - 1] === "activity";
   return (
     <Page
       route="activity"
@@ -258,9 +264,17 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               </button>
             ))}
           </div>
+        </>
+      }
+    >
+      {/* A phone's Export sits in the bar beside the bell, so the title row holds the title alone. */}
+      {compact &&
+        onTop &&
+        barActions &&
+        createPortal(
           <button
             type="button"
-            className="compact-only overflow-button"
+            className="compact-icon-button"
             aria-label={t("activity.list.exportCsv")}
             aria-haspopup="dialog"
             aria-disabled={exportOff || undefined}
@@ -270,11 +284,10 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               else if (exportWhy) showToast(exportWhy);
             }}
           >
-            <VectorIcon name="fileOut" size={22} />
-          </button>
-        </>
-      }
-    >
+            <VectorIcon name="fileOut" size={24} />
+          </button>,
+          barActions,
+        )}
       <div className="tx-filter-bar" data-testid="tx-filter-bar">
         <div className="tx-filter-row">
           {compact ? (

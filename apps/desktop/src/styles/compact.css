@@ -163,6 +163,11 @@
   gap: var(--dw-space-xxs);
 }
 
+/* The page's own action takes its place beside the bell; empty, it takes none. */
+[data-layout="compact"] .compact-topbar-page-actions {
+  display: contents;
+}
+
 [data-layout="compact"] .compact-topbar-title {
   overflow: hidden;
   text-align: center;

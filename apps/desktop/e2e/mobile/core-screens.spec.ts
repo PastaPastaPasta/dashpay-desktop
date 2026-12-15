@@ -305,3 +305,19 @@ test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Sec
     expect(text).not.toMatch(/this computer|this window|DashPay Desktop|Click to/i);
   }
 });
+
+test("Activity: Export sits in the bar beside the bell, the title row holds the title alone, and no other page shows it", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  const centre = async (id: string) => {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    return Math.round(b.y + b.height / 2);
+  };
+  await expect(page.getByTestId("compact-topbar").getByTestId("tx-export-open")).toBeVisible();
+  expect(await centre("tx-export-open")).toBe(await centre("compact-bell"));
+  const titleRow = page.getByTestId("page-activity").getByTestId("page-header");
+  await expect(titleRow.locator("button:visible")).toHaveCount(0);
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+});

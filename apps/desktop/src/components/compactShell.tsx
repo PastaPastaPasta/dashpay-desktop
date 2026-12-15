@@ -3,7 +3,7 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
@@ -20,6 +20,26 @@ import { useHomeTop } from "../app/homeTop";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "./icons/vector";
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
+
+/** The bar's place for the action of the tab page on top (Activity's Export), beside the bell: the
+ * page fills it while it is on top, so its title row holds the title alone. */
+let pageActions: HTMLElement | null = null;
+const pageActionWatchers = new Set<() => void>();
+function setPageActions(el: HTMLElement | null) {
+  if (el === pageActions) return;
+  pageActions = el;
+  for (const w of pageActionWatchers) w();
+}
+export function useTopBarActions(): HTMLElement | null {
+  return useSyncExternalStore(
+    (w) => {
+      pageActionWatchers.add(w);
+      return () => pageActionWatchers.delete(w);
+    },
+    () => pageActions,
+    () => null,
+  );
+}
 
 /** The title a stacked page shows in the top bar: its route's, or the open Settings or Tools tab's
  * (More lists those tabs one by one). */
@@ -111,6 +131,7 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setPageActions} />
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
