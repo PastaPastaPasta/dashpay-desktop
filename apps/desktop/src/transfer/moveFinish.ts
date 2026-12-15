@@ -54,6 +54,11 @@ export class MoveFinisher extends Model {
   private unrecorded = false;
   private ready = false;
   private running: string | null = null;
+
+  /** Whether a finish or a × of the finisher's own is running. */
+  get busy(): boolean {
+    return this.running !== null;
+  }
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -141,6 +146,8 @@ export class MoveFinisher extends Model {
     const m = this.moves.find((x) => x.id === id);
     if (!m || !m.canFinish || this.unrecorded || this.running !== null) return;
     await this.run(m, this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: true }, false);
+    // A quiet try that fell due meanwhile found the finisher running: it runs now.
+    this.#next();
   }
 
   /** The user has seen that `id` stopped part way. */
@@ -159,10 +166,13 @@ export class MoveFinisher extends Model {
       this.moves = this.moves.filter((m) => m.id !== id);
       this.entries.delete(id);
     } catch {
-      // The line stays; the next read shows the move as it is.
+      // The line stays, and the move waits for the user's Finish or × again: no quiet finish runs it.
+      const e = this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: false };
+      this.entries.set(id, { ...e, needsUser: true, tries: Math.max(e.tries, MAX_TRIES), lastTry: this.now() });
     } finally {
       this.running = null;
       this.changed();
+      this.#next();
     }
   }
 
@@ -179,6 +189,8 @@ export class MoveFinisher extends Model {
         entry.lastTry = e.lastTry;
         return false;
       }
+      // A try counts from when it ended: a user's Finish may have waited on the passphrase for long.
+      entry.lastTry = this.now();
       if (got.kind === "needsUser") entry.needsUser = true;
       else if (got.kind === "refused") entry.tries += 1;
       else {

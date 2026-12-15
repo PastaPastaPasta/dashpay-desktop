@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, SHELL_WIDTHS, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf, lastGrant, reconciles } from "./transfer";
 import { expectSameParts, partBoxes } from "./mobile/moneyGeometry";
 
@@ -128,6 +128,57 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
   expect(errors).toEqual([]);
 });
 
+for (const theme of THEMES)
+  for (const to of ["core", "platform"] as const)
+    for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", SHELL_WIDTHS.narrow]] as const)
+      test(`the window: Finish's prompt states the whole address the rest goes to, nothing of it cut (${to}, ${theme}, ${size} width)`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        const errors = await open(page, to === "core" ? "shielded-nine-notes-stops" : "shielded-nine-notes-stops-platform", theme);
+        await openTransfer(page, to === "core" ? "shieldedToCore" : "shieldedToPlatform");
+        await page.getByTestId("transfer-max").click();
+        await page.getByTestId("transfer-continue").click();
+        await authorize(page, page.getByTestId("shielded-go"));
+        const line = page.getByTestId("shielded-move-needsUser");
+        await expect(line).toContainText(" still in Shielded");
+        const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+        expect(address.length).toBeGreaterThan(to === "core" ? 30 : 60);
+        await page.getByTestId("shielded-move-needsUser-action").click();
+        const shown = page.getByTestId("grant-to-address");
+        await expect(shown).toHaveText(address);
+        await fontsReady(page);
+        const cut = await shown.evaluate((el) => {
+          const head = el.querySelector(".address-line-head") as HTMLElement;
+          const box = el.getBoundingClientRect();
+          const prompt = (el.closest("[role=dialog], .sheet, .grant-in-place") ?? el.parentElement!) as HTMLElement;
+          return {
+            head: head.scrollWidth > head.clientWidth + 0.5,
+            ellipsis: getComputedStyle(head).textOverflow === "ellipsis" && getComputedStyle(head).overflow === "hidden",
+            outside: box.right > prompt.getBoundingClientRect().right + 0.5,
+          };
+        });
+        expect(cut).toEqual({ head: false, ellipsis: false, outside: false });
+        await shot(page, `${theme}-desktop-finish-prompt-${to}-${size}`);
+        expect(errors).toEqual([]);
+      });
+
+test("the window: notes each over one withdrawal's limit move to the Dash wallet the limit at a time: Max is the limit, more says move up to it first", async ({ page }) => {
+  const errors = await open(page, "shielded-many-large-notes");
+  await openTransfer(page, "shieldedToCore");
+  await page.getByTestId("transfer-max").click();
+  // One transition of the limit (500 DASH), its fee from the note's change: the engine's `withdrawal::Rules::max`.
+  await expect(page.getByTestId("transfer-amount")).toHaveValue("500.00");
+  // What arrives is the fixture's simplification of the payout (the engine's is net of the Core fee): about 500.
+  await expect(page.getByTestId("transfer-fee")).toContainText(/You receive about (500\.0|499\.9)/);
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  for (const amount of ["500.01", "100000"]) {
+    await page.getByTestId("transfer-amount").fill(amount);
+    await expect(page.getByTestId("transfer-fee")).toContainText("Move up to 500.00000000 tDASH first");
+    await expect(page.getByTestId("transfer-fee")).not.toContainText("Not enough");
+    await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("Home's × on a move's line stops the move: what is left stays in Shielded, nothing more is signed", async ({ page }) => {
   const errors = await open(page, "shielded-nine-notes-stops");
   expect(await page.evaluate(() => window.__dwFixture!.world.paymentAuth)).toBe(true);
@@ -201,5 +252,32 @@ for (const theme of THEMES)
       // The move's amount, both transitions' (fee apart): 5.99625240 + 1.49699380.
       await expect(move).toContainText("7.4932");
       await shot(page, `${theme}-desktop-activity-move-${to}`);
+      // The count is the list's: the move once, its legs not at all, under every filter. A CoinJoin
+      // group is one line of the transactions it says it holds.
+      const list = page.getByTestId("tx-list");
+      const listed = async () =>
+        (await list.locator("button[data-txid]").count()) +
+        (await list.locator(".tx-mixing-group").allInnerTexts()).reduce((n, g) => n + Number(/· (\d+) transactions/.exec(g)?.[1] ?? 0), 0);
+      const counted = async () => ((await page.getByTestId("tx-footer").count()) === 0 ? null : Number((await page.getByTestId("tx-footer").innerText()).replace(/\D/g, "")));
+      const filters: [string, () => Promise<void>][] = [
+        ["all", async () => {}],
+        ["received", () => page.getByTestId("tx-category-received").click()],
+        ["sent", () => page.getByTestId("tx-category-sent").click()],
+        ["today", async () => {
+          await page.getByTestId("tx-category-all").click();
+          await page.getByTestId("tx-date").click();
+          await page.getByTestId("tx-date-today").click();
+        }],
+      ];
+      for (const [name, pick] of filters) {
+        await pick();
+        await expect(page.getByTestId("tx-footer"), name).toBeVisible();
+        await expect
+          .poll(async () => {
+            const [c, l] = [await counted(), await listed()];
+            return c === l ? "the same" : `${c} counted, ${l} listed`;
+          }, { message: name })
+          .toBe("the same");
+      }
       expect(errors).toEqual([]);
     });

@@ -791,4 +791,27 @@ describe("a move of several transitions", () => {
     expect(api.shieldedMoveFinish).toHaveBeenCalledTimes(1);
     expect(vault.api.authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: "platformOp", maxDuffs: 0, maxCredits: "150020000000" }), WALLET_A, expect.anything());
   });
+
+  it("reads the Platform address balance after a Finish that moved credits there, quiet or the user's, as a done move does", async () => {
+    const finished = (to: ShieldedMoveTo, partWay = false) => async (_w: string, id: string): Promise<ShieldedMoveOutcome> => ({
+      view: moveView({ id, to, state: partWay ? "stopped" : "done", movedCredits: "150000000000" }),
+      balance: "0",
+      // A Finish that moved part and was then refused answers the move, stopped with the refusal's code.
+      stopped: partWay ? "shielded.coins_changed" : null,
+      unresolved: null,
+      pendingReason: null,
+      record: null,
+    });
+    for (const quiet of [true, false])
+      for (const partWay of [false, true]) {
+        const { flow, api } = setup();
+        api.shieldedMoveFinish.mockImplementationOnce(finished("platform", partWay));
+        expect((await flow.finishMove("m1", "150020000000", quiet)).kind).toBe("ran");
+        await vi.waitFor(() => expect(api.platformAddressesSync).toHaveBeenCalledWith(WALLET_A));
+      }
+    const { flow, api } = setup();
+    api.shieldedMoveFinish.mockImplementationOnce(finished("core"));
+    expect((await flow.finishMove("m1", "150020000000", true)).kind).toBe("ran");
+    expect(api.platformAddressesSync).not.toHaveBeenCalled();
+  });
 });

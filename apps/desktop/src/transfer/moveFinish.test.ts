@@ -192,6 +192,129 @@ describe("MoveFinisher", () => {
       }
     });
 
+    for (const [ended, answer] of [
+      ["part way", { kind: "ran", outcome: outcome("unfinished", "50000000000") }],
+      ["done", { kind: "ran", outcome: outcome("done") }],
+    ] as const)
+      it(`a user's Finish that takes longer than a retry and ends ${ended} starts no quiet finish of the move before a new read`, async () => {
+        vi.useFakeTimers();
+        try {
+          const { f, flow, tick } = blockable([]);
+          let asked!: (got: QuietFinish<ShieldedMoveOutcome>) => void;
+          flow.finishMove.mockImplementation(async (_id: string, _rest: string, quiet: boolean) =>
+            quiet ? { kind: "needsUser" as const } : new Promise<QuietFinish<ShieldedMoveOutcome>>((resolve) => (asked = resolve)),
+          );
+          f.update([unfinished], true);
+          await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(1));
+          await tick(0);
+          const finishing = f.byUser("m1");
+          await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(2));
+          await tick(RETRY_MS + 10_000);
+          asked(answer);
+          await finishing;
+          // The next try falls due a retry after the Finish ended, not when it began.
+          await tick(RETRY_MS - 1);
+          expect(flow.finishMove).toHaveBeenCalledTimes(2);
+          f.dispose();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+    it("a × that fails leaves the move to the user: no quiet finish runs it, and its line offers Finish and × again", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable([refused]);
+        let failed!: () => void;
+        flow.dismissMove.mockImplementation(() => new Promise<null>((_resolve, reject) => (failed = () => reject(new Error("db")))));
+        f.update([unfinished], true);
+        await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(1));
+        await tick(0);
+        const leaving = f.dismiss("m1");
+        await tick(RETRY_MS + 1);
+        failed();
+        await leaving;
+        await tick(RETRY_MS * 10);
+        expect(flow.finishMove).toHaveBeenCalledTimes(1);
+        expect(f.lines.map((l) => [l.id, l.kind])).toEqual([["m1", "needsUser"]]);
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says it is busy while its own finish runs, and not once it ends", async () => {
+      const { f, flow } = blockable([]);
+      let asked!: (got: QuietFinish<ShieldedMoveOutcome>) => void;
+      flow.finishMove.mockImplementation(() => new Promise<QuietFinish<ShieldedMoveOutcome>>((resolve) => (asked = resolve)));
+      f.update([{ ...unfinished, canFinish: true }], false);
+      expect(f.busy).toBe(false);
+      const finishing = f.byUser("m1");
+      await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(1));
+      expect(f.busy).toBe(true);
+      asked({ kind: "ran", outcome: outcome("done") });
+      await finishing;
+      expect(f.busy).toBe(false);
+      f.dispose();
+    });
+
+    it("another move's retry falling due while a user's Finish asks still runs once that Finish ends", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable([]);
+        const second = { ...unfinished, id: "m2" };
+        let asked!: (got: QuietFinish<ShieldedMoveOutcome>) => void;
+        const tries: Record<string, number> = {};
+        flow.finishMove.mockImplementation(async (id: string, _rest: string, quiet: boolean) => {
+          tries[id] = (tries[id] ?? 0) + 1;
+          if (id === "m1") return quiet ? { kind: "needsUser" as const } : new Promise<QuietFinish<ShieldedMoveOutcome>>((resolve) => (asked = resolve));
+          return tries[id] === 1 ? refused : done;
+        });
+        f.update([unfinished, second], true);
+        await vi.waitFor(() => expect(tries).toEqual({ m1: 1, m2: 1 }));
+        const finishing = f.byUser("m1");
+        await vi.waitFor(() => expect(tries.m1).toBe(2));
+        // m2's retry falls due while m1's prompt is open.
+        await tick(RETRY_MS);
+        expect(tries.m2).toBe(1);
+        asked({ kind: "needsUser" });
+        await finishing;
+        await tick(0);
+        await vi.waitFor(() => expect(tries.m2).toBe(2));
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("another move's retry falling due while a user's × runs still runs once that × ends", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable([]);
+        const second = { ...unfinished, id: "m2" };
+        let stopped!: () => void;
+        const tries: Record<string, number> = {};
+        flow.finishMove.mockImplementation(async (id: string) => {
+          tries[id] = (tries[id] ?? 0) + 1;
+          return id === "m1" ? { kind: "needsUser" as const } : tries[id] === 1 ? refused : done;
+        });
+        flow.dismissMove.mockImplementation(() => new Promise<null>((resolve) => (stopped = () => resolve(null))));
+        f.update([unfinished, second], true);
+        await vi.waitFor(() => expect(tries).toEqual({ m1: 1, m2: 1 }));
+        const leaving = f.dismiss("m1");
+        // m2's retry falls due while m1's stop runs.
+        await tick(RETRY_MS);
+        expect(tries.m2).toBe(1);
+        stopped();
+        await leaving;
+        await tick(0);
+        await vi.waitFor(() => expect(tries.m2).toBe(2));
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("refused, it runs again RETRY_MS later; a finishable move is never out of sight for longer without a try pending or its line", async () => {
       vi.useFakeTimers();
       try {

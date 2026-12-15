@@ -17,6 +17,8 @@ export type NoticeRowProps = {
   /** What the row opens: an action, or a sheet holding `details`. */
   onOpen?: () => void;
   openTestId?: string;
+  /** `onOpen` is off for now (something runs): the row keeps its chevron's room, so its text never reflows. */
+  openDisabled?: boolean;
   /** The sheet the row opens, when it opens no action of its own. */
   details?: { title: string; testId: string; body: (close: () => void) => ReactNode };
   onDismiss?: () => void;
@@ -28,7 +30,7 @@ export type NoticeRowProps = {
   problemTestId?: string;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, problem, problemTestId }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, problem, problemTestId }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -42,7 +44,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         </span>
         {caption && <span className="home-notice-caption">{caption}</span>}
       </span>
-      {opens && <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />}
+      {opens && <VectorIcon name="chevronRight" size={18} className={openDisabled ? "home-join-chevron is-off" : "home-join-chevron"} />}
     </>
   );
   return (
@@ -51,7 +53,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
       <span className="sr-only" role="status">
         {title}
       </span>
-      {opens ? (
+      {opens && !openDisabled ? (
         <button type="button" className="home-join-open" data-testid={openTestId} aria-labelledby={titleId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
           {body}
         </button>

@@ -36,7 +36,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const fmt = useFormats(network, "brief");
   const lines = mover.lines.filter((l) => l.kind !== "stopped" || BigInt(l.moved) > 0n);
   if (lines.length === 0) return null;
-  const busy = flow.running || flow.quietRunning;
+  const busy = flow.running || flow.quietRunning || mover.busy;
   const finish = (m: MoveLine) => (m.kind === "needsUser" ? () => void mover.byUser(m.id) : undefined);
   const dismiss = (m: MoveLine) => () => void mover.dismiss(m.id);
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
@@ -64,7 +64,8 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               title={moveLineText(m, fmt.credits)}
               titleTestId={`shielded-move-${m.kind}-text`}
               caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
-              onOpen={busy ? undefined : finish(m)}
+              onOpen={finish(m)}
+              openDisabled={busy}
               openTestId={`shielded-move-${m.kind}-action`}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
