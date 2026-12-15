@@ -130,7 +130,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
                     <li key={`o${i}`}>
                       {t.rich(o.own ? "tools.psbt.sendsOwn" : "tools.psbt.sends", {
                         amount: o.amount,
-                        to: o.address ? <AddressLine address={o.address} mono /> : t("tools.psbt.unknownAddress"),
+                        to: o.address ? <AddressLine address={o.address} mono whole /> : t("tools.psbt.unknownAddress"),
                       })}
                     </li>
                   )),
