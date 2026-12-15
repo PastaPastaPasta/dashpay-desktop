@@ -114,6 +114,23 @@ describe("device credential markers", () => {
     expect(calls.map((c) => c.cmd)).toEqual(["change_pin", "lock_status", "device_to_pin", "lock_status"]);
   });
 
+  it("never sends a marker as a new passphrase: a routing slip is refused before any call", async () => {
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", "") });
+    onTestFinished(() => installDeviceBridge({ info: desktop }));
+    const b = new IpcBackend("tauri");
+    const refusals = [
+      b.createVault(BIOMETRIC_CREDENTIAL),
+      b.changePassphrase("typed", DEVICE_CREDENTIAL),
+      b.changePassphrase(DEVICE_CREDENTIAL, BIOMETRIC_CREDENTIAL),
+      b.changePassphrase(pinCredential("482916"), DEVICE_CREDENTIAL),
+      b.recoverWithMnemonic("aa", "phrase", "", BIOMETRIC_CREDENTIAL),
+      b.encryptVault(DEVICE_CREDENTIAL, "g"),
+    ];
+    for (const refused of refusals) await expect(refused).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(calls).toEqual([]);
+  });
+
   it("passes a typed passphrase through unchanged", async () => {
     const b = new IpcBackend("tauri");
     await b.unlock("typed");
