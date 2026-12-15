@@ -30,6 +30,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
@@ -128,11 +129,14 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
     const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
     if (showReceipts) return pool.filter((row) => row.category === "received");
-    return withRoutes([...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...pool], routes.list);
+    // A move out of Shielded of several transitions is its one row: not its transitions' receipts too.
+    const receipts = moveLegRows(shielded.data).receipts;
+    const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
+    return withRoutes([...own.map((a, _, all) => platformRow(a, all)), ...pool], routes.list);
   }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(showAll ? withoutRouteLegs(coreRows, routes.list) : coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
-    [showAll, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount, routes.key],
+    () => activityList(showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
+    [showAll, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount, routes.key, shielded.data],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;

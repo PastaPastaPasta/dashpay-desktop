@@ -73,7 +73,7 @@ type is `pub(crate)`.
 | `incoming.rs` | money in flight between own balances | `incoming_transfers`; `IncomingTransfer`, `Pool` |
 | `invitations.rs` | DP5-01, DP5-02 | `NetworkSession.stash_link`, `stashed_links`, `take_stashed_link`, `forget_stashed_link`, `stash_invitation`, `invitation_status`, `pending_invitations`, `forget_invitation` |
 | `flows.rs` | E0-04 (design rev2 §16, §7) | `NetworkSession.begin_flow`, `end_flow`, `leases`, `grant_request`, `dispatch_status` |
-| `shielded.rs` | 0.1 E1 (RELEASE-PLAN §1 "Shielded") | `shielded_status`, `shielded_sync_info`, `shielded_sync`, `shielded_receive_address`, `shield_quote`, `shield_from_core`, `resume_shield`, `shield_mixed_quote`, `stuck_shield_fundings`, `shield_mixed_coins`, `shielded_send_quote`, `shielded_send`, `unshield_quote`, `unshield_to_core`, `unshield_to_platform_quote`, `unshield_to_platform`, `shielded_history` |
+| `shielded.rs` | 0.1 E1 (RELEASE-PLAN §1 "Shielded") | `shielded_status`, `shielded_sync_info`, `shielded_sync`, `shielded_receive_address`, `shield_quote`, `shield_from_core`, `resume_shield`, `shield_mixed_quote`, `stuck_shield_fundings`, `shield_mixed_coins`, `shielded_send_quote`, `shielded_send`, `unshield_quote`, `unshield_to_core`, `unshield_to_platform_quote`, `unshield_to_platform`, `shielded_move_quote`, `shielded_most`, `shielded_move`, `shielded_move_finish`, `shielded_move_dismiss`, `shielded_moves`, `shielded_history` |
 | `unfinished.rs` | 0.2 RECOVERY | `unfinished_transfers`, `finish_transfer`, `recover_transfer_quote`, `recover_transfer` |
 | `app_connect.rs` | 1.0 F24 | `app_connect_sheet`, `app_connect_quote`, `app_connect_approve`, `app_connect_retry_send`, `app_connect_list`, `app_connect_disconnect_quote`, `app_connect_disconnect` |
 | `errors.rs` | E0-05 (the mapping, §6) and each domain's owner | the error enums of §4 |
@@ -991,6 +991,12 @@ again after a restart (the step's signed-lock record, the library's tracked row,
 | `unshield_to_core(credits, to, grant, confirm_unrecorded, progress_id)` | async | Shielded → Core: the journal and `confirm_unrecorded` gates as `shielded_send`'s, then the quote's refusals, then under the `ShieldedSpend` lease the library's `withdraw` to `to` at Core fee rate 1, as `shielded_send` otherwise. The duffs arrive when Platform's asset unlock is mined. Platform refuses a withdrawal from a pool holding fewer than its minimum of notes (250 in every version at the pin, `minimum_pool_notes_for_outgoing`); when nothing is held that refusal is `shielded.pool_too_small{notes, required}` ("Shielded withdrawals open once the network's shielded pool has enough activity. Try again later."). When the library keeps the signed spend or its notes held after a pool-floor refusal, the call returns `state: pending` with `pending_reason: PoolTooSmall { notes, required }` while the hold stays in place until verified reads settle it. The engine does not check the floor first: mainnet and testnet are past it. | `ShieldedError` |
 | `unshield_to_platform_quote(credits, to)` | async | On every network mainnet included, since its funds review (§7 item 99). While `spends_available` is false, `platform.unavailable` (§7 item 111). As `shielded_send_quote` for an unshield to one of the wallet's own Platform addresses (C-routes D-C1, C1b): `to` a Platform address of the network (bech32m, `shielded.invalid_address` otherwise) in the wallet's Platform payment account (`shielded.invalid_address{detail: "not this wallet's Platform address"}` otherwise), or its receive address (`platform_receive_address`'s) when `None`. Platform's fee for an unshield (the transfer's plus the flat cost of the address's credit, `compute_shielded_unshield_fee`); `credits` above 0 (`shielded.below_minimum{min: 1}`) and at most `i64::MAX`; `expected_duffs` is `None`. | `ShieldedError` |
 | `unshield_to_platform(credits, to, grant, confirm_unrecorded, progress_id)` | async | On every network mainnet included, since its funds review (§7 item 99). Shielded → Platform: the hook, journal and `confirm_unrecorded` gates as `unshield_to_core`'s, then the own-address rule above (before the quote and the grant: a refusal keeps the grant), then the quote's refusals, then under the `ShieldedSpend` lease the library's keyset unshield (`shielded_unshield_to_with_keyset` with the keyset the vault derives: the seed never leaves the vault, and the call never uses the seed-taking `shielded_unshield_to`) to that address, as `unshield_to_core` otherwise: the same pending outcomes (including `pending_reason: PoolTooSmall { notes, required }` when a pool-floor refusal stays held), `platform.broadcast_unknown{artifact: "shielded unshield"}` and `shielded.pool_too_small{notes, required}` when free. It takes the shielded wallet lock and no Platform-address lock: it spends no address nonce, so a held move does not refuse it. The outcome's `to` is the address paid, bech32m. The dispatch artifact's kind is `unshield`. Returns `UnshieldToPlatformOutcome{credits, balance, to, state, unresolved, pending_reason, record}`: `ShieldedSpendOutcome`'s fields, plus `record`, the `platform_activity` row id of the spend's `FromShielded` record when the hook armed one (version 79); a host offers a next step on those credits only once that row is `Done`. **Disclosed limit (#551, two copies of the wallet):** the proof that settles the unshield checks the spent nullifiers and the destination's balance at the proof height, not a credit of this transition (dashpay/platform#5243). A competing spend of the same notes from another install with the same recovery phrase can satisfy it, so the `FromShielded` record can read `Done` although this unshield credited nothing, and the allowance it leaves on that address can hide the next incoming payment to it from `platform_activity`. Balances stay correct (both are proved reads). This is the limit #1602 accepted for `unshield_to_core`. | `ShieldedError` |
+| `shielded_move_quote(to, credits)` | async | §7 item 116. A move of `credits` from Shielded to the wallet's own Dash wallet (`ShieldedMoveTo::Core`, a withdrawal to a fresh receive address) or Platform receive address (`Platform`, an unshield), in as many transitions as its notes take, at most `MAX_TRANSITIONS` (8), or `MAX_TRANSITIONS_OWN_KEY` (5) while a payment would be signed by a lease holding its own key (§7 item 116): `unshield_quote`'s or `unshield_to_platform_quote`'s gates and per-transition range, then the plan over every account the library spends from (account 0, then each identity's tip account): an amount one transition of some account carries is one transition of the first such account, as the ordinary spend picks; a larger one the fewest transitions that reach it, each of one account's notes, account 0's first, largest notes first, each transition but the last spending its notes whole, each at most one withdrawal's limit (`Rules::max`) for Core. A note that alone moves more than that limit is one transition of the limit that leaves change, which only a plan's last transition may: at most one such transition counts, laid out last, and its account's other notes and the change wait for a later move (the library selects that note first for any transition of its account). The quote is the plan's totals: `credits`, `fee_credits` the sum of every transition's fee, `total_credits`, the grant of both, and for Core `expected_duffs` summed over the transitions. A plan of one transition is that transition's ordinary quote. Above the most the plan moves (Max): `shielded.too_many_notes{notes, max, most}` with `most` that Max, which quotes ("move up to … first, then the rest"), when more moves would move it; else `shielded.insufficient_funds{needed, available}` with `available - (needed - credits)` the most every note moves in any number of moves, with no ceiling and no withdrawal limit. An amount that would leave its last transition under the withdrawal minimum (within the minimum, about 1,190 duffs, above where one transition's notes end) is `shielded.below_minimum` with `CreditRange{min, max}`: `max` the most under it that moves, in whole duffs; a move to Platform never is (its minimum is a credit). | `ShieldedError` |
+| `shielded_most(kind)` | async | §7 item 116. `ShieldedMost{one, one_every, whole, whole_every, spendable}`: the most a spend of `kind` (`Send`, `Core`, `Platform`) moves out of Shielded now, fee out, in one transition and (Core, Platform) in a move of up to the ceiling a payment authorised now would have (`MAX_TRANSITIONS`, or `MAX_TRANSITIONS_OWN_KEY` on a lease's own key); each `…_every` says it takes every spendable note of every account. Each transition spends one account's notes; `whole` is the most the ceiling's transitions move across every account. A transition that would move less than the minimum (the withdrawal minimum, or a credit to Platform) and a duff is left out, so `whole` in whole duffs always plans. | `ShieldedError` |
+| `shielded_move(to, credits, grant, confirm_unrecorded, progress_id)` | async | §7 item 116. The move `shielded_move_quote` quoted. A plan of one transition is `unshield_to_core(credits, None, …)` or `unshield_to_platform(credits, None, …)`, unchanged. A larger one, under the shielded wallet lock: `confirm_unrecorded` as theirs, the plan again, `platform.grant_exceeded` (grant kept, nothing reserved) when the grant does not cover its total, then a durable `shielded-move:<id>` record written under the first transition's hold before its hand-off, and the transitions in order under one `ShieldedSpend` lease from `grant`. Each transition's quote, check and send read the account its record names and no other: one that account cannot pay is refused before the grant is read. Each signs only when the selection under its hold is exactly the record's notes, amount and fee (else `shielded.coins_changed`, nothing signed). The first transition's refusal is the call's error with no record; a later one ends the call with the move `unfinished` (its notes free) or `stopped`. Returns `ShieldedMoveOutcome{view, balance, stopped, unresolved, pending_reason, record}`. | `ShieldedError` |
+| `shielded_move_finish(id, grant, progress_id)` | async | §7 item 116. Runs the rest of the `unfinished` move `id`: `shielded.invalid_address` (the move stopped, grant kept) when the record's address is not the wallet's own; `platform.grant_exceeded` (grant kept) when `grant` does not cover its `remaining_credits`; only the record's transitions, each as reviewed. A move not `unfinished` is read, nothing run; a record of another version is `platform.invalid_argument`. | `ShieldedError` |
+| `shielded_move_dismiss(id)` | async | §7 item 116. No transition of the move runs again; one the library holds still finishes; what is left stays in Shielded. A record of another version is left as it is and no longer listed. | `ShieldedError` |
+| `shielded_moves()` | async | §7 item 116. The wallet's move records, oldest first, each as a `ShieldedMoveView` derived from its notes now (one whose address is not the wallet's reads `stopped`; an unfinished one's `can_finish` says whether its next transition would sign now, false while a note received since takes its notes' place or while its address waits to resolve; `resolving` says it waits for its address to be the wallet's again, which a sync resolves), then those of another version as `unreadable`. | `ShieldedError` |
 | `shielded_history(offset, limit)` | async | The account's activity rows (`ShieldedActivity`), pending first, then by block height, newest first: kind, direction, credits, fee, counterparty (a shielded, Platform or Core address), memo, block height, status, when this device recorded it, and for a withdrawal that paid a DashPay contact its `contact` (item 101). `limit` above 500 is `invalid_argument`. Since version 119 it restores a missing pending row for a local dispatch the store still holds and reads it as a held refusal. The refusal lookup uses the displayed activity IDs, and archived artifacts do not participate in row reconstruction. The gate. | `ShieldedError` |
 
 The desktop's Mixed pool uses the M3 `coinjoin_status` pool balance. A move quote still determines
@@ -1901,6 +1907,7 @@ pub enum ShieldedError {
     ShieldPending { txid: String },
     TooManyInputs { inputs: u64, max: u64 },
     TooManyNotes { notes: u64, max: u64, most: u64 },
+    MoveUnderMinimum { min: u64, most: u64 },
     PoolTooSmall { notes: u64, required: u64 },
     UnrecordedSpend,
     TipPending,
@@ -3196,6 +3203,12 @@ impl DashPay {
     pub async fn unshield_to_core(&self, credits: u64, to: Option<String>, grant: String, confirm_unrecorded: bool, progress_id: Option<u32>) -> Result<ShieldedSpendOutcome, ShieldedError>;
     pub async fn unshield_to_platform_quote(&self, credits: u64, to: Option<String>) -> Result<ShieldedSpendQuote, ShieldedError>;
     pub async fn unshield_to_platform(&self, credits: u64, to: Option<String>, grant: String, confirm_unrecorded: bool, progress_id: Option<u32>) -> Result<UnshieldToPlatformOutcome, ShieldedError>;
+    pub async fn shielded_move_quote(&self, to: super::ShieldedMoveTo, credits: u64) -> Result<ShieldedSpendQuote, ShieldedError>;
+    pub async fn shielded_most(&self, kind: super::ShieldedSpendKind) -> Result<super::ShieldedMost, ShieldedError>;
+    pub async fn shielded_move(&self, to: super::ShieldedMoveTo, credits: u64, grant: String, confirm_unrecorded: bool, progress_id: Option<u32>) -> Result<super::ShieldedMoveOutcome, ShieldedError>;
+    pub async fn shielded_move_finish(&self, id: String, grant: String, progress_id: Option<u32>) -> Result<super::ShieldedMoveOutcome, ShieldedError>;
+    pub async fn shielded_move_dismiss(&self, id: String) -> Result<super::ShieldedMoveView, ShieldedError>;
+    pub async fn shielded_moves(&self) -> Result<Vec<super::ShieldedMoveView>, ShieldedError>;
     pub async fn shielded_history(&self, offset: u32, limit: u32) -> Result<Vec<ShieldedActivity>, ShieldedError>;
 }
 // src/platform/startup.rs
@@ -5994,3 +6007,99 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     passes the mainnet flag as a send's exit does, and the restore's Platform hold refuses it as any move
     (`platform.restored`, nothing redeemed or signed). A repin that changes the rules for address transfers or
     withdrawals checks that a held cancel's exact re-send or its exit still passes its pre-check under them.
+
+116. **Max from Shielded is the whole balance (owner ruling 2026-12-13).** One shielded transition spends at most six
+    notes (`shielded_bound::max_notes`), so Max on a balance of more notes moved only part of it. `shielded_move_quote`,
+    `shielded_move`, `shielded_move_finish`, `shielded_move_dismiss`, `shielded_moves` and `shielded_most` (§2.13) move
+    the balance to the wallet's own Dash wallet or Platform address in up to eight transitions, quoted, reviewed and
+    authorised as one transfer: one `PlatformOp` grant of the total (the vault's approval total and quick-unlock limit
+    apply to it as to any spend), one lease, each transition charged to it. The record (`shielded-move:<id>`, version
+    1, in the wallet's local scope, which a `.dwbackup` does not carry: a restore revives no move) keeps each
+    transition's account (account 0 or an identity's tip account; a record written before the field reads as account
+    0's, and no release wrote one), amount, fee, the nullifiers of its notes and, once handed off, its activity row's
+    id. The balance moved is every account the library spends from (`spend_sources`); each transition spends one
+    account's notes, and its quote, its check under the hold and its send read that account alone, so a transition
+    that account cannot pay is refused before the grant is read and is never paid from another. A transition is
+    `done` once noted done or, handed off, once all its notes read spent; `pending` while handed off and none of its
+    notes is free; `ready` while all its notes are free; otherwise `blocked`. "Handed off and all spent" is the move's
+    own transition: every spend of the wallet (`arm_checked`, the pool-funded create) first notes planned again, under
+    the wallet lock and the held passes, each handed-off transition whose notes read free
+    (`shielded_move::settle_for_spend`), so no other spend takes notes a move counts as its own. A transition signs
+    only when the record's address is the wallet's own (a Core address its keys derive, its own Platform address of
+    the network; else `shielded.invalid_address`, checked at every transition and in a finish before the grant is
+    read: no address, or one of another network, stops the move; an address of the network that the wallet's keys do
+    not derive now, a Core address a reload has not resolved yet (#2275's class) or a Platform address not among the
+    account's addresses read now, leaves it waiting, `can_finish` false and the view's `resolving` true, until they do; a Platform address is checked
+    against the account's addresses as they are, never by deriving a new one), the fee of its notes is still the
+    reviewed fee (else the move stops), and the selection under its hold is exactly its record's notes and amount. A resumed transition so never sends one that left already
+    (its notes are not free, or Platform refuses their nullifiers); a note spent elsewhere stops the move before that
+    transition is signed, the rest still in Shielded; another selection while all its notes are free (a note received
+    since: the library chooses the notes itself) leaves the move unfinished. A finish runs only the record's
+    transitions under a grant of at least what is left of the reviewed total. A view's `left_credits` is what of the
+    notes of the transitions not done is still free now. A record of another version reads `unreadable` and is never
+    run; dismissing it leaves it as it is. Each transition records its own activity row: the library's record of a
+    pending one, else the one row new since its hand-off that is outgoing, of the move's kind, to its address and
+    spending its notes where the row names them, never a row that came meanwhile (a payment received during the pass
+    after the call). A transition handed off or done with no row noted (the app quit during its library call) is given,
+    at the next read, the one row that is outgoing, of the move's kind, to its address and spends exactly its notes,
+    and no other transition's; with none or more than one it stays without. A view whose address cannot be read (an
+    error, not a refusal) keeps its line and Finish, which reads it again. Arming a transition settles every record, the
+    running move's too: a record that gained only activity rows since the move read it is carried on from as stored,
+    never stopped on. A move ends its lease when its call ends, a lease passed in as its grant as well as one it
+    redeemed; under a signing-window grant it gives back to the window what its transitions not handed off take, fee
+    included, at most the lease's credits (`Vault::return_window_charge`), so a finish's grant of the rest does not
+    count it twice.
+    Pay's sends from Shielded, the two-step payment and top-ups stay one transition.
+
+    **The ceiling of transitions.** A move plans at most `MAX_TRANSITIONS` (8) transitions when its lease signs with
+    the vault's key (the vault unlocked, or unencrypted), and at most `MAX_TRANSITIONS_OWN_KEY` (5) when the lease
+    holds its own copy of the key (a locked vault opened for the payment alone by a passphrase, PIN, Touch ID or
+    Windows Hello), because that key lapses 120 s after the redemption (E0-04 `key_ttl`). Measured on testnet at
+    protocol 15 (2026-12-13): a transition of six notes takes 17.5 to 24.0 s (about 21 s, the hold and the pass
+    before it included), one of a single note about 8 s; a transition armed before the key lapses completes, so the
+    arms fall at about 0, 21, 42, 63 and 84 s, and a sixth at about 105 s is too close to 120 s on a slow day. Quotes
+    and Max read the ceiling from the vault's state now (`shielded_move::ceiling`); the move itself from its grant (a
+    lease's or vault grant's own key, `Vault::grant_holds_key`). Beyond the ceiling a line under the amount says the most one move takes, and an
+    amount above it is refused before anything (`shielded.too_many_notes` naming it when more moves would take it,
+    else `shielded.insufficient_funds` whose figures give what every note moves). At the move, an
+    amount a vault-key move would take but this one cannot (the vault locked after the review) is
+    `shielded.too_many_notes` whose `most` is what this move can take ("move up to … first, then the rest"). The
+    key-lifetime rule is unchanged.
+
+    **Disclosed limits.**
+    - A finish runs the whole recorded remainder under the grant it is given: a remainder of more than five
+      transitions finished under a lease's own key needs a second Finish once that key lapses. No funds move twice.
+    - Another install of the same recovery phrase that spends the notes of a transition this install handed off and
+      then crashed on, before this install settles it, makes that transition read as moved here: attribution only,
+      the funds are the same wallet's.
+    - A move waiting on a received note (`can_finish` false) keeps its record and Home's line until that note is
+      spent, the move finishes, or the user dismisses it; once its notes are spent elsewhere it reads stopped and is
+      pruned with the others.
+    - A record written by something else can pre-note a step done or sending to show a "moved" figure in History that
+      never moved: display only.
+    - A move whose address (Core or Platform) the wallet's keys do not derive now waits with no Finish until they do;
+      Home's line says Syncing. For a record naming an address the keys never derive (a funds-less own one, or a
+      forged one), that is for good, with "To {address}" shown until ×. Waiting never pays.
+    - The signing window's give-back trusts the library's rule that a transition it refused sent nothing.
+    - History can show an open move's whole amount and, beside it, the own row of a transition that has no activity
+      row noted (display only; #2312).
+    - A record is plain JSON in `app.sqlite`; what a writer of that file can still have a move do is below, and the
+      MAC that closes it is #2311.
+
+    **What a record can still be made to do (residual, recorded 2026-12-14).** A move record is plain JSON in
+    `app.sqlite`. With every check above, something that can write that file but cannot open the vault can still have
+    the wallet move the user's own free notes to the user's own Dash wallet or Platform balance: in amounts the
+    library would pick for itself, at the protocol fee, and without a prompt only where the vault already issues a
+    credential-free grant (the signing window with "ask every payment" off, up to its sealed limit; or an unencrypted
+    vault). Everywhere else Finish asks. That is a loss of privacy and intent (a Shielded → transparent link the user
+    did not ask for), not of funds. An interrupted move finishes with no action across restarts, by the owner's rule.
+    Three ways to close it, none built:
+    - a MAC on the record with a key the lease signer derives from the seed for this purpose (HKDF), usable from a
+      lease's own key as from the vault's: `start` tags the record under its lease, `finish` checks the tag after
+      redeeming its grant and before the first transition. About a day (a dw-vault signer API, the engine plumbing,
+      tests); a forged record then costs one window charge (a redeemed grant is not refunded). The vault's
+      `seal_wallet_data` does not serve: it needs the full data key resident, which a locked vault opened for the
+      payment, or a PIN or biometric unlock, does not have;
+    - the quiet finish only for moves this install started in this session, every older one by the user's Finish;
+    - the destination shown on Home's line and in Finish's prompt, so a user who is asked sees where the rest goes.
+    The funds review rules on it; if it is a must-fix, the MAC is the fix (#2311).

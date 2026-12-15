@@ -10,6 +10,12 @@ export const transfer = {
   swap: "Swap From and To",
   pools: { core: "Dash", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
+  /** What a move can take of the balance, when not all of it: "14.80 of 17.04 DASH". */
+  ofBalance: "{amount} of {balance}",
+  /** Under the amount, when a move from Shielded can't take the whole balance at once: the most it can. */
+  limitPerMove: "Up to {amount} per move",
+  /** The same line's name for a screen reader: a tap fills the amount with that figure. */
+  limitFill: "Fill up to {amount} per move",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
@@ -357,6 +363,12 @@ export const transfer = {
 
   /** Dash wallet ⇄ Shielded and Pay's sends from Shielded (shielded/flow.ts, ShieldedSheet.tsx). */
   shielded: {
+    /** A move out of Shielded of several transitions: where the rest goes, on Home's line and in Finish's prompt. */
+    move: {
+      to: "To {address}",
+      /** Home's line for a move that moved part of its amount: what is still in Shielded. */
+      left: "{left} still in Shielded",
+    },
     /** While Shielded's account is not established (shielded/syncing.ts). */
     sync: {
       syncing: "Shielded is still syncing. Try again when it finishes.",
@@ -530,6 +542,10 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
+      moveUpTo: "Move up to {amount}.",
+      movedPart: "{moved} moved. {left} is still in Shielded.",
+      movedOnly: "{moved} moved.",
+      unreadable: "Another version of this app started a move out of Shielded. This version won't finish it.",
       pending: "An earlier move into Shielded is still pending.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",

@@ -124,6 +124,7 @@ mod shielded_import_tests;
 pub(crate) mod shielded_kept;
 #[cfg(test)]
 mod shielded_kept_tests;
+pub(crate) mod shielded_move;
 pub(crate) mod shielded_payout;
 pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
@@ -234,6 +235,10 @@ pub use shielded::{
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
     ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend,
     UnresolvedSpend, UnshieldToPlatformOutcome,
+};
+pub use shielded_move::{
+    MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
+    ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,

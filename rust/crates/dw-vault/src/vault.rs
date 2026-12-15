@@ -554,6 +554,7 @@ fn clear_signing_window(inner: &mut Inner) {
     inner.window_generation = inner.window_generation.wrapping_add(1);
     inner.signing_window = None;
     inner.window_charged = 0;
+    inner.window_redeemed.clear();
     inner.sleep_sample = None;
     inner.grants.retain(|_, grant| !grant.from_window);
 }
@@ -656,8 +657,13 @@ struct Inner {
     /// from now on has no deadline.
     window_until_locked: bool,
     /// Duff already authorized from this window, across every credential-free
-    /// grant. Not refunded when a grant goes unused. Cleared with the window.
+    /// grant: given back for a grant revoked unredeemed, or for what a
+    /// redeemed one's ended lease left unused. Cleared with the window.
     window_charged: u64,
+    /// What each window grant redeemed in this window was charged, by grant
+    /// id: the most [`Vault::return_window_charge`] gives back for it, once.
+    /// Cleared with the window.
+    window_redeemed: HashMap<String, u64>,
     /// Clocks at the last look, for [`observe_sleep`].
     sleep_sample: Option<SleepSample>,
     /// The vault id the host said uses the signing window. Any other vault,
@@ -832,6 +838,7 @@ impl Vault {
                     signing_window: None,
                     window_until_locked: false,
                     window_charged: 0,
+                    window_redeemed: HashMap::new(),
                     sleep_sample: None,
                     window_vault: None,
                     window_generation: 0,
@@ -2004,7 +2011,16 @@ impl Vault {
 
     /// Invalidates a grant. Unknown ids are ignored.
     pub fn revoke_grant(&self, grant_id: &str) {
-        self.inner().grants.remove(grant_id);
+        let mut inner = self.inner();
+        // Revoked before its redemption, a window grant signed nothing: what
+        // it was charged to the window is given back. Grants are dropped
+        // when their window ends, so it is this window's charge.
+        if let Some(issued) = inner.grants.remove(grant_id)
+            && issued.from_window
+            && let Some(value) = issued.grant.purpose.quick_unlock_value()
+        {
+            inner.window_charged = inner.window_charged.saturating_sub(value);
+        }
     }
 
     /// Checks that `grant_id` is live, of kind `expected` and bound to
@@ -2025,6 +2041,28 @@ impl Vault {
             return Err(VaultError::GrantPurposeMismatch);
         }
         Ok(issued)
+    }
+
+    /// Gives back to the signing window `unused` of what the window grant
+    /// `grant_id`, redeemed in this window, was charged: at most that charge,
+    /// and once. The caller ended the lease the grant became first, so the
+    /// unused part can sign nothing. Nothing for any other grant.
+    pub fn return_window_charge(&self, grant_id: &str, unused: u64) {
+        let mut inner = self.inner();
+        if let Some(charged) = inner.window_redeemed.remove(grant_id) {
+            inner.window_charged = inner.window_charged.saturating_sub(unused.min(charged));
+        }
+    }
+
+    /// Whether the live grant `grant_id` holds its own copy of the data key
+    /// (a credential authorised it while the vault held no full-scope key),
+    /// so its redemption makes a lease that lapses with that key; `None` for
+    /// a grant that is not live. Consumes nothing.
+    pub fn grant_holds_key(&self, grant_id: &str) -> Option<bool> {
+        let now = self.now();
+        let mut inner = self.inner();
+        inner.drop_expired_grants(now);
+        inner.grants.get(grant_id).map(|g| g.key.is_some())
     }
 
     /// Checks a grant without consuming it: it exists, has not expired, is of
@@ -2086,6 +2124,11 @@ impl Vault {
             .grants
             .remove(grant_id)
             .ok_or(VaultError::GrantInvalid)?;
+        if issued.from_window
+            && let Some(value) = issued.grant.purpose.quick_unlock_value()
+        {
+            inner.window_redeemed.insert(grant_id.to_owned(), value);
+        }
         Ok(GrantToken {
             purpose: issued.grant.purpose,
             wallet: issued.grant.wallet,

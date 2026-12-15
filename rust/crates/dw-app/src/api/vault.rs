@@ -170,7 +170,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::shielded_spend_key",
-        "internal: reached through `DashPay::shielded_send`, `unshield_to_core` and `unshield_to_platform`, which redeem their `ShieldedSpend` grant for one spend (m4 §2.13)",
+        "internal: reached through `DashPay::shielded_send`, `unshield_to_core` and `unshield_to_platform`, which redeem their `ShieldedSpend` grant for one spend, and `shielded_move`/`shielded_move_finish`, which redeem one for the reviewed transitions of one move (m4 §2.13)",
     ),
     (
         "Vault::shield_drain_signer",
@@ -255,6 +255,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
         "Vault::grant_purpose",
         "internal: the engine reads a grant's purpose to bind it to a lease",
+    ),
+    (
+        "Vault::return_window_charge",
+        "internal: a Shielded move gives back to the signing window what it did not send",
+    ),
+    (
+        "Vault::grant_holds_key",
+        "internal: a Shielded move reads whether its grant holds its own key to set its ceiling of transitions",
     ),
     (
         "Vault::redeem_grant",

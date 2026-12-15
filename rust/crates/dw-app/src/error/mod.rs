@@ -438,6 +438,8 @@ pub enum ErrorData {
         available: u64,
     },
     /// `credits.withdrawal_out_of_range`: what a withdrawal may take, in credits.
+    /// `shielded.below_minimum` of a move out of Shielded: the least one
+    /// transition moves, and the most under the amount that moves.
     CreditRange {
         #[ts(type = "string")]
         #[serde(with = "crate::dto::credits")]

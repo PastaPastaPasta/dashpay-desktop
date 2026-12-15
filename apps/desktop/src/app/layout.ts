@@ -271,6 +271,22 @@ function stickyFeet(s: Element, field: Element, view: Window): readonly Element[
   return bars;
 }
 
+/** Scrolls a row of a phone's sheet into view, the least, past what is pinned over its scroller's foot
+ * (the row's scroll-margin); nothing when it shows. An amount row on the app's own keypad, also as a
+ * sheet's form lays out, before it is painted, so the row never jumps into view after the first frame;
+ * a fee line's reason as it lands. */
+export function revealRow(row: Element) {
+  if (layoutClass() !== "compact") return;
+  const view = row.ownerDocument.defaultView!;
+  const s = scrollersOf(row).find((p) => /(auto|scroll)/.test(view.getComputedStyle(p).overflowY));
+  if (!s) return;
+  const box = s.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const bottom = box.bottom - (parseFloat(view.getComputedStyle(row).scrollMarginBlockEnd) || 0);
+  const delta = r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - box.top) : r.top < box.top ? r.top - box.top : 0;
+  if (Math.abs(delta) >= 1) s.scrollTo({ top: s.scrollTop + delta, behavior: "instant" });
+}
+
 /** Brings the focused field and its label (its `.form-field`) into view by the least scrolling of
  * the scrollers around it, inside what each shows less what is pinned over its foot (a form sheet's
  * actions, a page's action bar) or its scroll padding; the field alone when both do not fit. An amount
@@ -283,18 +299,14 @@ function revealFocus(doc: Document) {
   const view = doc.defaultView!;
   // An amount row on the app's own keypad (no system keyboard) sits where its sheet put it: scrolled only when
   // hidden, the least, past what is pinned over its scroller's foot (the row's scroll-margin), so the fields above
-  // it stay; measured a frame later, once the sheet has taken the keypad's inset, and only while it keeps focus.
+  // it stay; at once, and a frame later while it keeps focus, once every engine has taken the keypad's inset.
   const row = el.getAttribute("inputmode") === "none" ? el.closest(".ph-amount-row") : null;
   if (row) {
+    // Now, before the frame that shows the keypad is painted (the inset was just set), and again a frame
+    // later where an engine takes the inset late.
+    revealRow(row);
     view.requestAnimationFrame(() => {
-      if (doc.activeElement !== el) return;
-      const s = scrollersOf(row).find((p) => /(auto|scroll)/.test(view.getComputedStyle(p).overflowY));
-      if (!s) return;
-      const box = s.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      const bottom = box.bottom - (parseFloat(view.getComputedStyle(row).scrollMarginBlockEnd) || 0);
-      const delta = r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - box.top) : r.top < box.top ? r.top - box.top : 0;
-      if (Math.abs(delta) >= 1) s.scrollTop += delta;
+      if (doc.activeElement === el) revealRow(row);
     });
     return;
   }

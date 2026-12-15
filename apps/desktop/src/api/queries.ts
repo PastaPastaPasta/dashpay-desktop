@@ -4,11 +4,12 @@
 import { mark } from "../app/startup";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
-import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
+import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
 import type { Backend } from "./backend";
 import type { GrantPurposeSpec } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
+import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
@@ -63,6 +64,8 @@ export const keys = {
   shieldedAll: ["dashpay", "shielded"] as const,
   shieldedHistory: (walletId: string) => ["dashpay", "shielded", "history", walletId] as const,
   shieldedAddress: (walletId: string) => ["dashpay", "shielded", "address", walletId] as const,
+  shieldedMost: (walletId: string, kind: string) => ["dashpay", "shielded", "most", walletId, kind] as const,
+  shieldedMoves: (walletId: string) => ["dashpay", "shielded", "moves", walletId] as const,
   unfinishedTransfers: (walletId: string) => ["dashpay", "unfinished", walletId] as const,
   unfinishedTransfersAll: ["dashpay", "unfinished"] as const,
   shieldedQuote: (walletId: string, request: string) => ["shieldedQuote", walletId, request] as const,
@@ -521,6 +524,13 @@ export function useUnfinishedTransfers(walletId: string) {
   return useQuery({ queryKey: keys.unfinishedTransfers(walletId), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
 }
 
+/** The account's activity with its moves of several transitions folded (history/shieldedMoves.ts). A
+ * moves read that fails leaves the rows as they are. */
+export async function readShieldedHistoryWithMoves(backend: Pick<Backend, "shieldedHistory" | "shieldedMoves">, walletId: string, signal: AbortSignal) {
+  const [records, moves] = await Promise.all([readShieldedHistory(backend, walletId, signal), Promise.resolve().then(() => backend.shieldedMoves(walletId)).catch(() => null)]);
+  return records && moves?.length ? withShieldedMoves(records, moves) : records;
+}
+
 export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistory">, walletId: string, signal: AbortSignal) {
   const limit = 500;
   const rows = new Map<string, ShieldedActivity>();
@@ -534,9 +544,11 @@ export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistor
   }
 }
 
+/** The account's activity, each move of several transitions as one row (history/shieldedMoves.ts): the
+ * moves are read with the rows, so a move's rows are one from the first frame. */
 export function useShieldedHistory(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false, enabled });
+  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistoryWithMoves(b, walletId, signal), retry: false, enabled });
 }
 
 /** A quote of either kind, with the grant it asks for. */
@@ -562,6 +574,32 @@ export function shieldedHold(status: ShieldedStatus | null | undefined): Shielde
   return { count: status.heldSpends.filter((h) => BigInt(h.credits) > 0n).length, credits: status.held, duffs: creditsToDuffs(status.held) };
 }
 
+/** The most a spend of `kind` moves out of Shielded now, and whether that takes every note (`null`
+ * while it can't be read: a figure the screen then leaves alone). */
+export function useShieldedMost(walletId: string, kind: ShieldedSpendKind, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.shieldedMost(walletId, kind),
+    queryFn: async (): Promise<ShieldedMost | null> => (b.shieldedMost ? b.shieldedMost(walletId, kind) : null),
+    enabled,
+    retry: false,
+  });
+}
+
+/** What a move out of Shielded can take of the balance, when it can't take all of it: `most` (duffs) of
+ * the spendable balance, fee out. `null` when it takes every note, or isn't read. */
+export function shieldedMostShort(most: ShieldedMost | null | undefined, one: boolean): number | null {
+  if (!most) return null;
+  if (one ? most.oneEvery : most.wholeEvery) return null;
+  return creditsToDuffs(one ? most.one : most.whole);
+}
+
+/** The wallet's moves out of Shielded of several transitions (`null`: the command is absent). */
+export function useShieldedMoves(walletId: string) {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.shieldedMoves(walletId), queryFn: () => b.shieldedMoves(walletId), retry: false });
+}
+
 /** What `request` costs and buys, read while the sheet asks to confirm it. */
 export function useShieldedQuote(walletId: string, request: ShieldedRequest | null) {
   const b = useBackend();
@@ -576,10 +614,12 @@ export function useShieldedQuote(walletId: string, request: ShieldedRequest | nu
           return { kind: "spend", quote: await b.shieldedSendQuote(walletId, request.to, request.credits) };
         }
         case "out": {
-          return { kind: "spend", quote: await b.unshieldQuote(walletId, request.credits, request.to ?? null) };
+          // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
+          const quote = request.to ? await b.unshieldQuote(walletId, request.credits, request.to) : await b.shieldedMoveQuote(walletId, "core", request.credits);
+          return { kind: "spend", quote };
         }
         case "toPlatform": {
-          return { kind: "spend", quote: await b.unshieldToPlatformQuote(walletId, request.credits, null) };
+          return { kind: "spend", quote: await b.shieldedMoveQuote(walletId, "platform", request.credits) };
         }
         default:
           throw new Error("nothing to quote");

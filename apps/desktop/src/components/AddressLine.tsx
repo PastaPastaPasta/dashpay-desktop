@@ -76,13 +76,15 @@ function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string,
 
 /** An address on one line: whole when it fits, else with its middle elided. Its text is always
  * the whole address; the style truncates the head and keeps the tail. The phone's one helper for
- * every long identifier (an address, a transaction id, raw data). */
-export function AddressLine({ address, testId, mono = false }: { address: string; testId?: string; mono?: boolean }) {
+ * every long identifier (an address, a transaction id, raw data). `whole`: never elided, wrapping at
+ * any character as a review's does, for a prompt that authorises a payment to it. */
+export function AddressLine({ address, testId, mono = false, whole = false }: { address: string; testId?: string; mono?: boolean; whole?: boolean }) {
   const cut = Math.max(0, address.length - TAIL);
   const head = useRef<HTMLSpanElement>(null);
-  useMeasuredCut(head, address.slice(0, cut), useCompact());
+  useMeasuredCut(head, address.slice(0, cut), useCompact() && !whole);
+  const classes = ["address-line", "verbatim", ...(mono ? ["mono"] : []), ...(whole ? ["is-whole"] : [])].join(" ");
   return (
-    <span className={mono ? "address-line verbatim mono" : "address-line verbatim"} style={addressFit(address)} title={address} data-testid={testId}>
+    <span className={classes} style={addressFit(address)} title={address} data-testid={testId}>
       <span ref={head} className="address-line-head">
         {address.slice(0, cut)}
       </span>

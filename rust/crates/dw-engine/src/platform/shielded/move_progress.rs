@@ -126,6 +126,22 @@ pub(in crate::platform) fn shield_outcome(outcome: &ShieldOutcome) -> MoveProgre
     }
 }
 
+pub(in crate::platform) fn move_outcome(
+    outcome: &crate::platform::ShieldedMoveOutcome,
+) -> MoveProgressStatus {
+    use crate::platform::ShieldedMoveState as S;
+    match outcome.view.state {
+        S::Done => MoveProgressStatus::Done,
+        S::Pending | S::Unfinished => MoveProgressStatus::Pending,
+        S::Stopped | S::Unreadable => MoveProgressStatus::Failed {
+            code: outcome
+                .stopped
+                .clone()
+                .unwrap_or_else(|| "shielded.coins_changed".into()),
+        },
+    }
+}
+
 pub(in crate::platform) fn spend_outcome(state: ShieldedSpendState) -> MoveProgressStatus {
     match state {
         ShieldedSpendState::Done => MoveProgressStatus::Done,

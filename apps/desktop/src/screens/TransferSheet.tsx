@@ -3,12 +3,12 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useCompact } from "../app/layout";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { revealRow, useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
@@ -56,6 +56,8 @@ import {
   ROUTES,
   routeActive,
   routeWhy,
+  HOLDS_LIMIT,
+  shieldedLimit,
   shieldedRoute,
   transferFor,
   TRANSFER_COPY as T,
@@ -101,6 +103,9 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
   const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
   const phone = useCompact();
+  const spends = !!status?.active && status.ready && !shieldedSpendsOff(status);
+  const mostCore = useShieldedMost(walletId, "core", spends);
+  const mostPlatform = useShieldedMost(walletId, "platform", spends);
   return {
     core,
     // On a phone what is in CoinJoin is said apart, beside the action that frees it.
@@ -120,6 +125,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     } : undefined,
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
+    shieldedMost: { core: shieldedMostShort(mostCore.data, false), platform: shieldedMostShort(mostPlatform.data, false) },
     platform:
       !known(pools.platform)
         ? pools.platform === "loading"
@@ -467,6 +473,12 @@ const HOW: Partial<Record<RouteId, () => string>> = {
 
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+  // The row in view as the route's form lays out, before it is painted: the keypad's reveal then finds it
+  // shown, and nothing scrolls after the first frame.
+  const amountRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (amountRow.current) revealRow(amountRow.current);
+  }, [route]);
   const tr = useT();
   const id = useId();
   const keepsKeypad = useKeepsKeypad();
@@ -521,7 +533,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           ? fundErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, { request: maxRefused ? { kind: "add", duffs: 0, all: true } : null, pending })
           : route === "platformToShielded"
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
-          : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status))));
+          : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status), shown.phone)));
   // A phone says the fee in money and what arrives as its balances read; a window, exactly.
   const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
   const fee = QUOTE_ON_CONTINUE.has(route)
@@ -535,6 +547,27 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
   const problem = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
   const continueWhy = why ?? problem ?? (amount == null ? T.why.amount : null);
+  // A reason longer than the fee line's two held lines grows the sheet: up above the pinned actions as it lands.
+  const feeLine = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (problem && feeLine.current) revealRow(feeLine.current);
+  }, [problem]);
+  const maxOff = blocked || !own || !canMax || line.maxing;
+  const takeMax = () =>
+    probe !== null &&
+    void t.max(
+      route,
+      probe,
+      (duffs) => {
+        const filled = fieldAmount(shown, duffs);
+        flow.setText(filled);
+        setMaxFilled(filled);
+      },
+      (duffs) => fieldAmount(shown, duffs),
+    );
+  // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
+  const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
+  const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
   return (
     <form
       className="topup-form"
@@ -564,7 +597,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         </p>
       )}
       {route === "coreToPlatform" && <StuckAdds walletId={walletId} network={network} />}
-      <div className="transfer-amount-row ph-amount-row">
+      <div className="transfer-amount-row ph-amount-row" ref={amountRow}>
         <label className="form-field ph-amount-track">
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
@@ -593,23 +626,11 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           data-testid="transfer-max"
           aria-pressed={phone ? maxFilled !== null && maxFilled === flow.text : undefined}
           aria-busy={line.maxing}
-          disabled={blocked || !own || !canMax || line.maxing}
+          disabled={maxOff}
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() =>
-            probe !== null &&
-            void t.max(
-              route,
-              probe,
-              (duffs) => {
-                const filled = fieldAmount(shown, duffs);
-                flow.setText(filled);
-                setMaxFilled(filled);
-              },
-              (duffs) => fieldAmount(shown, duffs),
-            )
-          }
+          onClick={takeMax}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
@@ -617,7 +638,16 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
-      <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
+      {HOLDS_LIMIT.has(route) && (
+        <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
+          {limit !== null && (
+            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={tr("transfer.limitFill", { amount: limitAmount })}>
+              {tr("transfer.limitPerMove", { amount: limitAmount })}
+            </button>
+          )}
+        </p>
+      )}
+      <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee" ref={feeLine}>
         {problem ?? unavailable ?? fee ?? ""}
       </p>
       {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}

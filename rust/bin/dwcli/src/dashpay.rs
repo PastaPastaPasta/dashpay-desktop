@@ -44,7 +44,7 @@ use dw_engine::platform::{
     GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId,
     MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline, ProfileEdit,
     ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest, RegistrationWait,
-    ScannedCode, ShieldedError, WithdrawAmount, check_username,
+    ScannedCode, ShieldedError, ShieldedMoveTo, ShieldedSpendKind, WithdrawAmount, check_username,
 };
 use dw_engine::{
     ContactRecipient, Engine, EngineError, NetworkSession, PreparedSummary, PreparedTx,
@@ -227,6 +227,26 @@ pub enum ShieldedCmd {
         /// go through (`shielded.unrecorded_spend`).
         #[arg(long)]
         confirm_unrecorded: bool,
+    },
+    /// Shielded -> the wallet's own Dash wallet (`core`) or Platform address
+    /// (`platform`): `--credits`, or the most it can move (`--max`), in as
+    /// many transitions as the notes take.
+    Move {
+        #[arg(long, value_parser = ["core", "platform"])]
+        to: String,
+        #[arg(long, conflicts_with = "max")]
+        credits: Option<u64>,
+        #[arg(long)]
+        max: bool,
+        #[arg(long)]
+        quote_only: bool,
+        #[arg(long)]
+        confirm_unrecorded: bool,
+        /// Lock the vault first, so the passphrase authorises this move
+        /// alone and its lease holds its own key, as a payment authorised
+        /// on a locked vault does.
+        #[arg(long)]
+        locked: bool,
     },
     /// The shielded history, pending rows first, then newest first.
     History {
@@ -1044,6 +1064,7 @@ fn shielded_params(e: &ShieldedError) -> Value {
         ShieldedError::TooManyNotes { notes, max, most } => {
             json!({"notes": notes, "max": max, "most": most})
         }
+        ShieldedError::MoveUnderMinimum { min, most } => json!({"min": min, "most": most}),
         ShieldedError::StoreClosed { reason } => json!({"reason": reason.as_str()}),
         ShieldedError::Platform(p) => platform_params(p),
     }
@@ -1889,6 +1910,39 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 None,
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
+        }
+        ShieldedCmd::Move {
+            to,
+            credits,
+            max,
+            quote_only,
+            confirm_unrecorded,
+            locked,
+        } => {
+            let (to, kind) = match to.as_str() {
+                "core" => (ShieldedMoveTo::Core, ShieldedSpendKind::Core),
+                _ => (ShieldedMoveTo::Platform, ShieldedSpendKind::Platform),
+            };
+            if locked {
+                ctx.session.lock_vault_sync()?;
+            }
+            let credits = match (credits, max) {
+                (Some(credits), _) => credits,
+                (None, true) => ctx.block_on(dp.shielded_most(kind))?.whole,
+                (None, false) => {
+                    return Err(CliError::invalid("give --credits or --max"));
+                }
+            };
+            let quote = ctx.block_on(dp.shielded_move_quote(to, credits))?;
+            if quote_only {
+                return Ok(json!({"quote": quote}));
+            }
+            let grant = ctx.platform_op(&dp, quote.grant)?;
+            let started = std::time::Instant::now();
+            let outcome =
+                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None))?;
+            let seconds = started.elapsed().as_secs_f64();
+            Ok(json!({"quote": quote, "outcome": outcome, "seconds": seconds}))
         }
         ShieldedCmd::History { offset, limit } => {
             out(ctx.block_on(dp.shielded_history(offset, limit))?)
@@ -2999,6 +3053,7 @@ mod tests {
             "shielded unshield-to-platform --credits 5 --to yA",
             NO_PLATFORM,
         ),
+        ("shielded move --to core --credits 5", NO_PLATFORM),
         (
             "shielded history --offset 1 --limit 5",
             r#"{"ok":true,"result":[]}"#,
@@ -3249,6 +3304,10 @@ mod tests {
         (
             "shielded unshield-to-platform --credits 5 --to yA",
             "DashPay.unshield_to_platform_quote",
+        ),
+        (
+            "shielded move --to core --credits 5",
+            "DashPay.shielded_move_quote",
         ),
         (
             "shielded history --offset 1 --limit 5",

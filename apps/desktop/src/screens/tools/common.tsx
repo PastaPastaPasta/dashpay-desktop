@@ -2,6 +2,7 @@
 // a card with a title, a "not yet" row naming its owning task (ROADMAP §0), and the wallet a tab
 // needs.
 
+import { AddressLine } from "../../components/AddressLine";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
@@ -158,6 +159,11 @@ function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; r
   return (
     <>
       {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
+      {request.to && (
+        <p className="sheet-text address-to" data-testid="grant-to">
+          {t.rich("transfer.shielded.move.to", { address: <AddressLine address={request.to} testId="grant-to-address" whole /> })}
+        </p>
+      )}
       {provider && (
         <DashButton type="button" variant="tintedBlue" fill data-testid="grant-device" disabled={lock.working || lock.blocked} onClick={() => void grants.submit(null)}>
           {t("settings.security.deviceUse", { provider })}

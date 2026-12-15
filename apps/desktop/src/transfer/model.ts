@@ -209,6 +209,9 @@ export interface Pools {
   /** `null`: this dw-app has no Shielded commands; `undefined`: still being read. `duffs` is `null`
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
+  /** What a move from Shielded to each end can take, in duffs, when it can't take every note (the
+   * ceiling of transitions, or notes worth less than their fee); `null` or unset: all of it. */
+  shieldedMost?: { core: number | null; platform: number | null };
   /** `null`: this dw-app has no Platform addresses; `undefined`: still being read. `duffs`: what a
    * move of everything would take. */
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
@@ -647,6 +650,16 @@ export const MAX_DERIVE = {
   shieldedToPlatform: shieldedSpendMax,
 } as const;
 
+/** What a move from Shielded to `to` can take, in duffs, when it can't take every note: the line under
+ * the amount ("Up to 14.80 DASH per move"). `null` when it takes all of it. */
+export function shieldedLimit(pools: Pick<Pools, "shieldedMost">, to: Pool): number | null {
+  return (to === "core" || to === "platform" ? pools.shieldedMost?.[to] : null) ?? null;
+}
+
+/** The routes whose form holds the line for Shielded's limit: those from Shielded and their swaps, so a
+ * swap moves nothing. */
+export const HOLDS_LIMIT: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToCore", "shieldedToPlatform", "coreToShielded", "platformToShielded"]);
+
 /** The routes funded from the Dash wallet: their Max is the engine's Core Max (`{kind: "all"}`), one
  * lock of every coin in the wallet's account 0 with the fee out of it, so no change stays behind. */
 export type CoreRouteId = "coreToShielded" | "coreToPlatform";
@@ -675,7 +688,7 @@ export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d
   return phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees)), fmt(duffs(f.received))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
-export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
+export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "shieldedMoveQuote" | "platformFundQuote">;
 
 export interface Lines {
   coreToShielded: QuoteLine<ShieldQuote>;
@@ -714,7 +727,7 @@ export class TransferModel extends Model {
 
   constructor(
     readonly flows: Flows,
-    api: Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote" | "platformShieldQuote">,
+    api: Pick<Backend, "shieldQuote" | "shieldedMoveQuote" | "platformFundQuote" | "platformShieldQuote">,
     walletId: string,
     timers: Timers = WINDOW_TIMERS,
   ) {
@@ -722,8 +735,8 @@ export class TransferModel extends Model {
     this.lines = {
       coreToShielded: new QuoteLine((d) => api.shieldQuote(walletId, this.amountOf("coreToShielded", d)), timers),
       coreToPlatform: new QuoteLine((d) => api.platformFundQuote(walletId, this.amountOf("coreToPlatform", d)), timers),
-      shieldedToCore: new QuoteLine((d) => api.unshieldQuote(walletId, String(BigInt(d) * CREDITS_PER_DUFF), null), timers),
-      shieldedToPlatform: new QuoteLine((d) => api.unshieldToPlatformQuote(walletId, String(BigInt(d) * CREDITS_PER_DUFF), null), timers),
+      shieldedToCore: new QuoteLine((d) => api.shieldedMoveQuote(walletId, "core", String(BigInt(d) * CREDITS_PER_DUFF)), timers),
+      shieldedToPlatform: new QuoteLine((d) => api.shieldedMoveQuote(walletId, "platform", String(BigInt(d) * CREDITS_PER_DUFF)), timers),
       platformToShielded: new QuoteLine((d) => api.platformShieldQuote(walletId, this.platformAmount(d)), timers),
     };
     this.wholeQuote = {

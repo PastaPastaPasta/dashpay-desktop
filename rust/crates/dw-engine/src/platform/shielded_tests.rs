@@ -61,6 +61,7 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+mod moves;
 mod to_platform;
 mod too_many_notes;
 mod unfinished;
@@ -472,6 +473,8 @@ pub(super) type CreateHook = Arc<
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Spent {
     operation: &'static str,
+    /// The account it spends from.
+    account: u32,
     to: String,
     credits: u64,
     memo: Vec<u8>,
@@ -497,6 +500,9 @@ enum AfterFailure {
 }
 
 /// platform-wallet's shielded side, scripted.
+/// What runs after a spend that succeeds, with its 0-based index.
+pub(super) type AfterSpend = Box<dyn FnMut(usize, &FakeShielded) + Send>;
+
 pub(crate) struct FakeShielded {
     version: u32,
     /// What a proved read of the version returns.
@@ -684,6 +690,28 @@ pub(crate) struct FakeShielded {
     /// the artifact, unless `drops_artifact`.
     hooks: AtomicBool,
     drops_artifact: AtomicBool,
+    /// A spend that succeeds marks the notes the library selects spent
+    /// (moves out of Shielded).
+    pub(super) consumes: AtomicBool,
+    /// The tip accounts spent from beside account 0, each with the
+    /// nullifiers of its notes; a note of none is account 0's.
+    pub(super) tips: Mutex<std::collections::BTreeMap<u32, HashSet<[u8; 32]>>>,
+    /// Runs after each spend that succeeds, with its 0-based index.
+    pub(super) after_spend: Mutex<Option<AfterSpend>>,
+    /// Run at each check of a Core address's ownership, with its count
+    /// from 0.
+    pub(super) on_address_check: Mutex<Option<AfterSpend>>,
+    address_checks: AtomicU32,
+    /// The spend of this 0-based index fails with this error.
+    pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
+    /// Core addresses the wallet derives besides `receive`.
+    pub(super) own_core: Mutex<HashSet<String>>,
+    /// The notes stop reading once a spend returns.
+    pub(super) unreadable_after_spend: AtomicBool,
+    /// A spend that succeeds adds no activity row of its own.
+    pub(super) no_row_on_spend: AtomicBool,
+    /// Once a spend went, a move's read of a fee fails.
+    pub(super) fee_fails_after_a_spend: AtomicBool,
 }
 
 /// A funding that fails after its signatures, as platform-wallet ends one
@@ -863,6 +891,16 @@ impl Default for FakeShielded {
             spent_reads: Mutex::default(),
             spent_asked: Mutex::default(),
             partly_used: Mutex::default(),
+            consumes: AtomicBool::new(false),
+            tips: Mutex::default(),
+            after_spend: Mutex::new(None),
+            on_address_check: Mutex::new(None),
+            address_checks: AtomicU32::new(0),
+            fail_at: Mutex::new(None),
+            own_core: Mutex::default(),
+            unreadable_after_spend: AtomicBool::new(false),
+            no_row_on_spend: AtomicBool::new(false),
+            fee_fails_after_a_spend: AtomicBool::new(false),
         }
     }
 }
@@ -1060,6 +1098,7 @@ impl FakeShielded {
     fn spend(
         &self,
         keys: OrchardKeySet,
+        account: u32,
         operation: &'static str,
         to: String,
         credits: u64,
@@ -1070,18 +1109,35 @@ impl FakeShielded {
         }
         // The 0-based index of this spend.
         let n = self.spent.lock().unwrap().len() as u8;
+        {
+            let mut fail_at = self.fail_at.lock().unwrap();
+            if fail_at
+                .as_ref()
+                .is_some_and(|(at, _)| *at == usize::from(n))
+            {
+                let (_, e) = fail_at.take().unwrap();
+                *self.fails.lock().unwrap() = Some(e);
+            }
+        }
         self.spent.lock().unwrap().push(Spent {
             operation,
-            to,
+            account,
+            to: to.clone(),
             credits,
             memo: memo.to_vec(),
             fvk: keys.viewing_keys().to_fvk_bytes(),
         });
+        if self.unreadable_after_spend.load(Ordering::SeqCst) {
+            self.notes_unreadable.store(true, Ordering::SeqCst);
+        }
         match self.fails.lock().unwrap().take() {
             Some(e) => {
                 // The library arms its re-drive record and keeps the row
                 // pending (`arm_redrive_record`).
                 if matches!(e, PlatformWalletError::ShieldedSpendUnconfirmed { .. }) {
+                    if self.consumes.load(Ordering::SeqCst) {
+                        self.consume(operation, account, credits, false);
+                    }
                     self.reserved.lock().unwrap().extend(reserved(n));
                     if !self.loses_record.load(Ordering::SeqCst) {
                         self.unresolved.lock().unwrap().push(unresolved(n));
@@ -1094,6 +1150,9 @@ impl FakeShielded {
                         AfterFailure::Free => {}
                         AfterFailure::Held => {
                             self.held.lock().unwrap().insert([n; 32]);
+                            if self.consumes.load(Ordering::SeqCst) {
+                                self.consume(operation, account, credits, false);
+                            }
                         }
                         AfterFailure::Armed => {
                             self.reserved.lock().unwrap().extend(reserved(n));
@@ -1109,8 +1168,105 @@ impl FakeShielded {
                 }
                 Err(SpendError::Library(Box::new(e)))
             }
-            None => Ok(()),
+            None => {
+                if self.consumes.load(Ordering::SeqCst) {
+                    let spent = self.consume(operation, account, credits, true);
+                    if !self.no_row_on_spend.load(Ordering::SeqCst) {
+                        let mut row = spend_row(operation, &to, credits);
+                        row.id = [n.wrapping_add(150); 32];
+                        row.spent_nullifiers = spent;
+                        self.rows.lock().unwrap().push(row);
+                    }
+                }
+                if let Some(after) = self.after_spend.lock().unwrap().as_mut() {
+                    after(usize::from(n), self);
+                }
+                Ok(())
+            }
         }
+    }
+
+    fn account_of(&self, note: &ShieldedNote) -> u32 {
+        (self.tips.lock().unwrap().iter())
+            .find(|(_, notes)| notes.contains(&note.nullifier))
+            .map_or(dw_vault::SHIELDED_ACCOUNT, |(account, _)| *account)
+    }
+
+    /// Every free note, account 0's and each tip account's.
+    fn free_now(&self) -> Vec<ShieldedNote> {
+        let now = self.notes_now.lock().unwrap().clone();
+        now.unwrap_or_else(|| self.notes.clone())
+    }
+
+    /// Takes the notes the library's selection takes for `credits` out of
+    /// the free ones: spent (`spent`), or held for a spend it finishes.
+    fn consume(&self, operation: &str, account: u32, credits: u64, spent: bool) -> Vec<[u8; 32]> {
+        let kind = match operation {
+            "withdraw" => ShieldedFeeKind::Withdrawal,
+            "unshield" => ShieldedFeeKind::Unshield,
+            _ => ShieldedFeeKind::Base,
+        };
+        let mut now = self.notes_now.lock().unwrap();
+        let notes = now.clone().unwrap_or_else(|| self.notes.clone());
+        let source: Vec<ShieldedNote> = (notes.iter())
+            .filter(|n| self.account_of(n) == account)
+            .cloned()
+            .collect();
+        let Ok((selected, _, _)) = select_notes_with_fee(
+            &source,
+            credits,
+            pool::MIN_ACTIONS,
+            kind,
+            version(self.version),
+        ) else {
+            return Vec::new();
+        };
+        let taken: HashSet<[u8; 32]> = selected.iter().map(|n| n.nullifier).collect();
+        let mut all = self.all_notes.lock().unwrap();
+        let mut every = all.clone().unwrap_or_else(|| notes.clone());
+        for n in &notes {
+            if !every.iter().any(|e| e.nullifier == n.nullifier) {
+                every.push(n.clone());
+            }
+        }
+        for n in every.iter_mut() {
+            if spent && taken.contains(&n.nullifier) {
+                n.is_spent = true;
+            }
+        }
+        *all = Some(every);
+        *now = Some(
+            notes
+                .into_iter()
+                .filter(|n| !taken.contains(&n.nullifier))
+                .collect(),
+        );
+        taken.into_iter().collect()
+    }
+}
+
+/// The library's row of an own spend of `credits` by `operation` to `to`.
+pub(super) fn spend_row(operation: &str, to: &str, credits: u64) -> ShieldedActivityEntry {
+    let (kind, counterparty) = match operation {
+        "withdraw" => (
+            Kind::Withdrawal,
+            Some(
+                (to.parse::<Address<dashcore::address::NetworkUnchecked>>())
+                    .unwrap()
+                    .assume_checked()
+                    .script_pubkey()
+                    .to_bytes(),
+            ),
+        ),
+        "unshield" => (
+            Kind::Unshield,
+            Some(PlatformAddress::from_bech32m_string(to).unwrap().to_bytes()),
+        ),
+        _ => (Kind::Sent, None),
+    };
+    ShieldedActivityEntry {
+        counterparty,
+        ..entry(kind, credits, Status::Confirmed)
     }
 }
 
@@ -1176,8 +1332,35 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn unspent(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
-        let now = self.notes_now.lock().unwrap().clone();
-        Ok(now.unwrap_or_else(|| self.notes.clone()))
+        Ok((self.free_now().into_iter())
+            .filter(|n| self.account_of(n) == dw_vault::SHIELDED_ACCOUNT)
+            .collect())
+    }
+
+    async fn accounts(&self) -> Vec<u32> {
+        let tips = self
+            .tips
+            .lock()
+            .unwrap()
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        std::iter::once(dw_vault::SHIELDED_ACCOUNT)
+            .chain(tips)
+            .collect()
+    }
+
+    async fn spend_sources(
+        &self,
+    ) -> Result<std::collections::BTreeMap<u32, Vec<ShieldedNote>>, PlatformError> {
+        let mut sources = std::collections::BTreeMap::new();
+        for account in self.accounts().await {
+            sources.insert(account, Vec::new());
+        }
+        for n in self.free_now() {
+            sources.entry(self.account_of(&n)).or_default().push(n);
+        }
+        Ok(sources)
     }
 
     async fn activity(
@@ -1229,19 +1412,20 @@ impl ShieldedLib for FakeShielded {
     async fn transfer(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; 36],
     ) -> Result<(), SpendError> {
         let to = to.to_bech32m_string(Network::Regtest);
-        self.spend(permit.shielded_keys()?, "transfer", to, credits, &memo)
+        let keys = permit.shielded_keys()?;
+        self.spend(keys, account, "transfer", to, credits, &memo)
     }
 
     async fn withdraw(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
@@ -1249,7 +1433,7 @@ impl ShieldedLib for FakeShielded {
         if self.hooks.load(Ordering::SeqCst) {
             self.dispatch_withdrawal().await?;
         }
-        self.spend(keys, "withdraw", to.to_string(), credits, &[])
+        self.spend(keys, account, "withdraw", to.to_string(), credits, &[])
     }
 
     async fn receive_address(&self) -> Result<String, PlatformError> {
@@ -1257,15 +1441,58 @@ impl ShieldedLib for FakeShielded {
         Ok(self.receive.clone())
     }
 
+    async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
+        let n = self.address_checks.fetch_add(1, Ordering::SeqCst) as usize;
+        if let Some(check) = self.on_address_check.lock().unwrap().as_mut() {
+            check(n, self);
+        }
+        let address = address.to_string();
+        Ok(address == self.receive || self.own_core.lock().unwrap().contains(&address))
+    }
+
+    fn transition_fee(
+        &self,
+        kind: ShieldedFeeKind,
+        notes: usize,
+        version: &PlatformVersion,
+    ) -> Result<u64, ShieldedError> {
+        if self.fee_fails_after_a_spend.load(Ordering::SeqCst)
+            && !self.spent.lock().unwrap().is_empty()
+        {
+            return Err(PlatformError::Internal {
+                detail: "the fee could not be read".into(),
+            }
+            .into());
+        }
+        super::shielded_bound::fee(kind, notes, version)
+    }
+
+    async fn owns_platform_address(
+        &self,
+        address: &PlatformAddress,
+    ) -> Result<bool, PlatformError> {
+        let pool = self.platform.lock().unwrap().clone();
+        let pool = pool.ok_or(PlatformError::Storage {
+            detail: "the payment account could not be read".into(),
+        })?;
+        Ok(pool.addresses.contains(address))
+    }
+
+    async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let rows = self.rows.lock().unwrap().clone();
+        Ok((rows.iter().chain(&self.activity)).map(|r| r.id).collect())
+    }
+
     async fn unshield(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
         self.spend(
             permit.shielded_keys()?,
+            account,
             "unshield",
             platform_text(*to),
             credits,
@@ -1289,6 +1516,7 @@ impl ShieldedLib for FakeShielded {
         }
         self.spend(
             permit.shielded_keys()?,
+            dw_vault::SHIELDED_ACCOUNT,
             "identity_create",
             platform_text(create.fallback),
             create.denomination,
@@ -2565,6 +2793,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     assert_eq!(
         lib.spent(),
         [Spent {
+            account: 0,
             operation: "transfer",
             to: payee_text(),
             credits: NOTE,

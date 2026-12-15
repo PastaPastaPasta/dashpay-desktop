@@ -1929,10 +1929,17 @@
   display: none;
 }
 
-/* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03). */
+/* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03). A reason is never
+   cut: a longer one grows the sheet, and is brought up above the pinned action row as it lands. */
 [data-layout="compact"] .topup-form .transfer-fee.ph-slot {
   --ph-slot-lines: 2;
   margin: 0;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-fee {
+  scroll-margin-block-end: calc(
+    var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
 }
 
 /* The action row stays in view over the fields: in its place when everything fits, at the sheet's foot when
@@ -1963,6 +1970,14 @@
   scroll-margin-block-end: calc(
     var(--dw-space-m) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) +
       max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
+}
+
+/* A form holding Shielded's limit line under the amount brings that line and its gap up too. */
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form:has(> .transfer-limit) .ph-amount-row {
+  scroll-margin-block-end: calc(
+    2 * var(--dw-space-m) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+      var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
 
@@ -2006,8 +2021,22 @@
   text-align: center;
 }
 
-[data-layout="compact"] .topup-form .transfer-fee {
+[data-layout="compact"] .topup-form :is(.transfer-fee, .transfer-limit) {
   text-align: center;
+}
+
+/* The limit's press reaches the tap height without taking more room: 8 px into the space over the fee line,
+   the rest into the amount row's held currency line above, which is text, so it never meets the amount or
+   Max. */
+[data-layout="compact"] .transfer-limit-take {
+  position: relative;
+  display: inline-block;
+}
+
+[data-layout="compact"] .transfer-limit-take::before {
+  content: "";
+  position: absolute;
+  inset: calc(100% + 8px - var(--compact-tap)) 0 -8px;
 }
 
 /* The request's amount: the same display, the unit switch under it. */
@@ -2193,6 +2222,19 @@
 }
 
 [data-layout="compact"] .confirm .address-line > :is(.address-line-head, .address-line-tail) {
+  overflow: visible;
+}
+
+/* A prompt that authorises a payment states where it goes whole, as a review does: in its sentence, wrapping
+   at any character. */
+[data-layout="compact"] .address-line.is-whole {
+  display: inline;
+  max-width: none;
+  white-space: normal;
+  word-break: break-all;
+}
+
+[data-layout="compact"] .address-line.is-whole > :is(.address-line-head, .address-line-tail) {
   overflow: visible;
 }
 

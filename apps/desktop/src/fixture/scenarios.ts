@@ -967,6 +967,78 @@ function withRoute(w: World, source: SendRouteSource, state: SendRouteView["stat
   return w;
 }
 
+/** `w` with Shielded's 10.5 in account 0 (three notes of 1) and an identity's tip account (six of 1, three
+ * of 0.5). */
+function tipMixed(w: World): World {
+  const s = w.pending.shielded!;
+  s.notes = Array(3).fill("100000000000");
+  s.tipNotes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+  s.balance = "1050000000000";
+  return w;
+}
+
+/** `w` with a move out of Shielded of two transitions, done, whose destination rows have landed: to the Dash
+ * wallet, each transition's payout in Core history (its `coreTxid`); to a Platform address, each one's
+ * receipt (`from-shielded-<its activity id>`). Activity shows the move once. */
+function landedMove(w: World, to: "core" | "platform"): World {
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  const s = w.pending.shielded!;
+  const address = to === "core" ? "yLandedMoveOwn00001" : w.pending.platform!.receive.address;
+  const legs = [
+    { id: "sh-landed-1", credits: "599625240000", fee: "374760000", at: now - 1_800 },
+    { id: "sh-landed-2", credits: "149699380000", fee: "300620000", at: now - 1_780 },
+  ];
+  s.activity = [
+    ...legs.reverse().map((l, i) => ({
+      id: l.id, kind: to === "core" ? ("withdrawal" as const) : ("unshield" as const), direction: "selfTransfer" as const, credits: l.credits, feeCredits: l.fee,
+      counterparty: address, memo: null, blockHeight: 1_200_100 + i, status: "confirmed" as const, createdAt: l.at,
+      ...(to === "core" ? { coreTxid: `${i + 1}d`.repeat(32) } : {}),
+    })),
+    ...s.activity,
+  ];
+  legs.reverse();
+  s.moves = [{ id: "move-landed", to, address, createdAt: now - 1_810, dismissed: false, steps: legs.map((l) => ({ credits: l.credits, fee: l.fee, taken: [], done: true, activity: l.id })) }];
+  if (to === "core") {
+    const confirmed = { kind: "confirmed" as const, confirmations: 6, instantLocked: false, chainLocked: true, maturesIn: null };
+    w.wallets[0].rows = [
+      ...legs.map((l, i) => ({
+        txid: `${2 - i}d`.repeat(32), recordIndex: 0, txType: "platformTransfer" as const, category: "platform" as const, status: confirmed, timestamp: l.at + 300, blockHeight: 910_100 + i,
+        amount: Number(BigInt(l.credits) / 1000n) - 190, fee: null, address, label: null, countsTowardBalance: true, involvesWatchOnly: false,
+      })),
+      ...w.wallets[0].rows,
+    ];
+  } else {
+    w.pending.platform!.activity = [
+      ...legs.map((l) => ({ id: `from-shielded-${l.id}`, kind: "fromShielded" as const, state: "done" as const, credits: l.credits, address, to: null, expectedDuffs: null, feeCredits: null, at: l.at + 60, mayLand: false, estimated: false })),
+      ...w.pending.platform!.activity,
+    ];
+  }
+  return w;
+}
+
+/** `w` with a move of 7.49 to the Dash wallet whose first transition (six notes of 1) went and whose
+ * second (three of 0.5) waits as `why` says. */
+function waitingMove(w: World, why: { resolving?: boolean; pickTaken?: boolean }): World {
+  const s = w.pending.shielded!;
+  s.notes = Array(3).fill("50000000000");
+  s.balance = "150000000000";
+  s.moves = [
+    {
+      id: "move1",
+      to: "core",
+      address: "yWaitMoveFixtureAddress00000000000",
+      createdAt: secs(FIXTURE_NOW) - 600,
+      steps: [
+        { credits: "599599106400", fee: "400893600", taken: Array(6).fill("100000000000"), done: true },
+        { credits: "149685178400", fee: "314821600", taken: Array(3).fill("50000000000"), done: false },
+      ],
+      dismissed: false,
+      ...why,
+    },
+  ];
+  return w;
+}
+
 /** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
  * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
  * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
@@ -1743,6 +1815,106 @@ const SCENARIOS = {
     w.pending.shielded!.notes = ["100000000000", "20000000000", "5000000000"];
     return w;
   },
+  /** Shielded's 7.5 is nine notes (six of 1 and three of 0.5): one transition moves the six, so a move
+   * of all of it takes two. */
+  "shielded-nine-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    return w;
+  },
+  /** As `shielded-nine-notes`, and the next move of several transitions stops before its second, as a
+   * lapsed grant leaves it: unfinished, the rest in Shielded. */
+  "shielded-nine-notes-stops": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveStopsAt = 1;
+    return w;
+  },
+  /** A move out of Shielded of two transitions to the Dash wallet, done, both payouts in Core history. */
+  "shielded-move-landed-core": (t) => landedMove(base(t), "core"),
+  /** The same to the wallet's Platform address, both receipts listed there. */
+  "shielded-move-landed-platform": (t) => landedMove(base(t), "platform"),
+  /** As `shielded-nine-notes`, and the next move of several transitions finds its second transition's notes
+   * spent elsewhere: it stops for good, the rest in Shielded. */
+  "shielded-nine-notes-blocks": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveBlocksAt = 1;
+    return w;
+  },
+  /** A move another version of the app recorded: Home names it and never runs it. */
+  "shielded-move-unreadable": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.moves = [{ id: "move-other", to: "core", address: "yOtherVersionMove01", createdAt: Math.floor(FIXTURE_NOW.getTime() / 1000) - 3_600, dismissed: false, unreadable: true, steps: [{ credits: "599625240000", fee: "374760000", taken: [], done: true }, { credits: "149699380000", fee: "300620000", taken: ["50000000000"], done: false }] }];
+    return w;
+  },
+  /** As `shielded-nine-notes-stops`, to the wallet's Platform address, one of 64 characters. */
+  "shielded-nine-notes-stops-platform": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveStopsAt = 1;
+    w.pending.platform!.receive.address = "tdash1kxk5g3wz9mqhz0pnr8x0a2nxzv3xwq7kp6yvr9h5q9u8fz4d7lqsr8a2cd";
+    return w;
+  },
+  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes the most eight transitions move, and From
+   * says how much of the balance that is. */
+  "shielded-many-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("10000000000");
+    s.balance = "660000000000";
+    return w;
+  },
+  /** Shielded's 10.5 is three notes of 1 in account 0 and an identity's tip account's nine (six of 1, three
+   * of 0.5): a move of all of it takes account 0's transition, then the tip account's two. */
+  "shielded-tip-mixed": (t) => tipMixed(base(t)),
+  /** Shielded's 7.5 is all an identity's tip account's: nine notes (six of 1, three of 0.5). */
+  "shielded-tip-only": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [];
+    s.tipNotes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    return w;
+  },
+  /** As `shielded-tip-mixed`, and the move stops before its second transition, the tip account's first. */
+  "shielded-tip-mixed-stops": (t) => {
+    const w = tipMixed(base(t));
+    w.pending.shielded!.moveStopsAt = 1;
+    return w;
+  },
+  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: Max takes the most
+   * eight transitions move across both, and the line under the amount says so. */
+  "shielded-tip-mixed-many": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(3).fill("100000000000");
+    s.tipNotes = Array(60).fill("25000000000");
+    s.balance = "1800000000000";
+    return w;
+  },
+  /** As `shielded-many-notes` at the longest figures a wallet holds: sixty-six notes of 18,181.81…, so
+   * the line under the amount and From say figures of eight digits and more. */
+  "shielded-many-large-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("1818181818181818");
+    s.balance = "119999999999999988";
+    return w;
+  },
+  /** A move whose first transition went and whose second waits: for its address to be the wallet's again (a
+   * sync resolves it), or for a note received since to be spent. */
+  "shielded-move-waits-resolving": (t) => waitingMove(base(t), { resolving: true }),
+  "shielded-move-waits-note": (t) => waitingMove(base(t), { pickTaken: true }),
   /** Shielded holds less than a send's fee: Max has nothing to send and says why. */
   "shielded-below-fee": (t) => {
     const w = base(t);

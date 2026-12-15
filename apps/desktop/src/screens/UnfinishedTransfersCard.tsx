@@ -8,7 +8,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
-import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
+import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
@@ -42,6 +42,8 @@ import {
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { inFlightDuffs, LATE_MS, paysOther, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
+import { moveFinisherFor } from "../transfer/moveFinish";
+import { ShieldedMoveNotices } from "./ShieldedMoveNotice";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -77,8 +79,11 @@ function useFlows(walletId: string) {
 /** The wallet's own finish of its transfers: mounted with the wallet, whatever screen shows. */
 export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const client = useQueryClient();
-  const { finisher } = useFlows(walletId);
+  const { finisher, shielded } = useFlows(walletId);
   useModel(finisher);
+  const mover = moveFinisherFor(walletId, shielded);
+  useModel(mover);
+  const moves = useShieldedMoves(walletId);
   const status = useShieldedStatus(walletId);
   const fundsRead = usePendingPlatformFunds(walletId);
   const s = status.isError ? null : (status.data ?? null);
@@ -86,6 +91,10 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const funds = fundsRead.isError ? null : (fundsRead.data ?? null);
   const shieldReady = s !== null && s.active && s.ready && !shieldedSyncing(s);
   useEffect(() => finisher.update({ shields, funds, shieldReady }), [finisher, shields, funds, shieldReady]);
+  // A move out of Shielded left unfinished runs the rest by itself.
+  // Not while a payment of unknown outcome lost its record: the engine refuses the finish then.
+  const unrecorded = (s?.unrecordedSpends.length ?? 0) > 0;
+  useEffect(() => mover.update(moves.isError ? null : moves.data, shieldReady, unrecorded), [mover, moves.data, moves.isError, shieldReady, unrecorded]);
   // Only a transfer still on its way changes by itself: one that failed, waits for the user or is
   // Checking waits for an action, and the events of that action read the lists again.
   const waiting = finisher.transfers.some((p) => p.state === "pending");
@@ -310,6 +319,8 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const checkFailed = platformKnown && block === "failed" && !move.running;
   const showRoute = shieldedRoute(shielded.kind);
   const routeLines = useRouteAttention(walletId, network);
+  const mover = moveFinisherFor(walletId, shielded);
+  useModel(mover);
 
   const lines: AttentionLine[] = [];
   const syncing = shieldedWaitText(s);
@@ -365,6 +376,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     <>
       <GrantSheet grants={model.grants} />
       <ShieldedSheet flow={shielded} walletId={walletId} network={network} status={s} />
+      <ShieldedMoveNotices mover={mover} flow={shielded} network={network} />
       {lines.length > 0 && (
         <section className="platform-card card-l1 transfer-attention" data-testid="transfer-attention">
           {lines.map((l) => (

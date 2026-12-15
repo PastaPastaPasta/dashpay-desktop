@@ -132,6 +132,7 @@ describe("fixture backend", () => {
       "sharedDetail.test.ts",
       "sharedMaintenance.test.ts",
       "shielded.ts",
+      "shieldedMove.test.ts",
       "shieldedNotes.test.ts",
       "shieldedSeam.ts",
       "tokens.test.ts",

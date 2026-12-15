@@ -282,6 +282,11 @@ import type {
   ShieldQuote,
   ShieldedActivity,
   ShieldedAddress,
+  ShieldedMost,
+  ShieldedMoveOutcome,
+  ShieldedMoveTo,
+  ShieldedMoveView,
+  ShieldedSpendKind,
   ShieldedSpendOutcome,
   ShieldedSpendQuote,
   ShieldedStatus,
@@ -3118,6 +3123,51 @@ export function unshieldToPlatform(walletId: string, credits: string, to: string
 }
 
 /**
+ * What moving `credits` from Shielded to the wallet's own Dash wallet
+ * or Platform address costs, in as many transitions as it takes: the
+ * amount, every transition's fee summed, what reaches Core.
+ */
+export function shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote> {
+  return invoke<ShieldedSpendQuote>("shielded_move_quote", { walletId, to, credits });
+}
+
+/**
+ * The most a spend of `kind` moves out of Shielded now.
+ */
+export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost> {
+  return invoke<ShieldedMost>("shielded_most", { walletId, kind });
+}
+
+/**
+ * Shielded → the wallet's own Dash wallet or Platform address: moves
+ * `credits` as quoted, in one or more transitions, under `grant`.
+ */
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId });
+}
+
+/**
+ * Runs the rest of the unfinished move `id` under `grant`.
+ */
+export function shieldedMoveFinish(walletId: string, id: string, grant: string, progressId: number | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move_finish", { walletId, id, grant, progressId });
+}
+
+/**
+ * Gives up the rest of the move `id`.
+ */
+export function shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView> {
+  return invoke<ShieldedMoveView>("shielded_move_dismiss", { walletId, id });
+}
+
+/**
+ * The wallet's moves out of Shielded of several transitions.
+ */
+export function shieldedMoves(walletId: string): Promise<Array<ShieldedMoveView>> {
+  return invoke<Array<ShieldedMoveView>>("shielded_moves", { walletId });
+}
+
+/**
  * The wallet's shielded history for Activity, pending first, then
  * newest first (`limit` at most 500).
  */
@@ -5743,6 +5793,12 @@ export type CommandArgs = {
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
+  shielded_most: { walletId: string; kind: ShieldedSpendKind };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
+  shielded_move_dismiss: { walletId: string; id: string };
+  shielded_moves: { walletId: string };
   shielded_history: { walletId: string; offset: number; limit: number };
   unfinished_transfers: { walletId: string };
   finish_transfer: { walletId: string; kind: LockKind; txid: string; vout: number; grant: string };
@@ -6358,6 +6414,12 @@ export type CommandResults = {
   unshield_to_core: ShieldedSpendOutcome;
   unshield_to_platform_quote: ShieldedSpendQuote;
   unshield_to_platform: UnshieldToPlatformOutcome;
+  shielded_move_quote: ShieldedSpendQuote;
+  shielded_most: ShieldedMost;
+  shielded_move: ShieldedMoveOutcome;
+  shielded_move_finish: ShieldedMoveOutcome;
+  shielded_move_dismiss: ShieldedMoveView;
+  shielded_moves: Array<ShieldedMoveView>;
   shielded_history: Array<ShieldedActivity>;
   unfinished_transfers: UnfinishedTransfers;
   finish_transfer: LockFinish;
@@ -6975,6 +7037,12 @@ export const COMMANDS: Record<CommandName, string> = {
   unshield_to_core: "identity",
   unshield_to_platform_quote: "identity",
   unshield_to_platform: "identity",
+  shielded_move_quote: "identity",
+  shielded_most: "identity",
+  shielded_move: "identity",
+  shielded_move_finish: "identity",
+  shielded_move_dismiss: "identity",
+  shielded_moves: "identity",
   shielded_history: "identity",
   unfinished_transfers: "identity",
   finish_transfer: "identity",

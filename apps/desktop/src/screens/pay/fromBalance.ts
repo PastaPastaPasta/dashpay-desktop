@@ -13,6 +13,7 @@ import type { ShieldedHold } from "../../api/queries";
 import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";
 import { failureText, Model } from "../../onboarding/model";
+import { ofBalance } from "../../transfer/ofBalance";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
 import { outsideShieldedSpend, shieldedErrorText } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
@@ -66,6 +67,8 @@ export interface FromInputs {
   live?: ReadonlySet<PaySource>;
   /** This build cannot spend from Shielded (shielded/spends.ts). */
   shieldedSpendsOff?: boolean;
+  /** What one payment from Shielded can take, in duffs, when it can't take every note; unset: all. */
+  shieldedMost?: number | null;
   /** What of Home's Dash figure `coreDuffs` leaves out, in words (format/spendable.ts `coreGapText`). */
   coreGap?: string | null;
   /** What is in CoinJoin ("2.22 in CoinJoin"), said apart from `coreGap` on a phone, beside its action. */
@@ -126,6 +129,13 @@ const mixedListed = (i: FromInputs): boolean =>
   i.mixedDuffs !== undefined &&
   (!i.compact || i.chosen === "mixed" || !!i.mixedFailed || (i.mixedAvailable ?? 0) > 0 || (i.mixedAvailable === undefined && i.mixedDuffs > 0));
 
+/** What Pay's figure for one payment from Shielded is the most of: a payment to a contact or to a Dash
+ * address is a withdrawal to Core (`pool::unshield_plan`), with its document fee and bounds; one to a
+ * Shielded address is a send. */
+export function shieldedMostKind(contact: boolean, route: string | undefined): "core" | "send" {
+  return contact || route === "core" ? "core" : "send";
+}
+
 /** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
@@ -149,7 +159,9 @@ export function fromRows(i: FromInputs): FromRow[] {
   };
   const pool = (source: "shielded" | "platform", reading: PoolReading): FromRow => {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
-    return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs), next: routed(source).next };
+    const most = source === "shielded" && !i.discreet && duffs !== undefined ? (i.shieldedMost ?? null) : null;
+    const balance = most !== null && duffs !== undefined ? ofBalance(i.amount, most, duffs) : shown(duffs);
+    return { source, label: LABEL[source], balance, duffs, reason: poolReason(source, duffs), next: routed(source).next };
   };
   const coreRoute = routed("core");
   const mixedRoute = routed("mixed");

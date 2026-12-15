@@ -13,10 +13,11 @@ import { MOVE_COPY, PlatformMoveFlow, resetPlatformMoves } from "../platform/mov
 import { PlatformShieldFlow, resetPlatformShields } from "../platform/shield";
 import { pendingSpendOutcome, resetShielded, SHIELDED_COPY, ShieldedFlow } from "../shielded/flow";
 import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
-import { engineSpendQuote, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNotes";
+import { engineMoveQuote, engineSpendQuote, moveThrough, NINE_NOTES, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNotes";
+import { protocolBaseFee } from "../fixture/shielded";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -81,6 +82,9 @@ function flows() {
     shieldedSend: vi.fn(),
     unshieldToCore: vi.fn(),
     unshieldToPlatform: vi.fn(),
+    shieldedMove: vi.fn((...a: Parameters<ReturnType<typeof moveThrough>>) => moveThrough(api)(...a)),
+    shieldedMoveFinish: vi.fn(),
+    shieldedMoveDismiss: vi.fn(),
     platformAddressesSync: vi.fn(),
     platformFund: vi.fn(),
     resumePlatformFund: vi.fn(),
@@ -102,7 +106,7 @@ function flows() {
 
 function model() {
   const f = flows();
-  const quotes = { shieldQuote: vi.fn(), unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() };
+  const quotes = { shieldQuote: vi.fn(), shieldedMoveQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() };
   return { t: new TransferModel(f, quotes, WALLET_A, manualTimers().timers), ...f, quotes };
 }
 
@@ -541,7 +545,7 @@ describe("Max", () => {
     const { timers, tick } = manualTimers();
     const shieldQuote = vi.fn(async (_w: string, a: FundAmount) => (a.kind !== "duffs" ? coreMaxQuote(199_998_956) : ({ duffs: a.duffs } as never)));
     const f = flows();
-    const t = new TransferModel(f, { shieldQuote, unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(f, { shieldQuote, shieldedMoveQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() }, WALLET_A, timers);
     t.start("coreToShielded");
     await t.max("coreToShielded", 3_000_000_000, (d) => f.shielded.setText(String(d)), String);
     // The sheet reads the figure back at the balance Max read: still the Core Max, nothing quoted again.
@@ -608,26 +612,52 @@ describe("Max", () => {
     [5, 124_950_000, 3],
   ] as const)("of Shielded → Dash wallet over %i notes derives again from each refusal until a quote takes it", async (n, max, calls) => {
     const { t, quotes } = model();
-    quotes.unshieldQuote.mockImplementation(async (_w: string, c: string) => engineSpendQuote(NOTE_SETS[n], c));
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, to: string, c: string) => (expect(to).toBe("core"), engineSpendQuote(NOTE_SETS[n], c)));
     let filled: number | null = null;
     await t.max("shieldedToCore", Number(NOTES_BALANCE / 1000n), (d) => (filled = d));
     expect(filled).toBe(max);
-    expect(quotes.unshieldQuote).toHaveBeenCalledTimes(calls);
+    expect(quotes.shieldedMoveQuote).toHaveBeenCalledTimes(calls);
     expect(t.lines.shieldedToCore.state).toMatchObject({ kind: "quoted", amount: max, quote: { totalCredits: String(NOTES_BALANCE) } });
   });
 
   it.each([
     [2, 124_980_000, 2],
     [5, 124_950_000, 3],
-  ] as const)("of Shielded → Platform over %i notes derives from unshield_to_platform_quote the same way", async (n, max, calls) => {
+  ] as const)("of Shielded → Platform over %i notes derives from the move's quote to Platform the same way", async (n, max, calls) => {
     const { t, quotes } = model();
-    quotes.unshieldToPlatformQuote.mockImplementation(async (_w: string, c: string, to: string | null) => (expect(to).toBeNull(), engineSpendQuote(NOTE_SETS[n], c)));
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, to: string, c: string) => (expect(to).toBe("platform"), engineSpendQuote(NOTE_SETS[n], c)));
     let filled: number | null = null;
     await t.max("shieldedToPlatform", Number(NOTES_BALANCE / 1000n), (d) => (filled = d));
     expect(filled).toBe(max);
-    expect(quotes.unshieldToPlatformQuote).toHaveBeenCalledTimes(calls);
-    expect(quotes.unshieldQuote).not.toHaveBeenCalled();
+    expect(quotes.shieldedMoveQuote).toHaveBeenCalledTimes(calls);
     expect(t.lines.shieldedToPlatform.state).toMatchObject({ kind: "quoted", amount: max });
+  });
+
+  it("of Shielded over more notes than one transition takes is the whole balance less every transition's fee", async () => {
+    const { t, quotes } = model();
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, _to: string, c: string) => engineMoveQuote(NINE_NOTES, c));
+    let filled: number | null = null;
+    await t.max("shieldedToCore", 750_000_000, (d) => (filled = d));
+    const whole = 750_000_000_000n - protocolBaseFee(6) - protocolBaseFee(3);
+    expect(filled).toBe(Number(whole / 1000n));
+    expect(quotes.shieldedMoveQuote).toHaveBeenCalledTimes(2);
+    expect(t.lines.shieldedToCore.state).toMatchObject({ kind: "quoted", quote: { feeCredits: String(protocolBaseFee(6) + protocolBaseFee(3)) } });
+  });
+
+  it.each([
+    ["under the cap", 100_000_000n, [2]],
+    ["at the cap", 600_000_000_000n - protocolBaseFee(6), [6]],
+    ["above the cap", 650_000_000_000n, [6, 1]],
+  ] as const)("a typed amount %s is quoted at its transitions' fees", (_name, credits, notes) => {
+    const q = engineMoveQuote(NINE_NOTES, String(credits));
+    expect(BigInt(q.feeCredits)).toBe(notes.reduce((n, k) => n + protocolBaseFee(k), 0n));
+    expect(BigInt(q.totalCredits)).toBe(credits + BigInt(q.feeCredits));
+  });
+
+  it("a move from Shielded has a limit only when it can't take every note", () => {
+    expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "core")).toBe(520_000_000);
+    expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "platform")).toBeNull();
+    expect(shieldedLimit({}, "core")).toBeNull();
   });
 
   it("re-quotes once and fills only from the quote that took it", async () => {
@@ -776,7 +806,7 @@ describe("a refusal never outlives its inputs", () => {
       if (d > balance) throw appError(SHIELDED_CODES.fundingInsufficient, { kind: "duffs", needed: d + 1_000, available: balance });
       return { duffs: d } as never;
     });
-    const t = new TransferModel(flows(), { shieldQuote, unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(flows(), { shieldQuote, shieldedMoveQuote: vi.fn(), platformFundQuote: vi.fn(), platformShieldQuote: vi.fn() }, WALLET_A, timers);
     t.typed("coreToShielded", 500_000, balance);
     tick(400);
     await flush();
@@ -800,7 +830,7 @@ describe("a refusal never outlives its inputs", () => {
     const platformFundQuote = vi.fn(async (): Promise<never> => {
       throw appError("credits.fund_pending", { kind: "txid", txid: "t" });
     });
-    const t = new TransferModel(flows(), { shieldQuote: vi.fn(), unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(flows(), { shieldQuote: vi.fn(), shieldedMoveQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
     t.typed("coreToPlatform", null, 3_000_000_000);
     await t.max("coreToPlatform", 3_000_000_000, vi.fn());
     expect(t.lines.coreToPlatform.state).toMatchObject({ kind: "refused" });
@@ -820,7 +850,7 @@ describe("Dash wallet → Platform quotes only on Continue", () => {
       return { duffs: a.duffs } as never;
     });
     const shieldQuote = vi.fn(async (_wallet: string, a: FundAmount) => ({ duffs: duffsOf(a) }) as never);
-    const t = new TransferModel(flows(), { shieldQuote, unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(flows(), { shieldQuote, shieldedMoveQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
     return { t, tick, platformFundQuote, shieldQuote };
   }
 
@@ -867,7 +897,7 @@ describe("Dash wallet → Platform quotes only on Continue", () => {
       throw appError("credits.too_many_inputs", { kind: "number", value: 60 });
     });
     const f = flows();
-    const t = new TransferModel(f, { shieldQuote: vi.fn(), unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(f, { shieldQuote: vi.fn(), shieldedMoveQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
     t.start("coreToPlatform");
     // The field as the sheet binds it: the fund flow's text, which Max fills.
     f.fund.setText("0.3");
@@ -883,7 +913,7 @@ describe("Dash wallet → Platform quotes only on Continue", () => {
     const platformFundQuote = vi.fn(async (): Promise<never> => {
       throw appError("credits.fund_pending", { kind: "txid", txid: "t" });
     });
-    const t = new TransferModel(flows(), { shieldQuote: vi.fn(), unshieldQuote: vi.fn(), unshieldToPlatformQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
+    const t = new TransferModel(flows(), { shieldQuote: vi.fn(), shieldedMoveQuote: vi.fn(), platformFundQuote, platformShieldQuote: vi.fn() }, WALLET_A, timers);
     await t.max("coreToPlatform", 3_000_000_000, vi.fn());
     expect(t.lines.coreToPlatform.state).toMatchObject({ kind: "refused", error: { code: "credits.fund_pending" } });
     t.typed("coreToPlatform", 1_000_000);
