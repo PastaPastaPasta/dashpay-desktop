@@ -21,7 +21,7 @@
 //                                       for a sequence; the last one stays); `hold` waits for
 //                                       `answerPrompt`. `promptMs=<ms>` is how long a prompt shows.
 
-import type { AppError, DevicePrompt, DeviceUnlockStatus } from "../api/generated/types";
+import type { AppError, DevicePrompt, DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
 import { pinCredential } from "../app/pin";
 import type { World } from "./scenarios";
 import { DEFAULT_UI_SETTINGS } from "./settings";
@@ -44,6 +44,10 @@ export interface PhoneOptions {
   pinFailed?: number;
   /** The phone invalidated the PIN's store key for good (`pinInvalidated=1`). */
   pinInvalidated?: boolean;
+  /** `pin=noHardware`: no secure hardware for a PIN's items or the lock's keys (the Android emulator). */
+  noHardware?: boolean;
+  /** `pinUnknown=<n>`: the first n PIN probe requests find the probe still out (`pinUnknown`). */
+  pinUnknownReads?: number;
 }
 
 export interface PhoneWorld {
@@ -63,6 +67,14 @@ export interface PhoneWorld {
   pinInvalidated?: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
+  /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
+  noHardware?: boolean;
+  /** PIN probe requests left that find the probe still out (`pinUnknown=<n>`). */
+  pinUnknownReads?: number;
+  /** The PIN probe has answered: a status says what it said. */
+  pinProbed?: boolean;
+  /** PIN probe requests so far, for e2e: none from a lock screen or a launch. */
+  probeCalls: number;
   /** How the next prompts end; the last one stays. */
   answers: PromptAnswer[];
   /** System prompts shown so far, for e2e. */
@@ -94,6 +106,9 @@ export function applyPhone(world: World, options: PhoneOptions) {
     pinDestroyed: false,
     pinInvalidated: pin && options.pinInvalidated === true,
     keyLost: false,
+    noHardware: options.noHardware,
+    pinUnknownReads: options.pinUnknownReads,
+    probeCalls: 0,
     answers: options.answers.length > 0 ? options.answers : ["ok"],
     prompts: 0,
     promptMs: options.promptMs ?? PROMPT_MS,
@@ -107,18 +122,25 @@ export function applyPhone(world: World, options: PhoneOptions) {
   world.lock = { ...world.lock, quickUnlockEnrolled: encrypted && (wallet === "biometric" || wallet === "pin") && options.lock === "biometric" && !world.phone.pinDestroyed };
 }
 
+/** Whether this probe request still finds the probe out: counts the requests `pinUnknown=<n>` allows. */
+function unknownRead(phone: PhoneWorld): boolean {
+  if (!phone.pinUnknownReads) return false;
+  phone.pinUnknownReads -= 1;
+  return true;
+}
+
 /** `device_unlock_status`: on the desktop, no device-protected wallets. */
 export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
-  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null };
-  const secure = phone.lock !== "none";
+  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
+  const secure = phone.lock !== "none" && !phone.noHardware;
   const pin = phone.pin && world.lock.encrypted;
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
     available: secure,
-    reason: secure ? null : "noSecureLockScreen",
+    reason: phone.noHardware ? "noHardware" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
     keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),
@@ -126,7 +148,20 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
+    // Only what the probe already answered: a status never starts it.
+    pinUnknown: phone.pinProbed !== true,
+    ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),
   };
+}
+
+/** `device_unlock_pin_probe`: answers at once, for a screen about to offer a new PIN. */
+export function pinProbeStatus(world: World): PinProbeStatus {
+  const phone = world.phone;
+  if (!phone) return { pinReason: "notSupported", pinUnknown: false };
+  phone.probeCalls += 1;
+  if (unknownRead(phone)) return { pinUnknown: true };
+  phone.pinProbed = true;
+  return phone.noHardware ? { pinReason: "noHardware", pinUnknown: false } : { pinUnknown: false };
 }
 
 

@@ -12,7 +12,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -193,8 +193,14 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const deviceUnlock = useDeviceUnlock();
   const pinWallet = isPinWallet(deviceUnlock);
-  // Moving to a PIN needs a build that makes PIN wallets (the native lane's commands).
-  const pinSupported = useBackend().pinSupported === true;
+  // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one; a phone
+  // shows the page once it knows, so no row is offered and then taken back.
+  // Only the first answer gates the page: once drawn it stays (an open sheet keeps its form) when
+  // a credential change or a lock-state change reads the status again.
+  const pinOffer = usePinOffer();
+  const lastOffer = useRef<boolean | "gaveUp" | null>(null);
+  if (pinOffer !== "waiting") lastOffer.current = pinOffer;
+  const pinSupported = lastOffer.current === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();
@@ -203,6 +209,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
+  if (lastOffer.current === null) return null;
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">

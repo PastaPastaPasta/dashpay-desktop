@@ -109,6 +109,17 @@ struct DeleteReply {
     deleted: bool,
 }
 
+#[derive(Serialize)]
+struct ProbeArgs<'a> {
+    label: &'a str,
+    write: bool,
+}
+
+#[derive(Deserialize)]
+struct ProbeReply {
+    left: bool,
+}
+
 /// A reply with nothing in it: iOS's `invoke.resolve()` with no data arrives
 /// as `null`, which a struct refuses.
 type Done = serde::de::IgnoredAny;
@@ -183,6 +194,14 @@ impl<R: Runtime> SecureStore<R> {
     pub fn delete(&self, label: &str) -> Result<bool, StoreError> {
         self.call::<DeleteReply>("delete", LabelArgs { label })
             .map(|r| r.deleted)
+    }
+
+    /// The PIN probe, on the store's own probe worker, never in line with its other calls: with
+    /// `write`, a throwaway device-bound item is kept under `label` as a PIN's are, then deleted
+    /// (`true` when it was kept but not deleted); without, only the item is deleted.
+    pub fn probe(&self, label: &str, write: bool) -> Result<bool, StoreError> {
+        self.call::<ProbeReply>("probe", ProbeArgs { label, write })
+            .map(|r| r.left)
     }
 
     #[cfg(mobile)]
