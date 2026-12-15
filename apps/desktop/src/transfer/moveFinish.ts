@@ -14,6 +14,8 @@ import { MAX_TRIES, NEEDS_USER_RECHECK_MS, RETRY_MS } from "./pendingFinish";
 
 export interface MoveFinishing {
   readonly quietBlocked: boolean;
+  /** Called when the flow changes: a finish waiting on it may run once it is free. */
+  subscribe?(listener: () => void): () => void;
   /** `to`: where the rest goes, shown in the prompt when it asks. */
   finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string): Promise<QuietFinish<ShieldedMoveOutcome>>;
   dismissMove(id: string): Promise<unknown>;
@@ -50,13 +52,17 @@ export class MoveFinisher extends Model {
   private readonly stopped = new Map<string, MoveLine>();
   private moves: readonly ShieldedMoveView[] = [];
   private unrecorded = false;
+  private ready = false;
   private running: string | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly flow: MoveFinishing,
     private readonly now: () => number = Date.now,
   ) {
     super();
+    // The flow the user was using is free again: a finish waiting on it may run.
+    flow.subscribe?.(() => !flow.quietBlocked && this.#next());
   }
 
   /** The lines Home shows. */
@@ -78,16 +84,56 @@ export class MoveFinisher extends Model {
   update(moves: readonly ShieldedMoveView[] | null | undefined, ready: boolean, unrecorded = false) {
     this.moves = moves ?? [];
     this.unrecorded = unrecorded;
+    this.ready = ready;
     this.changed();
-    if (!ready || unrecorded || this.running !== null) return;
-    for (const m of this.moves) {
-      if (m.id === null || m.state !== "unfinished" || !m.canFinish) continue;
+    this.#next();
+  }
+
+  /** Tests: stop the wake-up timer. */
+  dispose() {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+  }
+
+  /** When `e`'s move may be tried next (ms), or `null` for never by itself. */
+  #nextTry(e: Entry): number | null {
+    if (e.tries >= MAX_TRIES) return null;
+    return e.lastTry === 0 ? 0 : e.lastTry + (e.needsUser ? NEEDS_USER_RECHECK_MS : RETRY_MS);
+  }
+
+  /** The moves a quiet finish may run, in order, with when each may be tried next. */
+  #candidates(): { m: ShieldedMoveView; e: Entry; at: number }[] {
+    if (!this.ready || this.unrecorded) return [];
+    return this.moves.flatMap((m) => {
+      if (m.id === null || m.state !== "unfinished" || !m.canFinish) return [];
       const e = this.entries.get(m.id) ?? { tries: 0, lastTry: 0, needsUser: false };
-      const wait = e.needsUser ? NEEDS_USER_RECHECK_MS : RETRY_MS;
-      if (e.tries >= MAX_TRIES || this.now() - e.lastTry < wait) continue;
-      void this.run(m, e, true);
+      const at = this.#nextTry(e);
+      return at === null ? [] : [{ m, e, at }];
+    });
+  }
+
+  /** Runs the first move due while the flow is free; else wakes when the next one falls due. */
+  #next() {
+    if (this.running !== null) return;
+    const now = this.now();
+    const due = this.flow.quietBlocked ? undefined : this.#candidates().find((c) => c.at <= now);
+    if (due) {
+      void this.run(due.m, due.e, true).then((ran) => (ran ? this.#next() : this.#wake(this.now() + RETRY_MS)));
       return;
     }
+    this.#wake(Math.min(...this.#candidates().map((c) => c.at).filter((t) => t > now)));
+  }
+
+  /** Runs `#next` at `at` (ms), in place of any wake-up set before. A busy flow's freeing runs it sooner. */
+  #wake(at: number) {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    const now = this.now();
+    if (!Number.isFinite(at)) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.#next();
+    }, at - now);
   }
 
   /** The user's Finish of `id`: it asks. */
@@ -120,14 +166,19 @@ export class MoveFinisher extends Model {
     }
   }
 
-  private async run(m: ShieldedMoveView, e: Entry, quiet: boolean) {
+  /** Whether the flow ran the finish (`false`: it was busy). */
+  private async run(m: ShieldedMoveView, e: Entry, quiet: boolean): Promise<boolean> {
     const id = m.id!;
     this.running = id;
     this.entries.set(id, { ...e, lastTry: this.now() });
     try {
       const got = await this.flow.finishMove(id, m.remainingCredits, quiet, m.address);
       const entry = this.entries.get(id)!;
-      if (got.kind === "busy") return;
+      // Nothing ran: no try is spent, and the flow's being free again runs it.
+      if (got.kind === "busy") {
+        entry.lastTry = e.lastTry;
+        return false;
+      }
       if (got.kind === "needsUser") entry.needsUser = true;
       else if (got.kind === "refused") entry.tries += 1;
       else {
@@ -136,6 +187,7 @@ export class MoveFinisher extends Model {
         if (v.state === "stopped" && BigInt(v.leftCredits) > 0n) this.stopped.set(id, lineOf(v, "stopped", "0"));
         else if (v.state === "unfinished") entry.tries += 1;
       }
+      return true;
     } finally {
       this.running = null;
       this.changed();

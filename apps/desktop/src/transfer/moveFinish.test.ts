@@ -134,4 +134,86 @@ describe("MoveFinisher", () => {
     await f.byUser("m1");
     expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150000300000", false, "yOwnReceive");
   });
+
+  describe("finishes by itself with no new read of the moves", () => {
+    /** A flow whose quiet finishes are busy while `blocked` (its sheet open), and that says when it changes. */
+    function blockable(answers: QuietFinish<ShieldedMoveOutcome>[]) {
+      let now = 1_000_000;
+      const listeners = new Set<() => void>();
+      const flow = {
+        quietBlocked: false,
+        subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+        finishMove: vi.fn(async (_id: string, _rest: string, quiet: boolean) => (quiet && flow.quietBlocked ? { kind: "busy" as const } : (answers.shift() ?? { kind: "busy" as const }))),
+        dismissMove: vi.fn(async (_id: string) => null),
+      };
+      const f = new MoveFinisher(flow, () => now);
+      const free = () => {
+        flow.quietBlocked = false;
+        for (const l of listeners) l();
+      };
+      const tick = async (ms: number) => {
+        now += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+      };
+      return { f, flow, free, tick };
+    }
+    const refused = { kind: "refused" as const, error: new Error("x"), ran: true };
+    const done = { kind: "ran" as const, outcome: outcome("done") };
+
+    it("busy while the sheet is open spends no try; the sheet closing runs it", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, free } = blockable([done]);
+        flow.quietBlocked = true;
+        f.update([unfinished], true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(flow.finishMove).not.toHaveBeenCalled();
+        free();
+        await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true, "yOwnReceive"));
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a quiet finish the flow turned away as busy keeps its last try's time, and runs once the flow is free", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, free } = blockable([done]);
+        flow.finishMove.mockImplementationOnce(async () => ({ kind: "busy" as const }));
+        f.update([unfinished], true);
+        await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(1));
+        free();
+        await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(2));
+        expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150000300000", true, "yOwnReceive");
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("refused, it runs again RETRY_MS later; a finishable move is never out of sight for longer without a try pending or its line", async () => {
+      vi.useFakeTimers();
+      try {
+        const { f, flow, tick } = blockable(Array(MAX_TRIES).fill(refused));
+        f.update([unfinished], true);
+        for (let i = 1; i <= MAX_TRIES; i++) {
+          await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledTimes(i));
+          await vi.advanceTimersByTimeAsync(0);
+          const shown = f.lines.some((l) => l.id === "m1");
+          expect(shown || vi.getTimerCount() > 0, `after try ${i}`).toBe(true);
+          if (i < MAX_TRIES) {
+            expect(shown).toBe(false);
+            await tick(RETRY_MS);
+          }
+        }
+        expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser" }]);
+        await tick(10 * RETRY_MS);
+        expect(flow.finishMove).toHaveBeenCalledTimes(MAX_TRIES);
+        f.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
