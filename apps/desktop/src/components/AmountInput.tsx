@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
+import { placePageFocus } from "../app/currentPage";
 import { device } from "../app/device";
 import { clearKeypadInset, setKeypadInset, useCompact } from "../app/layout";
 import { useT } from "../i18n";
@@ -130,7 +131,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     if (activeField === field) activate(null);
   }, [field]);
   useEffect(() => {
-    if (dock && keypad && !disabled) own.current?.focus({ preventScroll: true });
+    if (dock && keypad && !disabled) placePageFocus(own.current, { preventScroll: true });
   }, [dock, keypad, disabled]);
   const press = (key: string) => {
     const el = own.current;

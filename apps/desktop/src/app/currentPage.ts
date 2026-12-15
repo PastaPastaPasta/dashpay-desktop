@@ -9,11 +9,11 @@ export function currentPage(): HTMLElement | null {
  * Mark just the synchronous focus call, so a later visit to the same field still counts. */
 let placing: HTMLElement | null = null;
 
-export function placePageFocus(target: HTMLElement | null) {
+export function placePageFocus(target: HTMLElement | null, options?: FocusOptions) {
   const previous = placing;
   placing = target;
   try {
-    target?.focus();
+    target?.focus(options);
   } finally {
     placing = previous;
   }
