@@ -245,7 +245,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
-  const captioned = markAmounts(shown.phone, unit, fmt);
+  const captioned = markAmounts(shown.phone, fmt);
   const held = balances ? heldLine(balances, captioned) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on

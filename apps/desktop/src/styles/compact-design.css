@@ -1386,15 +1386,15 @@
 }
 
 /* At a large text size a history row grows rather than breaking: its title takes the room and wraps
-   to a second line before it is cut short, the time stays one line (a chip beside it moves under
-   it), and the amount never wraps. */
+   at a word to a second line before it is cut short (inside a word only for one longer than the line,
+   an address), the time stays one line (a chip beside it moves under it), and the amount never wraps. */
 [data-layout="compact"] .tx-row-text > .tx-row-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 [data-layout="compact"] .tx-row-text > .tx-row-subtitle {
@@ -1405,6 +1405,21 @@
 [data-layout="compact"] .tx-row-subtitle > .tx-row-time,
 [data-layout="compact"] .tx-row-trailing > :is(.tx-row-amount, .tx-row-fiat) {
   flex: none;
+  white-space: nowrap;
+}
+
+/* A row keeps a word's width for its title: where a unit written out beside the amount would take
+   it, the unit goes under its figure instead, which itself never breaks. */
+[data-layout="compact"] .tx-row {
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(min(5.5em, 100%), 1fr) auto;
+}
+
+[data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) {
+  white-space: normal;
+  text-align: end;
+}
+
+[data-layout="compact"] .tx-row-trailing > .tx-row-amount > .amount-number {
   white-space: nowrap;
 }
 
@@ -2508,7 +2523,16 @@
   color: var(--dw-role-accent);
 }
 
-/* A unit smaller than a Dash is written out: on Home's balance and its rows, at the glyph's size. */
-[data-layout="compact"] .page-overview :is(.hero-amount, .breakdown-amount) .amount-unit {
+/* A unit smaller than a Dash is written out beside its figure, smaller, as the glyph is drawn: so a
+   figure with its unit still fits Home's balance, a transaction's heading, a row and a caption. */
+[data-layout="compact"] :is(.hero-amount, .breakdown-amount, .tx-detail-amount, .tx-row-amount) .amount-unit {
   font-size: 0.55em;
+}
+
+[data-layout="compact"] .exact-amount .amount-unit {
+  font-size: 0.7em;
+}
+
+[data-layout="compact"] :is(.breakdown-subtitle, .hero-held-text, .hero-pending, .exact-fact) .amount-unit {
+  font-size: 0.85em;
 }
