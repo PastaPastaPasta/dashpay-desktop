@@ -28,6 +28,12 @@ Add-Type -Namespace RcSmoke -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern System.IntPtr GetMenu(System.IntPtr h);
+[DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr m);
+[DllImport("user32.dll")] public static extern System.IntPtr GetSubMenu(System.IntPtr m, int pos);
+[DllImport("user32.dll")] public static extern uint GetMenuItemID(System.IntPtr m, int pos);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(System.IntPtr m, uint item, System.Text.StringBuilder s, int max, uint flags);
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint msg, System.UIntPtr w, System.IntPtr l);
 '@
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $fixture = Get-Content -Raw (Join-Path $PSScriptRoot 'testnet-restore.json') | ConvertFrom-Json
@@ -333,13 +339,30 @@ function MenuItems($parent, [int] $depth) {
         $c = $walker.GetNextSibling($c)
     }
 }
-# A native menu's item (File > Exit, Tools > Information); a menu's popup (class #32768) is a
-# top-level window of its own.
+# The window's Win32 menu bar, which UI Automation may not show: posts the item's WM_COMMAND, as
+# choosing it does. Returns the menu path chosen.
+function MenuCommand([string] $menuRe, [string] $itemRe) {
+    $name = { param($m, $i) $sb = New-Object System.Text.StringBuilder 256; [void][RcSmoke.Native]::GetMenuString($m, [uint32]$i, $sb, 256, 0x400); ($sb.ToString() -split "`t")[0] -replace '&', '' }
+    $bar = [RcSmoke.Native]::GetMenu($script:hwnd)
+    if ($bar -eq [IntPtr]::Zero) { throw 'the window has no menu bar' }
+    $tops = @(0..([RcSmoke.Native]::GetMenuItemCount($bar) - 1) | ForEach-Object { & $name $bar $_ })
+    $t = [array]::FindIndex([string[]]$tops, [Predicate[string]] { param($x) $x -match $menuRe })
+    if ($t -lt 0) { throw "no menu /$menuRe/ in the menu bar: $($tops -join ', ')" }
+    $sub = [RcSmoke.Native]::GetSubMenu($bar, $t)
+    $items = @(0..([RcSmoke.Native]::GetMenuItemCount($sub) - 1) | ForEach-Object { & $name $sub $_ })
+    $i = [array]::FindIndex([string[]]$items, [Predicate[string]] { param($x) $x -match $itemRe })
+    if ($i -lt 0) { throw "no item /$itemRe/ in $($tops[$t]): $($items -join ', ')" }
+    $id = [RcSmoke.Native]::GetMenuItemID($sub, $i)
+    if (-not [RcSmoke.Native]::PostMessage($script:hwnd, 0x111, [UIntPtr]$id, [IntPtr]::Zero)) { throw "could not post the menu command $id" }
+    "$($tops[$t]) > $($items[$i])"
+}
+# A native menu's item (File > Exit, Tools > Information): through UI Automation, where its popup
+# (class #32768) is a top-level window of its own, else through the Win32 menu.
 function MenuPick([string] $menuRe, [string] $itemRe) {
     $items = @(MenuItems $script:root 2)
     Write-Host "menu items: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"
     $menu = @($items | Where-Object { $_.Current.Name -match $menuRe })
-    if (-not $menu.Count) { throw "no menu /$menuRe/" }
+    if (-not $menu.Count) { Write-Host "chose $(MenuCommand $menuRe $itemRe) (Win32 menu)"; return }
     Front
     $o = $null
     if ($menu[0].TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$o)) { $o.Expand() } else { Click $menu[0] }
