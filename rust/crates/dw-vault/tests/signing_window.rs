@@ -265,6 +265,35 @@ fn an_unused_part_of_a_redeemed_window_grant_comes_back_once() {
     assert_eq!(v.signing_window_remaining(), None);
 }
 
+/// A grant charged to a window that has ended gives nothing back to the
+/// next window: its charge went with the window that took it.
+#[test]
+fn a_charge_from_an_ended_window_never_comes_back_to_the_next() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    allow_window(&v);
+    let w = wallet(1);
+    v.store_wallet_secret(&w, &secret(1)).unwrap();
+    let full = v.signing_window_remaining().unwrap();
+    let quarter = DEFAULT_QUICK_UNLOCK_SPEND_LIMIT / 4;
+    let old = v
+        .authorize(spend(quarter), Some(&w), Credential::None)
+        .unwrap();
+    v.redeem_grant(&old.id, GrantKind::Spend, Some(&w)).unwrap();
+    v.end_signing_window();
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(v.signing_window_open());
+    let new = v
+        .authorize(spend(quarter), Some(&w), Credential::None)
+        .unwrap();
+    v.redeem_grant(&new.id, GrantKind::Spend, Some(&w)).unwrap();
+    let remaining = v.signing_window_remaining();
+    assert_eq!(remaining, Some(full - quarter));
+    v.return_window_charge(&old.id, quarter);
+    assert_eq!(v.signing_window_remaining(), remaining);
+}
+
 #[test]
 fn a_tampered_spend_limit_does_not_raise_the_window() {
     let fx = Fixture::new();

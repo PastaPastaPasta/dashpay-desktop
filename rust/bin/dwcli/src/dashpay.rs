@@ -1923,15 +1923,15 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 "core" => (ShieldedMoveTo::Core, ShieldedSpendKind::Core),
                 _ => (ShieldedMoveTo::Platform, ShieldedSpendKind::Platform),
             };
+            if credits.is_none() && !max {
+                return Err(CliError::invalid("give --credits or --max"));
+            }
             if locked {
                 ctx.session.lock_vault_sync()?;
             }
-            let credits = match (credits, max) {
-                (Some(credits), _) => credits,
-                (None, true) => ctx.block_on(dp.shielded_most(kind))?.whole,
-                (None, false) => {
-                    return Err(CliError::invalid("give --credits or --max"));
-                }
+            let credits = match credits {
+                Some(credits) => credits,
+                None => ctx.block_on(dp.shielded_most(kind))?.whole,
             };
             let quote = ctx.block_on(dp.shielded_move_quote(to, credits))?;
             if quote_only {

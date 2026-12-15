@@ -12,8 +12,8 @@ use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
-    account_0, lay_out_of, plan_of, plan_of_sources, read_all, read_raw, rows_added_after,
-    whole_of, whole_of_sources, write, write_raw,
+    account_0, lay_out_of, plan_of, plan_of_sources, prune_now, read_all, read_raw,
+    rows_added_after, run_stored, whole_of, whole_of_sources, write, write_raw,
 };
 use super::super::shielded_move::{
     self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
@@ -109,6 +109,7 @@ fn record_of(notes: &[ShieldedNote], credits: u64, noted: &[StepNote]) -> MoveRe
         created_at: 1,
         steps,
         dismissed: false,
+        opening: false,
     }
 }
 
@@ -549,6 +550,102 @@ fn an_unconfirmed_transition_is_pending_and_never_sent_again() {
     assert_eq!(lib.spent().len(), 2);
 }
 
+/// The library's refusal of an opening transition, as the tests inject it.
+const OPENING_REFUSED: &str = "the opening transition, refused by the test library";
+
+/// `got` is the injected refusal itself: not the outcome write's error nor a
+/// failed read of the notes, which share its code.
+fn is_the_opening_refusal<T: std::fmt::Debug>(got: &Result<T, ShieldedError>) {
+    match got {
+        Err(ShieldedError::Platform(PlatformError::Internal { detail })) => {
+            assert!(
+                detail.contains(OPENING_REFUSED),
+                "another internal error: {got:?}"
+            )
+        }
+        _ => panic!("not the opening's refusal: {got:?}"),
+    }
+}
+
+/// While the library has a transition, the stored record's text changes:
+/// the outcome's compare-and-swap write is refused, as a write that fails.
+fn outcome_write_fails(fx: &Fixture, lib: &FakeShielded) {
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let db = &s.live().unwrap().appdb;
+        for (key, raw) in db.settings_with_prefix(&scope, "shielded-move:").unwrap() {
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let other = serde_json::to_string_pretty(&value).unwrap();
+            db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some(&other))])
+                .unwrap();
+        }
+        true
+    }));
+}
+
+/// The opening transition refused with nothing sent while its outcome
+/// cannot be written: the move reads stopped, never pending or unfinished,
+/// and a Finish signs nothing (#2411).
+#[test]
+fn an_opening_refused_while_its_record_cannot_be_written_reads_stopped() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
+    outcome_write_fails(&fx, &lib);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
+    *lib.probe.lock().unwrap() = None;
+    is_the_opening_refusal(&got);
+    let shown = views(&fx, &lib);
+    assert!(
+        shown
+            .iter()
+            .all(|v| !v.can_finish && v.state != State::Unfinished),
+        "{shown:?}"
+    );
+    let id = records(&fx)[0].id.clone();
+    let sent = lib.spent().len();
+    let _ = finish(&fx, &lib, &id, &fx.grant(10 * DASH));
+    assert_eq!(lib.spent().len(), sent, "a Finish signs nothing");
+}
+
+/// An opening transition that may have gone keeps its own path when its
+/// outcome cannot be written: pending while the library holds it, and,
+/// once it went, the rest finishes.
+#[test]
+fn an_unconfirmed_opening_whose_record_cannot_be_written_resumes_once_it_went() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "withdraw",
+            reason: "timeout".into(),
+        },
+    ));
+    outcome_write_fails(&fx, &lib);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    assert_eq!(got.view.state, State::Pending);
+    let record = records(&fx)[0].clone();
+    hold_notes(&lib, &record.steps[0]);
+    assert_eq!(views(&fx, &lib)[0].state, State::Pending);
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    let got = finish(&fx, &lib, &record.id, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 2, "the opening once, then the rest");
+}
+
 // MARK: kill and resume
 
 /// The app was killed at each boundary of a two-transition move; a finish
@@ -664,6 +761,188 @@ fn a_kill_at_every_boundary_resumes_without_sending_twice() {
     }
 }
 
+/// A kill after a new move's record was written and before its opening
+/// transition went to the library (the record says its opening is in
+/// flight, its notes all read free): nothing moved, and the move reads
+/// stopped, whole in Shielded, never unfinished; a Finish signs nothing.
+#[test]
+fn a_kill_before_a_new_moves_opening_hand_off_reads_stopped() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish, shown[0].moved_credits),
+        (State::Stopped, false, 0)
+    );
+    assert_eq!(shown[0].left_credits, 7 * DASH + DASH / 2);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Stopped);
+    assert!(lib.spent().is_empty());
+}
+
+/// The opening flag only reads the state now. A flagged opening that went
+/// (its notes read spent at the first read after a kill) reads unfinished,
+/// and a Finish sends exactly the rest; nothing was written as dismissed.
+/// One first read with its notes free and spent only later reads as the
+/// same record without the flag does: its step was noted planned again, so
+/// the later spend is another's (a step is moved only by its own
+/// transition).
+#[test]
+fn a_flagged_opening_that_went_after_all_resumes_the_rest() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes.clone());
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    assert!(
+        !records(&fx)[0].dismissed,
+        "the stop is read, never written"
+    );
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(
+        (lib.spent().iter()).map(|s| s.credits).collect::<Vec<_>>(),
+        vec![record.steps[1].credits]
+    );
+    let read = |opening: bool| {
+        let fx = Fixture::new(0);
+        let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+        record.opening = opening;
+        let lib = wallet_of(notes.clone());
+        put(&fx, &record);
+        let first = views(&fx, &lib)[0].state;
+        spend_notes(&lib, &record.steps[0]);
+        let later = views(&fx, &lib)[0].clone();
+        let _ = finish(&fx, &lib, "feed", &fx.grant(10 * DASH));
+        (first, later.state, later.can_finish, lib.spent().len())
+    };
+    assert_eq!(read(false), (State::Unfinished, State::Stopped, false, 0));
+    assert_eq!(read(true), (State::Stopped, State::Stopped, false, 0));
+}
+
+/// No path signs a flagged record's opening while its notes read free: a
+/// Finish stops before it, as the view does, and so does the run itself,
+/// asked directly past a Finish's checks.
+#[test]
+fn a_finish_never_signs_a_flagged_opening_that_never_went() {
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    for (noted, direct) in [
+        (StepNote::Sending, false),
+        (StepNote::Planned, false),
+        (StepNote::Sending, true),
+        (StepNote::Planned, true),
+    ] {
+        let fx = Fixture::new(0);
+        let mut record = record_of(&notes, all, &[noted.clone(), StepNote::Planned]);
+        record.opening = true;
+        let lib = wallet_of(notes.clone());
+        put(&fx, &record);
+        if direct {
+            let (wallet, grant) = (fx.wallet, fx.grant(10 * DASH));
+            let ran = run(&fx, &lib, move |s, lib| async move {
+                run_stored(&s, wallet, &*lib, "feed", &grant).await
+            })
+            .unwrap();
+            assert!(ran.opening);
+        } else {
+            let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+            assert_eq!(got.view.state, State::Stopped);
+        }
+        assert!(lib.spent().is_empty(), "{noted:?}, direct: {direct}");
+    }
+}
+
+/// The opening's outcome clears the flag in the write that notes it: an
+/// unconfirmed opening is noted pending with the flag gone, and reads
+/// pending while the library holds it, as without the flag.
+#[test]
+fn an_unconfirmed_opening_once_noted_reads_as_without_the_flag() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "withdraw",
+            reason: "timeout".into(),
+        },
+    ));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    let kept = records(&fx)[0].clone();
+    assert_eq!(
+        (kept.steps[0].noted.clone(), kept.opening),
+        (StepNote::Pending, false)
+    );
+    assert_eq!(views(&fx, &lib)[0].state, State::Pending);
+}
+
+/// A move read stopped because its opening never went is pruned once old,
+/// as a dismissed one is.
+#[test]
+fn a_flagged_move_that_never_began_is_pruned_once_old() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |s, lib| async move {
+        prune_now(&s, wallet, &*lib).await;
+        Ok::<_, ShieldedError>(())
+    })
+    .unwrap();
+    assert!(records(&fx).is_empty());
+}
+
+/// A record as builds before the opening flag wrote it (no `opening` key)
+/// reads and finishes as it did: one whose opening was handed off with its
+/// notes free, and one mid-move with its opening done.
+#[test]
+fn a_record_without_the_opening_flag_reads_and_finishes_as_before() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    for (noted, sent) in [
+        ([StepNote::Sending, StepNote::Planned], 2),
+        ([StepNote::Done, StepNote::Planned], 1),
+    ] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let record = record_of(&notes, all, &noted);
+        let lib = wallet_of(notes);
+        if noted[0] == StepNote::Done {
+            spend_notes(&lib, &record.steps[0]);
+        }
+        let raw = serde_json::to_string(&record).unwrap();
+        assert!(!raw.contains("\"opening\""));
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        fx.engine
+            .block_on(async move { write_raw(&s, wallet, "feed", &raw).await });
+        let shown = views(&fx, &lib);
+        assert_eq!(
+            (shown[0].state, shown[0].can_finish),
+            (State::Unfinished, true)
+        );
+        let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+        assert_eq!(got.view.state, State::Done);
+        assert_eq!(lib.spent().len(), sent);
+    }
+}
+
 /// A dismissed move runs nothing more.
 #[test]
 fn a_dismissed_move_runs_nothing() {
@@ -684,6 +963,85 @@ fn a_dismissed_move_runs_nothing() {
     let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
     assert_eq!(got.view.state, State::Stopped);
     assert!(lib.spent().is_empty());
+}
+
+/// A dismissal is written before the notes are read: when that read then
+/// fails, the call still answers the stopped move, from its record.
+#[test]
+fn a_dismissal_answers_from_the_record_when_the_notes_cannot_be_read() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    lib.notes_unreadable.store(true, Ordering::SeqCst);
+    let wallet = fx.wallet;
+    let view = run(&fx, &lib, move |s, lib| async move {
+        moves::dismiss(&s, wallet, &*lib, "feed").await
+    })
+    .unwrap();
+    assert_eq!(view.state, State::Stopped);
+    assert!(records(&fx)[0].dismissed);
+}
+
+/// Finishing a move the user already stopped runs nothing, and its progress
+/// closes on no refusal it never met; a stop a refusal made still closes on
+/// that refusal.
+#[test]
+fn finishing_a_dismissed_move_reports_no_refusal() {
+    use super::super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus};
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    record.dismissed = true;
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(
+        (got.view.state, got.stopped.as_deref()),
+        (State::Stopped, None)
+    );
+    let mut refused = got.clone();
+    refused.stopped = Some("shielded.coins_changed".into());
+    let statuses = |events: &[EngineEvent]| -> Vec<MoveProgressStatus> {
+        (events.iter())
+            .filter_map(|e| match e {
+                EngineEvent::MoveProgress { status, .. } => Some(status.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (outcome, want) in [
+        (got, vec![MoveProgressStatus::Running]),
+        (
+            refused,
+            vec![
+                MoveProgressStatus::Running,
+                MoveProgressStatus::Failed {
+                    code: "shielded.coins_changed".into(),
+                },
+            ],
+        ),
+    ] {
+        fx.events.0.lock().unwrap().clear();
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        fx.engine
+            .block_on(move_progress::report_move(
+                &s,
+                wallet,
+                Some(7),
+                async move { Ok(outcome) },
+                move_progress::move_outcome,
+            ))
+            .unwrap();
+        let seen = statuses(&fx.events.0.lock().unwrap());
+        assert_eq!(seen, want);
+    }
 }
 
 /// A step refused earlier whose notes something else spent is not counted
@@ -837,6 +1195,7 @@ fn a_platform_address_not_in_the_account_yet_waits_and_finishes_once_it_is() {
         created_at: 1,
         steps,
         dismissed: false,
+        opening: false,
     };
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
@@ -1855,6 +2214,34 @@ fn a_step_is_never_paid_from_another_account() {
     assert!(fx.unused(&grant));
 }
 
+/// Each transition is signed with the keys of the account it spends from:
+/// the tip account's with that account's, account 0's with account 0's.
+#[test]
+fn each_transition_signs_with_its_own_accounts_keys() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of_sources(three(), nine());
+    let max = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Core,
+        moves::MAX_TRANSITIONS,
+    )
+    .whole;
+    start(&fx, &lib, To::Core, max - max % 1000, &fx.grant(20 * DASH)).unwrap();
+    let keys: HashMap<u32, [u8; 96]> = (fx.s.vault())
+        .shielded_viewing_keys(&fx.wallet.0, &[dw_vault::SHIELDED_ACCOUNT, TIP])
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_ne!(keys[&dw_vault::SHIELDED_ACCOUNT], keys[&TIP]);
+    let spent = lib.spent();
+    let accounts: HashSet<u32> = spent.iter().map(|s| s.account).collect();
+    assert_eq!(accounts, HashSet::from([dw_vault::SHIELDED_ACCOUNT, TIP]));
+    for s in &spent {
+        assert_eq!(s.fvk, keys[&s.account], "account {}", s.account);
+    }
+}
+
 /// A kill between account 0's transition and the tip account's: the move
 /// resumes on the tip account, with the recorded steps as they were.
 #[test]
@@ -2126,6 +2513,23 @@ fn a_start_that_needs_more_than_the_review_stays_within_its_grant() {
     assert!(fx.unused(&grant));
     assert!(lib.spent().is_empty());
     assert!(records(&fx).is_empty());
+}
+
+/// A one-transition move's view says the fee the transition was armed with
+/// (quoted again under its hold), not the plan's earlier quote: here the
+/// notes change between the two, and the armed transition takes more.
+#[test]
+fn a_one_transition_moves_view_says_its_armed_fee() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(vec![note(10, 6 * DASH)]);
+    *lib.on_receive_address.lock().unwrap() = Some(Box::new(|lib: &FakeShielded| {
+        *lib.notes_now.lock().unwrap() = Some((20..35).map(|n| note(n, 2 * DASH / 5)).collect());
+    }));
+    let got = start(&fx, &lib, To::Core, DASH, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.transitions, 1);
+    assert_eq!(lib.spent().len(), 1);
+    assert_ne!(wfee(3), wfee(1));
+    assert_eq!(got.view.fee_credits, wfee(3));
 }
 
 // MARK: one withdrawal's limit and the ceiling's refusal
@@ -2445,5 +2849,551 @@ fn the_ceiling_is_refused_as_the_most_one_move_takes_not_as_a_fee() {
     assert_eq!(
         (available, available - (needed - 6 * DASH)),
         (6 * DASH, every)
+    );
+}
+
+/// `listing` run on `rt`, failing `case` if it waits for long: a listing
+/// never waits for the wallet's lock, so one that does fails rather than
+/// holding up the call it runs inside.
+fn bounded<F: std::future::Future>(
+    rt: &tokio::runtime::Runtime,
+    case: &str,
+    listing: F,
+) -> F::Output {
+    rt.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), listing)
+            .await
+            .unwrap_or_else(|_| panic!("{case}: the listing waited"))
+    })
+}
+
+/// Lists the wallet's moves from inside the library's first call, as Home's
+/// poll would while the move runs (the move holds the wallet's lock), and
+/// then, with `rewrite`, changes the stored record as [`outcome_write_fails`]
+/// does.
+fn list_in_send(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+    rewrite: bool,
+) -> Arc<Mutex<Vec<moves::ShieldedMoveView>>> {
+    let seen: Arc<Mutex<Vec<moves::ShieldedMoveView>>> = Arc::default();
+    let (s, wallet, weak, got) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        Arc::downgrade(lib),
+        Arc::clone(&seen),
+    );
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) > 0 {
+            return true;
+        }
+        let lib = weak.upgrade().unwrap();
+        let shown = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    bounded(
+                        &rt,
+                        "a listing inside the opening's call",
+                        moves::views(&s, wallet, &*lib),
+                    )
+                })
+                .join()
+                .unwrap()
+        });
+        got.lock().unwrap().extend(shown.unwrap());
+        if rewrite {
+            let scope = dw_appdb::local_scope(&wallet.to_string());
+            let db = &s.live().unwrap().appdb;
+            for (key, raw) in db.settings_with_prefix(&scope, "shielded-move:").unwrap() {
+                let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                let other = serde_json::to_string_pretty(&value).unwrap();
+                db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some(&other))])
+                    .unwrap();
+            }
+        }
+        true
+    }));
+    seen
+}
+
+/// An opening refused while its record cannot be written reads pending to
+/// a listing while its call runs, and stopped once the wallet is idle
+/// (#2411): never unfinished, never finishable.
+#[test]
+fn a_refused_opening_reads_pending_while_its_call_runs_then_stopped() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() =
+        Some((0, PlatformWalletError::ShieldedBuildError("refused".into())));
+    let seen = list_in_send(&fx, &lib, true);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let _ = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
+    *lib.probe.lock().unwrap() = None;
+    let mid = seen.lock().unwrap().clone();
+    assert_eq!(
+        (mid[0].state, mid[0].can_finish),
+        (State::Pending, false),
+        "{mid:?}"
+    );
+    assert!(records(&fx)[0].opening, "the outcome was not written");
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Stopped, false),
+        "{shown:?}"
+    );
+    let (id, sent) = (records(&fx)[0].id.clone(), lib.spent().len());
+    let _ = finish(&fx, &lib, &id, &fx.grant(10 * DASH));
+    assert_eq!(lib.spent().len(), sent, "a Finish signs nothing");
+}
+
+/// A confirmed opening whose outcome cannot be written: the record keeps
+/// `Sending` and the flag, the notes read spent, so the opening reads done
+/// and the move unfinished; a Finish sends only the rest.
+#[test]
+fn a_confirmed_opening_whose_record_cannot_be_written_finishes_the_rest() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    outcome_write_fails(&fx, &lib);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    assert_eq!(
+        (got.view.state, got.stopped.as_deref()),
+        (State::Unfinished, None),
+        "{got:?}"
+    );
+    let record = records(&fx)[0].clone();
+    assert_eq!(
+        (record.steps[0].noted.clone(), record.opening),
+        (StepNote::Sending, true)
+    );
+    assert_eq!(lib.spent().len(), 1);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (
+            shown[0].state,
+            shown[0].can_finish,
+            shown[0].done_transitions
+        ),
+        (State::Unfinished, true, 1),
+        "{shown:?}"
+    );
+    let id = record.id.clone();
+    let done = finish(&fx, &lib, &id, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done, "{done:?}");
+    assert_eq!(lib.spent().len(), 2, "only the rest was sent");
+}
+
+/// An opening refused while neither its outcome can be written nor the
+/// notes read after it: the call returns the refusal, never a pending move,
+/// and the record left behind (`Sending`, flagged) reads stopped to every
+/// reader after it, with nothing to finish and nothing signed.
+#[test]
+fn an_opening_refused_while_its_record_and_the_notes_cannot_be_read_returns_the_refusal() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
+    let wallet = fx.wallet;
+    outcome_write_fails(&fx, &lib);
+    lib.unreadable_after_spend.store(true, Ordering::SeqCst);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
+    *lib.probe.lock().unwrap() = None;
+    lib.unreadable_after_spend.store(false, Ordering::SeqCst);
+    lib.notes_unreadable.store(false, Ordering::SeqCst);
+    is_the_opening_refusal(&got);
+    let record = records(&fx)[0].clone();
+    assert_eq!(
+        (record.steps[0].noted.clone(), record.opening),
+        (StepNote::Sending, true)
+    );
+    let sent = lib.spent().len();
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish, shown[0].moved_credits),
+        (State::Stopped, false, 0),
+        "{shown:?}"
+    );
+    assert!(records(&fx)[0].opening, "a settling read keeps the flag");
+    let id = record.id.clone();
+    let again = finish(&fx, &lib, &id, &fx.grant(10 * DASH));
+    assert!(
+        again
+            .as_ref()
+            .is_ok_and(|o| o.view.state == State::Stopped && o.stopped.is_none()),
+        "{again:?}"
+    );
+    let left = run(&fx, &lib, move |s, lib| async move {
+        moves::dismiss(&s, wallet, &*lib, &id).await
+    })
+    .unwrap();
+    assert_eq!(left.state, State::Stopped);
+    assert_eq!(views(&fx, &lib)[0].state, State::Stopped);
+    assert_eq!(lib.spent().len(), sent, "nothing more signed");
+}
+
+/// A flagged opening first read while something other than a move holds the
+/// wallet's lock (no settle) keeps `Sending`; once its notes read spent it is unfinished,
+/// and a Finish sends only the rest, never writing the move dismissed. A
+/// record without the flag reads the same from there.
+fn busy_first_read_then_spent(opening: bool) -> (State, State, bool, State, Vec<u64>, bool) {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = opening;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    let first = run(&fx, &lib, move |s, lib| async move {
+        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+        let _busy = lock.lock().await;
+        moves::views(&s, wallet, &*lib).await
+    })
+    .unwrap();
+    assert_eq!(
+        records(&fx)[0].steps[0].noted,
+        StepNote::Sending,
+        "not settled"
+    );
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH));
+    (
+        first[0].state,
+        shown[0].state,
+        shown[0].can_finish,
+        got.map(|o| o.view.state).unwrap_or(State::Unreadable),
+        lib.spent().iter().map(|s| s.credits).collect(),
+        records(&fx)[0].dismissed,
+    )
+}
+
+#[test]
+fn a_flagged_opening_read_while_busy_resumes_once_spent() {
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let rest = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]).steps[1].credits;
+    // Another holder of the lock, not a move: read as before the busy rule.
+    for (opening, first) in [(true, State::Stopped), (false, State::Unfinished)] {
+        assert_eq!(
+            busy_first_read_then_spent(opening),
+            (
+                first,
+                State::Unfinished,
+                true,
+                State::Done,
+                vec![rest],
+                false
+            ),
+            "opening {opening}"
+        );
+    }
+}
+
+/// A spend of unknown result marked at the first read: no settle, the
+/// flagged opening reads stopped, a Finish is refused, nothing signed.
+#[test]
+fn a_flagged_opening_with_a_marked_spend_signs_nothing() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    fx.engine
+        .block_on(async move {
+            (s.leases)
+                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[200; 32]])
+                .await
+        })
+        .unwrap();
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Stopped, false)
+    );
+    assert_eq!(records(&fx)[0].steps[0].noted, StepNote::Sending);
+    let grant = fx.grant(10 * DASH);
+    assert!(finish(&fx, &lib, "feed", &grant).is_err());
+    assert!(lib.spent().is_empty());
+    // The spend of unknown result is accounted for, and the opening went after
+    // all: the move is unfinished, never written dismissed, and a Finish sends
+    // only the rest.
+    fx.s.leases.note_spent_nullifiers(fx.wallet, &[[200; 32]]);
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true),
+        "{shown:?}"
+    );
+    assert!(!records(&fx)[0].dismissed);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(
+        lib.spent().iter().map(|s| s.credits).collect::<Vec<_>>(),
+        vec![record.steps[1].credits]
+    );
+}
+
+type Seen = Arc<Mutex<Vec<(State, bool, Vec<StepNote>, bool)>>>;
+
+/// Whether the wallet's lock was free, at each read a hook saw.
+type Flags = Arc<Mutex<Vec<bool>>>;
+
+/// Home's listing from another thread while each transition is with the
+/// library: pending, nothing to finish, and the record not rewritten (the
+/// move holds the wallet's lock, so the listing settles nothing).
+#[test]
+fn a_listing_during_each_hand_off_reads_pending_and_rewrites_nothing() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let seen: Seen = Arc::default();
+    let (s, wallet, at, weak) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        Arc::clone(&seen),
+        Arc::downgrade(&lib),
+    );
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        let (s, at, weak) = (Arc::clone(&s), Arc::clone(&at), weak.clone());
+        std::thread::spawn(move || {
+            let lib = weak.upgrade().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let shown = bounded(
+                &rt,
+                "a listing during a hand-off",
+                moves::views(&s, wallet, &*lib),
+            )
+            .unwrap();
+            let all = rt.block_on(read_all(&s, wallet));
+            at.lock().unwrap().push((
+                shown[0].state,
+                shown[0].can_finish,
+                all[0].steps.iter().map(|x| x.noted.clone()).collect(),
+                all[0].opening,
+            ));
+        })
+        .join()
+        .unwrap();
+        true
+    }));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        vec![
+            (
+                State::Pending,
+                false,
+                vec![StepNote::Sending, StepNote::Planned],
+                true
+            ),
+            (
+                State::Pending,
+                false,
+                vec![StepNote::Done, StepNote::Sending],
+                false
+            ),
+        ]
+    );
+    assert_eq!(lib.spent().len(), 2);
+    assert_eq!(views(&fx, &lib)[0].state, State::Done);
+}
+
+/// An idle listing holds the wallet's lock from its record read through its
+/// last read of the notes, so no move or Finish hands a transition off in
+/// between and leaves it offering Finish for it; and lets the lock go before
+/// it reads the network (the protocol version), so a Transfer or a Finish
+/// never waits on that read.
+#[test]
+fn an_idle_listing_holds_the_lock_through_its_notes_reads_and_not_the_network() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let free_at = |seen: &Flags| -> OnNotesRead {
+        let (s, wallet, seen) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(seen));
+        Arc::new(move || {
+            let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+            seen.lock().unwrap().push(lock.try_lock().is_ok());
+        })
+    };
+    let (reads, refreshes): (Flags, Flags) = Default::default();
+    *lib.on_notes_read.lock().unwrap() = Some(free_at(&reads));
+    *lib.on_refresh.lock().unwrap() = Some(free_at(&refreshes));
+    let shown = views(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    *lib.on_refresh.lock().unwrap() = None;
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    let (reads, refreshes) = (
+        reads.lock().unwrap().clone(),
+        refreshes.lock().unwrap().clone(),
+    );
+    assert!(
+        reads.len() >= 2,
+        "the listing read the notes again after settling: {reads:?}"
+    );
+    assert!(
+        reads.iter().all(|f| !f),
+        "a notes read with the lock free: {reads:?}"
+    );
+    assert!(
+        !refreshes.is_empty(),
+        "the listing read the protocol version"
+    );
+    assert!(
+        refreshes.iter().all(|f| *f),
+        "the lock held across a network read: {refreshes:?}"
+    );
+}
+
+/// [`views`] while something holds the wallet's lock that is not a move (a
+/// listing, a spend): as an idle read would, never pending.
+fn views_under_another_holder(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+) -> Vec<moves::ShieldedMoveView> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+        let _held = lock.lock().await;
+        moves::views(&s, wallet, &*lib).await
+    })
+    .unwrap()
+}
+
+/// Two listings overlapping with no move running: the second finds the lock
+/// held by the first, which settles, and reads the record as an idle read
+/// would (a transition handed off and left, its notes free, unfinished with
+/// Finish), never pending.
+#[test]
+fn a_listing_overlapping_another_reads_as_an_idle_read() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let second: Arc<Mutex<Vec<moves::ShieldedMoveView>>> = Arc::default();
+    let (s, wallet, weak, got) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        Arc::downgrade(&lib),
+        Arc::clone(&second),
+    );
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    *lib.on_notes_read.lock().unwrap() = Some(Arc::new(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) > 0 {
+            return;
+        }
+        let lib = weak.upgrade().unwrap();
+        let shown = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    bounded(
+                        &rt,
+                        "a listing inside another",
+                        moves::views(&s, wallet, &*lib),
+                    )
+                })
+                .join()
+                .unwrap()
+        });
+        got.lock().unwrap().extend(shown.unwrap());
+    }));
+    let first = views(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    let second = second.lock().unwrap().clone();
+    assert_eq!(second.len(), 1, "the second listing ran inside the first");
+    assert_eq!(
+        (second[0].state, second[0].can_finish),
+        (State::Unfinished, true),
+        "{second:?}"
+    );
+    assert_eq!(
+        (first[0].state, first[0].can_finish),
+        (State::Unfinished, true),
+        "{first:?}"
+    );
+}
+
+/// A move's run that ends in an error, or panics, leaves no mark: a listing
+/// afterwards, with the lock held by something else, reads as an idle read
+/// would.
+#[test]
+fn a_move_that_errs_or_panics_leaves_no_running_mark() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    is_the_opening_refusal(&start(
+        &fx,
+        &lib,
+        To::Core,
+        all,
+        &fx.grant(7 * DASH + DASH / 2),
+    ));
+    // The refused opening's record (flagged, its notes free) reads stopped.
+    let shown = views_under_another_holder(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Stopped, false),
+        "{shown:?}"
+    );
+
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let lib = wallet_of(notes.clone());
+    *lib.on_receive_address.lock().unwrap() = Some(Box::new(|_| panic!("the library panics")));
+    let grant = fx.grant(7 * DASH + DASH / 2);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        start(&fx, &lib, To::Core, all, &grant)
+    }));
+    assert!(
+        panicked.is_err(),
+        "the move panicked: {:?}",
+        panicked.as_ref().ok()
+    );
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    // A transition handed off and left, its notes free: unfinished, not pending.
+    let shown = views_under_another_holder(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true),
+        "{shown:?}"
     );
 }
