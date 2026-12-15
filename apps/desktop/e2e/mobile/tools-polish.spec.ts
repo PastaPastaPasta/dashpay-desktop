@@ -73,6 +73,22 @@ test("Coin selection states every coin exactly, with its unit, in figures that l
   for (const s of subtitles) expect(s).not.toMatch(/\(change\)/);
 });
 
+test("Coin selection: a locked change coin keeps its change mark beside its status (C2-35)", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "funded");
+  await page.evaluate(() => {
+    const coin = window.__dwFixture!.world.wallets[0].coins.find((u) => u.isChange)!;
+    Object.assign(coin, { userLocked: true, spendable: false });
+    window.__dwFixture!.relaunch();
+  });
+  await page.locator('[data-testid="compact-topbar"]').waitFor();
+  await fromMore(page, "tools-coinSelection");
+  await page.getByTestId("coin-table").first().waitFor();
+  await settle(page);
+  const subtitles = await page.getByTestId("coin-table").locator(".data-list-subtitle").allInnerTexts();
+  expect(subtitles.some((s) => /\(change\)/.test(s) && /Locked/.test(s)), subtitles.join(" | ")).toBe(true);
+});
+
 test("Repair's rescan start is one value row that opens its choices (C-51)", async ({ page }) => {
   await tool(page, "repair", "repair-rescan-choices");
   await expect(page.getByTestId("repair-rescan-choices").locator('input[type="radio"]')).toHaveCount(0);
@@ -82,20 +98,41 @@ test("Repair's rescan start is one value row that opens its choices (C-51)", asy
   await expect(page.getByTestId("repair-from")).toContainText("year");
 });
 
-test("Console's log is as tall as what it holds; a loaded PSBT keeps each address on one line (C-52)", async ({ page }) => {
+test("Console's log is as tall as what it holds (C-52)", async ({ page }) => {
   await tool(page, "console", "console-log");
   const log = page.getByTestId("console-log");
   const fill = await log.evaluate((e) => e.scrollHeight - [...e.children].reduce((h, c) => h + c.getBoundingClientRect().height, 0));
   expect(fill).toBeLessThanOrEqual(60);
-  await fromMore(page, "tools-psbt");
-  await page.getByTestId("psbt-paste").fill(Buffer.from("psbt\xffunsigned", "latin1").toString("base64"));
-  await page.getByTestId("psbt-load-text").tap();
-  await page.getByTestId("psbt-lines").waitFor();
-  const lines = page.getByTestId("psbt-lines").locator(".address-line");
-  expect(await lines.count()).toBeGreaterThan(0);
-  for (const l of await lines.all()) expect((await box(l)).height).toBeLessThanOrEqual((await lineHeight(l)) + 1);
-  await expect(page.getByTestId("psbt-lines").locator("..").locator(".psbt-footer > .dash-button-filledBlue")).toHaveCount(1);
 });
+
+// A PSBT is signed and broadcast from what this screen shows: each output's address is whole, never
+// with its middle elided, so the user can check who is paid (an address shortened for show is not a
+// prompt that authorises paying it).
+for (const scale of [1, 1.3])
+  test(`a loaded PSBT states every output's address whole, at 360 wide, text ×${scale}; its one step is the primary (C-52)`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, "funded", "light", scale === 1 ? "" : `&textScale=${scale}`);
+    await fromMore(page, "tools-psbt");
+    await page.getByTestId("psbt-paste").fill(Buffer.from("psbt\xffunsigned", "latin1").toString("base64"));
+    await page.getByTestId("psbt-load-text").tap();
+    await page.getByTestId("psbt-lines").waitFor();
+    await settle(page);
+    const lines = page.getByTestId("psbt-lines").locator(".address-line");
+    expect(await lines.count()).toBeGreaterThan(0);
+    for (const l of await lines.all()) {
+      const shown = await l.evaluate((el) => {
+        const full = el.getAttribute("title") ?? "";
+        // Every character drawn: no elided head, nothing clipped by the line's box.
+        const clipped = [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 0.5 || getComputedStyle(s).textOverflow === "ellipsis" && s.scrollWidth > s.clientWidth);
+        return { full, text: el.textContent ?? "", clipped, cut: el.querySelector("[data-cut]") !== null };
+      });
+      expect(shown.text).toBe(shown.full);
+      expect(shown.clipped, `${shown.full} cut on screen`).toBe(false);
+      expect(shown.cut).toBe(false);
+    }
+    await expect(page.getByTestId("psbt-lines").locator("..").locator(".psbt-footer > .dash-button-filledBlue")).toHaveCount(1);
+  });
 
 test("the marketplace's view switch runs the width, its segments equal (C-53)", async ({ page }) => {
   await page.clock.setFixedTime(FIXTURE_NOW);

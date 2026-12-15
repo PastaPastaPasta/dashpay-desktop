@@ -142,3 +142,17 @@ for (const c of CASES)
     });
     expect(await contrast(page, ink, under), `check ${ink} on ${under}`).toBeGreaterThanOrEqual(4.5);
   });
+
+// Removing a wallet is irreversible, and the app cannot tell whether an extra recovery word was added:
+// the warning keeps the clause, in the phone's own word for it, never "BIP39" (C2-38, partly, by the
+// funds ruling).
+for (const c of CASES)
+  test(`${c.os}: Remove wallet names the extra recovery word without "BIP39" (C2-38)`, async ({ page }, info) => {
+    test.skip(info.project.name !== c.project, `${c.project} only`);
+    await openPhone(page, "two-wallets", "light", c.extra, c.os);
+    await fromMore(page, "settings-wallets");
+    await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+    const funded = page.getByTestId("settings-remove-sheet").getByTestId("settings-remove-funded");
+    await expect(funded).toContainText("Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.");
+    await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("BIP39");
+  });
