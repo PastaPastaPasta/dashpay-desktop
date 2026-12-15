@@ -10,6 +10,23 @@ use dpp::shielded::{
 use super::super::shielded_bound::max_notes;
 use super::*;
 
+#[test]
+fn the_library_note_limit_has_the_same_refusal_as_the_quote() {
+    let error = pool::spend_error(PlatformWalletError::ShieldedTooManyNotes {
+        required_notes: 9,
+        max_notes: 7,
+    });
+    assert_eq!(error.code(), "shielded.too_many_notes");
+    assert_eq!(
+        error,
+        ShieldedError::TooManyNotes {
+            notes: 9,
+            max: 7,
+            most: 0,
+        }
+    );
+}
+
 /// One note's value: the fee of seven actions is under a third of it.
 const VALUE: u64 = 10 * NOTE;
 
