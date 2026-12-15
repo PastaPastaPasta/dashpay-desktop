@@ -86,7 +86,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               openTestId={`shielded-move-${m.kind}-action`}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
-              dismissDisabled={xOff(m)}
+              dismissOff={xOff(m)}
             />
           );
         })}
