@@ -7,7 +7,8 @@
 #
 # DW_QA_THEME (light or dark), DW_QA_ONLY (a regex of step names to run), DW_QA_UPDATE_TO with
 # DW_QA_UPDATE_INSTALL=1 (install that newer version in the app after the update check), and
-# DW_QA_SYNC_S (how long to wait for sync).
+# DW_QA_SYNC_S (how long to wait for sync). TAG and EXPECTED_SHA (the workflow's) are the release the
+# About step expects.
 #
 # Writes OUT/NN-<step>.png, OUT/ax-<step>.txt (the window tree, phrase-like text redacted),
 # OUT/step-<step>.log, OUT/app.log (DW_LOG=info), OUT/steps.tsv and OUT/summary.md. Recovery
@@ -33,9 +34,14 @@ pass="qa ${GITHUB_RUN_ID:-local} pass!"
 echo "accessibility trusted: $("$ax" trusted)"
 sw_vers | tee "$out/macos.txt"
 
+exe_name=$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)
+# The app's crash reports (dashpay-desktop-<date>.ips), to tell a new one from an older one.
+crash_reports() { ls "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports 2>/dev/null | grep -i -E "^(dashpay|${exe_name})" | sort -u; }
+crash_reports >"$out/.crashes-before"
+
 data="${RUNNER_TEMP:-$out}/dw-qa-data"
 rm -rf "$data"; mkdir -m 700 -p "$data"
-exe="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
+exe="$app/Contents/MacOS/$exe_name"
 DW_LOG=info "$exe" --datadir "$data" --network testnet --window-size 1280x860 --theme "${DW_QA_THEME:-light}" >"$out/app.log" 2>&1 &
 pid=$!
 echo "launched $exe (pid $pid)"
@@ -47,8 +53,8 @@ result_of() { cat "$out/.result/$1" 2>/dev/null; }
 shot() {
   local n; n=$(( $(cat "$out/.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$out/.n"
   local f; f="$out/$(printf '%02d' "$n")-$1.png"
-  local w; w=$("$bin/window-id" "$pid" 2>/dev/null || true)
-  if [[ -n "$w" ]] && screencapture -x -o -l "$w" "$f" 2>/dev/null; then :; else screencapture -x "$f" || true; fi
+  local w; [[ "${2:-}" == screen ]] || w=$("$bin/window-id" "$pid" 2>/dev/null || true)
+  if [[ -n "${w:-}" ]] && screencapture -x -o -l "$w" "$f" 2>/dev/null; then :; else screencapture -x "$f" || true; fi
   basename "$f"
 }
 alive() { kill -0 "$pid" 2>/dev/null || { echo "the app exited"; return 1; }; }
@@ -294,8 +300,9 @@ synced_balance() {
   b=$("$ax" wait "$pid" '^(0[.,]0*[1-9]|[1-9])[0-9]*([.,][0-9]+)? t?DASH' 300) || { echo "up to date but no non-zero balance shown"; return 1; }
   echo "up to date after $((SECONDS - t0)) s; balance $b"
 }
-receive() {
-  "$ax" press "$pid" '^Receive$' 30 || return 1
+# Receive's testnet address, on stdout.
+shown_address() {
+  "$ax" press "$pid" '^Receive$' 30 >/dev/null || return 1
   local a=""
   for _ in $(seq 90); do
     a=$("$ax" texts "$pid" '^y[1-9A-HJ-NP-Za-km-z]{33}$' | head -n 1)
@@ -303,7 +310,11 @@ receive() {
     [[ -n "$a" ]] && break
     sleep 1
   done
-  [[ -n "$a" ]] || { echo "no testnet address shown"; return 1; }
+  [[ -n "$a" ]] || { echo "no testnet address shown" >&2; return 1; }
+  echo "$a"
+}
+receive() {
+  local a; a=$(shown_address) || return 1
   echo "$a" >"$out/.receive-address"
   "$ax" wait "$pid" "^QR code of " 30 >/dev/null || { echo "address $a but no QR code"; return 1; }
   echo "testnet address $a with its QR code"
@@ -387,11 +398,105 @@ after_shield() {
   echo "no unfinished transfer after $((i * 30)) s"
 }
 
+# Settings ▸ About: the version line names the tag's version (and its commit, when it shows one).
+about() {
+  settings_tab About || return 1
+  local want="${TAG:-}"
+  want=${want#v}
+  [[ -n "$want" ]] || want=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
+  local v
+  v=$("$ax" show "$pid" "^v?${want//./\\.}(\$|[^0-9])" 30) || {
+    echo "no version line reading $want; texts: $("$ax" texts "$pid" '^v?[0-9]+\.[0-9]+\.[0-9]+' | head -n 5 | tr '\n' ';')"
+    return 1
+  }
+  local commit; commit=$(grep -o -E '[0-9a-f]{7,40}' <<<"$v" | head -n 1)
+  if [[ -n "$commit" && -n "${EXPECTED_SHA:-}" && "$EXPECTED_SHA" != "$commit"* ]]; then
+    echo "About names commit $commit, not ${EXPECTED_SHA:0:9}"; return 1
+  fi
+  "$ax" wait "$pid" '^Version$' 10 >/dev/null || return 1
+  echo "Settings ▸ About: Version $v"
+}
+# Tools ▸ Information from the menu bar: a candidate shows the pre-release warning; a final release does not.
+information() {
+  "$ax" menu "$pid" '^Tools$' '^Information$' || "$ax" key "$pid" 34 cmd+shift || return 1
+  "$ax" wait "$pid" '^Client version$' 60 >/dev/null || return 1
+  local warn='^This is a pre-release test build - use at your own risk - do not use for mining or merchant applications$' w
+  if [[ "${TAG:-}" == *-* ]]; then
+    w=$("$ax" show "$pid" "$warn" 30) || {
+      echo "no pre-release warning; banner: $("$ax" texts "$pid" '^(This is|The wallet|Sync has|Check your|Dash Platform data)' | tr '\n' ';')"
+      return 1
+    }
+    echo "Tools ▸ Information warns: $w"
+  else
+    sleep 5
+    ! "$ax" texts "$pid" "$warn" | grep -q . || { echo "a final release shows the pre-release warning"; return 1; }
+    echo "Tools ▸ Information: no pre-release warning on a final release"
+  fi
+}
+# Send's recipient row ▸ Image opens the QR image chooser (#2107): cancel it, then open a QR code of
+# this wallet's address, which fills the recipient. No crash report of the app may appear meanwhile.
+image_panel_up() {
+  "$ax" wait "$pid" '^Open QR Code Image$' 20 || "$ax" role "$pid" AXSheet 10
+}
+image_panel_gone() {
+  "$ax" role "$pid" AXSheet 30 gone >/dev/null && "$ax" gone "$pid" '^Open QR Code Image$' 30
+}
+send_image() {
+  local to; to=$(shown_address) || return 1
+  local png="${RUNNER_TEMP:-$out}/qa-qr/address.png"
+  mkdir -p "$(dirname "$png")"
+  "$ax" qr "$to" "$png" || return 1
+  "$ax" press "$pid" '^Send$' 30 >/dev/null || return 1
+  "$ax" press "$pid" '^Send to an address' 10 >/dev/null 2>&1 || true
+  "$ax" value "$pid" 'Dash address|^Send to' >/dev/null || "$ax" wait "$pid" '^Send to$' 30 >/dev/null || return 1
+  "$ax" press "$pid" '^Image$' 30 AXButton || return 1
+  image_panel_up || { echo "no file chooser after Image"; "$ax" probe "$pid"; return 1; }
+  shot send-image-panel screen
+  "$ax" press "$pid" '^Cancel$' 30 AXButton@last || return 1
+  image_panel_gone || return 1
+  sleep 3
+  alive || return 1
+  "$ax" wait "$pid" '^Image$' 10 >/dev/null || { echo "Send is not shown after Cancel"; return 1; }
+  echo "cancelled; app alive, Send shown"
+  "$ax" press "$pid" '^Image$' 30 AXButton || return 1
+  image_panel_up || return 1
+  # Go to the file: Cmd+Shift+G, its path, Return; then Open unless the chooser already closed.
+  "$ax" key "$pid" 5 cmd+shift || return 1
+  sleep 2
+  "$ax" key "$pid" 0 cmd >/dev/null
+  "$ax" type "$pid" "$png" || return 1
+  sleep 1
+  "$ax" key "$pid" 36 || return 1
+  sleep 2
+  shot send-image-chosen screen
+  if image_panel_up >/dev/null 2>&1; then "$ax" press "$pid" '^Open$' 30 AXButton@last || return 1; fi
+  image_panel_gone || return 1
+  local held=""
+  for _ in $(seq 30); do
+    held=$("$ax" value "$pid" 'Dash address|^Send to' 2>/dev/null || true)
+    [[ "$held" == *"$to"* ]] && break
+    "$ax" wait "$pid" "$to" 1 >/dev/null 2>&1 && { held="$to (shown)"; break; }
+    sleep 1
+  done
+  [[ "$held" == *"$to"* ]] || { echo "the recipient holds \"$held\", not $to"; return 1; }
+  sleep 3
+  alive || return 1
+  crash_reports >"$out/.crashes-after"
+  echo "crash reports of the app before the step: $(tr '\n' ' ' <"$out/.crashes-before")"
+  echo "crash reports of the app now: $(tr '\n' ' ' <"$out/.crashes-after")"
+  local new; new=$(comm -13 "$out/.crashes-before" "$out/.crashes-after")
+  [[ -z "$new" ]] || { echo "new crash report: $new"; return 1; }
+  echo "Image: chooser cancelled, then a QR image filled the recipient with $to; app alive; no crash report"
+}
+
 step first-launch "" first_launch || { kill "$pid" 2>/dev/null; exit 1; }
 step welcome first-launch welcome
 step trezor-no-device welcome trezor_no_device
 step create-wallet welcome create_wallet
 step created-home create-wallet open_created
+step about created-home about
+step information created-home information
+step send-image created-home send_image
 step quick-unlock created-home quick_unlock
 step auto-lock created-home auto_lock
 step updates created-home updates

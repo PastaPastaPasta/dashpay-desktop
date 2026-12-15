@@ -13,7 +13,12 @@
 //   ax buttons PID REGEX                     button titles that match
 //   ax value PID REGEX                       the value of the first popup button or field that matches
 //   ax select PID POPUP_REGEX ITEM_REGEX     choose a menu item of a popup button (an HTML select)
-//   ax key PID CODE [cmd]                    one key press posted to the app
+//   ax key PID CODE [MODS]                   one key press posted to the app; MODS: cmd, shift, cmd+shift
+//   ax type PID TEXT                         key events for TEXT, to the app's focused field
+//   ax menu PID MENU_REGEX ITEM_REGEX        AXPress an item of the app's menu bar
+//   ax show PID REGEX [SECONDS]              scroll the first match into view; prints its text
+//   ax role PID ROLE [SECONDS] [gone]        an element of that role (AXSheet), or none any more
+//   ax qr TEXT PNG                           write a QR code of TEXT as a PNG (Core Image)
 //   ax syswindows                            on-screen windows of other processes (system prompts)
 //   ax frame PID REGEX                       the screen centre "x y" of the first match
 //   ax click X Y                             a left click at a screen point
@@ -21,6 +26,7 @@
 //   ax ocr PNG REGEX                         screen centre "x y" of text read in a full-screen capture
 //   ax probe PID                             what the app exposes: window count, focused window, menu bar
 import AppKit
+import CoreImage
 import Vision
 import ApplicationServices
 import Foundation
@@ -139,6 +145,20 @@ if a[1] == "ocr" {
         exit(0)
     }
     die("no text /\(a[3])/ on screen")
+}
+if a[1] == "qr" {
+    guard a.count >= 4, let f = CIFilter(name: "CIQRCodeGenerator") else { die("qr TEXT PNG") }
+    f.setValue(a[2].data(using: .utf8), forKey: "inputMessage")
+    f.setValue("M", forKey: "inputCorrectionLevel")
+    guard let code = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { die("no QR image") }
+    let quiet = code.extent.insetBy(dx: -48, dy: -48)
+    let white = CIImage(color: CIColor.white).cropped(to: quiet)
+    let ctx = CIContext()
+    guard let cg = ctx.createCGImage(code.composited(over: white), from: quiet),
+          let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { die("could not render the QR code") }
+    do { try png.write(to: URL(fileURLWithPath: a[3])) } catch { die("\(error)") }
+    print("wrote \(a[3]) (\(cg.width)x\(cg.height))")
+    exit(0)
 }
 if a[1] == "syswindows" {
     let me = a.count > 2 ? Int(a[2]) ?? -1 : -1
@@ -280,8 +300,42 @@ case "probe":
     let k = AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &v)
     print("children: error \(k.rawValue), \(((v as? [AXUIElement]) ?? []).map { role($0) })")
 case "key":
-    post(pid, CGKeyCode(a[3])!, a.count > 4 && a[4] == "cmd" ? .maskCommand : [])
-    print("key \(a[3])")
+    let mods = a.count > 4 ? a[4].split(separator: "+") : []
+    var flags: CGEventFlags = []
+    if mods.contains("cmd") { flags.insert(.maskCommand) }
+    if mods.contains("shift") { flags.insert(.maskShift) }
+    post(pid, CGKeyCode(a[3])!, flags)
+    print("key \(a[3])\(mods.isEmpty ? "" : " with " + a[4])")
+case "type":
+    typeText(pid, a[3])
+    print("typed \(a[3].count) characters")
+case "menu":
+    let app = AXUIElementCreateApplication(pid)
+    guard let bar = attr(app, kAXMenuBarAttribute) else { die("no menu bar") }
+    let top = re(a[3]), want = re(a[4])
+    guard let menu = ((attr(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement]) ?? []).first(where: { matches(top, str($0, kAXTitleAttribute)) }) else { die("no menu /\(a[3])/") }
+    var items: [AXUIElement] = []
+    walk(menu) { e, d in if d <= 3 && role(e) == "AXMenuItem" { items.append(e) } }
+    guard let item = items.first(where: { matches(want, str($0, kAXTitleAttribute)) }) else { die("no item /\(a[4])/ in \(str(menu, kAXTitleAttribute)): \(items.map { str($0, kAXTitleAttribute) })") }
+    let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
+    print("menu \(str(menu, kAXTitleAttribute)) ▸ \(str(item, kAXTitleAttribute)) (\(err.rawValue))")
+    if err != .success { die("AXPress failed: \(err.rawValue)") }
+case "show":
+    let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 60
+    guard let e = poll(secs, { all(pid).first { hit(r, $0) } }) else { die("timed out waiting for /\(a[3])/") }
+    AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
+    usleep(400_000)
+    print(label(e))
+case "role":
+    let want = a[3], secs = a.count > 4 ? Double(a[4])! : 60, gone = a.count > 5 && a[5] == "gone"
+    var seen = ""
+    let done: Bool? = poll(secs) { () -> Bool? in
+        let e = all(pid).first { role($0) == want }
+        if let e = e { seen = label(e) }
+        return (e == nil) == gone ? true : nil
+    }
+    guard done != nil else { die(gone ? "still showing a \(want)" : "no \(want) within \(Int(secs)) s") }
+    print(gone ? "no \(want)" : "\(want) \(seen)")
 case "texts":
     let r = re(a[3])
     for e in all(pid) where role(e) == "AXStaticText" {

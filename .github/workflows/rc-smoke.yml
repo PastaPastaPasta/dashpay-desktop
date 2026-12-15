@@ -3,10 +3,11 @@
 # installed exe reserves for its main thread, a silent per-user NSIS install, then
 # ci/rc-smoke/windows-flow.ps1 drives the installed app through UI Automation on testnet: create a
 # wallet through onboarding to Home, restore the throwaway phrase of testnet-restore.json to Home,
-# Exit, relaunch and unlock. The job fails if the app exits on its own at any step.
-# Screenshots, the app logs and any crash records land in the artifact rc-smoke-windows.
+# Exit, relaunch and unlock, Settings ▸ About (the tag's version) and Tools ▸ Information (a
+# candidate's pre-release warning). The job fails if the app exits on its own at any step.
+# Screenshots, the app logs and any crash records land in the artifact rc-smoke-windows-<theme>.
 #
-#   gh workflow run rc-smoke.yml -f tag=v1.0.0-rc.27 -f sha=<commit the tag points at>
+#   gh workflow run rc-smoke.yml -f tag=v1.0.0-rc.27 -f sha=<commit the tag points at> [-f theme=dark]
 name: RC installed-app smoke
 
 on:
@@ -20,6 +21,11 @@ on:
         description: Commit the tag must point at
         type: string
         required: true
+      theme:
+        description: App theme for the run
+        type: choice
+        options: [light, dark]
+        default: light
 
 permissions:
   contents: read
@@ -97,11 +103,13 @@ jobs:
           if ($reserve -lt 8388608) { Write-Host "::error::the installed exe reserves $reserve bytes of main-thread stack, less than 8388608"; exit 1 }
 
       # Runs after a failed stack check too, so the job shows how such a build behaves.
-      - name: Create, restore, exit and relaunch the installed app (UI Automation)
+      - name: Create, restore, exit, relaunch, About and Information on the installed app (UI Automation)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 30
         shell: powershell
-        run: ci/rc-smoke/windows-flow.ps1 -Exe $env:INSTALLED_EXE -Out (Join-Path $env:OUT 'flow')
+        env:
+          DW_QA_THEME: ${{ inputs.theme }}
+        run: ci/rc-smoke/windows-flow.ps1 -Exe $env:INSTALLED_EXE -Out (Join-Path $env:OUT 'flow') -Theme $env:DW_QA_THEME -Tag $env:TAG -Sha $env:EXPECTED_SHA
 
       - name: Crash records of the app
         if: always()
@@ -126,13 +134,13 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo "## windows: $TAG (installed release asset)"; echo
+          { echo "## windows: $TAG (installed release asset, ${{ inputs.theme }})"; echo
             cat "$OUT/checksum.txt" 2>/dev/null; echo; cat "$OUT/stack-reserve.txt" 2>/dev/null; echo
             cat "$OUT/flow/summary.md" 2>/dev/null; echo; echo '```'; cat "$OUT/crash-events.txt" 2>/dev/null; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: rc-smoke-windows
+          name: rc-smoke-windows-${{ inputs.theme }}
           path: ${{ runner.temp }}/rc-smoke/
           if-no-files-found: warn
