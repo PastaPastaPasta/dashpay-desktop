@@ -550,6 +550,23 @@ fn an_unconfirmed_transition_is_pending_and_never_sent_again() {
     assert_eq!(lib.spent().len(), 2);
 }
 
+/// The library's refusal of an opening transition, as the tests inject it.
+const OPENING_REFUSED: &str = "the opening transition, refused by the test library";
+
+/// `got` is the injected refusal itself: not the outcome write's error nor a
+/// failed read of the notes, which share its code.
+fn is_the_opening_refusal<T: std::fmt::Debug>(got: &Result<T, ShieldedError>) {
+    match got {
+        Err(ShieldedError::Platform(PlatformError::Internal { detail })) => {
+            assert!(
+                detail.contains(OPENING_REFUSED),
+                "another internal error: {got:?}"
+            )
+        }
+        _ => panic!("not the opening's refusal: {got:?}"),
+    }
+}
+
 /// While the library has a transition, the stored record's text changes:
 /// the outcome's compare-and-swap write is refused, as a write that fails.
 fn outcome_write_fails(fx: &Fixture, lib: &FakeShielded) {
@@ -574,17 +591,15 @@ fn outcome_write_fails(fx: &Fixture, lib: &FakeShielded) {
 fn an_opening_refused_while_its_record_cannot_be_written_reads_stopped() {
     let fx = Fixture::new(0);
     let lib = wallet_of(nine());
-    *lib.fail_at.lock().unwrap() =
-        Some((0, PlatformWalletError::ShieldedBuildError("refused".into())));
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
     outcome_write_fails(&fx, &lib);
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
     *lib.probe.lock().unwrap() = None;
-    assert_eq!(
-        got.as_ref().err().map(|e| e.code()),
-        Some("internal"),
-        "the refusal is the call's error: {got:?}"
-    );
+    is_the_opening_refusal(&got);
     let shown = views(&fx, &lib);
     assert!(
         shown
@@ -2964,8 +2979,10 @@ fn a_confirmed_opening_whose_record_cannot_be_written_finishes_the_rest() {
 fn an_opening_refused_while_its_record_and_the_notes_cannot_be_read_returns_the_refusal() {
     let fx = Fixture::new(0);
     let lib = wallet_of(nine());
-    *lib.fail_at.lock().unwrap() =
-        Some((0, PlatformWalletError::ShieldedBuildError("refused".into())));
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
+    ));
     let wallet = fx.wallet;
     outcome_write_fails(&fx, &lib);
     lib.unreadable_after_spend.store(true, Ordering::SeqCst);
@@ -2974,11 +2991,7 @@ fn an_opening_refused_while_its_record_and_the_notes_cannot_be_read_returns_the_
     *lib.probe.lock().unwrap() = None;
     lib.unreadable_after_spend.store(false, Ordering::SeqCst);
     lib.notes_unreadable.store(false, Ordering::SeqCst);
-    assert_eq!(
-        got.as_ref().err().map(|e| e.code()),
-        Some("internal"),
-        "the refusal, never a pending move: {got:?}"
-    );
+    is_the_opening_refusal(&got);
     let record = records(&fx)[0].clone();
     assert_eq!(
         (record.steps[0].noted.clone(), record.opening),
@@ -3095,6 +3108,24 @@ fn a_flagged_opening_with_a_marked_spend_signs_nothing() {
     let grant = fx.grant(10 * DASH);
     assert!(finish(&fx, &lib, "feed", &grant).is_err());
     assert!(lib.spent().is_empty());
+    // The spend of unknown result is accounted for, and the opening went after
+    // all: the move is unfinished, never written dismissed, and a Finish sends
+    // only the rest.
+    fx.s.leases.note_spent_nullifiers(fx.wallet, &[[200; 32]]);
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true),
+        "{shown:?}"
+    );
+    assert!(!records(&fx)[0].dismissed);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(
+        lib.spent().iter().map(|s| s.credits).collect::<Vec<_>>(),
+        vec![record.steps[1].credits]
+    );
 }
 
 type Seen = Arc<Mutex<Vec<(State, bool, Vec<StepNote>, bool)>>>;
@@ -3157,4 +3188,39 @@ fn a_listing_during_each_hand_off_reads_pending_and_rewrites_nothing() {
     );
     assert_eq!(lib.spent().len(), 2);
     assert_eq!(views(&fx, &lib)[0].state, State::Done);
+}
+
+/// An idle listing holds the wallet's lock from its record read through its
+/// last read of the notes: no move or Finish can hand a transition off in
+/// between and leave the listing offering Finish for it.
+#[test]
+fn an_idle_listing_holds_the_lock_through_its_last_notes_read() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let free: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (s, wallet, seen) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(&free));
+    *lib.on_notes_read.lock().unwrap() = Some(Box::new(move || {
+        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+        seen.lock().unwrap().push(lock.try_lock().is_ok());
+    }));
+    let shown = views(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, true)
+    );
+    let free = free.lock().unwrap().clone();
+    assert!(
+        free.len() >= 2,
+        "the listing read the notes again after settling: {free:?}"
+    );
+    assert!(
+        free.iter().all(|f| !f),
+        "a read with the lock free: {free:?}"
+    );
 }

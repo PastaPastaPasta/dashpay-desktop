@@ -505,6 +505,7 @@ pub(super) type AfterSpend = Box<dyn FnMut(usize, &FakeShielded) + Send>;
 
 /// A test's hook on [`FakeShielded`]'s next receive address.
 type OnReceiveAddress = Box<dyn FnOnce(&FakeShielded) + Send>;
+type OnNotesRead = Box<dyn Fn() + Send>;
 
 pub(crate) struct FakeShielded {
     version: u32,
@@ -554,6 +555,8 @@ pub(crate) struct FakeShielded {
     pub(super) on_sync: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Run once at the next receive address issued, before it is answered.
     pub(super) on_receive_address: Mutex<Option<OnReceiveAddress>>,
+    /// Runs as each read of all the notes begins.
+    pub(super) on_notes_read: Mutex<Option<OnNotesRead>>,
     /// Platform's shielded note count; unknown when `None`.
     pub(super) pool_notes: Mutex<Option<u64>>,
     /// What an identity create asks of the dispatch hook before it signs
@@ -824,6 +827,7 @@ impl Default for FakeShielded {
             no_keyset: AtomicBool::new(false),
             on_sync: Mutex::default(),
             on_receive_address: Mutex::default(),
+            on_notes_read: Mutex::default(),
             pool_notes: Mutex::new(None),
             create_hook: Mutex::new(None),
             hook_reads: Mutex::default(),
@@ -1702,6 +1706,9 @@ impl ShieldedLib for FakeShielded {
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
         self.notes_reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(hook) = &*self.on_notes_read.lock().unwrap() {
+            hook();
+        }
         if self.notes_unreadable.load(Ordering::SeqCst) {
             return Err(PlatformError::Internal {
                 detail: "the notes cannot be read".into(),

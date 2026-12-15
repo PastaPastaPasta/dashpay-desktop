@@ -2098,7 +2098,8 @@ pub(crate) async fn views(
     // A call holding the lock may have a transition with the library, noted
     // handed off and its notes still free until it goes: in flight.
     let busy = idle.is_none();
-    drop(idle);
+    // Held to the end: no transition is handed off between the reads above
+    // and those below. Never waited for, so a listing never blocks.
     if settles {
         notes = notes_now(lib).await?;
     }
