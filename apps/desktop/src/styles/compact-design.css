@@ -2566,14 +2566,19 @@
 
 /* A unit smaller than a Dash is written out beside its figure, smaller, as the glyph is drawn: so a
    figure with its unit still fits Home's balance, a transaction's heading, a row and a caption. */
-[data-layout="compact"] :is(.hero-amount, .breakdown-amount, .tx-detail-amount, .tx-row-amount) .amount-unit {
+[data-layout="compact"] :is(.hero-amount, .tx-detail-amount) .amount-unit {
   font-size: 0.55em;
 }
 
+/* Never so small that the "m" of "mDASH" is missed: 11 px at the least. */
+[data-layout="compact"] :is(.breakdown-amount, .tx-row-amount) .amount-unit {
+  font-size: max(0.55em, 11px);
+}
+
 [data-layout="compact"] .exact-amount .amount-unit {
-  font-size: 0.7em;
+  font-size: max(0.7em, 11px);
 }
 
 [data-layout="compact"] :is(.breakdown-subtitle, .hero-held-text, .hero-pending, .exact-fact) .amount-unit {
-  font-size: 0.85em;
+  font-size: max(0.85em, 11px);
 }

@@ -86,6 +86,36 @@ for (const width of [360, 390])
     expect(await amount.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)).toBe(1);
   });
 
+for (const scale of ["1", "1.3"])
+  test(`at text ${scale} in mDASH, every unit written out is 11 px at the least and sits in its figure's box`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await inMilliDash(page, `&textScale=${scale}`);
+    const units = (where: string) =>
+      page.evaluate((w) => {
+        const out: string[] = [];
+        for (const unit of document.querySelectorAll<HTMLElement>(".amount-unit")) {
+          const r = unit.getBoundingClientRect();
+          if (r.width === 0 || r.bottom < 0 || r.top > innerHeight) continue;
+          const box = unit.closest(".amount")!.getBoundingClientRect();
+          const size = parseFloat(getComputedStyle(unit).fontSize);
+          const inside = r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+          if (size < 11 || !inside) out.push(`${w} ${unit.closest(".amount")!.className}: ${size}px${inside ? "" : ", outside its amount"}`);
+        }
+        return out;
+      }, where);
+    expect(await units("Home")).toEqual([]);
+    await page.getByTestId("breakdown-core").tap();
+    await page.getByTestId("balance-info-sheet").waitFor();
+    expect(await units("Balances")).toEqual([]);
+    await page.getByTestId("balance-info-sheet").getByRole("button", { name: "Close" }).tap();
+    await openActivity(page);
+    await page.locator("button.tx-row").first().waitFor();
+    expect(await units("Activity")).toEqual([]);
+    await page.locator("button.tx-row").first().tap();
+    await page.getByTestId("tx-detail-amount").waitFor();
+    expect(await units("Details")).toEqual([]);
+  });
+
 test("at 360 wide and text 1.3 in mDASH, a transaction's heading shows its figure whole, and History's titles break only between words", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await inMilliDash(page, "&textScale=1.3");
