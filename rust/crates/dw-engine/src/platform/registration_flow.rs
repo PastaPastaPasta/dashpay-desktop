@@ -841,7 +841,7 @@ impl Flows {
             }),
         );
         rx.await.map_err(|_| PlatformError::Internal {
-            detail: "the registration actor stopped".into(),
+            detail: "the registration job failed".into(),
         })
     }
 
@@ -4413,6 +4413,16 @@ mod flows_tests {
 
     fn take(flows: &Arc<Flows>) -> Option<Claim> {
         flows.admit(KEY, Kind::Decide).map(|(claim, _)| claim)
+    }
+
+    #[tokio::test]
+    async fn a_panicking_registration_job_fails_without_stopping_the_actor() {
+        let flows = Flows::default();
+        let error = flows.act(KEY.0, || panic!("test job")).await.unwrap_err();
+        assert!(
+            matches!(error, PlatformError::Internal { detail } if detail == "the registration job failed")
+        );
+        assert_eq!(flows.act(KEY.0, || 42).await.unwrap(), 42);
     }
 
     /// A decision takes the flow from a run between its calls: the run's
