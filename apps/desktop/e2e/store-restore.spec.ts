@@ -351,6 +351,17 @@ test.describe("what RESTORED waits for", () => {
     await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
     await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
     await expect(page.getByTestId("restored-state")).toHaveCount(0);
+    // A second try, its sheet closed while it runs: its refusal comes with no sheet to say it, so Home does.
+    await page.evaluate(() => {
+      (window as unknown as { releaseFinish: () => void }).releaseFinish = window.__dwFixture!.hold("finish_without_platform");
+    });
+    await restoredSheet(page);
+    await page.getByTestId("restored-finish-without-platform").click();
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { releaseFinish: () => void }).releaseFinish());
+    await expect(page.getByTestId("restored-state-problem")).toHaveText("Wait for username registration to finish before DashPay Desktop can reopen without Dash Platform.");
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
