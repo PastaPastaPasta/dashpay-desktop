@@ -2650,7 +2650,7 @@ fn a_phone_without_secure_hardware_says_so_before_a_pin_is_asked() {
 fn only_a_lasting_probe_answer_is_kept() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
-    let probes = || *store.probes.lock().unwrap();
+    let probes = || store.probe_count();
     let start = probes();
     store.probe_failures.lock().unwrap().extend([
         DeviceStoreError::Unavailable(DeviceUnavailableReason::NoSecureLockScreen),
@@ -2678,7 +2678,7 @@ fn a_probe_item_left_behind_is_deleted_again_never_written_again() {
     let demo = phone(&store, &clock);
     let probe = crate::device_unlock::PIN_PROBE.to_owned();
     store.refuse_delete.lock().unwrap().push(probe.clone());
-    let probes = || *store.probes.lock().unwrap();
+    let probes = || store.probe_count();
     let left = || store.entries.lock().unwrap().contains_key(&probe);
     let start = probes();
     let (answer, _) = probe_answer(&demo);
@@ -2729,7 +2729,7 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
     let phone = FakeStore::new();
     device.install(Arc::clone(&phone) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
     assert_eq!(answer(&device), PinProbe::Can);
-    assert_eq!(*phone.probes.lock().unwrap(), 1);
+    assert_eq!(phone.probe_count(), 1);
 
     // Installed while a probe of the old store is out: its "not a phone" is not kept.
     let old = FakeStore::new();
@@ -2755,7 +2755,7 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(answer(&device), PinProbe::Can);
     assert_eq!(answer(&device), PinProbe::Can);
-    assert_eq!(*new.probes.lock().unwrap(), 1);
+    assert_eq!(new.probe_count(), 1);
 }
 
 /// A probe that never returns: every request answers "unknown" at once, and no other probe starts:
@@ -2765,17 +2765,19 @@ fn a_probe_that_never_answers_holds_no_request() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
     let _held = store.hold_probes();
-    for _ in 0..3 {
-        let asked = Instant::now();
-        let answer = demo.ok("device_unlock_pin_probe", json!({}));
+    let ask = || {
+        let answer = promptly("the probe", || {
+            demo.ok("device_unlock_pin_probe", json!({}))
+        });
         assert_eq!(answer["pinUnknown"], true, "{answer}");
-        assert!(
-            asked.elapsed() < Duration::from_millis(500),
-            "{:?}",
-            asked.elapsed()
-        );
+    };
+    ask();
+    eventually(|| store.probe_held());
+    for _ in 0..3 {
+        ask();
     }
-    assert_eq!(*store.probes.lock().unwrap(), 1);
+    assert!(store.probe_held(), "still held");
+    assert_eq!(store.probe_count(), 1, "one probe");
 }
 
 /// The three answers reach the renderer apart: "unknown" (`pinUnknown`) while the probe is out,
@@ -2791,7 +2793,7 @@ fn the_probe_tells_unknown_can_and_cannot_apart() {
         (&json!(true), None),
         "{status}"
     );
-    assert_eq!(*store.probes.lock().unwrap(), 0, "a status starts no probe");
+    assert_eq!(store.probe_count(), 0, "a status starts no probe");
     let held = store.hold_probes();
     let answer = demo.ok("device_unlock_pin_probe", json!({}));
     assert_eq!(
@@ -3354,19 +3356,21 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
 }
 
-/// Runs `f`, which must answer in 2 s: far under [`HELD`], how long a held probe holds its worker.
+/// Runs `f`, which must answer in 5 s: a step slowed by load, never one queued behind a held
+/// probe, which holds its worker for [`HELD`].
 fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: Duration = Duration::from_secs(2);
-    const { assert!(BOUND.as_secs() < HELD.as_secs()) };
+    const BOUND: Duration = Duration::from_secs(5);
+    const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
     let at = Instant::now();
     let out = f();
     assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
     out
 }
 
-/// A launch of a PIN wallet on a phone whose store holds a probe that never returns (a wedged
+/// A launch of a PIN wallet on a phone whose store would hold a probe that never returns (a wedged
 /// secure store, every call on one worker as Android's and iOS's are): the lock screen's status
-/// answers at once with the pad's data and makes no probe write, and the PIN opens the wallet.
+/// answers with the pad's data, no call waits on the store's worker, no probe is written, and the
+/// PIN opens the wallet.
 #[test]
 fn a_pin_wallets_launch_never_waits_on_a_probe() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
@@ -3376,7 +3380,7 @@ fn a_pin_wallets_launch_never_waits_on_a_probe() {
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
     let _held = store.hold_probes();
-    let probes = *store.probes.lock().unwrap();
+    let probes = store.probe_count();
     let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
     assert_eq!(
         (&status["pin"], &status["keyLost"]),
@@ -3386,16 +3390,17 @@ fn a_pin_wallets_launch_never_waits_on_a_probe() {
     let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     assert_eq!(
-        *store.probes.lock().unwrap(),
-        probes,
-        "a launch writes no probe"
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
     );
+    assert_eq!(store.probe_count(), probes, "a launch writes no probe");
 }
 
-/// Forgot on a PIN wallet's lock screen starts a probe that never returns: while it is out, the
-/// pad's status, a wrong and a right PIN and the PIN's biometric prompt all complete, and Forgot's
-/// request keeps answering "unknown" at once (its screen then falls back to a passphrase), with no
-/// second probe.
+/// Forgot on a PIN wallet's lock screen starts a probe that never returns. While it is still held,
+/// the pad's status, a wrong and a right PIN and the PIN's biometric prompt all complete, none of
+/// them waiting on the store's worker, and Forgot's request keeps answering "unknown" (its screen
+/// then falls back to a passphrase), with no second probe.
 #[test]
 fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
@@ -3412,19 +3417,23 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
     let _held = store.hold_probes();
-    let probes = *store.probes.lock().unwrap();
+    let probes = store.probe_count();
     let answer = promptly("Forgot's probe", || {
         demo.ok("device_unlock_pin_probe", json!({}))
     });
     assert_eq!(answer["pinUnknown"], true, "{answer}");
+    eventually(|| store.probe_held());
+    let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
     let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
     assert_eq!(
         (&status["pin"], &status["biometricUnlock"]),
         (&json!(true), &json!(true)),
         "{status}"
     );
+    still_held("the status");
     let wrong = if PIN == "000000" { "111111" } else { "000000" };
     promptly("a wrong PIN", || unlock_pin(&demo, wrong)).expect_err("a wrong PIN");
+    still_held("a wrong PIN");
     let unlocked = promptly("the biometric prompt", || {
         demo.ok(
             "unlock_with_biometrics",
@@ -3432,12 +3441,20 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
         )
     });
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    still_held("the biometric prompt");
     demo.ok("lock", json!({}));
     let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    still_held("the PIN");
     let answer = promptly("Forgot's probe again", || {
         demo.ok("device_unlock_pin_probe", json!({}))
     });
     assert_eq!(answer["pinUnknown"], true, "{answer}");
-    assert_eq!(*store.probes.lock().unwrap(), probes + 1, "one probe");
+    still_held("the second request");
+    assert_eq!(
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
+    );
+    assert_eq!(store.probe_count(), probes + 1, "one probe");
 }

@@ -2141,10 +2141,14 @@ pub(crate) mod fake {
         probe_worker: Mutex<()>,
         /// The next PIN probe's write holds its worker until this is sent to, or [`HELD`] passes.
         pub probe_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        /// A held probe's write is parked now.
+        probe_parked: Mutex<bool>,
+        /// Calls that waited a second or more for the main worker.
+        main_slow_waits: Mutex<usize>,
     }
 
     /// How long a held probe holds its worker: far longer than any status or unlock may take.
-    pub const HELD: std::time::Duration = std::time::Duration::from_secs(8);
+    pub const HELD: std::time::Duration = std::time::Duration::from_secs(30);
 
     impl FakeStore {
         pub fn new() -> Arc<Self> {
@@ -2157,11 +2161,37 @@ pub(crate) mod fake {
 
         /// The main worker, while the store is serial.
         fn on_main(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
-            if *self.serial.lock().unwrap() {
-                Some(self.main_worker.lock().unwrap_or_else(|p| p.into_inner()))
-            } else {
-                None
+            if !*self.serial.lock().unwrap_or_else(|p| p.into_inner()) {
+                return None;
             }
+            let asked = std::time::Instant::now();
+            let main = self.main_worker.lock().unwrap_or_else(|p| p.into_inner());
+            if asked.elapsed() >= std::time::Duration::from_secs(1) {
+                *self
+                    .main_slow_waits
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) += 1;
+            }
+            Some(main)
+        }
+
+        /// Writes of the PIN probe's item so far.
+        pub fn probe_count(&self) -> usize {
+            *self.probes.lock().unwrap_or_else(|p| p.into_inner())
+        }
+
+        /// A held probe's write is parked, holding its worker.
+        pub fn probe_held(&self) -> bool {
+            *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner())
+        }
+
+        /// Calls that waited a second or more for the main worker, as one queued behind a probe
+        /// holding it would.
+        pub fn main_slow_waits(&self) -> usize {
+            *self
+                .main_slow_waits
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
         }
 
         /// A serial store whose next PIN probe never answers while the returned sender lives.
@@ -2228,14 +2258,16 @@ pub(crate) mod fake {
         fn bound_write(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
             assert!(valid_label(label), "{label}");
             if label == super::PIN_PROBE {
-                *self.probes.lock().unwrap() += 1;
+                *self.probes.lock().unwrap_or_else(|p| p.into_inner()) += 1;
                 let during = self.during_probe.lock().unwrap().take();
                 if let Some(during) = during {
                     during();
                 }
                 let gate = self.probe_gate.lock().unwrap().take();
                 if let Some(gate) = gate {
+                    *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner()) = true;
                     let _ = gate.recv_timeout(HELD);
+                    *self.probe_parked.lock().unwrap_or_else(|p| p.into_inner()) = false;
                 }
                 if let Some(e) = self.probe_failures.lock().unwrap().pop_front() {
                     return Err(e);
