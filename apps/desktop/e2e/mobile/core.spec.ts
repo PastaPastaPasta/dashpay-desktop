@@ -201,11 +201,13 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await expect(page.getByText("If you added an extra recovery word, enter it under Advanced options.")).toBeVisible();
-  // On a phone the options sit on the phrase's own screen, under Advanced.
+  // A phone says no line about it: Advanced options, one tap away, opens on the extra word first.
+  await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
   await page.getByTestId("restore-advanced").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
+  const first = await page.getByTestId("restore-advanced-sheet").locator("input, button[role=switch], [role=radio], input[type=radio]").first().getAttribute("data-testid");
+  expect(first).toBe("restore-bip39");
 });
 
 test("onboarding's protect step raises no keyboard, and its passphrase field waits for a tap", async ({ page }) => {
