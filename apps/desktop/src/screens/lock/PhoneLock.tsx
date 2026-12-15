@@ -34,7 +34,6 @@ interface Unlock {
   shown: boolean;
   setShown: (value: boolean) => void;
   submit: (event: FormEvent) => void;
-  provider: ReactNode;
   mixing: ReactNode;
 }
 
@@ -65,15 +64,20 @@ function Dial({ children }: { children: ReactNode }) {
   );
 }
 
-function PinLock({ pin, scanned, line, faded, onForgot }: Feedback & { pin: Pin }) {
+/** The PIN lock: the entry, then the lock report (a payment signed before the lock may still go
+ * out: it sits above the pad, as main's did, never pushed under it), then the pad. */
+function PinLock({ pin, scanned, line, faded, onForgot, report }: Feedback & { pin: Pin; report: ReactNode }) {
   const t = useT();
   const status = faded ? null : line;
-  if (pin.setup) return <div className="phone-pin-setup" data-testid="lock-new-pin-step">{pin.setup}</div>;
+  if (pin.setup) return <><div className="phone-pin-setup" data-testid="lock-new-pin-step">{pin.setup}</div>{report}</>;
   if (pin.gone) return (
-    <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
-      <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
-      <span className="phone-unlock-label">{t("lock.device.restore")}</span>
-    </button>
+    <>
+      <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
+        <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
+        <span className="phone-unlock-label">{t("lock.device.restore")}</span>
+      </button>
+      {report}
+    </>
   );
   return (
     <>
@@ -92,6 +96,7 @@ function PinLock({ pin, scanned, line, faded, onForgot }: Feedback & { pin: Pin 
           {onForgot && <button className="phone-link" type="button" data-testid="lock-forgot" onClick={onForgot}>{t("lock.pin.forgot")}</button>}
         </div>
       </div>
+      {report}
       <div className="phone-pad">
         <PinKeys entry={pin.entry} disabled={pin.disabled} biometric={pin.biometric} testId="lock-pin" />
       </div>
@@ -161,7 +166,6 @@ function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unl
         </p>
         {scanned && <p aria-live="polite" data-testid={scanned.testId}>{t(scanned.key)}</p>}
       </div>
-      {!unlock.deviceLock && unlock.provider}
       {onForgot && <button className="phone-link" type="button" data-testid="lock-forgot" onClick={onForgot}>
         {unlock.deviceLock ? t("lock.device.restore") : t("lock.forgot")}
       </button>}
@@ -183,8 +187,7 @@ export function PhoneLock(props: Props) {
         </div>
         {!pending && <>
           {mixingContinues && !pin?.gone && !pin?.setup && <p className="phone-mixing" role="status" data-testid="lock-mixing-continues">{t("lock.mixingContinues")}</p>}
-          {pin ? <PinLock {...props} pin={pin} /> : <UnlockForm {...props} />}
-          {report}
+          {pin ? <PinLock {...props} pin={pin} /> : <><UnlockForm {...props} />{report}</>}
           {quick && <div className="phone-quick" data-testid="lock-quick">{quick}</div>}
         </>}
       </div>

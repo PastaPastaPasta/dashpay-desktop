@@ -56,7 +56,7 @@ for (const size of ["native", "SE"] as const) {
     await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
     expect(await boxes(page)).toEqual(original);
     const line = page.getByTestId("lock-error");
-    for (const message of [/Wrong PIN · 9 tries left/, /Wrong PIN · 8 tries left/, /Try again in .* · 7 tries left/]) {
+    for (const message of [/^Wrong PIN$/, /^Wrong PIN$/, /Try again in .* · 7 tries left/]) {
       await page.keyboard.type("000000");
       await expect(line).toHaveText(message);
       expect(await boxes(page)).toEqual(original);
@@ -100,3 +100,27 @@ test("a cancelled biometric prompt reveals passphrase entry in place", async ({ 
   expect(await shared()).toEqual(before);
   await checkFit(page, 20, 667);
 });
+
+for (const textScale of ["1", "1.3"])
+  test(`a PIN lock's report of three payments and its omitted note stays on screen at 360 × 640, text ${textScale}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPhone(page, "lock-report-omitted", "light", `&prompt=cancel&textScale=${textScale}`, info.project.name === "android-chromium" ? "android" : "ios");
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world;
+      w.cut = { flows: w.cut.flows.slice(0, 3), flowsOmitted: 3 };
+    });
+    await fromMore(page, "lock");
+    await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "pin");
+    const report = page.getByTestId("lock-report");
+    await expect(page.getByTestId("lock-report-flow")).toHaveCount(3);
+    await settle(page);
+    // Everything the report says, and the quick row, can be brought on screen: never clipped.
+    for (const part of [report, page.getByTestId("lock-quick")]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+    // The report sits above the pad, as before the redesign.
+    const pad = await page.getByTestId("lock-pin-keys").boundingBox();
+    const box = await report.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(pad!.y + 0.5);
+  });

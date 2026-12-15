@@ -8,6 +8,13 @@
   --lock-action: min(var(--ph-section-size), 5.25vw);
 }
 
+/* The screen scrolls when its column is taller than the phone (a long lock report at large text):
+   nothing on it is ever clipped, a PIN wallet's included (pin.css hides the old PIN lock's overflow). */
+[data-layout="compact"] .lock-screen.phone-lock {
+  display: block;
+  overflow-y: auto;
+}
+
 [data-layout="compact"] .phone-column {
   position: relative;
   width: 100%;

@@ -375,12 +375,6 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
   if (compact && device.info.mobile) {
-    const quickUnlock = enrolled && provider && !mixingOnly && !disabled && (
-      <DashButton type="button" variant="tintedWhite" fill size="large" data-testid="lock-device" disabled={model.working || blocked}
-        onClick={() => { setPassphrase(""); void model.device(() => backend.quickUnlock()); }}>
-        {t("settings.security.deviceUse", { provider })}
-      </DashButton>
-    );
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (
       <PhoneLock
@@ -404,7 +398,6 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           glyph: <MethodGlyph method={deviceLock ? unlockMethod(deviceUnlock) : biometricMethod()} />,
           label: deviceLock ? unlockLabel : biometricLabel(t), promptUnlock, typePassphrase,
           field, passphrase, setPassphrase, shown, setShown, submit,
-          provider: quickUnlock,
           mixing: (
             <label className="check-row lock-check">
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || (deviceLock ? keyLost : model.working)} onChange={(e) => setMixingOnly(e.target.checked)} />
