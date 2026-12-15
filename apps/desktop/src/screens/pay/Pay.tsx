@@ -29,6 +29,7 @@ import { middleTruncate } from "../../components/detail";
 import { ActionOnPhone, FoldOnPhone, SwitchRow } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
+import { WalletTokensSheet } from "../dashpay/TokensCard";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -160,7 +161,7 @@ export function Pay({
   const [noteOpen, setNoteOpen] = useState<boolean | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
   // A phone's note or Advanced, each in its own sheet over Options.
-  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | null>(null);
+  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | "tokens" | null>(null);
   // A phone's Note sheet shows the address-book label too when one is set (a link's or a scan's), so it can be
   // seen and cleared; it stays while the sheet is open.
   const [phoneLabel, setPhoneLabel] = useState(false);
@@ -746,7 +747,7 @@ export function Pay({
           {shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
           ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} />
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={amountOrigin.current === "coreMax"} />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
@@ -917,6 +918,9 @@ export function Pay({
                       {!balance.active && (
                         <ActionOnPhone variant="tintedGray" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
                       )}
+                      {!coins && (
+                        <ActionOnPhone variant="tintedGray" label={t("tokens.title")} aria-haspopup="dialog" data-testid="pay-options-tokens" onClick={() => setPhoneSheet("tokens")} />
+                      )}
                       {multi && more.length > 0 && (
                         <ActionOnPhone variant="plainRed" label={t("pay.more.clearAll")} data-testid="pay-clear-all" onClick={() => {
                           closeOptions();
@@ -924,6 +928,7 @@ export function Pay({
                         }} />
                       )}
                     </InsetGroup>
+                    {phoneSheet === "tokens" && <WalletTokensSheet walletId={walletId} network={network} onClose={() => setPhoneSheet(null)} />}
                     {phoneSheet === "note" && (
                       <Sheet title={t("pay.options.note")} width="small" testId="pay-add-note" onClose={() => setPhoneSheet(null)}>
                         <div className="form-stack">

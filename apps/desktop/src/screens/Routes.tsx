@@ -137,8 +137,10 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
   const links = useUi((s) => s.payLinks);
   const coins = useUi((s) => s.payCoins);
   const request = useUi((s) => s.payRequest);
+  // A phone's Send keeps tokens in its Options, not a row of their own over the form (B2-26).
+  const compact = useCompact();
   return (
-    <Page route="pay" actions={!request && !coins && <WalletTokens walletId={walletId} network={network} />}>
+    <Page route="pay" actions={!request && !coins && !compact && <WalletTokens walletId={walletId} network={network} />}>
       <UpgradeReplayNotice walletId={walletId} />
       {request ? (
         <PaymentRequestPay key={`${network.dirName}:${walletId}:${links}`} link={request} opened={links} walletId={walletId} network={network} />

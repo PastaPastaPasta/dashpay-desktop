@@ -38,7 +38,7 @@ for (const scale of ["", "&textScale=1.3"])
     expectSameBox(rows, await box(page.getByTestId("receive-rows")), "the rows");
   });
 
-test("B-02: Dash, Shielded and Platform put Share, the rows and the list at one place", async ({ page }, info) => {
+test("B-02, B2-03: Dash, Shielded and Platform put Share, the rows and the list at one place", async ({ page }, info) => {
   await openReceive(page, "fiat-testnet-dashpay", info.project.name);
   const at = async (share: string) => ({
     share: await box(page.getByTestId(share)),
@@ -50,6 +50,9 @@ test("B-02: Dash, Shielded and Platform put Share, the rows and the list at one 
   await page.getByTestId("shielded-receive-share").waitFor();
   await settle(page);
   const shielded = await at("shielded-receive-share");
+  // B2-03: nothing about tokens on a phone's Receive (they are in My profile and Send's options).
+  await expect(page.getByTestId("receive-tokens")).toHaveCount(0);
+  await expect(page.getByTestId("shielded-token-hint")).toHaveCount(0);
   await page.getByTestId("platform-receive-toggle").tap();
   await page.getByTestId("platform-receive-share").waitFor();
   await settle(page);
