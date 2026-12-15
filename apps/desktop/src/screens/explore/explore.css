@@ -1137,8 +1137,13 @@ button.explore-row:hover {
   color: inherit;
 }
 
-.explore-map .maplibregl-ctrl-attrib-button {
-  background-color: transparent;
+/* The credit's ⓘ is drawn in the chip's own text colour, not MapLibre's black disc (over MapLibre's
+   own compact and open fills). */
+.explore-map .maplibregl-ctrl-attrib:is(.maplibregl-compact, .maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
+  background-color: var(--dw-role-text-secondary);
+  background-image: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.2'/%3E%3Cpath d='M10 9v4.5'/%3E%3Ccircle cx='10' cy='6.4' r='.4' fill='black'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.2'/%3E%3Cpath d='M10 9v4.5'/%3E%3Ccircle cx='10' cy='6.4' r='.4' fill='black'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
 }
 
 /* The credit's toggle is a <summary>: the app's disclosure chevron (details > summary::before) is
@@ -1152,7 +1157,6 @@ button.explore-row:hover {
   padding-inline-end: 32px;
 }
 
-.explore-map-canvas.is-dark .maplibregl-ctrl-attrib-button,
 .explore-map-canvas.is-dark .maplibregl-ctrl-attrib.maplibregl-compact::after {
   filter: invert(1);
 }

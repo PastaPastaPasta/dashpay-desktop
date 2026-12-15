@@ -185,10 +185,20 @@ test("B-62, B-85, B-84: one place's directions and call show once, in slots cent
   const c = await credit.evaluate((a) => {
     const text = a.querySelector(".maplibregl-ctrl-attrib-inner")!.getBoundingClientRect();
     const button = a.querySelector(".maplibregl-ctrl-attrib-button")!;
-    return { gap: button.getBoundingClientRect().left - text.right, chevron: getComputedStyle(button, "::before").maskImage ?? "" };
+    const look = getComputedStyle(button);
+    return {
+      gap: button.getBoundingClientRect().left - text.right,
+      chevron: getComputedStyle(button, "::before").maskImage ?? "",
+      ink: look.backgroundColor,
+      picture: look.backgroundImage,
+      text: getComputedStyle(a).color,
+    };
   });
   expect(c.gap, "credit text clear of its ⓘ").toBeGreaterThanOrEqual(0);
   expect(c.chevron).not.toContain("svg");
+  // B2-46: the ⓘ is the chip's text colour, not MapLibre's black disc.
+  expect(c.picture).toBe("none");
+  expect(c.ink).toBe(c.text);
   await page.getByTestId("explore-merchant-row").first().tap();
   const sheet = page.getByTestId("explore-merchant-sheet");
   await expect(sheet.getByTestId("explore-locations").locator(".explore-location-row")).toHaveCount(1);
@@ -477,6 +487,8 @@ test("B-54: Swap's sell and buy amounts are the one amount row: the amount centr
   await page.getByTestId("dex-start-buy").tap();
   const buy = await amountRowBoxes(page.locator(".dex-amount-part").first());
   expectAmountInTrack(buy);
+  // B2-09: what is paid is named in the field, as Dash is by its glyph on the sell step.
+  await expect(page.locator(".dex-amount-part").first().locator(".amount-unit")).toHaveText("BTC");
   for (const k of ["x", "width"] as const) expect(Math.abs(buy.track[k] - sell.track[k]), `track ${k} the same on both steps`).toBeLessThanOrEqual(1);
 });
 

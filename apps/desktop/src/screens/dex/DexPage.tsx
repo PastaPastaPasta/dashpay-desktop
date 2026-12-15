@@ -1542,6 +1542,7 @@ export function BuyFlow({
       id={amountId}
       className="dex-input"
       data-testid="dex-buy-amount"
+      unit={compact ? asset?.symbol : undefined}
       placeholder="0.00"
       aria-invalid={!!amountProblem}
       value={amountText}
