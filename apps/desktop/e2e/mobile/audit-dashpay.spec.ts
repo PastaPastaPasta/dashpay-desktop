@@ -225,6 +225,22 @@ test.describe("DashPay design audit", () => {
     expect(await header.evaluate((e) => ({ shadow: getComputedStyle(e).boxShadow, fill: getComputedStyle(e).backgroundColor }))).toEqual({ shadow: "none", fill: "rgba(0, 0, 0, 0)" });
   });
 
+  test("C2-29 a refresh over the contacts list moves nothing: the groups stay where they were, the status is for assistive tech", async ({ page }, info) => {
+    const firstTitle = async (scenario: string) => {
+      await openPhone(page, scenario, "light", "", os(info.project.name));
+      await tab(page, "contacts");
+      const title = page.locator(".contacts-group-title").first();
+      await title.waitFor();
+      await settle(page);
+      return (await title.boundingBox())!.y;
+    };
+    const still = await firstTitle("dashpay-registered");
+    const refreshing = await firstTitle("dashpay-contacts-refreshing");
+    await expect(page.getByTestId("contacts-updating-line")).toHaveText("Updating contacts…");
+    await expect(page.getByTestId("contacts-updating-line")).toHaveAttribute("role", "status");
+    expect(Math.abs(refreshing - still)).toBeLessThanOrEqual(0.5);
+  });
+
   test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");

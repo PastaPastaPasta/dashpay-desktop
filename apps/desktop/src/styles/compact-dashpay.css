@@ -397,6 +397,17 @@
   content: none;
 }
 
+/* A refresh over a list already on screen is told to assistive tech only: a visible line would push
+   every group down while it runs. */
+[data-layout="compact"] .contacts-updating {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* A contact's page: who they are, large and centred; Pay under the name; then the details. No card
    of its own: the shared card ring (compact-design.css, loaded later) would draw a frame round it. */
 [data-layout="compact"] .contact-detail,
