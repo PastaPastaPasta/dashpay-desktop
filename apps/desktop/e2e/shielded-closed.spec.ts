@@ -59,7 +59,9 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(page.getByTestId("shielded-closed-title")).toHaveText("Shielded couldn't open");
       await expect(page.getByTestId("breakdown-core")).toBeVisible();
       if (r.reason === "in_use") {
-        // In use by another copy: the fix (close it, then restart) and Restart stay on Home in a window.
+        // In use by another copy: the fix (close it, then restart) and Restart stay on Home in a window,
+        // drawn as they always were, its title a heading.
+        await expect(notice.getByRole("heading")).toHaveText("Shielded couldn't open");
         await expect(notice.getByTestId("shielded-closed-text")).toContainText(r.text);
         await expect(notice.getByTestId("shielded-closed-restart")).toBeVisible();
         await expect(page.getByTestId("shielded-closed-open")).toHaveCount(0);

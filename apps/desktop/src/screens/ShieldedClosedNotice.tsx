@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useBackend, useShieldedStatus } from "../api/queries";
 import { useCompact } from "../app/layout";
 import { DashButton } from "../components/basics";
@@ -33,6 +33,9 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
         details={{ title, testId: "shielded-closed-sheet", body: () => <ClosedSheetBody reason={reason} /> }}
       />
     );
+  // In use by another copy: closing it and restarting is the fix, and a window has the room to say so,
+  // as it always has.
+  if (reason === "in_use") return <InUseNotice />;
   return (
     <section className="protocol-advisory-banner card-l1" data-testid="shielded-closed-notice" data-reason={reason} aria-label={title}>
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -43,16 +46,12 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
         <p className="protocol-advisory-text" data-testid="shielded-closed-title">
           {title}
         </p>
-        {/* In use by another copy: closing it and restarting is the fix, and a window has the room to say so. */}
-        {reason === "in_use" && <ClosedSheetBody reason={reason} inline />}
       </div>
-      {reason !== "in_use" && (
-        <div className="protocol-advisory-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="shielded-closed-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-            {tr("common.details")}
-          </DashButton>
-        </div>
-      )}
+      <div className="protocol-advisory-actions">
+        <DashButton variant="tintedBlue" size="small" data-testid="shielded-closed-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          {tr("common.details")}
+        </DashButton>
+      </div>
       {open && (
         <Sheet title={title} width="small" testId="shielded-closed-sheet" onClose={() => setOpen(false)}>
           <ClosedSheetBody reason={reason} />
@@ -62,9 +61,43 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
   );
 }
 
-/** Why Shielded is closed and what may open it: Restart, Report a problem and the warning under it. In
- * the sheet, or `inline` in a window's notice. */
-function ClosedSheetBody({ reason, inline = false }: { reason: ShieldedClosedReason; inline?: boolean }) {
+/** A window's notice while another copy holds Shielded: its title, the fix and Restart, drawn as before. */
+function InUseNotice() {
+  const tr = useT();
+  const backend = useBackend();
+  const [actions] = useState(() => new OpenFailureActions(backend));
+  useModel(actions);
+  const titleId = useId();
+  return (
+    <section className="protocol-advisory-banner history-gap-notice card-l1" data-testid="shielded-closed-notice" data-reason="in_use" aria-labelledby={titleId}>
+      <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.5" />
+        <path d="M10 6v5M10 13.5v.5" />
+      </svg>
+      <div className="protocol-advisory-body" role="status">
+        <h2 className="history-gap-title" id={titleId} data-testid="shielded-closed-title">
+          {tr("transfer.shielded.closed.title")}
+        </h2>
+        <p className="protocol-advisory-text" data-testid="shielded-closed-text">
+          {tr(SHIELDED_CLOSED_TEXT.in_use)}
+        </p>
+        {actions.problem && (
+          <p className="field-error" role="alert" data-testid="shielded-closed-error">
+            {actions.problem}
+          </p>
+        )}
+        <div className="history-gap-actions">
+          <DashButton variant="tintedBlue" size="small" data-testid="shielded-closed-restart" disabled={actions.running} onClick={() => void actions.restart()}>
+            {tr("transfer.shielded.closed.restart")}
+          </DashButton>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Why Shielded is closed and what may open it: Restart, Report a problem and the warning under it. */
+function ClosedSheetBody({ reason }: { reason: ShieldedClosedReason }) {
   const tr = useT();
   const backend = useBackend();
   const [actions] = useState(() => new OpenFailureActions(backend));
@@ -73,7 +106,7 @@ function ClosedSheetBody({ reason, inline = false }: { reason: ShieldedClosedRea
   const report = reason !== "in_use";
   return (
     <div data-reason={reason}>
-      <p className={inline ? "protocol-advisory-text" : "sheet-text"} data-testid="shielded-closed-text">
+      <p className="sheet-text" data-testid="shielded-closed-text">
         {tr(SHIELDED_CLOSED_TEXT[reason])}
       </p>
       {actions.problem && (
@@ -86,14 +119,14 @@ function ClosedSheetBody({ reason, inline = false }: { reason: ShieldedClosedRea
           <FailedLink url={actions.failedLink} />
         </p>
       )}
-      <div className={inline ? "history-gap-actions" : "sheet-actions"}>
+      <div className="sheet-actions">
         {restart && (
-          <DashButton variant={inline ? "tintedBlue" : "filledBlue"} size={inline ? "small" : "large"} data-testid="shielded-closed-restart" disabled={actions.running} onClick={() => void actions.restart()}>
+          <DashButton variant="filledBlue" size="large" data-testid="shielded-closed-restart" disabled={actions.running} onClick={() => void actions.restart()}>
             {tr("transfer.shielded.closed.restart")}
           </DashButton>
         )}
         {report && (
-          <DashButton variant={restart ? "plainBlue" : inline ? "tintedBlue" : "filledBlue"} size={inline ? "small" : "large"} data-testid="shielded-closed-report" disabled={actions.running} onClick={() => void actions.report()}>
+          <DashButton variant={restart ? "plainBlue" : "filledBlue"} size="large" data-testid="shielded-closed-report" disabled={actions.running} onClick={() => void actions.report()}>
             {tr("settings.about.links.issues")}
           </DashButton>
         )}

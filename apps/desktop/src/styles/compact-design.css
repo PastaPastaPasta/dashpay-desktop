@@ -1796,10 +1796,15 @@
 }
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-join-title {
-  display: block;
-  overflow: visible;
   grid-column: 2;
   grid-row: 1;
+}
+
+/* A row that opens nothing (its action is its own button, or it has none) has no sheet to say the rest:
+   its title is never cut. */
+[data-layout="compact"] .home-notice > div.home-join-open .home-join-title {
+  display: block;
+  overflow: visible;
   -webkit-line-clamp: none;
   line-clamp: none;
 }
@@ -1814,6 +1819,27 @@
   grid-row: 1;
   /* As tall as the title's line, so the title row is the text's, not the button's. */
   margin-block: calc((var(--ph-subhead-line) - var(--ph-button-small)) / 2);
+}
+
+/* A title that would take more than two lines beside its button has the row's width; the button goes
+   under it, from the title's leading edge, 8 below it. */
+[data-layout="compact"] .home-join-open[data-stacked] > :first-child {
+  grid-row: 1 / span 3;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] .home-join-title {
+  grid-column: 2 / 4;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] > .home-notice-action {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  margin-block: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] .home-notice-caption {
+  grid-row: 3;
 }
 
 /* Why an action is off: in the caption's place, wrapping rather than cut, inside the card. */

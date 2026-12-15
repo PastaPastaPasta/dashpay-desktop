@@ -77,9 +77,10 @@ export class RestoredStateActions extends Model {
    * shows on Home; one the user closed the sheet on is `seen`. */
   inSheet = false;
 
-  /** The user closed the sheet that showed the last failure: they have seen it. */
+  /** The user closed the sheet that showed the last failure: they have seen it. A sheet that didn't show
+   * the panel (Home shows it) leaves it. Its close runs before the panel leaves the sheet. */
   seen() {
-    if (this.problem === null && this.failedLink === null) return;
+    if (!this.inSheet || (this.problem === null && this.failedLink === null)) return;
     this.problem = null;
     this.failedLink = null;
     this.changed();

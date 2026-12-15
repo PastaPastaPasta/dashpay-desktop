@@ -3,7 +3,7 @@
 // button for an action that may sign or send, and × when it can be put away. What a notice has to say
 // beyond its title is in the sheet it opens.
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useUi } from "../app/ui";
 import { AmountText, DashButton } from "../components/basics";
@@ -11,6 +11,45 @@ import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "../co
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
+
+/** Lines `title` takes at `width` px: a copy laid out off screen, so the row's own layout never moves. */
+function linesAt(title: HTMLElement, width: number): number {
+  const copy = title.cloneNode(true) as HTMLElement;
+  copy.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;display:block;width:${width}px;-webkit-line-clamp:none;line-clamp:none;overflow:visible`;
+  title.parentElement!.appendChild(copy);
+  const lines = Math.round(copy.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(copy).lineHeight));
+  copy.remove();
+  return lines;
+}
+
+/** Whether a row's button goes under its title: when beside the button the title would take more than
+ * two lines. From the row's width, the button's and the title's words alone, never from which way it
+ * is drawn now, so it settles at once and doesn't move between states. */
+function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolean {
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const el = open.current;
+    if (!on || !el) return;
+    const decide = () => {
+      const title = el.querySelector<HTMLElement>(".home-join-title");
+      const button = el.querySelector<HTMLElement>(".home-notice-action");
+      const disc = el.firstElementChild as HTMLElement | null;
+      if (!title || !button || !disc) return;
+      const style = getComputedStyle(el);
+      const inner = el.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+      const gap = Number.parseFloat(style.columnGap) || 0;
+      const beside = inner - disc.getBoundingClientRect().width - button.getBoundingClientRect().width - 2 * gap;
+      setStacked(linesAt(title, beside) > 2);
+    };
+    decide();
+    const sizes = new ResizeObserver(decide);
+    sizes.observe(el);
+    const title = el.querySelector(".home-join-title");
+    if (title) sizes.observe(title);
+    return () => sizes.disconnect();
+  }, [open, on]);
+  return on && stacked;
+}
 
 /** An amount in a notice's title, as the balances write it: its figure (in the caller's `style`) and
  * the Dash mark. */
@@ -52,6 +91,8 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
   const titleId = useId();
   const whyId = useId();
   const why = action?.disabled ? (action.why ?? null) : null;
+  const openRef = useRef<HTMLDivElement>(null);
+  const stacked = useStacked(openRef, !!action);
   const opens = onOpen ?? (details ? () => setOpen(true) : undefined);
   const body = (
     <>
@@ -87,7 +128,9 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
           {body}
         </button>
       ) : (
-        <div className="home-join-open">{body}</div>
+        <div className="home-join-open" ref={openRef} data-stacked={stacked || undefined}>
+          {body}
+        </div>
       )}
       {onDismiss && (
         <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} aria-disabled={dismissOff || undefined} onClick={dismissOff ? undefined : onDismiss}>

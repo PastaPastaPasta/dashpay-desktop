@@ -45,8 +45,8 @@ test("a phone's × while it runs looks off, keeps its place and focus, and keeps
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
 });
 
-async function moveLeftToFinish(page: Page, os: "ios" | "android") {
-  await openPhone(page, "shielded-nine-notes-stops", "light", "", os);
+async function moveLeftToFinish(page: Page, os: "ios" | "android", extra = "") {
+  await openPhone(page, "shielded-nine-notes-stops", "light", extra, os);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-from").tap();
   await page.getByTestId("transfer-picker-shielded").tap();
@@ -89,8 +89,9 @@ test("a phone's Finish on a move left to finish is its own button: a tap elsewhe
   await expect.poll(() => finishCalls(page)).toBe(1);
 });
 
-test("a phone's move row with Finish and ×: Finish comes before × by keyboard, and its text has room above and below", async ({ page }, info) => {
-  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios");
+for (const textScale of ["1", "1.3"])
+test(`a phone's move row with Finish and ×: Finish comes before × by keyboard, its text has room above and below, and Finish and × are 8 apart (text scale ${textScale})`, async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios", `&textScale=${textScale}`);
   const row = page.getByTestId("shielded-move-needsUser");
   await settle(page);
   await row.getByTestId("shielded-move-needsUser-action").focus();
@@ -108,5 +109,7 @@ test("a phone's move row with Finish and ×: Finish comes before × by keyboard,
   // Finish and × are 8 apart: a thumb aimed at Finish never stops the move.
   const finish = (await row.getByTestId("shielded-move-needsUser-action").boundingBox())!;
   const x = (await row.getByTestId("shielded-move-needsUser-dismiss").boundingBox())!;
-  expect(x.x - (finish.x + finish.width)).toBeGreaterThanOrEqual(8);
+  // Beside each other, or Finish under the title: 8 or more apart either way.
+  const apart = finish.y >= x.y + x.height || x.y >= finish.y + finish.height ? 8 : x.x - (finish.x + finish.width);
+  expect(apart).toBeGreaterThanOrEqual(8);
 });

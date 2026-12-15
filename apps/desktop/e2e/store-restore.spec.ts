@@ -379,6 +379,18 @@ test.describe("what RESTORED waits for", () => {
       await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
     });
 
+  test("a refusal on Home's own panel stays after the banner's sheet, which didn't show it, closes", async ({ page }) => {
+    await page.goto(fixtureUrl("restored-status-clear-failed", "light", "&fail=restore_retry:none"));
+    await page.getByTestId("restored-retry").click();
+    const problem = page.getByTestId("restored-state-problem");
+    await expect(problem).toBeVisible();
+    await restoredSheet(page);
+    await expect(page.getByTestId("restored-banner-sheet").getByTestId("restored-state")).toHaveCount(0);
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await expect(problem).toBeVisible();
+  });
+
   for (const theme of FUNCTIONAL_THEMES)
     test(`a clear that couldn't be written: Try again writes it and the banner goes (${theme})`, async ({ page }) => {
       await page.goto(fixtureUrl("restored-status-clear-failed", theme));
