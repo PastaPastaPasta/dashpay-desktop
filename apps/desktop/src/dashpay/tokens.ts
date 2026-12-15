@@ -43,6 +43,11 @@ function separators(locale: string | undefined): { group: string; decimal: strin
 /** `raw` (whole units of the token's smallest denomination, as text) with the point `decimals`
  * places from the right, the whole part grouped and trailing fractional zeros dropped. Text that
  * is not a whole number comes back unchanged. */
+/** The locale's thousands separator, as `formatTokenAmount` writes it. */
+export function groupSeparator(locale: string | undefined = formatLocale(undefined)): string {
+  return separators(locale).group;
+}
+
 export function formatTokenAmount(raw: string, decimals: number, locale: string | undefined = formatLocale(undefined)): string {
   if (!/^\d+$/.test(raw)) return raw;
   const digits = BigInt(raw).toString();

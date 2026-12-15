@@ -1528,23 +1528,30 @@
   min-width: 0;
 }
 
-/* A balance is never cut: every fact row puts its label over its figure, the figure whole on the row's
-   width, breaking at a digit group past it (compact-list.css, imported later, sets the row's own flow). */
+/* A balance is never cut: every fact row is its label over its figure in normal flow, so the row grows
+   with a figure that wraps, at a thousands separator (compact-list.css, imported later, makes rows flex). */
 [data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--dw-space-xxxs);
+  display: block;
+}
+
+/* The sheet's body is a scrolling flex column and a card clips its overflow, so a card may shrink
+   below its rows, and a row (min-height 52) below its text: the cards keep their content's height. */
+[data-layout="compact"] .sheet-body > :is(.tokens-facts, .tokens-remove, .tokens-history),
+[data-layout="compact"] .tokens-history > .tokens-transfers,
+[data-layout="compact"] .profile-tokens > .tokens-group {
+  flex-shrink: 0;
 }
 
 [data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item > .ph-item-title {
-  flex: none;
-  min-width: 0;
+  display: block;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-[data-layout="compact"] .tokens-fact > .tokens-fact-figure {
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item > .tokens-fact-figure {
+  display: block;
+  margin-top: var(--dw-space-xxxs);
   font-variant-numeric: tabular-nums;
 }
 

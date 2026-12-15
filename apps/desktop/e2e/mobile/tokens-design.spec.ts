@@ -205,16 +205,37 @@ for (const scale of ["1", "1.3"]) {
     await row(page, TOKEN.gem).tap();
     const sheet = page.getByTestId("token-sheet");
     await settle(page);
-    for (const id of ["token-shielded-balance", "token-reserved", "token-balance"]) {
+    const ids = ["token-shielded-balance", "token-reserved", "token-balance", "token-details"];
+    for (const [i, id] of ids.entries()) {
       const fact = sheet.getByTestId(id);
-      await expect(fact, id).toContainText("184,467,440,737.09551615");
-      const fit = await fact.evaluate((el) => {
-        const figure = el.querySelector("bdi")!;
-        const box = figure.getBoundingClientRect();
+      if (id !== "token-details") await expect(fact, id).toContainText("184,467,440,737.09551615");
+      // The figure is whole and inside its row on every side; the next row starts below it, and a tap on
+      // the next row's label reaches that label, not this figure; the decimals never start a line.
+      const fit = await fact.evaluate((el, next) => {
+        const after = next ? document.querySelector(`[data-testid="${next}"]`) : null;
+        (after ?? el).scrollIntoView({ block: "center" });
         const row = el.getBoundingClientRect();
-        return { whole: figure.scrollWidth <= figure.clientWidth + 1, inside: box.left >= row.left - 1 && box.right <= row.right + 1 };
-      });
-      expect(fit, id).toEqual({ whole: true, inside: true });
+        const figure = el.querySelector("bdi");
+        const box = figure?.getBoundingClientRect() ?? row;
+        const label = after?.querySelector(".ph-item-title, .details-sheet-row-label");
+        const at = label?.getBoundingClientRect();
+        const hit = at ? document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) : null;
+        const decimals = figure ? [...figure.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.includes(".")) : null;
+        let decimalsOnOneLine = true;
+        if (decimals) {
+          const range = document.createRange();
+          range.selectNodeContents(decimals);
+          decimalsOnOneLine = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size === 1;
+        }
+        return {
+          whole: !figure || figure.scrollWidth <= figure.clientWidth + 1,
+          inside: box.left >= row.left - 1 && box.right <= row.right + 1 && box.top >= row.top - 1 && box.bottom <= row.bottom + 1,
+          nextBelow: !after || after.getBoundingClientRect().top >= row.bottom - 1,
+          nextLabelHit: !label || (!!hit && label.contains(hit)),
+          decimalsOnOneLine,
+        };
+      }, ids[i + 1] ?? null);
+      expect(fit, id).toEqual({ whole: true, inside: true, nextBelow: true, nextLabelHit: true, decimalsOnOneLine: true });
     }
     expect(await horizontalOverflow(page)).toEqual([]);
     expect(errors).toEqual([]);

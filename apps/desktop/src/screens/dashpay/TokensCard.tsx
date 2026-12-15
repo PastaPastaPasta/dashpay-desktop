@@ -12,7 +12,7 @@ import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
+import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, groupSeparator, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
 import { localId } from "../../app/localId";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
@@ -256,12 +256,11 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
   );
 }
 
-/** `text` with a break opportunity after each separator, so a long figure wraps at a digit group. */
+/** `text` with a break opportunity after each thousands separator: a long figure wraps at a digit group,
+ * never at its decimal point. */
 function atGroups(text: string): ReactNode[] {
-  return text
-    .split(/(\D)/)
-    .filter((part) => part !== "")
-    .flatMap((part, i) => (/\D/.test(part) ? [part, <wbr key={i} />] : [part]));
+  const group = groupSeparator();
+  return text.split(group).flatMap((part, i, parts) => (i < parts.length - 1 ? [part, group, <wbr key={i} />] : [part]));
 }
 
 function TokenFact({ label, testId, figure }: { label: string; testId?: string; figure: string }) {
