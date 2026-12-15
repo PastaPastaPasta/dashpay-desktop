@@ -114,11 +114,12 @@ for (const scale of [1, 1.3])
     expect(title.y + title.height).toBeLessThanOrEqual(summary.y);
     // The ask is stated exactly on a line of its own, above the standing, each one line.
     const amount = sheet.locator(".mg-vote-amount");
-    await expect(amount).toContainText(/1500\.00000000/);
+    await expect(amount).toContainText("1500.00 tDASH × 3 payments");
     for (const line of [amount, sheet.locator(".mg-vote-summary")]) {
       const b = await box(line);
       const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
-      expect(b.height, "one line").toBeLessThanOrEqual(Math.max(lh, 24) + 1);
+      // One line: a status chip may stand a little taller than the line, a second line would not.
+      expect(b.height, "one line").toBeLessThan(lh * 1.5);
     }
     expect((await box(amount)).y + (await box(amount)).height).toBeLessThanOrEqual(summary.y + 0.5);
     const lh = await sheet.locator(".sheet-title").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));

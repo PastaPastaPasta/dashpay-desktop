@@ -123,7 +123,8 @@ test("Reset options asks first, as the window does, and leaves the user where th
   // Nothing is reset until the sheet's Reset.
   await expect(page.getByTestId("settings-reset-sheet")).toBeVisible();
   await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
-  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Cancel" }).tap();
+  // A phone's sheet closes by its × (C2-14).
+  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Close", exact: true }).tap();
   await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
   await page.getByTestId("settings-reset").tap();
