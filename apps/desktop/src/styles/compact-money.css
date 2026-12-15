@@ -1888,6 +1888,17 @@
   visibility: hidden;
 }
 
+/* A menu open over the sheet: Max, at the sheet's edge past the menu's, steps out of sight rather than show its
+   last letter beside the menu (B2-23). The check sits at each choice's end, after its words, on every phone, so the
+   icons keep one column. */
+[data-layout="compact"] [data-testid="transfer-body"]:has(.transfer-end-menu[data-open]) .ph-amount-max {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .transfer-end-menu .dropdown-check {
+  order: 1;
+}
+
 /* The swap's press reaches 44 pt around its 36 pt circle. */
 [data-layout="compact"] .transfer-swap::before {
   content: "";
