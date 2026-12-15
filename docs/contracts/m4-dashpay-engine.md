@@ -6053,8 +6053,13 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     A new move's record notes its opening transition in flight from the write before its hand-off until the write that
     notes its outcome. While it does and that transition's notes read free, the transition never went and the move
     reads `stopped`, never `unfinished`: derived from the notes, never written as dismissed, so an opening that went
-    after all (its notes spent) reads `unfinished` and only the rest runs (#2411). A record without the note (written
-    before it) reads as before.
+    after all (its notes spent) reads `unfinished` and only the rest runs (#2411). A listing while a call holds the
+    shielded wallet lock reads such a transition `pending` (in flight; nothing to finish). A settling read (one that
+    holds the lock, with the journal read and no spend of unknown result marked) that finds the opening's notes free
+    notes it `Planned` again, as any handed-off transition: a later spend of those notes then reads as another's, and
+    the move stays `stopped`. A read that does not settle keeps it in flight, so a move whose notes read spent by the
+    next settling read reads `unfinished` and a finish sends the rest. A record without the note (written before it)
+    reads as before.
     Pay's sends from Shielded, the two-step payment and top-ups stay one transition.
 
     **The ceiling of transitions.** A move plans at most `MAX_TRANSITIONS` (8) transitions when its lease signs with
