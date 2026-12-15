@@ -1148,6 +1148,26 @@ tbrc 1 0 "$work/tb-rc-retired/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 refuses a retired key as the candidate key" '[[ $tbs -ne 0 && "$TB" == *"ED322B963B527B21"* ]]'
 tbrc 0 0 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=0 is the plain build" '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri build --bundles appimage"* && "$TB" != *config* ]]'
+# A leading `bundle` packages what `tauri build --no-bundle` compiled, with the same config merges and refusals.
+tbb() { # tbb RC ENABLE_UPDATER TAURI_CONF [EXTRA_ARGS...]: runs `tauri-build.sh bundle`; sets $tbs, $TB
+  local rc=$1 en=$2 tc=$3
+  shift 3
+  tbs=0
+  TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_RC_UPDATER=$rc DW_ENABLE_UPDATER=$en TAURI_SIGNING_PRIVATE_KEY= \
+    TAURI_CONF=$tc GITHUB_ENV=$work/tb-env "$here/tauri-build.sh" bundle --target universal-apple-darwin --bundles dmg "$@" 2>&1) || tbs=$?
+}
+tbb 0 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: the plain bundle runs tauri bundle, not tauri build" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin --bundles dmg"* && "$TB" != *"tauri build"* && "$TB" != *config* ]]'
+tbb 1 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: DW_RC_UPDATER=1 bundles with the candidate feed config the build compiled in" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json"
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 bundles with the stable manifest config" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"tauri.updater.conf.json"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json" --config '{"plugins":{"updater":{"pubkey":"evil"}}}'
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 refuses a minisign key in --config" \
+  '[[ $tbs -ne 0 && "$TB" == *"inline --config JSON"* && "$TB" != *"pnpm tauri"* ]]'
 python3 -I - "$here/../../rust/crates/dw-app" <<'PY' > "$work/rc-conf.out" 2>&1 && rc_conf=0 || rc_conf=$?
 import json, sys
 from pathlib import Path
@@ -3132,7 +3152,25 @@ gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", t
 assert gated and gated.count("detached") == 7 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
     f"signing-input/wait steps must key on detached, the candidate feed's on rc_feed: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
-assert upd == ["signed_stable"] * 3, f"DW_ENABLE_UPDATER must follow signed_stable on all three builds: {upd}"
+assert upd == ["signed_stable"] * 4, \
+    f"DW_ENABLE_UPDATER must follow signed_stable on the macOS build and bundle, Windows and Linux: {upd}"
+# The universal macOS app: each architecture compiles in its own macos-build job, and the macos job lipos the two
+# and bundles them with the same config merges, without compiling.
+mb = re.search(r"(?m)^  macos-build:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert mb, "macos-build job not found"
+assert "ci/github/tauri-build.sh --target \"$TARGET\" --no-bundle" in mb.group(1), "macos-build must compile without bundling"
+assert re.findall(r"- target: (\S+)", mb.group(1)) == ["aarch64-apple-darwin", "x86_64-apple-darwin"], \
+    "macos-build must build aarch64-apple-darwin and x86_64-apple-darwin"
+assert "    if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}\n" in mb.group(1)
+mjob = re.search(r"(?m)^  macos:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text).group(1)
+assert "    needs: [decide, macos-build]\n" in mjob, "the macos job must need macos-build"
+assert "ci/github/tauri-build.sh bundle --target universal-apple-darwin --bundles dmg" in mjob, \
+    "the macos job must bundle the universal app"
+for banned in ("--no-bundle", "pinned-sources", "rustup target add"):
+    assert banned not in mjob, f"the macos job compiles nothing ({banned})"
+for job in (mb.group(1), mjob):
+    rc = re.findall(r"DW_RC_UPDATER: (.*)", job)
+    assert rc == ["${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}"], f"DW_RC_UPDATER must follow rc_feed: {rc}"
 # CI macOS signing of candidates: decide outputs sign_macos; macos-sign is the only job in release-signing, builds
 # nothing, and replaces dist-macos; checksums waits for it and stops when it fails.
 assert "DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}" in d.group(1), "decide step does not pass DW_RC_MACOS_SIGNING"
@@ -3223,7 +3261,7 @@ for want in ("needs.android", "needs.ios"):
 assert "DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}" in d.group(1), "decide step does not pass DW_RC_UPDATER"
 assert "rc_feed: ${{ steps.kind.outputs.rc_feed }}" in d.group(1), "decide does not output rc_feed"
 rcu = re.findall(r"DW_RC_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' && '1' \|\| '0' \}\}", text)
-assert rcu == ["rc_feed"] * 3, f"DW_RC_UPDATER must follow rc_feed on all three builds: {rcu}"
+assert rcu == ["rc_feed"] * 4, f"DW_RC_UPDATER must follow rc_feed on the macOS build and bundle, Windows and Linux: {rcu}"
 assert "ci/release/pack-notarized-app.sh \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job, "macos-sign must pack the notarized app"
 assert re.search(r"name: dashpay-desktop-rc-feed-macos\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed-macos/\n\s+if-no-files-found: error\n", job)
 rf = re.search(r"(?m)^  dashpay-desktop-rc-feed:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
