@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # release.yml: `pnpm tauri build "$@"`, optionally embedding the stable or the candidate updater endpoint.
+# A leading `bundle` runs `pnpm tauri bundle "$@"` instead, with the same config merges: it packages binaries an
+# earlier `tauri build --no-bundle` compiled (the macOS universal app, release.yml macos-build and macos).
 #
 # No key the stable track trusts lives in CI (docs/release/STABLE-UPDATES.md):
 #   - DW_ENABLE_UPDATER=1 (set on stable vX.Y.Z tags): merges tauri.updater.conf.json (the stable manifest URL) with
@@ -15,6 +17,11 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+command=build
+if [[ "${1:-}" == bundle ]]; then
+  command=bundle
+  shift
+fi
 if [[ -n "${DW_BUILD_VERSION:-}" ]]; then
   case $(uname -s) in
     Linux)
@@ -43,7 +50,7 @@ if [[ "${DW_RC_UPDATER:-}" == 1 ]]; then
   python3 "$here/verify-minisign.py" --check-key-only \
     --pubkey "$(cat "$(dirname "$tauri_conf")/dashpay-desktop-rc-updater.pub")" --distinct-from-tauri "$tauri_conf"
   echo "tauri-build: DW_RC_UPDATER=1: embedding the candidate updater endpoint (unsigned; CI signs the feed)"
-  exec pnpm tauri build "$@" \
+  exec pnpm tauri "$command" "$@" \
     --config ../../rust/crates/dw-app/tauri.candidate.conf.json \
     --config '{"bundle":{"createUpdaterArtifacts":false}}'
 fi
@@ -77,10 +84,10 @@ for label, src in sources:
                  "the pinned OpenPGP key, and the app reads no feed while a minisign key is set (docs/release/STABLE-UPDATES.md)")
 PY
   echo "tauri-build: DW_ENABLE_UPDATER=1: embedding the stable update manifest URL (signed offline by the owner)"
-  exec pnpm tauri build "$@" \
+  exec pnpm tauri "$command" "$@" \
     --config ../../rust/crates/dw-app/tauri.updater.conf.json \
     --config '{"bundle":{"createUpdaterArtifacts":false}}'
 fi
 
 echo "tauri-build: plain build without updater endpoint"
-exec pnpm tauri build "$@"
+exec pnpm tauri "$command" "$@"
