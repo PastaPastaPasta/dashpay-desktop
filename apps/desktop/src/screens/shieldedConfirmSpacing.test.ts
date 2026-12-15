@@ -15,8 +15,11 @@ function declarations(selector: string): string[] {
 }
 
 describe("a Transfer review's layout", () => {
-  it("ends with its rows: no fee note or paragraph under them", () => {
-    expect(SUMMARY).toMatch(/<\/dl>\s+<\/section>/);
+  it("ends with its rows: no fee note or paragraph under them, only a phone's Details row", () => {
+    const end = SUMMARY.lastIndexOf("</dl>");
+    const tail = SUMMARY.slice(end, SUMMARY.indexOf("</section>", end)).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+    expect(tail).not.toMatch(/<p\b/);
+    expect(tail).toMatch(/^<\/dl>\s*(\{phone && \([^]*?<DetailsSheet[^]*?<\/DetailsSheet>\s*\)\}\s*)?$/);
     expect(SUMMARY).not.toMatch(/<p className="[^"]*review-summary-note/);
   });
 
