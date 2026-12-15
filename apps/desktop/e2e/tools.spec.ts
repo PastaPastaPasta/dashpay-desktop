@@ -252,6 +252,22 @@ test.describe("Address Book", () => {
     await expect(page.getByTestId(`address-book-entry-${PAYEE}`)).toHaveCount(0);
   });
 
+  test("a saved edit closes the editor and leaves a reload error on the Address Book tab", async ({ page }) => {
+    await open(page);
+    await tools(page, "addressBook");
+    await page.locator("[data-testid^=address-book-edit-]").first().click();
+    await page.getByTestId("address-book-label").fill("Alice B.");
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", "none"));
+    await page.getByTestId("address-book-save").click();
+    await expect(page.getByTestId("address-book-editor")).toHaveCount(0);
+    await expect(page.getByTestId("address-book-problem")).toHaveText("Something went wrong (internal).");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "save_address_book_entry"))).toHaveLength(1);
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", null));
+    await tools(page, "information");
+    await tools(page, "addressBook");
+    await expect(page.getByTestId("address-book-table")).toContainText("Alice B.");
+  });
+
   test("QT095_QT096: wildcard search, receiving entries without New or Delete, CSV export, QR", async ({ page }) => {
     await fakeClipboard(page);
     await open(page);
