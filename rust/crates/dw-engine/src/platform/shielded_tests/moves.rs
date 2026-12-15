@@ -3436,14 +3436,53 @@ fn a_listing_whose_move_ends_while_it_reads_never_offers_finish() {
     put(&fx, &record);
     super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, true);
     let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
-    let ended = std::sync::atomic::AtomicBool::new(false);
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook_ended = Arc::clone(&ended);
     *lib.on_notes_read.lock().unwrap() = Some(Arc::new(move || {
-        if !ended.swap(true, Ordering::SeqCst) {
+        if !hook_ended.swap(true, Ordering::SeqCst) {
             super::super::shielded_move::plan_tests::set_moving(&s, wallet, false);
         }
     }));
     let shown = views_under_another_holder(&fx, &lib);
     *lib.on_notes_read.lock().unwrap() = None;
+    assert!(
+        ended.load(Ordering::SeqCst),
+        "the move ended inside the listing's read"
+    );
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Pending, false),
+        "{shown:?}"
+    );
+}
+
+/// A move that starts after the listing missed the lock (another listing or
+/// a spend held it) and runs when the listing checks: the transition it saw
+/// handed off reads pending, never finishable.
+#[test]
+fn a_listing_whose_move_starts_while_it_reads_never_offers_finish() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook_started = Arc::clone(&started);
+    *lib.on_notes_read.lock().unwrap() = Some(Arc::new(move || {
+        if !hook_started.swap(true, Ordering::SeqCst) {
+            super::super::shielded_move::plan_tests::set_moving(&s, wallet, true);
+        }
+    }));
+    let shown = views_under_another_holder(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, false);
+    assert!(
+        started.load(Ordering::SeqCst),
+        "the move started inside the listing's read"
+    );
     assert_eq!(
         (shown[0].state, shown[0].can_finish),
         (State::Pending, false),
@@ -3473,4 +3512,22 @@ fn a_listing_during_a_finishs_hand_off_reads_pending() {
         "{mid:?}"
     );
     assert_eq!(done.view.state, State::Done);
+}
+
+/// A listing while a move runs reads as pending only a transition handed
+/// off: one still planned (not handed off) keeps its reading, so a move left
+/// to finish with nothing in flight never reads as pending.
+#[test]
+fn a_busy_listing_leaves_a_planned_transition_as_it_reads() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, true);
+    let shown = views_under_another_holder(&fx, &lib);
+    super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, false);
+    assert_eq!(shown[0].state, State::Unfinished, "{shown:?}");
 }
