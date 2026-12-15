@@ -1109,3 +1109,233 @@ fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
         "a call waited on the store's worker"
     );
 }
+
+/// The app's credential markers: public text that stands for a prompt, never a passphrase.
+const MARKERS: [&str; 3] = [
+    "\u{0}dw:device-lock",
+    "\u{0}dw:biometric",
+    "\u{0}dw:pin:123456",
+];
+
+/// No vault is sealed under a credential marker: each command that seals one refuses it as the
+/// new passphrase, before anything else is asked or counted.
+#[test]
+fn create_vault_refuses_a_credential_marker() {
+    let demo = phone(&FakeStore::new());
+    for marker in MARKERS {
+        demo.err(
+            "create_vault",
+            json!({ "passphrase": marker }),
+            "invalid_argument",
+        );
+    }
+    assert_eq!(lock_state(&demo)["state"], "noVault");
+}
+
+#[test]
+fn encrypt_vault_refuses_a_credential_marker() {
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let grant = demo.ok(
+        "authorize",
+        json!({
+            "purpose": { "kind": "changeCredential" },
+            "walletId": null,
+            "credential": { "kind": "unencrypted" },
+        }),
+    )["id"]
+        .clone();
+    demo.err(
+        "encrypt_vault",
+        json!({ "newPassphrase": MARKERS[1], "grantId": grant }),
+        "invalid_argument",
+    );
+    assert_eq!(lock_state(&demo)["encrypted"], false);
+}
+
+/// Refused before the old passphrase is checked: a wrong one beside the marker counts nothing.
+#[test]
+fn change_passphrase_refuses_a_credential_marker_before_the_old_passphrase_counts() {
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    demo.err(
+        "change_passphrase",
+        json!({ "oldPassphrase": "wrong", "newPassphrase": MARKERS[0] }),
+        "invalid_argument",
+    );
+    assert_eq!(lock_state(&demo)["failedAttempts"], 0);
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+}
+
+/// Refused before the device's prompt is shown.
+#[test]
+fn add_passphrase_refuses_a_credential_marker_before_the_prompt() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let prompts = store.prompt_count();
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": MARKERS[0], "prompt": prompt() }),
+        "invalid_argument",
+    );
+    assert_eq!(store.prompt_count(), prompts);
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
+
+#[test]
+fn recover_with_mnemonic_refuses_a_credential_marker() {
+    let store = FakeStore::new();
+    let (demo, wallet, phrase) = protected(&store);
+    let kept = index(&demo);
+    demo.err(
+        "recover_with_mnemonic",
+        json!({
+            "walletId": wallet,
+            "mnemonic": phrase,
+            "bip39Passphrase": "",
+            "newPassphrase": MARKERS[2],
+        }),
+        "invalid_argument",
+    );
+    assert_eq!(index(&demo), kept);
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
+
+/// A device slot marked superseding whose key is gone: "Add a passphrase" changed the vault and
+/// deleted the key, and a crash brought the index back. The wallet is a passphrase wallet again,
+/// its typed passphrase opens it, and that unlock removes the stale index.
+#[test]
+fn a_marked_device_slot_whose_key_is_gone_takes_the_typed_passphrase() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let committed = index(&demo).expect("index");
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+    );
+    assert!(store.entries.lock().unwrap().is_empty());
+    let mut back = committed.clone();
+    back["superseding"] = json!(true);
+    std::fs::write(data_dir(&demo).join("device-unlock.json"), back.to_string())
+        .expect("write index");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["protected"], &status["keyLost"]),
+        (&json!(false), &json!(false)),
+        "{status}"
+    );
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "stronger" }))["state"],
+        "unlocked"
+    );
+    assert!(index(&demo).is_none(), "the stale index is removed");
+}
+
+/// The same with the key invalidated (the screen lock removed while the mark was set).
+#[test]
+fn a_marked_device_slot_whose_key_was_invalidated_takes_the_typed_passphrase() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let committed = index(&demo).expect("index");
+    let label = committed["slot"].as_str().expect("slot").to_owned();
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+    );
+    let mut back = committed.clone();
+    back["superseding"] = json!(true);
+    std::fs::write(data_dir(&demo).join("device-unlock.json"), back.to_string())
+        .expect("write index");
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .insert(label.clone(), vec![7u8; 32].into());
+    store.invalidated.lock().unwrap().push(label);
+    demo.ok("close_network", json!({}));
+    demo.open();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["protected"], false, "{status}");
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "stronger" }))["state"],
+        "unlocked"
+    );
+    assert!(index(&demo).is_none(), "the stale index is removed");
+    assert!(
+        store.entries.lock().unwrap().is_empty(),
+        "its slot is deleted"
+    );
+}
+
+/// A marked slot whose key is still there is not touched by a typed unlock: it may still open the
+/// vault (an "Add a passphrase" that stopped before the vault changed).
+#[test]
+fn a_marked_device_slot_with_its_key_stays_device_protected() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let mut marked = index(&demo).expect("index");
+    marked["superseding"] = json!(true);
+    std::fs::write(
+        data_dir(&demo).join("device-unlock.json"),
+        marked.to_string(),
+    )
+    .expect("write index");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["protected"], true, "{status}");
+    demo.err(
+        "unlock",
+        json!({ "passphrase": "anything" }),
+        "app.device_unlock_required",
+    );
+    assert_eq!(index(&demo), Some(marked));
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
+
+/// "Add a passphrase" waits for a recovery write that may have landed (a restart settles it).
+#[test]
+fn add_passphrase_waits_for_a_recovery_write_that_may_have_landed() {
+    let store = FakeStore::new();
+    let (demo, wallet, phrase) = protected(&store);
+    let args = json!({
+        "walletId": wallet,
+        "mnemonic": phrase,
+        "bip39Passphrase": "",
+        "prompt": prompt(),
+    });
+    dw_vault::fault::arm(
+        &data_dir(&demo).join(dw_vault::VAULT_DIR),
+        dw_vault::fault::Fault::DirSync,
+    );
+    demo.err("recover_with_device", args, "storage");
+    let kept = index(&demo);
+    let entries = store.entries.lock().unwrap().len();
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+        "app.device_unlock_restart",
+    );
+    assert_eq!(index(&demo), kept);
+    assert_eq!(store.entries.lock().unwrap().len(), entries);
+}
+
+/// A store that says it has no hardware on an unlock keeps the wallet device-protected: its
+/// index and key stay, and the next unlock works.
+#[test]
+fn a_store_that_reports_no_hardware_on_an_unlock_keeps_the_wallet_protected() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let kept = index(&demo);
+    store.then(Outcome::Refuse(DeviceUnavailableReason::NoHardware));
+    let e = unlock_device(&demo).expect_err("refused");
+    assert_eq!(e["code"], "app.device_unlock_unsupported", "{e}");
+    assert_eq!(index(&demo), kept);
+    assert_eq!(store.entries.lock().unwrap().len(), 1);
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}

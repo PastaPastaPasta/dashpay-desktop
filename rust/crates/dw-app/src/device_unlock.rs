@@ -690,11 +690,17 @@ fn set_aside_label(name: &str) -> Option<&str> {
         .filter(|l| SlotKind::Device.owns(l))
 }
 
+/// Removes the index, written through: the caller deletes the slots it named next, and an index
+/// that came back after a crash would name slots that are gone.
 fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
     let _one = FILES.lock().unwrap_or_else(|p| p.into_inner());
     match std::fs::remove_file(index_path(dir, kind)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        #[cfg(not(windows))]
+        Ok(()) => std::fs::File::open(dir)?.sync_all(),
+        #[cfg(windows)]
+        Ok(()) => Ok(()),
     }
 }
 
@@ -955,7 +961,9 @@ impl DeviceUnlock {
         Arc::clone(&self.store.read().unwrap_or_else(|p| p.into_inner()))
     }
 
-    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one.
+    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one. A slot marked superseding
+    /// whose key is gone is none: "Add a passphrase" changed the vault and then deleted the key,
+    /// and the index's removal did not survive (a crash), so the vault takes its typed passphrase.
     pub(crate) async fn slot(
         &self,
         dir: &Path,
@@ -972,14 +980,31 @@ impl DeviceUnlock {
             move || read_index(&dir, kind)
         })
         .await?;
-        Ok(index
-            .as_ref()
-            .and_then(|i| i.slot_of(&id))
-            .map(|label| Slot {
-                label: label.to_owned(),
-                vault_id,
-                dir,
-            }))
+        let Some((label, marked)) = index.as_ref().and_then(|i| {
+            i.slot_of(&id)
+                .map(|l| (l.to_owned(), i.superseding && i.slot == l))
+        }) else {
+            return Ok(None);
+        };
+        if marked && self.key_gone(&label).await {
+            return Ok(None);
+        }
+        Ok(Some(Slot {
+            label,
+            vault_id,
+            dir,
+        }))
+    }
+
+    /// The store says `label`'s key is gone (missing, or invalidated for good). A state it can't
+    /// read is not gone.
+    async fn key_gone(&self, label: &str) -> bool {
+        let store = self.store();
+        let label = label.to_owned();
+        matches!(
+            blocking(move || store.key_state(&label)).await,
+            Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated)
+        )
     }
 
     /// The PIN slot of `vault_id`, as [`Self::slot`], except one still
@@ -1588,6 +1613,52 @@ impl DeviceUnlock {
             index.is_some_and(|i| {
                 i.superseding && i.slot == label && i.slot_of(&id) == Some(&*label)
             })
+        })
+        .await
+    }
+
+    /// A typed passphrase just opened the vault `vault_id`: a device index that still names its
+    /// slot as marked superseding, with that slot's key gone, is an "Add a passphrase" that
+    /// landed, so the index and that slot go. A `previous` slot it names is left in the store,
+    /// where it opens nothing. Whether they went. The caller holds [`Self::changes`].
+    pub(crate) async fn forget_keyless_mark(
+        &self,
+        dir: &Path,
+        vault_id: Option<Vec<u8>>,
+    ) -> Result<bool, AppError> {
+        let Some(vault_id) = vault_id else {
+            return Ok(false);
+        };
+        let id = hex::encode(&vault_id);
+        let marked = |i: &Index, id: &str| i.superseding && i.slot_of(id) == Some(&*i.slot);
+        let index = blocking({
+            let dir = dir.to_owned();
+            move || read_index(&dir, SlotKind::Device)
+        })
+        .await?;
+        let Some(label) = index.filter(|i| marked(i, &id)).map(|i| i.slot) else {
+            return Ok(false);
+        };
+        if !self.key_gone(&label).await {
+            return Ok(false);
+        }
+        let store = self.store();
+        let dir = dir.to_owned();
+        blocking(move || {
+            let index = read_index(&dir, SlotKind::Device)?;
+            if !index
+                .as_ref()
+                .is_some_and(|i| marked(i, &id) && i.slot == label)
+            {
+                return Ok(false);
+            }
+            remove_index(&dir, SlotKind::Device).map_err(|e| {
+                DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Device.index_file()))
+            })?;
+            if let Err(e) = delete_slot(&*store, &label) {
+                tracing::warn!(error = %e, "a device-unlock slot was not deleted");
+            }
+            Ok(true)
         })
         .await
     }
