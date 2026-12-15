@@ -81,6 +81,12 @@ export function traceName(route: LinkRoute): string {
 /** Drops the pending `focusPage` wait, if any. */
 let cancelLanding = () => {};
 
+let landing: Promise<void> = Promise.resolve();
+
+/** Settles once the newest `focusPage` call has moved focus, left it where the user moved it, or
+ * been replaced. */
+export const pageLanded = () => landing;
+
 /** How many frames focus waits for a page that has not drawn yet (about 3 s). */
 export const PAGE_WAIT_FRAMES = 180;
 
@@ -95,9 +101,12 @@ export function focusPage() {
   // Where focus was at the first key or pointer press since the call; `undefined` before one.
   let atInput: Element | null | undefined;
   let waiting = true;
+  let landed = () => {};
+  landing = new Promise((resolve) => (landed = resolve));
   const act = () => void (atInput ??= document.activeElement);
   const stop = () => {
     waiting = false;
+    landed();
     cancelLanding = () => {};
     document.removeEventListener("keydown", act, true);
     document.removeEventListener("pointerdown", act, true);

@@ -40,6 +40,7 @@ import { moveAlias } from "./shielded";
 import { payRoute } from "./sendRoute";
 import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
+import { pageLanded } from "../app/shellBridge";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
@@ -151,8 +152,10 @@ export interface FixtureHandle {
   /** Queues links as dw-app's shell routed them and says so (`linksPending`), as a clicked link
    * or a second launch would. */
   deliverLinks(routes: LinkRoute[]): void;
-  /** A native menu or tray command. */
-  shellCommand(command: ShellCommand): void;
+  /** A native menu or tray command. Settles once the newest page landing is over (the focus a
+   * navigation moves to its page), so a step after it never races that move. Under a paused page
+   * clock no frame runs: send `shellEvent({ kind: "command", command })` instead. */
+  shellCommand(command: ShellCommand): Promise<void>;
   /** Any other shell event (`pasted` from the system Paste button, `presence`). */
   shellEvent(event: ShellEvent): void;
   /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
@@ -474,7 +477,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       world.links.push(...routes);
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);
     },
-    shellCommand: (command) => void emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent),
+    shellCommand: async (command) => {
+      await emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent);
+      await pageLanded();
+    },
     shellEvent: (event) => void emit(SHELL_EVENT, event),
     replaceWalletConnectProposals: () => {
       replaceWalletConnectProposals(world);
