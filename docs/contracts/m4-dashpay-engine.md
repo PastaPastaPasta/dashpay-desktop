@@ -6054,7 +6054,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     notes its outcome. While it does and that transition's notes read free, the transition never went and the move
     reads `stopped`, never `unfinished`: derived from the notes, never written as dismissed, so an opening that went
     after all (its notes spent) reads `unfinished` and only the rest runs (#2411). A listing while a call holds the
-    shielded wallet lock reads such a transition `pending` (in flight; nothing to finish). A settling read (one that
+    shielded wallet lock reads any handed-off transition whose notes read free `pending` (it may be with the library;
+    nothing to finish). A settling read (one that
     holds the lock, with the journal read and no spend of unknown result marked) that finds the opening's notes free
     notes it `Planned` again, as any handed-off transition: a later spend of those notes then reads as another's, and
     the move stays `stopped`. A read that does not settle keeps it in flight, so a move whose notes read spent by the
