@@ -7,15 +7,32 @@ import { cleanOrderMerchantName, merchantMatchKey, type UnifiedMerchant, type Un
 // Only Bitrefill and PiggyCards split same-name products into separate rows. The first
 // one in stock gets the bare catalog key, so that key cannot identify either product.
 function favoriteKeys(merchant: UnifiedMerchant): string[] {
-  const keys = [];
-  if (merchant.bitrefill) keys.push(`bitrefill:${merchant.bitrefill.id}`);
-  if (merchant.piggy) keys.push(`piggy:${merchant.piggy.brand.id}`);
+  const keys: string[] = [];
+  if (merchant.bitrefill) keys.push(`bitrefill:${encodeURIComponent(merchant.bitrefill.id)}`);
+  if (merchant.piggy) keys.push(`piggy:${encodeURIComponent(merchant.piggy.brand.id)}`);
   if (merchant.ctx || merchant.cardsrelayOffers.length) keys.push(`merchant:${merchant.key}`);
   return keys;
 }
 
+// Keep the row's identities in one entry so removing a star clears even an absent
+// provider. Product IDs are escaped above. Normalized merchant names contain no "|".
+function matchesFavorite(entry: string, keys: string[]): boolean {
+  if (!entry.includes("|")) return keys.includes(entry);
+  const saved = entry.split("|");
+  // Compare the most specific identity both rows have. A different product
+  // from the same provider must not inherit a star through the name.
+  for (const key of keys) {
+    const prefix = key.slice(0, key.indexOf(":") + 1);
+    const previous = saved.find((id) => id.startsWith(prefix));
+    if (previous) return previous === key;
+  }
+  return false;
+}
+
 export function isGiftFavorite(merchant: UnifiedMerchant, favorites: ReadonlySet<string>): boolean {
-  return favoriteKeys(merchant).some((key) => favorites.has(key));
+  const keys = favoriteKeys(merchant);
+  for (const entry of favorites) if (matchesFavorite(entry, keys)) return true;
+  return false;
 }
 
 export function merchantSections(
@@ -60,7 +77,9 @@ export function storedGiftFavorites(key: string): ReadonlySet<string> {
   const hit = read.get(key);
   if (hit && hit.raw === raw) return hit.favorites;
   // Older split rows stored the product ID after the normalized name.
-  const favorites = new Set([...readGiftFavorites(key)].map((id) => id.replace(/^[^#]+#(?=bitrefill:|piggy:)/, "")));
+  const favorites = new Set([...readGiftFavorites(key)].map((id) =>
+    id.replace(/^[^#]+#(bitrefill|piggy):(.+)$/, (_, provider, product) => `${provider}:${encodeURIComponent(product)}`),
+  ));
   read.set(key, { raw, favorites });
   return favorites;
 }
@@ -84,10 +103,11 @@ export function useGiftFavorites(walletId: string, network: string) {
 export function toggleGiftFavorite(key: string, merchant: UnifiedMerchant): void {
   const next = new Set(storedGiftFavorites(key));
   const keys = favoriteKeys(merchant);
-  if (keys.some((id) => next.has(id))) {
-    for (const id of keys) next.delete(id);
+  const matches = [...next].filter((entry) => matchesFavorite(entry, keys));
+  if (matches.length) {
+    for (const entry of matches) next.delete(entry);
   } else {
-    next.add(keys[0]);
+    next.add(keys.join("|"));
   }
   saveFavorites(key, next);
 }
@@ -108,7 +128,7 @@ export function migrateGiftFavorites(key: string, merchants: readonly UnifiedMer
     const merchant = merchants.find((m) => m.key === id);
     if (!merchant) continue;
     next.delete(id);
-    next.add(ambiguous.has(id) ? `unresolved:${id}` : favoriteKeys(merchant)[0]);
+    next.add(ambiguous.has(id) ? `unresolved:${id}` : favoriteKeys(merchant).join("|"));
   }
   if (legacy.some((id) => !next.has(id))) saveFavorites(key, next);
 }

@@ -114,6 +114,55 @@ describe("a wallet's favorite stores", () => {
     expect(merchantSections(apples, [], storedGiftFavorites(key)).pinned).toEqual([apples[1]]);
   });
 
+  const amazon = { id: "ctx-amz", name: "Amazon", values: [1000], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: false };
+  const piggy = { id: "pg-amz", name: "Amazon" };
+  const bitrefill = { ...appleStore, id: "amazon-usa", name: "Amazon USA" };
+  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false };
+  const ctxOnly = mergeMerchants([amazon], [], []);
+
+  it.each([false, true])("keeps a CTX star after PiggyCards sign-out (legacy: %s)", (legacy) => {
+    const key = giftFavoritesKey("w-signed-in", "mainnet", "US");
+    const combined = mergeMerchants([amazon], [piggy], []);
+    if (legacy) {
+      store.set(key, JSON.stringify(["amazon"]));
+      migrateGiftFavorites(key, combined, []);
+    } else {
+      toggleGiftFavorite(key, combined[0]);
+    }
+    expect(merchantSections(ctxOnly, [], storedGiftFavorites(key)).pinned).toEqual(ctxOnly);
+    toggleGiftFavorite(key, ctxOnly[0]);
+    expect(merchantSections(combined, [], storedGiftFavorites(key)).pinned).toEqual([]);
+  });
+
+  it("keeps a CTX star while Bitrefill has no stock", () => {
+    const key = giftFavoritesKey("w-stock", "mainnet", "US");
+    const combined = mergeMerchants([amazon], [], [], [bitrefill]);
+    toggleGiftFavorite(key, combined[0]);
+    const refreshed = mergeMerchants([amazon], [], [], [{ ...bitrefill, inStock: false }]);
+    expect(merchantSections(refreshed, [], storedGiftFavorites(key)).pinned).toEqual(refreshed);
+  });
+
+  it("keeps a CardsRelay and Bitrefill star with either provider, and clears both together", () => {
+    const key = giftFavoritesKey("w-relay", "mainnet", "US");
+    const combined = mergeMerchants([], [], [], [bitrefill], [relay]);
+    const relayOnly = mergeMerchants([], [], [], [], [relay]);
+    const bitrefillOnly = mergeMerchants([], [], [], [bitrefill]);
+    toggleGiftFavorite(key, combined[0]);
+    expect(merchantSections(relayOnly, [], storedGiftFavorites(key)).pinned).toEqual(relayOnly);
+    expect(merchantSections(bitrefillOnly, [], storedGiftFavorites(key)).pinned).toEqual(bitrefillOnly);
+    toggleGiftFavorite(key, bitrefillOnly[0]);
+    expect(merchantSections(relayOnly, [], storedGiftFavorites(key)).pinned).toEqual([]);
+  });
+
+  it("follows the starred product if another Bitrefill product takes its place beside CTX", () => {
+    const key = giftFavoritesKey("w-siblings", "mainnet", "US");
+    const sibling = { ...bitrefill, id: "amazon|other" };
+    const catalog = mergeMerchants([amazon], [], [], [sibling, bitrefill]);
+    toggleGiftFavorite(key, catalog[0]);
+    const reordered = mergeMerchants([amazon], [], [], [bitrefill, sibling]);
+    expect(merchantSections(reordered, [], storedGiftFavorites(key)).pinned).toEqual([reordered[1]]);
+  });
+
   it("keeps a merged merchant starred when another provider joins or its offers reorder", () => {
     const key = giftFavoritesKey("w-offers", "mainnet", "US");
     const ctx = { id: "tjx", name: "TJX", values: [1000], min: null, max: null, wholeDollarsOnly: false, discountBps: 300, hasLogo: false };
