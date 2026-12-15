@@ -456,7 +456,7 @@ for (const scale of ["1", "1.3"])
   });
 
 for (const scale of ["1", "1.3"])
-  test(`Home's row for a move left to finish keeps its text where it is while a × runs: the chevron's room stays (text scale ${scale})`, async ({ page }, info) => {
+  test(`Home's row for a move left to finish keeps its text where it is while a × runs: Finish stays in its place, off (text scale ${scale})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}&hold=shielded_move_dismiss`);
     await page.getByTestId("transfer-max").tap();
     await page.getByTestId("transfer-continue").tap();
@@ -465,15 +465,13 @@ for (const scale of ["1", "1.3"])
     const row = page.getByTestId("shielded-move-needsUser");
     await expect(page.getByTestId("shielded-move-needsUser-action")).toBeVisible();
     await settle(page);
-    const text = row.locator(".home-notice-text");
-    const idle = await text.boundingBox();
+    const parts = () => Promise.all([row.locator(".home-join-title"), row.locator(".home-notice-caption"), page.getByTestId("shielded-move-needsUser-action")].map((l) => l.boundingBox()));
+    const idle = await parts();
     await page.getByTestId("shielded-move-needsUser-dismiss").tap();
-    // While the × runs, Finish is off: no button, the chevron hidden in its own room.
-    await expect(page.getByTestId("shielded-move-needsUser-action")).toHaveCount(0);
-    await expect(row.locator(".home-join-chevron")).toBeHidden();
+    // While the × runs, Finish is off, in its own place: nothing on the row moves.
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toBeDisabled();
     await settle(page);
-    const busy = await text.boundingBox();
-    expect(busy).toEqual(idle);
+    expect(await parts()).toEqual(idle);
     await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
     await expect(row).toHaveCount(0);
   });

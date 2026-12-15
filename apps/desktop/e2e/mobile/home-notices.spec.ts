@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openPhone, settle } from "./phone";
+import { fromMore, openPhone, settle, tab } from "./phone";
 
 // Home's notices on a phone, as a designer measures them: one row for each, whose title has room
 // above and below whether it takes one line or two.
@@ -65,3 +65,34 @@ for (const scenario of ["restored-waiting-core", "restored-waiting-history"])
     await expect(sheet.getByTestId("restored-retry")).toHaveText("Try again");
     await expect(sheet.getByTestId("restored-report")).toHaveText("Report a problem");
   });
+
+for (const textScale of [1, 1.3])
+  test(`A2-02: an action that is off says why on its row's second line; the title keeps its width and nothing leaves the card (text scale ${textScale})`, async ({ page }) => {
+    // A shield on its way while Shielded syncs, past its time: Finish is off until Shielded has synced.
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.install();
+    await home(page, "shielded-syncing-pending", textScale === 1 ? "" : `&textScale=${textScale}`);
+    await page.clock.runFor(21 * 60_000);
+    const row = page.getByTestId("pending-late");
+    await expect(row.getByTestId("pending-late-action")).toBeDisabled();
+    const why = row.locator(".home-notice-why");
+    await expect(why).not.toBeEmpty();
+    await expect(row.getByTestId("pending-late-action")).toHaveAttribute("aria-describedby", (await why.getAttribute("id"))!);
+    const fit = await row.evaluate((el) => {
+      const card = el.getBoundingClientRect();
+      const title = el.querySelector(".home-join-title")!.getBoundingClientRect();
+      const reason = el.querySelector(".home-notice-why")!.getBoundingClientRect();
+      return { title: title.width, inside: reason.left >= card.left && reason.right <= card.right + 0.5 && reason.bottom <= card.bottom + 0.5, own: el.querySelectorAll(".dash-button-why").length };
+    });
+    expect(fit.title).toBeGreaterThan(40);
+    expect(fit).toMatchObject({ inside: true, own: 0 });
+  });
+
+test("A2-02: with the unit set to mDASH, a transfer's line names mDASH to a screen reader", async ({ page }) => {
+  await home(page, "home-pending-failed");
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId("settings-unit-milliDash").tap();
+  await tab(page, "home");
+  await expect(page.getByTestId("pending-failed").getByRole("status")).toContainText(/\bmt?DASH\b/);
+});
