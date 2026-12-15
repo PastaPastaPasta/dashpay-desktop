@@ -759,6 +759,7 @@
    every wait, never a blank card or a spinner with words. */
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"], [data-testid="history-loading"], [data-testid="tx-loading"]) {
   display: grid;
+  justify-content: stretch;
   gap: var(--dw-space-xxs);
   padding: var(--dw-space-l);
   text-align: start;
