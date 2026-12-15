@@ -26,7 +26,7 @@ async function recordFrames(page: Page) {
           head: round(sub.getBoundingClientRect().bottom - band.getBoundingClientRect().top),
           card: card ? round(card.getBoundingClientRect().top) : -1,
           cardShown: !!card && getComputedStyle(card).visibility === "visible",
-          pending: document.querySelectorAll(".page-overview .breakdown-cell[data-pending]").length,
+          pending: document.querySelectorAll(".page-overview .breakdown-room").length,
           room: document.querySelectorAll('[data-testid="hero-room"]').length,
         });
       requestAnimationFrame(tick);

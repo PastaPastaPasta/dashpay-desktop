@@ -81,7 +81,7 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false, pending = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean; pending?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -105,7 +105,6 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       data-dismissed={dismissed || undefined}
       data-syncing={syncing || undefined}
       data-provisional={provisional || undefined}
-      data-pending={pending || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
@@ -121,7 +120,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       </span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
-          <span aria-hidden="true">{amount === null ? "—" : pending ? "" : "…"}</span>
+          <span aria-hidden="true">{amount === null ? "—" : "…"}</span>
           <VisuallyHidden>{amount === null ? tr("home.hero.notAvailable") : tr("home.hero.loading")}</VisuallyHidden>
         </span>
       ) : (
@@ -450,9 +449,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                     detail=""
                     amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
-                    testId={slot.kind === "pending" ? `breakdown-${row.pool}-pending` : `breakdown-${row.pool}`}
+                    testId={`breakdown-${row.pool}`}
                     icon={POOL_ICON[row.pool]}
-                    pending={slot.kind === "pending"}
                     fiat={figure !== null && <FiatLine fiat={fiat} duffs={shown.shownDuffs(figure)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
                     onOpen={() => setInfoPool(row.pool)}
                   />
@@ -484,9 +482,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
               </Fragment>
             );
           })}
+          {Array.from({ length: roomLeft }, (_, i) => (
+            <RoomCell key={`room-${i}`} className="breakdown-room" />
+          ))}
         </div>
       )}
-      {roomLeft > 0 && (
+      {roomLeft > 0 && !(home && balances && slots.length > 0) && (
         <div className="hero-breakdown hero-room" data-testid="hero-room" aria-hidden="true">
           {Array.from({ length: roomLeft }, (_, i) => (
             <RoomCell key={i} />
@@ -547,12 +548,14 @@ const figuresSeen = new Map<string, Set<Pool>>();
 function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
   const held = useRef(new Set<Pool>());
   const kept = useRef(0);
+  const order = useRef<Pool[]>([]);
   const visited = useRef<unknown>(null);
   const [, refit] = useState(0);
   useLayoutEffect(
     () => () => {
       held.current = new Set();
       kept.current = 0;
+      order.current = [];
       refit((n) => n + 1);
     },
     [],
@@ -562,6 +565,7 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
     visited.current = input.visit;
     held.current = new Set();
     kept.current = 0;
+    order.current = [];
   }
   // A slot is held for a balance this install has never had a figure for, while its first read is
   // out or has failed: one with a kept figure, or one already read in this run, holds none.
@@ -579,7 +583,7 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
     }
   // A row drawn holds its slot; one balance draws none.
   if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
-  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);
+  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current, order.current);
   if (!input.discreet) kept.current = layout.slots;
   return layout;
 }

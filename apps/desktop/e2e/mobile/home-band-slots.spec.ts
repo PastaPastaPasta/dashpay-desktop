@@ -2,23 +2,27 @@ import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle, tab } from "./phone";
 
 // Home's band while a wallet's balances are read for the first time, at the OS text size and at 1.3:
-// each balance has a row-sized slot of its own from the first frame (a skeleton until it answers), a
-// row that arrives takes its slot's place, a zero answer is a zero row, a failed read a row with "—";
-// nothing in or under the band moves while Home is shown. (funded: Dash 30.39, Shielded 1.25,
-// Platform 0.40.)
+// a balance still awaiting its first figure has no row (no label, no skeleton bar) but holds a row of
+// empty room at the foot of the card, below the last real row. A row that arrives takes that room, so
+// the card keeps its height and no row already shown moves: a late row lands at the foot for this view,
+// and the usual order returns the next time Home is shown. A zero answer is a zero row, a failed read
+// a row with "—". (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
 
-type Look = { total: number; card: number; history: number; band: number; rows: { id: string; y: number; h: number }[] };
+type Look = { total: number; card: number; history: number; band: number; strip: number; room: number; rows: { id: string; y: number; h: number }[] };
 
 function look(page: Page): Promise<Look> {
   return page.evaluate(() => {
     const top = (sel: string) => Math.round((document.querySelector(sel)?.getBoundingClientRect().top ?? -1) * 10) / 10;
     const band = document.querySelector(".page-overview .hero-band")!.getBoundingClientRect();
+    const strip = document.querySelector('[data-testid="hero-breakdown"]')?.getBoundingClientRect();
     return {
       total: top('[data-testid="hero-amount"]'),
       card: top('[data-testid="shortcut-card"]'),
       history: top(".page-overview .tx-row"),
       band: Math.round(band.height * 10) / 10,
-      rows: [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => {
+      strip: strip ? Math.round(strip.height * 10) / 10 : 0,
+      room: document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-room').length,
+      rows: [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell:not(.breakdown-room)')].map((c) => {
         const r = c.getBoundingClientRect();
         return { id: c.dataset.testid ?? "", y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 };
       }),
@@ -35,48 +39,67 @@ async function open(page: Page, scenario: string, scale: string, extra: string) 
 
 const release = (page: Page, hold: "shielded_status" | "platform_addresses") => page.evaluate((h) => window.__dwFixture!.release(h), hold);
 
-/** Nothing moved between two looks: the total, the card, History's first row, the band, and every slot. */
+/** Nothing moved between two looks: the total, the card, History's first row, the band, the strip's
+ * height, and every row the first look already had. */
 function still(a: Look, b: Look, what: string) {
-  expect({ total: b.total, card: b.card, history: b.history, band: b.band }, what).toEqual({ total: a.total, card: a.card, history: a.history, band: a.band });
-  expect(b.rows.map((r) => [r.y, r.h]), `${what}: every slot`).toEqual(a.rows.map((r) => [r.y, r.h]));
+  expect({ total: b.total, card: b.card, history: b.history, band: b.band, strip: b.strip }, what).toEqual({ total: a.total, card: a.card, history: a.history, band: a.band, strip: a.strip });
+  const after = new Map(b.rows.map((r) => [r.id, [r.y, r.h]]));
+  expect(a.rows.map((r) => [r.id, after.get(r.id)]), `${what}: every row already shown`).toEqual(a.rows.map((r) => [r.id, [r.y, r.h]]));
+}
+
+/** Nothing in the band is labelled with a balance that has no figure yet. */
+async function noLabelWithoutFigure(page: Page, pools: string[]) {
+  const strip = page.getByTestId("hero-breakdown");
+  for (const pool of pools) {
+    await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
+    await expect(page.getByTestId(`breakdown-${pool}-pending`)).toHaveCount(0);
+  }
+  await expect(strip.getByText(/^(Shielded|Platform)$/)).toHaveCount(0);
 }
 
 for (const scale of ["1", "1.3"]) {
-  test(`text ${scale}: Platform reads, then Shielded: each fills its own slot and nothing moves`, async ({ page }) => {
+  test(`text ${scale}: Platform reads, then Shielded: no label before its figure, each takes the room at the foot, and nothing moves`, async ({ page }) => {
     await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
     const pending = await look(page);
-    expect(pending.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform-pending"]);
+    expect(pending.rows.map((r) => r.id)).toEqual(["breakdown-core"]);
+    expect(pending.room).toBe(2);
+    await noLabelWithoutFigure(page, ["shielded", "platform"]);
     await release(page, "platform_addresses");
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     await settle(page);
     const first = await look(page);
-    expect(first.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform"]);
+    expect(first.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform"]);
+    expect(first.room).toBe(1);
+    await noLabelWithoutFigure(page, ["shielded"]);
     still(pending, first, "Platform read");
     await release(page, "shielded_status");
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
     await settle(page);
     const all = await look(page);
-    expect(all.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
-    still(pending, all, "Shielded read");
+    // Shielded arrives after Platform was shown: it takes the foot, and Platform stays where it was.
+    expect(all.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
+    expect(all.room).toBe(0);
+    still(first, all, "Shielded read after Platform");
+    still(pending, all, "both read");
   });
 
-  test(`text ${scale}: a held read that answers zero is a zero row in its slot; nothing moves`, async ({ page }) => {
+  test(`text ${scale}: a held read that answers zero is a zero row in the room it held; nothing moves`, async ({ page }) => {
     await open(page, "funded-shielded-zero", scale, "&hold=shielded_status&hold=platform_addresses");
     const pending = await look(page);
     await release(page, "platform_addresses");
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     await release(page, "shielded_status");
     await expect(page.getByTestId("breakdown-shielded")).toContainText(/0\b/);
-    await expect(page.getByTestId("breakdown-shielded-pending")).toHaveCount(0);
     await settle(page);
     const done = await look(page);
-    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
     still(pending, done, "Shielded read zero");
   });
 
   test(`text ${scale}: a first read that failed keeps its slot as a row with "—"; nothing moves`, async ({ page }) => {
     await open(page, "funded", scale, "&fail=platform_addresses:none&hold=shielded_status");
     await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    await noLabelWithoutFigure(page, ["shielded"]);
     const before = await look(page);
     await release(page, "shielded_status");
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
@@ -84,7 +107,7 @@ for (const scale of ["1", "1.3"]) {
     still(before, await look(page), "Shielded read beside a failed Platform");
   });
 
-  test(`text ${scale}: one balance holds its slots as rows on the view that read them, nothing moves, and none once Home is shown again`, async ({ page }) => {
+  test(`text ${scale}: one balance holds its room on the view that read it, nothing moves, and none once Home is shown again`, async ({ page }) => {
     await open(page, "fiat-testnet-shielded-only", scale, "&hold=shielded_status&hold=platform_addresses");
     const pending = await look(page);
     await release(page, "shielded_status");
@@ -92,7 +115,7 @@ for (const scale of ["1", "1.3"]) {
     await expect(page.getByTestId("breakdown-shielded")).toContainText("17.04");
     await settle(page);
     const done = await look(page);
-    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    expect(done.rows.map((r) => r.id).sort()).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
     still(pending, done, "both read");
     await expect(page.getByTestId("hero-room")).toHaveCount(0);
     await tab(page, "activity");
@@ -102,6 +125,22 @@ for (const scale of ["1", "1.3"]) {
     await settle(page);
     await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
     await expect(page.getByTestId("hero-room")).toHaveCount(0);
+  });
+
+  test(`text ${scale}: a row that arrived late takes its usual place the next time Home is shown`, async ({ page }) => {
+    await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
+    await release(page, "platform_addresses");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
+    await release(page, "shielded_status");
+    await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+    await tab(page, "activity");
+    await page.getByTestId("page-activity").waitFor();
+    await tab(page, "home");
+    await page.getByTestId("hero-amount").waitFor();
+    await settle(page);
+    const again = await look(page);
+    expect(again.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    expect(again.room).toBe(0);
   });
 }
 
@@ -120,9 +159,10 @@ for (const scale of ["1", "1.3"])
     test(`text ${scale}: ${g.what}: its held slot goes, with no blank room`, async ({ page }) => {
       await openPhone(page, g.scenario, "light", `&textScale=${scale}${g.holds.map((h) => `&hold=${h}`).join("")}`);
       await page.getByTestId("hero-amount").waitFor();
-      for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}-pending`)).toBeVisible();
+      await expect(page.locator('[data-testid="hero-breakdown"] .breakdown-room')).toHaveCount(g.pools.length);
+      await noLabelWithoutFigure(page, g.pools);
       for (const h of g.holds) await release(page, h);
-      for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}-pending`)).toHaveCount(0);
+      await expect(page.locator('[data-testid="hero-breakdown"] .breakdown-room')).toHaveCount(0);
       await settle(page);
       for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
       await expect(page.getByTestId("hero-room")).toHaveCount(0);
@@ -165,7 +205,7 @@ test("a Dash-only wallet with nothing pending whose held Shielded and Platform r
   });
   await openPhone(page, "fiat-testnet-dash-settled", "light", "&hold=shielded_status&hold=platform_addresses");
   await page.getByTestId("hero-amount").waitFor();
-  await expect(page.getByTestId("breakdown-shielded-pending")).toBeVisible();
+  await expect(page.locator('[data-testid="hero-breakdown"] .breakdown-room')).toHaveCount(2);
   await release(page, "shielded_status");
   await release(page, "platform_addresses");
   await expect(page.getByTestId("breakdown-shielded")).toContainText(/0\b/);
@@ -182,14 +222,13 @@ test("a Dash-only wallet with nothing pending whose held Shielded and Platform r
 
 for (const c of [
   { what: "a zero row", scenario: "funded-shielded-zero", extra: "&hold=shielded_status", release: true, tap: "breakdown-shielded", pool: "shielded", says: /^0(\.0+)?/ },
-  { what: "a skeleton row", scenario: "funded", extra: "&hold=shielded_status", release: false, tap: "breakdown-shielded-pending", pool: "shielded", says: /^…$/ },
   { what: "a \"—\" row", scenario: "funded", extra: "&fail=platform_addresses:none&hold=shielded_status", release: false, tap: "breakdown-platform", pool: "platform", says: /^—$/ },
 ])
   test(`tapping ${c.what} opens the balances sheet with that balance as its read says, and the total Home counts`, async ({ page }) => {
     await openPhone(page, c.scenario, "light", c.extra);
     await page.getByTestId("hero-amount").waitFor();
     if (c.release) {
-      await page.getByTestId("breakdown-shielded-pending").waitFor();
+      await expect(page.locator('[data-testid="hero-breakdown"] .breakdown-room')).toHaveCount(1);
       await release(page, "shielded_status");
     }
     await settle(page);

@@ -323,36 +323,41 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
 
 /** What a slot of Home's band shows: a balance's row; a zero row for a held balance that read zero
  * (drawn only, never counted as a balance); the figure of a balance the rows leave out (Dash alone,
- * with nothing pending), drawn only, its amount already in the total; a skeleton row while its first
- * read is out; a row with "—" while that read has failed. */
-export type BandSlotKind = "row" | "zero" | "figure" | "pending" | "failed";
+ * with nothing pending), drawn only, its amount already in the total; a row with "—" while its first
+ * read has failed. A balance whose first read is still out has no row: it holds room. */
+export type BandSlotKind = "row" | "zero" | "figure" | "failed";
 
-/** A phone's band under the total, slot by slot in `POOL_ROWS` order. While Home is on screen, a
- * balance that has awaited a figure or shown a row (`held`) keeps its own slot, and so does Dash, so a
- * row that arrives takes the place of its slot's skeleton and moves no row already shown. Every slot
- * is a row of one size, so the band never gives height back while Home is shown (`kept`: slots it
- * held already). With nothing held the strip is its rows, and one balance (`single`) draws none. */
-export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number): { strip: { pool: Pool; kind: BandSlotKind }[]; room: number; slots: number } {
+/** A phone's band under the total. While Home is on screen, a balance that has awaited a figure or
+ * shown a row (`held`) keeps a slot, and so does Dash. A balance still awaiting its first figure is
+ * drawn as nothing: empty room at the foot of the band, below the last row, never a label without a
+ * figure. Rows keep the order they were first drawn in on this view (`order`, extended here): a row
+ * that arrives takes the room at the foot and moves no row already shown; the usual `POOL_ROWS` order
+ * returns the next time Home is shown. Every slot is a row of one size, so the band never gives height
+ * back while Home is shown (`kept`: slots it held already). With nothing held the strip is its rows,
+ * and one balance (`single`) draws none. */
+export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number, order: Pool[] = []): { strip: { pool: Pool; kind: BandSlotKind }[]; room: number; slots: number } {
   const rows = new Set(rowPools);
   if (held.size === 0) {
     if (single) return { strip: [], room: 0, slots: 0 };
     return { strip: rowPools.map((pool) => ({ pool, kind: "row" as const })), room: 0, slots: rowPools.length };
   }
-  const kind = (pool: Pool): BandSlotKind | null => {
+  const kind = (pool: Pool): BandSlotKind | "awaited" | null => {
     if (rows.has(pool)) return "row";
     const reading = pools[pool];
     if (known(reading)) return reading === 0 ? "zero" : "figure";
-    if (reading === "loading") return "pending";
+    if (reading === "loading") return "awaited";
     if (reading === "failed") return "failed";
     return null;
   };
-  const strip = POOL_ROWS.map(({ pool }) => pool)
-    .filter((pool) => rows.has(pool) || held.has(pool) || pool === "core")
-    .flatMap((pool) => {
-      const k = kind(pool);
-      return k ? [{ pool, kind: k }] : [];
-    });
-  const total = Math.max(strip.length, kept);
+  const slotted = POOL_ROWS.map(({ pool }) => pool).filter((pool) => rows.has(pool) || held.has(pool) || pool === "core");
+  const drawn = slotted.flatMap((pool) => {
+    const k = kind(pool);
+    return k && k !== "awaited" ? [{ pool, kind: k }] : [];
+  });
+  const awaited = slotted.filter((pool) => kind(pool) === "awaited").length;
+  for (const slot of drawn) if (!order.includes(slot.pool)) order.push(slot.pool);
+  const strip = [...drawn].sort((a, b) => order.indexOf(a.pool) - order.indexOf(b.pool));
+  const total = Math.max(strip.length + awaited, kept);
   return { strip, room: total - strip.length, slots: total };
 }
 

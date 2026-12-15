@@ -41,7 +41,7 @@ test("on the view that first reads them, a wallet with one balance draws no row,
   await home(page, "fiat-testnet-shielded-only");
   await expect(page.getByTestId("hero-amount")).toContainText("17.04");
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
-  await expect(page.locator(".page-overview .breakdown-cell[data-pending]")).toHaveCount(0);
+  await expect(page.locator(".page-overview .breakdown-room")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
   await homeAgain(page);
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);

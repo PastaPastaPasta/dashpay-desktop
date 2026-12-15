@@ -2083,14 +2083,14 @@
   visibility: hidden;
 }
 
-/* A balance's first read still out: its row, with a skeleton where its figure will be. */
-[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pending] .breakdown-amount > [aria-hidden="true"] {
-  display: inline-block;
-  inline-size: 4.5em;
-  border-radius: var(--dw-radius-standard);
-  block-size: 0.9em;
-  vertical-align: middle;
-  background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
+/* A balance still awaiting its first figure holds room inside the card, below the last row: the
+   card keeps its height and shows nothing there, no label, no bar. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room > * {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room::before {
+  content: none;
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
