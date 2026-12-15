@@ -12,7 +12,9 @@ import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { SHIELDED_COPY as S, type ShieldedFlow } from "../shielded/flow";
 import type { MoveFinisher, MoveLine } from "../transfer/moveFinish";
+import { focusIsLost } from "../components/sheet";
 import { NoticeRow } from "./HomeNotice";
+import { focusHomeAfterDismiss } from "./ProtocolAdvisoryBanner";
 import { useFormats } from "./ShieldedSheet";
 
 /** An amount that never breaks across lines: its unit and its digit groups stay together. */
@@ -23,6 +25,17 @@ export function moveLineText(m: MoveLine, credits: (c: string) => string): strin
   if (m.kind === "unreadable") return t("transfer.shielded.error.unreadable");
   const left = unbroken(credits(m.left));
   return BigInt(m.moved) > 0n ? t("transfer.shielded.move.left", { left }) : t("home.core.pending", { amount: left });
+}
+
+/** After a × that stopped the line at `at` (its row gone, focus with it): the next move's ×, else Home's
+ * own place for focus after a dismissed notice. A × that failed keeps its focus. */
+async function focusAfterDismiss(at: number) {
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  if (!focusIsLost()) return;
+  const xs = [...document.querySelectorAll<HTMLElement>('[data-testid^="shielded-move-"][data-testid$="-dismiss"]')];
+  const next = xs[at] ?? xs[at - 1];
+  if (next) next.focus();
+  else focusHomeAfterDismiss();
 }
 
 /** Lines that name where the rest goes: those a finish may still run. */
@@ -38,7 +51,11 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   if (lines.length === 0) return null;
   const busy = flow.running || flow.quietRunning || mover.busy;
   const finish = (m: MoveLine) => (m.kind === "needsUser" ? () => void mover.byUser(m.id) : undefined);
-  const dismiss = (m: MoveLine) => () => void mover.dismiss(m.id);
+  const dismiss = (m: MoveLine) => () => {
+    const at = lines.findIndex((l) => l.id === m.id);
+    void mover.dismiss(m.id).then(() => focusAfterDismiss(at));
+  };
+  const xOff = (m: MoveLine) => busy && m.kind !== "stopped";
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
   const to = (m: MoveLine) =>
     NAMES_TO.has(m.kind) && m.address ? (
@@ -69,7 +86,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               openTestId={`shielded-move-${m.kind}-action`}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
-              dismissDisabled={busy && m.kind !== "stopped"}
+              dismissOff={xOff(m)}
             />
           );
         })}
@@ -96,8 +113,8 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               className="transfer-attention-dismiss"
               data-testid={`shielded-move-${m.kind}-dismiss`}
               aria-label={t("components.toast.dismiss")}
-              disabled={busy && m.kind !== "stopped"}
-              onClick={dismiss(m)}
+              aria-disabled={xOff(m) || undefined}
+              onClick={xOff(m) ? undefined : dismiss(m)}
             >
               <VectorIcon name="close" size={16} />
             </button>

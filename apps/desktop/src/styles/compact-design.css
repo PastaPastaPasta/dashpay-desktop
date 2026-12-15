@@ -1732,6 +1732,11 @@
   background: var(--ph-pressed);
 }
 
+/* Off while something runs: it keeps its place and focus, and its glyph looks off; the focus ring stays full. */
+[data-layout="compact"] .home-join-dismiss[aria-disabled="true"] > .vicon {
+  opacity: var(--dw-opacity-disabled);
+}
+
 /* A notice in the same row: its title and an optional caption, each one line; a failure to put it
    away wraps under the row. */
 [data-layout="compact"] .home-notice {
