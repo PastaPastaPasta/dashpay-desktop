@@ -454,6 +454,29 @@ for (const scale of ["1", "1.3"])
   });
 
 for (const scale of ["1", "1.3"])
+  test(`Home's row for a move left to finish keeps its text where it is while a × runs: the chevron's room stays (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}&hold=shielded_move_dismiss`);
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await authorize(page, page.getByTestId("shielded-go"));
+    const row = page.getByTestId("shielded-move-needsUser");
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toBeVisible();
+    await settle(page);
+    const text = row.locator(".home-notice-text");
+    const idle = await text.boundingBox();
+    await page.getByTestId("shielded-move-needsUser-dismiss").tap();
+    // While the × runs, Finish is off: no button, the chevron hidden in its own room.
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toHaveCount(0);
+    await expect(row.locator(".home-join-chevron")).toBeHidden();
+    await settle(page);
+    const busy = await text.boundingBox();
+    expect(busy).toEqual(idle);
+    await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
+    await expect(row).toHaveCount(0);
+  });
+
+for (const scale of ["1", "1.3"])
   test(`Home's row for a move left to finish: its title whole with the amount and its unit on one line, and where the rest goes on one line through the shared address line, its start and end in view (text scale ${scale})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}`);
     await page.getByTestId("transfer-max").tap();

@@ -64,7 +64,8 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               title={moveLineText(m, fmt.credits)}
               titleTestId={`shielded-move-${m.kind}-text`}
               caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
-              onOpen={busy ? undefined : finish(m)}
+              onOpen={finish(m)}
+              openDisabled={busy}
               openTestId={`shielded-move-${m.kind}-action`}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
