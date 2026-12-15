@@ -82,8 +82,10 @@ test("Repair rescans from a plain choice and shows the block it starts at", asyn
   await fromMore(page, "tools-repair");
   await page.getByTestId("repair-rescan-choices").waitFor();
   await expect(page.getByTestId("repair-rescan-height")).toHaveCount(0);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-month").tap();
   await expect(page.getByTestId("repair-rescan-start")).toContainText(/Starts at block [\d,]+/);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await expect(page.getByTestId("repair-rescan-start-button")).toBeDisabled();
   await pickDate(page, "repair-rescan-day", "2026-09-01");

@@ -191,15 +191,22 @@ export class PsbtModel extends Model {
     return formatWithUnit(this.shown.amountUnit, duffs, false, "standard", this.shown.chain);
   }
 
+  /** Each output's amount and address, for a screen that draws the address itself (a phone keeps
+   * it on one line). */
+  get outputs(): { amount: string; address: string | null; own: boolean }[] {
+    return (this.analysis?.outputs ?? []).map((o) => ({ amount: this.#amount(o.amount), address: o.address, own: o.isMine }));
+  }
+
   /** dash-qt `renderTransaction`: one line per output, the fee and total, unsigned inputs. */
   get lines(): string[] {
+    return [...this.outputs.map((o) => (o.own ? PsbtText.sendsOwn : PsbtText.sends)(o.amount, o.address ?? PsbtText.unknownAddress)), ...this.restLines];
+  }
+
+  /** The lines after the outputs: the fee and total, unsigned inputs. */
+  get restLines(): string[] {
     const a = this.analysis;
     if (!a) return [];
-    const lines = a.outputs.map((o) => {
-      const amount = this.#amount(o.amount);
-      const to = o.address ?? PsbtText.unknownAddress;
-      return o.isMine ? PsbtText.sendsOwn(amount, to) : PsbtText.sends(amount, to);
-    });
+    const lines: string[] = [];
     if (a.fee !== null) {
       lines.push(PsbtText.paysFee(this.#amount(a.fee)));
       if (a.total !== null) lines.push(PsbtText.total(this.#amount(a.total)));
