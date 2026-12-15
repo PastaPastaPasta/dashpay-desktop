@@ -195,6 +195,7 @@ export class MixAmountFlow extends Model {
     this.generation += 1;
     this.text = "";
     this.maxText = null;
+    this.accepted = null;
     this.problem = null;
     this.started = false;
     this.changed();

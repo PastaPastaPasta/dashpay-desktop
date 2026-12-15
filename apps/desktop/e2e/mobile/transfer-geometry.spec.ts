@@ -292,6 +292,25 @@ test("Mixing: To says +amount only for an amount the form takes", async ({ page 
   await expect(toLine).toHaveText(/^\+3(\.0+)? tDASH$/);
 });
 
+// To = Mixing: the first digit leaves the action row one height: Start's "enter an amount" is not drawn, as under
+// Continue. (The Mix form's own line, under the amount, is the CoinJoin form's to hold; with it held, nothing on this
+// step moves on the first key.)
+for (const scale of ["1", "1.3"])
+  test(`Mixing: the first key leaves the action row one height (text size ${scale})`, async ({ page }) => {
+    await open(page, `&textScale=${scale}`);
+    await pick(page, "to", "mixing");
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    const actions = page.getByTestId("transfer-body").locator(".topup-form > .sheet-actions");
+    const height = () => actions.evaluate((el) => el.getBoundingClientRect().height);
+    const before = await height();
+    await key(page, "3");
+    await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+    await settle(page);
+    expect(Math.abs((await height()) - before), "the action row's height").toBeLessThanOrEqual(0.5);
+  });
+
 // A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
 // From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
 // header's edge lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never

@@ -2331,9 +2331,12 @@
   display: none;
 }
 
-/* Transfer: From and To say what moves where; the intro and "enter an amount" go. */
+/* Transfer: From and To say what moves where; the intro and "enter an amount" go, under Continue and under the
+   Mixing step's Start alike, so neither action row changes height when the first digit is typed (the Mix form says
+   any other reason in its own line). */
 [data-layout="compact"] .topup-form > .sheet-text:first-child,
-[data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why {
+[data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why,
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form > .sheet-actions > .dash-button-why {
   display: none;
 }
 
