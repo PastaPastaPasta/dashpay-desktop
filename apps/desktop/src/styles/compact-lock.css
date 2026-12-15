@@ -295,7 +295,7 @@
   }
 
   [data-layout="compact"] .phone-pin .pin-dots {
-    padding-block: 0;
+    padding-block: 0 var(--dw-space-xs);
   }
 
   [data-layout="compact"] .phone-pin-feedback {

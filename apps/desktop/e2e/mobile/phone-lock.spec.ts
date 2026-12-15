@@ -139,3 +139,29 @@ for (const textScale of ["1", "1.3"])
     const quick = (await page.getByTestId("lock-quick").boundingBox())!;
     expect(quick.y + quick.height, "the quick row ends a step above the home indicator").toBeLessThanOrEqual(640 - 16 - 8);
   });
+
+for (const [name, size] of [["SE", { width: 375, height: 667 }], ["360 × 640", { width: 360, height: 640 }]] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`a wrong PIN's line keeps a gap under the dots on a ${name} phone, text ${textScale}`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      await openPhone(page, "funded", "light", `&prompt=cancel&textScale=${textScale}`, info.project.name === "android-chromium" ? "android" : "ios");
+      await fromMore(page, "lock");
+      await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "pin");
+      await page.keyboard.type("000000");
+      await expect(page.getByTestId("lock-error")).toHaveText(/^Wrong PIN$/);
+      await settle(page);
+      // The ink gap: the dot rings' bottom to the top of the line's letters, not its line box.
+      const gap = await page.getByTestId("lock-screen").evaluate((root) => {
+        const rings = Math.max(...[...root.querySelectorAll(".pin-dot")].map(d => d.getBoundingClientRect().bottom));
+        const line = root.querySelector<HTMLElement>("[data-testid=lock-error]")!;
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = getComputedStyle(line).font;
+        const ascent = pen.measureText(line.textContent!).actualBoundingBoxAscent;
+        const baseline = line.appendChild(document.createElement("span"));
+        baseline.style.cssText = "display:inline-block;width:0;height:0";
+        const top = baseline.getBoundingClientRect().bottom - ascent;
+        baseline.remove();
+        return top - rings;
+      });
+      expect(gap, "the line reads apart from the dots, not stuck to them").toBeGreaterThanOrEqual(11);
+    });
