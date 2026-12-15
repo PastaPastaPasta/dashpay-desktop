@@ -223,6 +223,30 @@ for (const tab of ["home", "activity"])
     expectSameParts(opened, await parts(page));
   });
 
+// More than From holds, from each source: the fee line says so with From's own figure, To keeps its balance
+// (it never promises a refused amount), and that figure typed back is no refusal: the short figure is cut down.
+for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform", "shielded"]] as const)
+  test(`more than the ${from} balance: said with From's figure, To promises nothing, and the figure itself passes`, async ({ page }) => {
+    await open(page);
+    await pick(page, "from", from);
+    await pick(page, "to", to);
+    const own = await page.getByTestId("transfer-from").locator(".transfer-end-balance").innerText();
+    const toLine = page.getByTestId("transfer-to").locator(".transfer-end-balance");
+    const toBalance = await toLine.innerText();
+    const fee = page.getByTestId("transfer-fee");
+    await key(page, "9000");
+    const name = { core: "Dash", shielded: "Shielded", platform: "Platform" }[from];
+    await expect(fee).toHaveText(`More than your ${name} balance (${own})`);
+    await expect(fee).toHaveClass(/form-problem/);
+    await expect(toLine).toHaveText(toBalance);
+    await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+    await clear(page);
+    await key(page, own.split(" ")[0]);
+    await expect(fee).toHaveText(/\S/);
+    await expect(fee).not.toHaveText(/More than your/);
+    await expect(toLine).toHaveText(/^\+/);
+  });
+
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
   await walk(page);

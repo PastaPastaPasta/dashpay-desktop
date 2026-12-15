@@ -514,10 +514,14 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   }, [t, route, amount, blocked, probe, text]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
-  const coreShortfall = isCoreRoute(route) && amount != null && probe !== null && amount > probe
-    ? pendingShortfall(amount, probe, pools.corePending ?? 0, fmt) ?? tr("transfer.notEnoughSpendable", { amount: fmt(probe) })
+  // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.
+  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  // More than From holds: said with From's own figure, from any source; the Dash wallet's coins still confirming first.
+  const shortfall = amount != null && probe !== null && amount > probe
+    ? (isCoreRoute(route) ? pendingShortfall(amount, probe, pools.corePending ?? 0, fmt) : null) ??
+      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: shown.phone ? phoneAmount(probe) : fmt(probe) })
     : null;
-  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : coreShortfall;
+  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : shortfall;
   const mixing = useCoinJoinStatus(walletId).data;
   const pause = useMixingAction(walletId, network);
   // Max from the Dash wallet is the engine's Core Max while the field holds what it filled.
@@ -533,7 +537,6 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
           : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status), shown.phone)));
   // A phone says the fee in money and what arrives as its balances read; a window, exactly.
-  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
   const fee = QUOTE_ON_CONTINUE.has(route)
     ? T.feeOnNextStep
     : shown.phone

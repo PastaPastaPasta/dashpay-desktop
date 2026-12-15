@@ -98,7 +98,8 @@ export const transfer = {
   },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
-  notEnoughSpendable: "Not enough spendable Dash: {amount} available.",
+  /** More than the source holds: its name ("Dash", "Shielded", "Platform") and its balance as From shows it. */
+  moreThanBalance: "More than your {pool} balance ({amount})",
   why: { amount: "Enter an amount first.", max: "Working out the most you can move…" },
   /** Max from the Dash wallet (one lock of every coin it can spend, payments from contacts included, the fee out
    * of it): what it leaves there, before Confirm. */

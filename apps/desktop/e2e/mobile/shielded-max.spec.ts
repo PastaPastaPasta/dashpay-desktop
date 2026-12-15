@@ -283,8 +283,9 @@ for (const scale of ["1", "1.3"])
       [() => key("1"), fee_],
       [async () => (await clear(), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page)), fee_],
       [async () => (await clear(), await key("0.12345678")), fee_],
-      // The engine's refusals, once they land: a shortfall, the most one move takes, the minimum's hint.
-      [async () => (await clear(), await key("99")), /^Not enough in Shielded\.$/],
+      // More than Shielded holds, said at once; then the engine's refusals, once they land: the most one move takes,
+      // the minimum's hint.
+      [async () => (await clear(), await key("99")), /^More than your Shielded balance \(\d+\.\d+ tDASH\)$/],
       [async () => (await clear(), await key("5")), /^Move up to 4\.\d+ tDASH\.$/],
       [() => typed(`${first.slice(0, -8)}.${first.slice(-8)}`), /^Move up to 0\.\d+ tDASH\.$/],
     ] as const) {
