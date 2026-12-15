@@ -73,6 +73,28 @@ test("Coin selection states every coin exactly, with its unit, in figures that l
   for (const s of subtitles) expect(s).not.toMatch(/\(change\)/);
 });
 
+/** No coin's exact figure is cut: each amount ends inside its row's title. */
+async function coinsWhole(page: Page) {
+  const cut = await page.getByTestId("coin-table").first().locator(".coin-amount-exact").evaluateAll((els) =>
+    els.filter((e) => e.closest(".data-list-title")).filter((e) => {
+      const title = e.closest(".data-list-title")!;
+      return title.scrollWidth > title.clientWidth + 0.5 || e.getBoundingClientRect().right > title.getBoundingClientRect().right + 0.5;
+    }).map((e) => e.textContent),
+  );
+  expect(cut).toEqual([]);
+}
+
+for (const scale of [1, 1.3])
+  test(`Coin selection never cuts a coin's exact figure, 360 wide, text ×${scale} (C2-35)`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, "funded", "light", scale === 1 ? "" : `&textScale=${scale}`);
+    await fromMore(page, "tools-coinSelection");
+    await page.getByTestId("coin-table").first().waitFor();
+    await settle(page);
+    await coinsWhole(page);
+  });
+
 // One table of coins, one figure form: Send ▸ Coin control draws the same table as Tools ▸ Coin
 // selection, so its coins are stated the same way, padded to every place, decimals aligned.
 test("Send ▸ Coin control states every coin exactly, as Coin selection does (C2-35)", async ({ page }) => {
@@ -93,6 +115,7 @@ test("Send ▸ Coin control states every coin exactly, as Coin selection does (C
     await expect(amount).toHaveText(/^\d[\d,]*\.\d{8}\s*t?DASH$/);
     expect(await amount.evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain("tabular-nums");
   }
+  await coinsWhole(page);
 });
 
 test("Coin selection: a locked change coin keeps its change mark beside its status (C2-35)", async ({ page }) => {
