@@ -119,7 +119,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
         {g.label} <bdi className="mono">{shortAddress(g.address)}</bdi>
       </span>
       <span className="coin-group-total">
-        <bdi dir="ltr">{shown.compact(g.total)}</bdi> · {t("components.coins.count", { count: g.coins.length })}
+        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} /> · {t("components.coins.count", { count: g.coins.length })}
       </span>
     </div>
   );
@@ -129,6 +129,9 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
+  // Coin control is where the exact figure is the point: every coin on a phone shows all its
+  // decimals and the unit, in figures that line up.
+  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} />;
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
@@ -142,8 +145,9 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,
-        { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phone: "title", sortable: true },
-        { id: "label", header: columnTitle("label"), cell: coinLabel, phone: "subtitle", sortable: true },
+        { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title", sortable: true },
+        // A change coin's status already says "Change".
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phoneCell: (u) => (u.isChange ? "" : coinLabel(u)), phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
         { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },
@@ -153,7 +157,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
       ]
     : [
         check,
-        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phone: "title" },
+        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phoneCell: phoneAmount, phone: "title" },
         {
           id: "party",
           header: t("components.coins.party"),

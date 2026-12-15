@@ -297,6 +297,12 @@
   white-space: nowrap;
 }
 
+/* Coin control's figures are exact: every decimal and the unit, in figures that line up (C2-35). */
+[data-layout="compact"] .coin-amount-exact {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ Swap */
 
 /* The coin is one row (FoldOnPhone) that opens the list in a sheet; the label and chosen pill above

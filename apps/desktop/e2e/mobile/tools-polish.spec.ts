@@ -59,6 +59,20 @@ test("Coin Selection's dates read as the app's dates (C-50)", async ({ page }) =
   expect(text).toMatch(/[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}/);
 });
 
+test("Coin selection states every coin exactly, with its unit, in figures that line up; a change coin says so once (C2-35)", async ({ page }) => {
+  await tool(page, "coinSelection", "coin-table");
+  const titles = page.getByTestId("coin-table").locator(".data-list-title .coin-amount-exact");
+  expect(await titles.count()).toBeGreaterThan(2);
+  for (const title of await titles.all()) {
+    await expect(title).toHaveText(/^\d[\d,]*\.\d{8}\s*t?DASH$/);
+    expect(await title.evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain("tabular-nums");
+  }
+  for (const total of await page.locator(".coin-group-total .coin-amount-exact").all()) await expect(total).toHaveText(/^\d[\d,]*\.\d{8}\s*t?DASH$/);
+  const subtitles = await page.getByTestId("coin-table").locator(".data-list-subtitle").allInnerTexts();
+  expect(subtitles.filter((s) => /change/i.test(s)).length).toBeGreaterThan(0);
+  for (const s of subtitles) expect(s).not.toMatch(/\(change\)/);
+});
+
 test("Repair's rescan start is one value row that opens its choices (C-51)", async ({ page }) => {
   await tool(page, "repair", "repair-rescan-choices");
   await expect(page.getByTestId("repair-rescan-choices").locator('input[type="radio"]')).toHaveCount(0);
