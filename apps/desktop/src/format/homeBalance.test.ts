@@ -574,29 +574,16 @@ describe("a phone's balance rows while balances are still read", () => {
     expect(poolsAwaitingFigure(pools("loading", "loading"), true)).toEqual(["shielded", "platform"]);
   });
 
-  it("draws a held balance awaiting its first figure as room, never as a labelled row; a row that arrives takes that room", () => {
+  it("gives each balance its own slot in the usual order: one awaiting its first figure is room in its place, and its row appears there", () => {
     const held = new Set<Pool>(["shielded", "platform"]);
-    const order: Pool[] = [];
-    // A fresh start: only Dash has a figure; Shielded and Platform hold two rows of room below it.
-    expect(bandLayout(["core"], held, pools("loading", "loading"), true, 0, order)).toEqual({
-      strip: [{ pool: "core", kind: "row" }],
-      room: 2,
-      slots: 3,
-    });
-    // Platform reads first: it takes the room under Dash; one row of room is left.
-    expect(bandLayout(["core", "platform"], held, pools("loading", 40_000_000), false, 3, order)).toEqual({
-      strip: [{ pool: "core", kind: "row" }, { pool: "platform", kind: "row" }],
-      room: 1,
-      slots: 3,
-    });
-    // Shielded reads next: it takes the last row of room, after Platform, so Platform does not move.
-    expect(bandLayout(["core", "shielded", "platform"], held, pools(125_000_000, 40_000_000), false, 3, order)).toEqual({
-      strip: [{ pool: "core", kind: "row" }, { pool: "platform", kind: "row" }, { pool: "shielded", kind: "row" }],
-      room: 0,
-      slots: 3,
-    });
-    // The next time Home is shown (a new order), the rows are in their usual order.
-    expect(bandLayout(["core", "shielded", "platform"], held, pools(125_000_000, 40_000_000), false, 0, []).strip.map((s) => s.pool)).toEqual(["core", "shielded", "platform"]);
+    const room = (pool: Pool) => ({ pool, kind: "room" });
+    const row = (pool: Pool) => ({ pool, kind: "row" });
+    // A fresh start: only Dash has a figure; Shielded and Platform are room in their own slots.
+    expect(bandLayout(["core"], held, pools("loading", "loading"), true, 0)).toEqual({ strip: [row("core"), room("shielded"), room("platform")], room: 0, slots: 3 });
+    // Platform reads first: its row appears in its own slot, under Shielded's room.
+    expect(bandLayout(["core", "platform"], held, pools("loading", 40_000_000), false, 3)).toEqual({ strip: [row("core"), room("shielded"), row("platform")], room: 0, slots: 3 });
+    // Shielded reads next: its row takes its own room; Platform stays where it was.
+    expect(bandLayout(["core", "shielded", "platform"], held, pools(125_000_000, 40_000_000), false, 3)).toEqual({ strip: [row("core"), row("shielded"), row("platform")], room: 0, slots: 3 });
     // A read that failed keeps its slot, as a row with no figure.
     expect(bandLayout(["core", "shielded"], held, pools(125_000_000, "failed"), false, 3).strip[2]).toEqual({ pool: "platform", kind: "failed" });
   });

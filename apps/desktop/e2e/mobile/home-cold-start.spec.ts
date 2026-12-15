@@ -56,7 +56,7 @@ const storageKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 const historyBox = async (page: Page) => (await page.locator(".page-overview .history-header").first().boundingBox())!;
 
-test("Shielded never read: no row and no label, only room at the foot; the total and the rows with figures show at once, and its row takes the room without moving the cards", async ({ page }) => {
+test("Shielded never read: no row and no label, only room in its slot; the total and the rows with figures show at once, and its row takes the room without moving the cards", async ({ page }) => {
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);

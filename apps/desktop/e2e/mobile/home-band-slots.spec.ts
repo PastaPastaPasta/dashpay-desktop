@@ -2,11 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle, tab } from "./phone";
 
 // Home's band while a wallet's balances are read for the first time, at the OS text size and at 1.3:
-// a balance still awaiting its first figure has no row (no label, no skeleton bar) but holds a row of
-// empty room at the foot of the card, below the last real row. A row that arrives takes that room, so
-// the card keeps its height and no row already shown moves: a late row lands at the foot for this view,
-// and the usual order returns the next time Home is shown. A zero answer is a zero row, a failed read
-// a row with "—". (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
+// each balance has its own slot in the usual order (Dash, Shielded, Platform). One still awaiting its
+// first figure has no row (no label, no skeleton bar), only empty room in its slot, and its row appears
+// there: the card keeps its height and no row ever changes slot, on this view or the next. A zero
+// answer is a zero row, a failed read a row with "—". (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
 
 type Look = { total: number; card: number; history: number; band: number; strip: number; room: number; rows: { id: string; y: number; h: number }[] };
 
@@ -59,7 +58,7 @@ async function noLabelWithoutFigure(page: Page, pools: string[]) {
 }
 
 for (const scale of ["1", "1.3"]) {
-  test(`text ${scale}: Platform reads, then Shielded: no label before its figure, each takes the room at the foot, and nothing moves`, async ({ page }) => {
+  test(`text ${scale}: Platform reads, then Shielded: no label before its figure, each row appears in its own slot, and nothing moves`, async ({ page }) => {
     await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
     const pending = await look(page);
     expect(pending.rows.map((r) => r.id)).toEqual(["breakdown-core"]);
@@ -71,14 +70,16 @@ for (const scale of ["1", "1.3"]) {
     const first = await look(page);
     expect(first.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform"]);
     expect(first.room).toBe(1);
+    // Platform's row is in its own slot, the third: Shielded's room is above it.
+    expect(first.rows[1].y).toBeGreaterThan(first.rows[0].y + first.rows[0].h * 1.5);
     await noLabelWithoutFigure(page, ["shielded"]);
     still(pending, first, "Platform read");
     await release(page, "shielded_status");
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
     await settle(page);
     const all = await look(page);
-    // Shielded arrives after Platform was shown: it takes the foot, and Platform stays where it was.
-    expect(all.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
+    // Shielded arrives after Platform was shown: its row appears in its own room, and Platform stays where it was.
+    expect(all.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
     expect(all.room).toBe(0);
     still(first, all, "Shielded read after Platform");
     still(pending, all, "both read");
@@ -93,7 +94,7 @@ for (const scale of ["1", "1.3"]) {
     await expect(page.getByTestId("breakdown-shielded")).toContainText(/0\b/);
     await settle(page);
     const done = await look(page);
-    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
+    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
     still(pending, done, "Shielded read zero");
   });
 
@@ -128,12 +129,14 @@ for (const scale of ["1", "1.3"]) {
     await expect(page.getByTestId("hero-room")).toHaveCount(0);
   });
 
-  test(`text ${scale}: a row that arrived late takes its usual place the next time Home is shown`, async ({ page }) => {
+  test(`text ${scale}: a row that arrived late keeps its slot the next time Home is shown: no row changes place`, async ({ page }) => {
     await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
     await release(page, "platform_addresses");
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     await release(page, "shielded_status");
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+    await settle(page);
+    const first = await look(page);
     await tab(page, "activity");
     await page.getByTestId("page-activity").waitFor();
     await tab(page, "home");
@@ -142,6 +145,7 @@ for (const scale of ["1", "1.3"]) {
     const again = await look(page);
     expect(again.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
     expect(again.room).toBe(0);
+    expect(again.rows).toEqual(first.rows);
   });
 }
 

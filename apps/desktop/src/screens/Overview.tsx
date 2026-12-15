@@ -358,12 +358,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
-    const exact = markAmounts(shown.phone, unit, (duffs: number) => shown.exact(duffs));
+    const exact = markAmounts(shown.phone, (duffs: number) => shown.exact(duffs));
     const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
     // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)
     // is listed too, with what its read says; the total stays the one Home counts.
-    const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool));
+    const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool && slot.kind !== "room"));
     const inCoinJoin = (() => {
       const money = coinJoinMoney(coinjoin, shown.phone);
       return money?.inHomeDash ? money.duffs : 0;
@@ -443,6 +443,13 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
+            if (slot.kind === "room")
+              return (
+                <Fragment key={slot.pool}>
+                  {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
+                  <RoomCell className="breakdown-room" />
+                </Fragment>
+              );
             if (slot.kind !== "row") {
               const reading = home.pools[row.pool];
               const figure = slot.kind === "zero" ? 0 : slot.kind === "figure" && known(reading) ? reading : null;
@@ -555,14 +562,12 @@ const figuresSeen = new Map<string, Set<Pool>>();
 function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
   const held = useRef(new Set<Pool>());
   const kept = useRef(0);
-  const order = useRef<Pool[]>([]);
   const visited = useRef<unknown>(null);
   const [, refit] = useState(0);
   useLayoutEffect(
     () => () => {
       held.current = new Set();
       kept.current = 0;
-      order.current = [];
       refit((n) => n + 1);
     },
     [],
@@ -572,7 +577,6 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
     visited.current = input.visit;
     held.current = new Set();
     kept.current = 0;
-    order.current = [];
   }
   // A slot is held for a balance this install has never had a figure for, while its first read is
   // out or has failed: one with a kept figure, or one already read in this run, holds none.
@@ -590,7 +594,7 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
     }
   // A row drawn holds its slot; one balance draws none.
   if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
-  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current, order.current);
+  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);
   if (!input.discreet) kept.current = layout.slots;
   return layout;
 }

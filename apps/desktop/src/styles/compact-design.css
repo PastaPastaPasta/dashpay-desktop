@@ -2156,8 +2156,8 @@
   visibility: hidden;
 }
 
-/* A balance still awaiting its first figure holds room inside the card, below the last row: the
-   card keeps its height and shows nothing there, no label, no bar. */
+/* A balance still awaiting its first figure holds its own slot as room: the card keeps its height
+   and shows nothing there, no label, no bar, no line. */
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room > * {
   visibility: hidden;
 }

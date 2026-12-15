@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
 // While a wallet syncs, a balance with no figure yet has no row: no label, no skeleton, no "…", only
-// empty room at the foot of the card. Each row takes that room when its figure is first read, so the
-// action card, the DashPay card and History never move.
+// empty room in its own slot. Each row appears in its slot when its figure is first read, so no row
+// changes place and the action card, the DashPay card and History never move.
 // (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
 
 /** Where the parts under the band are, and what the band shows. */
@@ -46,7 +46,7 @@ for (const size of [
     await expect(page.getByTestId("breakdown-platform")).toBeVisible();
     await settle(page);
     const first = await look(page);
-    // Platform takes the room under Dash; Shielded's room stays at the foot.
+    // Platform's row appears in its own slot; Shielded's room stays between Dash and Platform.
     expect(first.rows).toEqual(["breakdown-core", "breakdown-platform"]);
     expect(first.room).toBe(1);
     expect(first.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(first.total));
@@ -55,7 +55,7 @@ for (const size of [
     await expect(page.getByTestId("breakdown-shielded")).toBeVisible();
     await settle(page);
     const all = await look(page);
-    expect(all.rows).toEqual(["breakdown-core", "breakdown-platform", "breakdown-shielded"]);
+    expect(all.rows).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
     expect(all.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(all.total));
 
     for (const part of ["card", "dashpay", "history", "amount"] as const) {
