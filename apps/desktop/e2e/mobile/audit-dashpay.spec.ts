@@ -216,6 +216,15 @@ test.describe("DashPay design audit", () => {
     await expect(sheet.locator(".copy-value-line")).toHaveCount(4);
   });
 
+  test("C2-11 a contact's page has no frame round its header: no ring, no shadow, no fill", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+    const header = page.locator("section.contact-detail");
+    await header.waitFor();
+    expect(await header.evaluate((e) => ({ shadow: getComputedStyle(e).boxShadow, fill: getComputedStyle(e).backgroundColor }))).toEqual({ shadow: "none", fill: "rgba(0, 0, 0, 0)" });
+  });
+
   test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");

@@ -397,8 +397,10 @@
   content: none;
 }
 
-/* A contact's page: who they are, large and centred; Pay under the name; then the details. */
-[data-layout="compact"] .contact-detail {
+/* A contact's page: who they are, large and centred; Pay under the name; then the details. No card
+   of its own: the shared card ring (compact-design.css, loaded later) would draw a frame round it. */
+[data-layout="compact"] .contact-detail,
+[data-layout="compact"] .contact-detail.card-l1 {
   gap: var(--dw-space-l);
   padding: 0;
   background: transparent;
