@@ -16,7 +16,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { TxGroups, TxTable, type RowContext } from "../components/history";
 import { display } from "../format/display";
 import { DEFAULT_PREFS } from "../app/ui";
-import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
 import { moveView } from "../shielded/testNotes";
@@ -618,6 +618,9 @@ describe("merging into Activity", () => {
     // fee, and what the credit cost the lock, what left the Dash wallet.
     const figure = rowFigure(rows[1], (duffs, signed) => `${signed && duffs > 0 ? "+" : ""}${duffs}`);
     expect(figure).toEqual({ text: "1980000", duffs: 1_980_000, below: false });
+    // Platform's estimate of the credit reads as one on the row too.
+    const estimated = mergeActivity([lock], false, [platformRow(act("fund-lock", { kind: "fromCore", credits: "1980000000", at: 1200, estimated: true }))]);
+    expect(rowFigure(estimated[0], (duffs, signed) => `${signed && duffs > 0 ? "+" : ""}${duffs}`).text).toBe("≈ 1980000");
     expect(figureType(mergeActivity([other], false, [fund])[1] as TxRow)).toBe("assetLock");
     expect(activityList([lock], false, [fund], { dateFrom: 900 }).extraShown).toEqual([]);
     expect(mergeActivity([lock], true, [fund])).toEqual([rows[1]]);
@@ -905,6 +908,23 @@ describe("merging into Activity", () => {
     expect(ids(mergeActivity([lock("lock-t", 9000, -30_000_263)], false, [untimed, add("t", "29835860000", 9005)]))).toEqual(["shielded:shieldFromCore:n", "lock-t"]);
     const username: TxRow = { ...lock("lock-u", 5000, -200_000_263), purpose: { kind: "usernameRegistration", username: "a" } };
     expect(ids(mergeActivity([username], false, [add("u", "199835860000", 5010)]))).toEqual(["shielded:shieldFromCore:u", "lock-u"]);
+  });
+
+  it("pairs each Shield with the add Shielded links to it first, so its row and its details show the same figure (amount and time only for an unlinked add)", () => {
+    const lock = (txid: string, timestamp: number, amount: number): TxRow => ({ ...core(txid, timestamp), txType: "assetLock", category: "platform", amount, fee: 263, purpose: { kind: "shield" } });
+    const linked = (id: string, credits: string, createdAt: number, coreTxid: string) =>
+      shieldedRow(shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status: "confirmed", createdAt, coreTxid }));
+    // Two shields within 0.01 of each other in one window; each add was recorded nearer the other's lock.
+    const locks = [lock("lock-b", 5100, -200_500_263), lock("lock-a", 5000, -200_000_263)];
+    const adds = [linked("a", "199835860000", 5110, "lock-a"), linked("b", "199900000000", 5005, "lock-b")];
+    const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${duffs}`;
+    const rows = mergeActivity(locks, false, adds);
+    expect(ids(rows)).toEqual(["lock-b", "lock-a"]);
+    expect(rows.map((row) => rowFigure(row, fmt).duffs)).toEqual([199_900_000, 199_835_860]);
+    expect(shieldArrived(locks[0], adds)).toBe(199_900_000);
+    expect(shieldArrived(locks[1], adds)).toBe(199_835_860);
+    // An add linked to a lock not listed pairs with no other lock.
+    expect(ids(mergeActivity([locks[1]], false, [linked("c", "199835860000", 5005, "lock-elsewhere")]))).toEqual(["shielded:shieldFromCore:c", "lock-a"]);
   });
 });
 

@@ -69,13 +69,16 @@ test("Home and Activity show each Core ↔ Platform move once, with the credit o
   await page.evaluate((txid) => {
     const fixture = window.__dwFixture!;
     const platform = fixture.world.pending.platform!;
-    platform.activity = platform.activity.map((record) => record.id === `fund-${txid}` ? { ...record, state: "done", credits: "2970000000" } : record);
+    platform.activity = platform.activity.map((record) => record.id === `fund-${txid}` ? { ...record, state: "done", credits: "2970000000", estimated: true } : record);
     fixture.emit({ kind: "platform", network: fixture.world.launch.network.dirName, walletId: fixture.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
   }, PENDING);
-  await expect(page.getByTestId("tx-detail-platform-credit")).toContainText("0.0297");
+  await expect(page.getByTestId("tx-detail-platform-credit")).toContainText("≈ 0.0297");
+  // An estimated credit reads as one in the heading and on the row too, the same figure.
+  await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^\u2066?≈ 0\.0297/);
   await expect(page.getByTestId("tx-detail-status")).toHaveText("Confirmed");
   await page.keyboard.press("Escape");
   await expect(pending).toContainText("Top Up");
+  await expect(pending.locator(".tx-row-amount")).toHaveText(/^\u2066?≈ 0\.0297/);
   await expect(pending).not.toContainText("Pending");
   await expect(page.locator('[data-txid^="platform:fromCore:"]')).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -32,6 +32,10 @@ export type ActivityRow = TxRow & {
   belowDuff?: true;
   /** An own lock's: what arrived where it went (the Shielded add paired with it, or its Platform credit). */
   arrived?: number;
+  /** `arrived` is Platform's estimate of the credit, not its exact figure. */
+  arrivedEstimated?: true;
+  /** A Shielded add's: the Core asset lock that paid for it, when Shielded's own records link them. */
+  coreTxid?: string;
 };
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
@@ -44,8 +48,10 @@ export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => s
     return { text: phone && one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
   }
   const type = figureType(row);
-  const shown = shownAmount(row.txType === "assetLock" && type === "platformTransfer" ? lockArrived(row) : row.amount, type);
-  return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
+  const ownLock = row.txType === "assetLock" && type === "platformTransfer";
+  const shown = shownAmount(ownLock ? lockArrived(row) : row.amount, type);
+  const text = fmt(shown.duffs, shown.signed);
+  return { text: ownLock && (row as ActivityRow).arrivedEstimated ? `≈ ${text}` : text, duffs: shown.duffs, below: false };
 }
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
@@ -215,6 +221,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
     ...(a.kind === "spend" && a.direction === "out" && BigInt(a.credits) === 0n && a.feeCredits === null ? { amountUnknown: true as const } : {}),
     ...(amount === 0 && !toSelf && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
+    ...(a.kind === "shieldFromCore" && a.coreTxid ? { coreTxid: a.coreTxid } : {}),
   };
 }
 
@@ -345,7 +352,8 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
     const fund = id && funds.get(id);
     if (!fund) return row;
     funds.delete(fund.id);
-    return fund.state === "done" ? { ...row, platformFund: fund, arrived: creditsToDuffs(fund.credits) } : { ...row, platformFund: fund };
+    if (fund.state !== "done") return { ...row, platformFund: fund };
+    return { ...row, platformFund: fund, arrived: creditsToDuffs(fund.credits), ...(fund.estimated ? { arrivedEstimated: true as const } : {}) };
   });
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
@@ -380,9 +388,10 @@ const SHIELD_AFTER_LOCK_SECS = 86_400;
 /** A pairing with no time on either side goes after every timed one. */
 const UNTIMED = Number.MAX_SAFE_INTEGER;
 
-/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
- * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
- * closest in time first (issue 1718). What each lock added, by its index in `coreRows`, is `arrived`. */
+/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock Shielded links the
+ * add to (`coreTxid`), else, for an add no link names, a lock no add links to that covers the amount
+ * added plus at most `SHIELD_FEES_MAX`, the add recorded in the lock's window, closest in time first
+ * (issue 1718). What each lock added, by its index in `coreRows`, is `arrived`. */
 function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): { extra: ActivityRow[]; arrived: Map<number, number> } {
   const none = { extra, arrived: new Map<number, number>() };
   if (extra.length === 0) return none;
@@ -391,12 +400,21 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): { 
     const [source, kind, id] = row.txid.split(":");
     return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
   });
-  const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
+  const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, txid: r.txid, locked: -r.amount, timestamp: r.timestamp }] : []));
   if (locks.length === 0) return { ...none, extra };
+  const adds = (r: ActivityRow) => r.txid.startsWith("shielded:shieldFromCore:") && r.status.kind === "confirmed" && r.amount > 0;
+  // An add Shielded links to its lock pairs with that lock; amount and time pair only what no link names.
+  const linked = new Set(extra.flatMap((r) => (r.txid.startsWith("shielded:shieldFromCore:") && r.coreTxid ? [r.coreTxid] : [])));
+  const byCore = new Map<number, number>();
+  extra.forEach((r, extraIdx) => {
+    const lock = adds(r) && r.coreTxid ? locks.find((l) => l.txid === r.coreTxid) : undefined;
+    if (lock && !byCore.has(lock.idx)) byCore.set(lock.idx, extraIdx);
+  });
   const pairs: Pair[] = [];
   extra.forEach((r, extraIdx) => {
-    if (!r.txid.startsWith("shielded:shieldFromCore:") || r.status.kind !== "confirmed" || r.amount <= 0) return;
+    if (!adds(r) || r.coreTxid) return;
     for (const lock of locks) {
+      if (linked.has(lock.txid)) continue;
       const fees = lock.locked - r.amount;
       if (fees < 0 || fees > SHIELD_FEES_MAX) continue;
       const timed = lock.timestamp !== null && r.timestamp !== null;
@@ -404,8 +422,8 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): { 
       pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
     }
   });
-  if (pairs.length === 0) return { ...none, extra };
-  const byCore = matchPairs(pairs);
+  if (pairs.length) for (const [core, idx] of matchPairs(pairs)) byCore.set(core, idx);
+  if (byCore.size === 0) return { ...none, extra };
   const matched = new Set(byCore.values());
   return { extra: extra.filter((_, idx) => !matched.has(idx)), arrived: new Map([...byCore].map(([core, idx]) => [core, extra[idx].amount])) };
 }

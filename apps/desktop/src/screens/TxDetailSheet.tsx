@@ -727,7 +727,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // While the name is held the amount shows without a sign: the sign is the name's.
   // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
   const arrived = fund?.state === "done" ? creditsToDuffs(fund.credits) : shieldLock && row && shieldedLegs.data ? shieldArrived(row, shieldedLegs.data.map((a) => shieldedRow(a))) : undefined;
-  const moved = named?.txType === "assetLock" && type === "platformTransfer" ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
+  const ownLock = named?.txType === "assetLock" && type === "platformTransfer";
+  const moved = ownLock ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
+  // Platform's estimate of the credit reads as one, as the Platform line under it does.
+  const estimatedCredit = ownLock && fund?.state === "done" && fund.estimated;
   const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
@@ -768,7 +771,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>
