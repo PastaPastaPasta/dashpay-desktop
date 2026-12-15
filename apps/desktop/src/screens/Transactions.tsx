@@ -3,8 +3,6 @@
 // sorted by the engine); pages of 200 records loaded as the list scrolls.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { usePageStack } from "../app/navigation";
-import { TopBarEnd } from "../components/compactShell";
 import { useQuery } from "@tanstack/react-query";
 import type { HistorySortName, NetworkInfo, TxCategoryName, TxNote, TxRow } from "../api/generated/types";
 import { useBackend, useDexOrders, useHistory, usePendingPlatformFunds, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
@@ -13,12 +11,14 @@ import { useLocalDay } from "../app/localDay";
 import { navigate, ui, useUi, type ActivityFilter } from "../app/ui";
 import { useDebounced } from "../app/useDebounced";
 import { useCompact } from "../app/layout";
+import { usePageStack } from "../app/navigation";
 import { useT } from "../i18n";
 import { VectorIcon } from "../components/icons/vector";
 import { SearchField } from "../components/SearchField";
 import { SelectMenu } from "../components/SelectMenu";
 import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
+import { TopBarEnd } from "../components/compactShell";
 import { activityFiltersApplied, EMPTY, historyEmptyCopy, listDisplay, listShowsCount, optionalHistorySource, sourceGap, type ListSource } from "../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState, TxGroups, TxTable, useLogHistoryFailure, useRowContext, type RowDecor } from "../components/history";
 import { clearAlert, showAlert, showToast } from "../components/toast";
