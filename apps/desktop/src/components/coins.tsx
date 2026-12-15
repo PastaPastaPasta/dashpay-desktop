@@ -39,21 +39,38 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
-/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one). Its
- * day and its time each stay whole, so a narrow row breaks it only between them. */
+/** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
+ * `formatToParts`) put the separator before the time: the day with the separator's own characters,
+ * the space the line may break at, and the time with its day period. Joined, they are `text`.
+ * `null` where the time does not follow the day across a plain space, one a line may break at (the
+ * caller draws `text` as it is). */
+export function dayAndTime(parts: Intl.DateTimeFormatPart[], text: string): [string, string, string] | null {
+  const at = parts.findIndex((p) => p.type === "hour" || p.type === "dayPeriod");
+  if (at < 2 || parts[at - 1].type !== "literal" || parts.reduce((n, p) => n + p.value.length, 0) !== text.length) return null;
+  const sep = parts[at - 1].value;
+  const start = parts.slice(0, at - 1).reduce((n, p) => n + p.value.length, 0);
+  const gap = /^([^ ]*)( +)$/u.exec(text.slice(start, start + sep.length));
+  if (!gap) return null;
+  const day = start + gap[1].length;
+  const time = start + sep.length;
+  return [text.slice(0, day), text.slice(day, time), text.slice(time)];
+}
+
+/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one).
+ * Its day and its time each stay whole, so a narrow row breaks it only between them. */
 const coinPhoneDate = (u: Utxo): ReactNode => {
   if (u.timestamp === null) return "—";
   const at = new Date(u.timestamp * 1000);
   const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  const parts = new Intl.DateTimeFormat(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).formatToParts(at);
-  const hour = parts.findIndex((p) => p.type === "hour");
-  const text = (from: number, to?: number) => parts.slice(from, to).map((p) => p.value).join("");
-  if (hour < 2 || parts[hour - 1].type !== "literal") return text(0);
+  const format = new Intl.DateTimeFormat(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const text = format.format(at);
+  const split = dayAndTime(format.formatToParts(at), text);
+  if (!split) return text;
   return (
     <>
-      <span className="coin-date-part">{text(0, hour - 1)}</span>
-      {parts[hour - 1].value}
-      <span className="coin-date-part">{text(hour)}</span>
+      <span className="coin-date-part">{split[0]}</span>
+      {split[1]}
+      <span className="coin-date-part">{split[2]}</span>
     </>
   );
 };
