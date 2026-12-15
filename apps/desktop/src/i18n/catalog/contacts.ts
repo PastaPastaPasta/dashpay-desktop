@@ -65,8 +65,6 @@ export const contacts = {
     addName: "Add contact {name}",
   },
   chips: {
-    settingUp: "Setting up",
-    settingUpDetail: "Payments with this contact are still being set up.",
     unavailable: "Payments unavailable",
     unavailableDetail: "Payments to this contact cannot be sent right now.",
   },

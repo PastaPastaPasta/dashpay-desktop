@@ -62,7 +62,8 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(names(page, "pending")).toHaveText(["Frank"]);
   await expect(group(page, "requests").locator(".contact-row-note")).toHaveText(["Request received", "Request received"]);
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
-  await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
+  // A contact still setting up draws no chip: a payment finishes the setup, nothing to act on.
+  await expect(row(page, "Carol").locator(".chip")).toHaveCount(0);
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
   await expect(row(page, "Erin").locator(".chip")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");

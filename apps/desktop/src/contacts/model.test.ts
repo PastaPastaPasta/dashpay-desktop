@@ -123,7 +123,7 @@ describe("Contacts view model", () => {
   });
 
   it("IOS-072 marks the channel on rows, never the data's trust; requests and pending say which way they go", () => {
-    expect(rowChips(summary(1, { channel: "setupPending" })).map((c) => c.text)).toEqual(["Setting up"]);
+    expect(rowChips(summary(1, { channel: "setupPending" }))).toEqual([]);
     expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable"]);
     expect(rowChips(summary(1, { unverified: true }))).toEqual([]);
     // A request has no channel yet.
