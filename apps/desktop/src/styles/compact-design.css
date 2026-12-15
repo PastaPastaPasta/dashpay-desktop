@@ -1609,6 +1609,26 @@
   position: relative;
 }
 
+/* In dark the canvas is the page's own colour: the sheet takes every sheet's fill, and its card one
+   step above it, so the sheet reads as raised over the page. */
+[data-layout="compact"][data-theme="dark"] [data-testid="money-sheet"] {
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"][data-theme="dark"] [data-testid="money-sheet"] .money-actions {
+  background: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) [data-testid="money-sheet"] {
+    background: var(--dw-role-card);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) [data-testid="money-sheet"] .money-actions {
+    background: var(--ph-surface-raised);
+  }
+}
+
 [data-layout="compact"] [data-testid="money-sheet"] .money-actions > li + li::before {
   content: "";
   position: absolute;

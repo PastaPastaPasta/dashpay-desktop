@@ -321,3 +321,24 @@ test("Activity: Export sits in the bar beside the bell, the title row holds the 
   await page.getByTestId("hero-amount").waitFor();
   await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
 });
+
+test("dark: Move money's sheet is raised over the page, in every sheet's fill, not the page's colour", async ({ page }) => {
+  await openPhone(page, "funded", "dark");
+  await page.getByTestId("tab-money").tap();
+  const sheet = page.getByTestId("money-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const fills = await sheet.evaluate((el) => {
+    const probe = (v: string) => {
+      const p = document.createElement("span");
+      p.style.color = `var(${v})`;
+      document.body.append(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    };
+    return { sheet: getComputedStyle(el).backgroundColor, card: probe("--dw-role-card"), canvas: probe("--dw-role-canvas") };
+  });
+  expect(fills.sheet).toBe(fills.card);
+  expect(fills.sheet).not.toBe(fills.canvas);
+});
