@@ -32,6 +32,25 @@ async function shot(page: Page, info: TestInfo, theme: Theme, state: string) {
   await page.screenshot({ path: `${shots}/${info.project.name}-${theme}-${state}.png` });
 }
 
+test("Paste while it checks leaves that check: its late answer adds nothing", async ({ page }) => {
+  await page.addInitScript((value) => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => value, writeText: async () => {} } });
+  }, TOKEN.loyalty);
+  const errors = await openAdd(page, "dashpay-tokens-slow");
+  const submit = page.getByTestId("token-add-submit");
+  await submit.tap();
+  await expect(submit).toHaveText("Checking…");
+  await page.getByTestId("token-add-paste").tap();
+  await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.loyalty);
+  await expect(submit).toHaveText(tokens.addSheet.submit);
+
+  await page.clock.runFor(10_500);
+  await expect(page.getByTestId("token-add-sheet")).toBeVisible();
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.values(window.__dwFixture!.world.tokens!.added).flat())).not.toContain(TOKEN.unnamed);
+  expect(errors).toEqual([]);
+});
+
 test("The close button closes the sheet while it checks, each time, and the late answers add nothing", async ({ page }) => {
   const errors = await openAdd(page, "dashpay-tokens-slow");
   const submit = page.getByTestId("token-add-submit");

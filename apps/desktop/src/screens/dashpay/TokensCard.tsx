@@ -51,7 +51,7 @@ export function WalletTokensSheet({ walletId, network, onClose }: { walletId: st
   return (
     <Sheet title={t("tokens.title")} width="medium" testId="wallet-tokens" onClose={onClose}>
       {list.isError && !list.data ? (
-        <TokensRetry text={t("tokens.identitiesError")} testId="wallet-tokens-identities-error" retryTestId="wallet-tokens-identities-retry" onRetry={() => void list.refetch()} />
+        <TokensRetry danger text={t("tokens.identitiesError")} testId="wallet-tokens-identities-error" retryTestId="wallet-tokens-identities-retry" onRetry={() => void list.refetch()} />
       ) : list.isPending ? (
         <p className="profile-credits-line" role="status">{t("tokens.loading")}</p>
       ) : (
@@ -118,7 +118,7 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
         {t("tokens.title")}
       </h2>}
       {compact ? (
-        read.isError ? (
+        read.isError && !read.data ? (
           <TokensRetry text={t("tokens.error")} testId="tokens-error" retryTestId="tokens-retry" onRetry={() => void read.refetch()} />
         ) : (
           <div className="ph-group tokens-group" data-testid="tokens-group">
@@ -166,19 +166,17 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   );
 }
 
-/** A phone's grouped list (styles/compact-list.css `ph-group`); a window draws the children alone. */
 function PhoneGroup({ children, className }: { children: ReactNode; className?: string }) {
   if (!useCompact()) return <>{children}</>;
   return <div className={className ? `ph-group ${className}` : "ph-group"}>{children}</div>;
 }
 
-/** A read that failed: one line, and one Try again the width of the sheet. */
-function TokensRetry({ text, testId, retryTestId, onRetry }: { text: string; testId: string; retryTestId: string; onRetry: () => void }) {
+function TokensRetry({ text, testId, retryTestId, onRetry, danger = false }: { text: string; testId: string; retryTestId: string; onRetry: () => void; danger?: boolean }) {
   const t = useT();
   const compact = useCompact();
   return (
     <div className="tokens-retry" data-testid={testId}>
-      <p className="profile-credits-line" role="alert">{text}</p>
+      <p className={danger && !compact ? "form-problem" : "profile-credits-line"} role="alert">{text}</p>
       <DashButton variant="tintedBlue" size={compact ? "large" : "small"} data-testid={retryTestId} onClick={onRetry}>
         {t("tokens.retry")}
       </DashButton>
@@ -256,7 +254,6 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
   );
 }
 
-/** One fact of a token's sheet: a label and its value, a grouped-list row on a phone. */
 function TokenFact({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   if (!useCompact()) return <DetailRow label={label} testId={testId}>{children}</DetailRow>;
   return (
@@ -267,7 +264,6 @@ function TokenFact({ label, testId, children }: { label: string; testId?: string
   );
 }
 
-/** What identifies a token on Platform: behind the sheet's Details row. */
 function TokenDetails({ identity, row }: { identity: string | null; row: TokenBalance }) {
   const t = useT();
   const token = row.token;
@@ -313,6 +309,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
       },
     });
   if (sending && token) return <TokenSendSheet walletId={walletId} identity={identity} row={row} token={token} show={show} onClose={() => setSending(false)} />;
+  const hasFacts = !!token?.hasShieldedPool || (!!token && row.shieldedReserved !== "0") || !!identity;
   const facts = (
     <>
       {token?.hasShieldedPool && <TokenFact label={t("tokens.detail.shielded")} testId="token-shielded-balance">
@@ -342,7 +339,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         </div>
       ) : (
         <>
-          <dl className="detail-list">{facts}</dl>
+          {hasFacts && <dl className="detail-list">{facts}</dl>}
           {details}
         </>
       )}

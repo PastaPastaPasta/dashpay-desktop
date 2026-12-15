@@ -106,7 +106,7 @@ describe("the wallet's token sheet", () => {
   it("says a failed identity read failed and offers a retry, rather than showing no identities", () => {
     const html = sheet({ isError: true, isPending: false, refetch: () => undefined });
     expect(html).toContain('data-testid="wallet-tokens-identities-error"');
-    expect(html).toContain("Couldn&#x27;t load your identities.");
+    expect(html).toContain('<p class="form-problem" role="alert">Couldn&#x27;t load your identities.</p>');
     expect(html).toContain('data-testid="wallet-tokens-identities-retry"');
     expect(html).not.toContain('data-testid="profile-tokens"');
   });

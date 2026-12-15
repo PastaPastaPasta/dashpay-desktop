@@ -25,6 +25,15 @@ async function openTokens(page: Page, scenario: string, theme: Theme) {
   return errors;
 }
 
+const SHIELDED_TO = "tdash1" + "q9".repeat(36);
+
+/** The clipboard Paste reads holds `text`. */
+async function clipboardHolds(page: Page, text: string) {
+  await page.addInitScript((value) => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => value, writeText: async () => {} } });
+  }, text);
+}
+
 const row = (page: Page, token: string) => page.locator(`[data-testid=tokens-row][data-token="${token}"]`);
 /** Where an element's text starts: its box's left edge past its padding. */
 const left = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
@@ -94,7 +103,21 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`tokens ${theme}: a failed refresh keeps the list it already shows`, async ({ page }) => {
+    await page.clock.install();
+    const errors = await openTokens(page, "dashpay-tokens", theme);
+    await expect(page.getByTestId("tokens-row")).toHaveCount(3);
+    await page.evaluate(() => (window.__dwFixture!.world.tokens!.failBalances = true));
+    await page.clock.runFor(31_000);
+    await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", "error");
+    await expect(page.getByTestId("tokens-row")).toHaveCount(3);
+    await expect(page.getByTestId("tokens-add")).toBeVisible();
+    await expect(page.getByTestId("tokens-error")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test(`tokens ${theme}: send takes the recipient with Paste and the amount on the keypad; add has no hint`, async ({ page }, info) => {
+    await clipboardHolds(page, SHIELDED_TO);
     const errors = await openTokens(page, "dashpay-tokens", theme);
     await row(page, TOKEN.gem).tap();
     await page.getByTestId("token-send").tap();
@@ -107,7 +130,14 @@ for (const theme of THEMES) {
     await expect(sheet.getByRole("button", { name: "Cancel" })).toBeHidden();
     await shot(page, info, theme, "token-send");
 
-    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    // A recipient being typed keeps its field: a valid start of an ID is not the whole ID.
+    const recipient = page.getByTestId("token-send-recipient");
+    await recipient.fill(SHIELDED_TO);
+    await expect(recipient).toBeFocused();
+    await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+    await recipient.fill("");
+    await sheet.getByTestId("token-send-paste").tap();
+    await expect(recipient).toHaveValue(SHIELDED_TO);
     await expect(page.getByTestId("amount-keypad")).toBeVisible();
     for (const key of ["1", "0", "0"]) await page.getByTestId(`amount-key-${key}`).tap();
     await expect(page.getByTestId("token-send-amount")).toHaveValue("100");

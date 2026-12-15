@@ -36,6 +36,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const client = useQueryClient();
   const [source, setSource] = useState<SendSource>(token.hasShieldedPool || !identity ? "shielded" : "identity");
   const [recipient, setRecipient] = useState("");
+  const [pasted, setPasted] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [review, setReview] = useState(false);
@@ -168,7 +169,15 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
                 </label>
               </fieldset>
             )}
-            <TokenField label={t("tokens.detail.sendSheet.recipient")} paste={(pasted) => pasted && setRecipient(pasted)} pasteTestId="token-send-paste">
+            <TokenField
+              label={t("tokens.detail.sendSheet.recipient")}
+              paste={(text) => {
+                if (!text) return;
+                setRecipient(text);
+                setPasted(true);
+              }}
+              pasteTestId="token-send-paste"
+            >
               <input
                 className="mono"
                 data-testid="token-send-recipient"
@@ -176,14 +185,17 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
                 autoComplete="off"
                 placeholder={source === "identity" ? t("tokens.detail.sendSheet.identityPlaceholder") : t("tokens.detail.sendSheet.shieldedPlaceholder")}
                 value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
+                onChange={(e) => {
+                  setRecipient(e.target.value);
+                  setPasted(false);
+                }}
               />
             </TokenField>
             {compact ? (
               <div className="ph-amount-row token-send-amount">
                 <label className="form-field ph-amount-track">
                   {t("tokens.detail.sendSheet.amount")}
-                  <AmountInput data-testid="token-send-amount" autoComplete="off" placeholder="0" dock={recipientSet} value={amount} onValue={setAmount} />
+                  <AmountInput data-testid="token-send-amount" autoComplete="off" placeholder="0" dock={pasted && recipientSet && amount === ""} value={amount} onValue={setAmount} />
                 </label>
                 <p className="ph-amount-sub" data-testid="token-send-unit">
                   <bdi>{name}</bdi>
