@@ -525,6 +525,8 @@
 }
 
 [data-layout="compact"] :is(.pay-amount-row, .request-amount-row).ph-amount-row {
+  /* Max may reach into the track: six digits keep the large size on a 360-wide phone at text 1.3. */
+  --ph-amount-side: 48px;
   grid-template-rows: var(--ph-amount-box) minmax(1lh, auto);
 }
 

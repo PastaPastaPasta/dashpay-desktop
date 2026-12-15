@@ -227,7 +227,7 @@ async function read(page: Page, sel: string, where: string, extra: Partial<Figur
   return texts.map((text) => ({ where, text, row: true, ...extra }));
 }
 
-test("Receive's requests and a request's sheet: short figures", async ({ page }) => {
+test("Receive's requests state their amount to the duff, in the list and in the request's sheet", async ({ page }) => {
   await page.addInitScript(() => void (navigator.share = async () => undefined));
   await openPhone(page, "fiat-testnet-dash-only", "light", "", os(test.info().project.name));
   await page.getByTestId("tab-money").tap();
@@ -240,11 +240,11 @@ test("Receive's requests and a request's sheet: short figures", async ({ page })
   await page.getByTestId("request-create").tap();
   await page.getByTestId("request-qr").waitFor();
   await settle(page);
-  const ask = await read(page, "[data-testid='request-ask'] .amount-number", "request sheet");
+  const ask = await read(page, "[data-testid='request-ask'] .amount-number", "request sheet", { exact: true });
   await page.getByTestId("request-sheet").getByRole("button", { name: "Close" }).tap();
   await page.getByTestId("requests-rows").waitFor();
   await settle(page);
-  check([...ask, ...(await read(page, "[data-testid='requests-rows'] .request-row-amount .amount-number", "requests"))]);
+  check([...ask, ...(await read(page, "[data-testid='requests-rows'] .request-row-amount .amount-number", "requests", { exact: true }))]);
 });
 
 test("Send's result: its own amount and fee exactly, no hyphen-minus, never a zero", async ({ page }) => {
