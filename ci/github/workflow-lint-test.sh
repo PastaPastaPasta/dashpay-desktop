@@ -146,6 +146,14 @@ expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setu
 expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
 expect fail "setup-uv auto cache" "$rel" \
   "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: auto}"
+tree
+printf '%s\n' 'on: release' 'jobs:' '  build:' '    steps:' \
+  "      - uses: astral-sh/setup-uv@$sha" "        with: {enable-cache: auto}" > "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" > "$work/err" 2>&1 || ! grep -q 'auto depends on' "$work/err"; then
+  echo "FAIL: setup-uv auto needs a reason even on release events"; cat "$work/err"; fail=1
+else
+  echo "ok: setup-uv auto explains the release policy"
+fi
 expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
