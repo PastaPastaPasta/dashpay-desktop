@@ -173,14 +173,12 @@
   padding-block: var(--dw-space-s) var(--dw-space-xl);
 }
 
-/* The pad on the hero's blue: pin.css's keys with the lock's ink. */
+/* The pad on the hero's blue: pin.css's flat keys in the lock's ink, a white tint while pressed. */
 [data-layout="compact"] .phone-lock .pin-keys {
   --pin-key: var(--lock-key);
   --pin-ink: var(--lock-ink);
-  --pin-key-fill: var(--dw-c-white-alpha10);
   --pin-key-ring: var(--lock-ring);
-  --pin-press-fill: var(--lock-shine);
-  --pin-press-ink: var(--dw-role-hero-edge);
+  --pin-press-fill: var(--lock-hairline);
   --pin-key-off: 0.64;
   --pin-icon-off: 0.64;
 }
