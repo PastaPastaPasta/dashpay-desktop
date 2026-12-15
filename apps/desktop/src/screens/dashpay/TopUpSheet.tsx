@@ -15,7 +15,8 @@ import { RescanHoldAction } from "../RescanHoldAction";
 import { useDebounced } from "../../app/useDebounced";
 import { useCompact } from "../../app/layout";
 import { navigate, useUi } from "../../app/ui";
-import { DashButton } from "../../components/basics";
+import { AmountInput } from "../../components/AmountInput";
+import { DashButton, Glyph } from "../../components/basics";
 import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
@@ -160,6 +161,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   // From Platform or Shielded the identity gains the amount itself; the fee is taken besides it.
   const buys = (d: number) => (costs ? estimateText(platform || shielded ? BigInt(d) * CREDITS_PER_DUFF : topUpCredits(d, costs), costs) : null);
   const payable = canPay(sources.rows, flow.source);
+  const otherBuys = otherDuffs !== null && problem === null ? buys(otherDuffs) : null;
   return (
     <form
       className="topup-form"
@@ -191,11 +193,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
             }}
           />
           <span className="topup-choice-amount">{TOPUP_COPY.amount.other}</span>
-          {otherDuffs !== null && problem === null && buys(otherDuffs) ? (
-            <span className="topup-choice-buys">{buys(otherDuffs)}</span>
-          ) : (
-            compact && <span className="topup-choice-buys" aria-hidden="true">{"\u00a0"}</span>
-          )}
+          {!compact && otherBuys && <span className="topup-choice-buys">{otherBuys}</span>}
         </label>
         {flow.source === "platform" && (
           <label className="topup-choice" data-testid="topup-max">
@@ -204,8 +202,28 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           </label>
         )}
       </fieldset>
-      {(choice.kind === "other" || compact) && (
-        <label className="form-field topup-other-slot" data-held={choice.kind !== "other" || undefined} inert={choice.kind !== "other" || undefined}>
+      {compact ? (
+        <div className="topup-other-slot ph-amount-row" data-held={choice.kind !== "other" || undefined} inert={choice.kind !== "other" || undefined}>
+          <label className="form-field ph-amount-track">
+            {TOPUP_COPY.amount.fieldUnit(shown.name)}
+            <AmountInput
+              inputRef={otherField}
+              data-testid="topup-other-field"
+              unit={<Glyph factor={0.78} />}
+              placeholder={shown.placeholder}
+              value={choice.kind === "other" ? choice.text : ""}
+              aria-invalid={problem !== null}
+              aria-describedby={`${id}-problem`}
+              onValue={(text) => flow.choose({ kind: "other", text })}
+            />
+          </label>
+          <p className="ph-amount-sub topup-other-buys" data-testid="topup-other-buys">
+            {otherBuys}
+          </p>
+        </div>
+      ) : (
+        choice.kind === "other" && (
+        <label className="form-field topup-other-slot">
           {TOPUP_COPY.amount.fieldUnit(shown.name)}
           <input
             ref={otherField}
@@ -219,6 +237,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
             onChange={(e) => flow.choose({ kind: "other", text: e.target.value })}
           />
         </label>
+        )
       )}
       <p className="form-problem ph-slot" id={`${id}-problem`} role="alert" data-testid="topup-amount-problem">
         {problem}
@@ -243,7 +262,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
   const needsDash = hasCode(quote.error, "credits.funding_insufficient");
   return (
     <>
-      <p className="sheet-text">{inline ? t("dashpay.topUp.shortfall.confirm") : TOPUP_COPY.confirm.message}</p>
+      {inline && <p className="sheet-text">{t("dashpay.topUp.shortfall.confirm")}</p>}
       {quote.isError ? (
         <p className="form-problem" role="alert" data-testid="topup-quote-error">
           {platformHoldText(quote.error, false) ?? topUpErrorText(quote.error, amount, discreet)}
@@ -277,7 +296,11 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
               </div>
             </dl>
           </div>
-          {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))), estimateText(q.credits, costs))}</p>}
+          {costs && (
+            <p className="sheet-text topup-adds" data-testid="topup-adds">
+              {TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))))} <span className="topup-adds-estimate">{estimateText(q.credits, costs)}</span>
+            </p>
+          )}
         </>
       )}
       <div className="sheet-actions">

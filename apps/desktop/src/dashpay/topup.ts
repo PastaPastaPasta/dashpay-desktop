@@ -81,8 +81,9 @@ export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "don
     /** The chosen source holds less than the amount; `null` in discreet mode. */
     over: (available: string | null) => (available === null ? t("dashpay.topUp.amount.overHidden") : t("dashpay.topUp.amount.over", { available })),
   }),
-  confirm: withTable(top("confirm", ["message", "amount", "fee", "total", "quoting", "back", "pay"]), {
-    adds: (amount: string, estimate: string) => t("dashpay.topUp.confirm.adds", { amount, estimate }),
+  confirm: withTable(top("confirm", ["amount", "fee", "total", "quoting", "back", "pay"]), {
+    /** What the credits buy follows it, in its own span. */
+    adds: (amount: string) => t("dashpay.topUp.confirm.adds", { amount }),
   }),
   running: top("running", ["title", "text"]),
   get repair() {

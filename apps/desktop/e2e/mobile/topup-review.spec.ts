@@ -65,7 +65,9 @@ test("from Platform: the Total is an estimate, unmarked", async ({ page }) => {
 });
 
 // B-14 on Top-up's amount step: choosing a preset or Other, typing an amount too small for it and one that
-// buys something move none of the step's parts (±0.5 px).
+// buys something move none of the step's parts (±0.5 px). Other's amount is on the app's keypad, which the
+// sheet sits on as on the system keyboard: while it is up the sheet and Continue keep the places they took
+// on it, and once a preset closes it, the ones they had before.
 const PARTS = {
   sheet: '[data-testid="topup-sheet"]',
   source: '[data-testid="topup-pay-with"]',
@@ -92,18 +94,20 @@ for (const scale of ["1", "1.3"])
       return Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b && (k === "sheet" || k === "next" ? b : { ...b, y: b.y - at })]));
     };
     const first = await parts();
+    const content = (p: Awaited<ReturnType<typeof parts>>) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "sheet" && k !== "next"));
     await page.getByTestId("topup-other").tap();
     await expect(page.getByTestId("topup-other-field")).toBeFocused();
     await settle(page);
-    expectSameParts(first, await parts());
+    const up = await parts();
+    expectSameParts(content(first), content(up));
     await page.getByTestId("topup-other-field").fill("0.001");
     await expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up");
     await settle(page);
-    expectSameParts(first, await parts());
+    expectSameParts(up, await parts());
     await page.getByTestId("topup-other-field").fill("0.5");
     await expect(page.getByTestId("topup-next")).toBeEnabled();
     await settle(page);
-    expectSameParts(first, await parts());
+    expectSameParts(up, await parts());
     await page.locator('[data-testid^="topup-preset-"]').first().tap();
     await settle(page);
     expectSameParts(first, await parts());

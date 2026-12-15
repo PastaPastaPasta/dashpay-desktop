@@ -748,12 +748,11 @@ export const dashpay = {
       cancel: "Cancel",
     },
     confirm: {
-      message: "This amount is taken from your balance.",
       amount: "Amount",
       fee: "Top-up fee",
       total: "Total",
-      /** `estimate` is what the credits buy. */
-      adds: "Adds about {amount}: {estimate}",
+      /** What the credits buy follows, as a line of its own where both do not fit. */
+      adds: "Adds about {amount}:",
       quoting: "Working out the fee…",
       back: "Back",
       pay: "Confirm & pay",

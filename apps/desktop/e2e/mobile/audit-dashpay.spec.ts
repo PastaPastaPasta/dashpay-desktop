@@ -241,6 +241,66 @@ test.describe("DashPay design audit", () => {
     expect(Math.abs(refreshing - still)).toBeLessThanOrEqual(0.5);
   });
 
+  test("C2-31 B2-32 Top up: Other is a priced option's height, its label centred; its amount on the shared amount row; the review says no empty sentence and never starts a line with ·", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-balance-row").tap();
+    await page.getByTestId("profile-top-up").tap();
+    await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
+    await settle(page);
+    const option = async (id: string) =>
+      page.getByTestId(id).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const label = el.querySelector(".topup-choice-amount")!.getBoundingClientRect();
+        return { height: r.height, above: label.top - r.top, below: r.bottom - label.bottom };
+      });
+    const preset = await option("topup-preset-5000000");
+    const other = await option("topup-other");
+    expect(Math.abs(other.height - preset.height), "Other is a priced option's height").toBeLessThanOrEqual(0.5);
+    expect(Math.abs(other.above - other.below), "its label centred").toBeLessThanOrEqual(1);
+
+    await page.getByTestId("topup-other").tap();
+    const field = page.getByTestId("topup-other-field");
+    await expect(field).toBeFocused();
+    await expect(page.locator('[data-testid="topup-sheet"] .ph-amount-row').getByTestId("topup-other-field")).toHaveCount(1);
+    if (info.project.name !== "iphone-chromium") await expect(field).toHaveAttribute("inputmode", "none");
+    await field.fill("0.5");
+    await expect(page.getByTestId("topup-next")).toBeEnabled();
+    await expect(page.getByTestId("topup-other-buys")).toHaveText(/^≈ .+ contact requests · .+ profile updates$/);
+    await expect(page.getByTestId("topup-other")).toHaveText("Other amount");
+    await expectReachable(page, page.getByTestId("topup-next"));
+
+    await page.getByTestId("topup-next").tap();
+    const adds = page.getByTestId("topup-adds");
+    await adds.waitFor();
+    await settle(page);
+    await expect(page.getByTestId("topup-body")).not.toContainText("taken from your balance");
+    const lines = await adds.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const lh = parseFloat(getComputedStyle(el).lineHeight);
+      const tops: number[] = [];
+      for (const r of range.getClientRects()) if (r.width > 0 && !tops.some((t) => Math.abs(t - r.top) < lh / 2)) tops.push(r.top);
+      tops.sort((a, b) => a - b);
+      // The first character of every line after the first.
+      const starts: string[] = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode())
+        for (let i = 0; i < n.textContent!.length; i++) {
+          if (n.textContent![i] === " ") continue;
+          const one = document.createRange();
+          one.setStart(n, i);
+          one.setEnd(n, i + 1);
+          const top = one.getBoundingClientRect().top;
+          const line = tops.findIndex((t) => Math.abs(t - top) < lh / 2);
+          if (line > 0 && starts.length < line) starts.push(n.textContent![i]);
+        }
+      return { count: tops.length, starts };
+    });
+    expect(lines.count, "two lines at most").toBeLessThanOrEqual(2);
+    expect(lines.starts.filter((c) => c === "·"), "no line starts with a separator").toEqual([]);
+  });
+
   test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");

@@ -12668,3 +12668,8 @@ html:not([data-layout="compact"]) .compact-only {
 :root [data-authorizing] [data-gives-way] {
   display: none;
 }
+
+/* Top-up's review footnote: what the credits buy goes to a line of its own rather than split after a "·". */
+.topup-adds-estimate {
+  display: inline-block;
+}
