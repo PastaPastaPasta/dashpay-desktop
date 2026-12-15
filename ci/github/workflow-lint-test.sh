@@ -146,6 +146,14 @@ expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setu
 expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
 expect fail "setup-uv auto cache" "$rel" \
   "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: auto}"
+tree
+printf '%s\n' 'on: release' 'jobs:' '  build:' '    steps:' \
+  "      - uses: astral-sh/setup-uv@$sha" "        with: {enable-cache: auto}" > "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" > "$work/err" 2>&1 || ! grep -q 'auto depends on' "$work/err"; then
+  echo "FAIL: setup-uv auto needs a reason even on release events"; cat "$work/err"; fail=1
+else
+  echo "ok: setup-uv auto explains the release policy"
+fi
 expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
@@ -162,6 +170,33 @@ expect fail "ccache in sh -c export" "$rel" \
   "      - run: sh -c \"export CC='ccache gcc'; make\""
 expect fail "ccache in bash -c assignment" "$rel" \
   "      - run: bash -c \"cd x && CC=ccache make\""
+expect fail "ccache by absolute path" "$rel" '      - run: export CC=/usr/bin/ccache'
+expect fail "ccache compiler directory" "$rel" '      - run: CC=/usr/lib/ccache/gcc make'
+expect fail "ccache compiler directory after CC" "$rel" '      - run: make CC=gcc CXX=/usr/lib/ccache/g++'
+expect fail "exported ccache compiler directory" "$rel" '      - run: export CC=/usr/lib/ccache/gcc'
+expect fail "quoted ccache path" "$rel" '      - run: export CC="/usr/bin/ccache gcc"'
+expect fail "exported ccache lookup" "$rel" '      - run: export CC="$(command -v ccache) gcc"'
+expect fail "ccache lookup after make" "$rel" '      - run: make CC="$(command -v ccache) gcc"'
+expect fail "empty double quotes before ccache" "$rel" '      - run: export CC=""ccache'
+expect fail "empty single quotes before ccache" "$rel" "      - run: export CC=''ccache"
+expect fail "adjacent quotes around ccache" "$rel" '      - run: export CC="""ccache gcc"""'
+expect fail "mixed quotes before ccache" "$rel" "      - run: make CC=\"\"'ccache gcc'"
+expect fail "space inside the quote before ccache" "$rel" '      - run: export CC=" ccache gcc"'
+expect fail "space inside adjacent quotes before ccache" "$rel" '      - run: export CXX=""" ccache g++"'
+expect pass "ordinary compiler path" "$rel" '      - run: export CC=/usr/bin/gcc'
+expect fail "appended ccache" "$rel" '      - run: CC+=ccache'
+expect fail "backtick compiler lookup" "$rel" '      - run: CC="`command -v ccache` gcc"'
+expect fail "ANSI-C quoted compiler" "$rel" "      - run: CC=\$'ccache'"
+expect fail "escaped compiler name" "$rel" '      - run: CC=\ccache'
+expect fail "compiler split across quotes" "$rel" '      - run: CC=c""cache'
+expect fail "compiler fallback" "$rel" '      - run: CC="${X:-ccache} gcc"'
+expect fail "space before compiler lookup" "$rel" '      - run: CC=" $(command -v ccache) gcc"'
+expect fail "newline inside the compiler value" "$rel" '      - run: |' '          CC="' '          ccache gcc"'
+expect fail "CMake C launcher" "$rel" '      - run: cmake -DCMAKE_C_COMPILER_LAUNCHER=ccache .'
+expect fail "typed CMake CXX launcher" "$rel" '      - run: cmake -D CMAKE_CXX_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache .'
+expect fail "CMake launcher in env" "$rel" '    env: {CMAKE_CXX_COMPILER_LAUNCHER: ccache}'
+expect pass "plain compiler fallback" "$rel" '      - run: CC="${X:-gcc}"'
+expect pass "unrelated launcher" "$rel" '      - run: cmake -DCMAKE_C_COMPILER_LAUNCHER=distcc .'
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
 expect pass "matrix axis named env" "$rel" \

@@ -242,6 +242,9 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   // and returns no secret.
   "resetPinWithBiometric",
   "deviceUnlockStatus",
+  // Forgot's new credential on the lock screen asks whether a new PIN can be kept: a throwaway
+  // item no wallet holds, written and deleted; it reads and returns nothing of a wallet.
+  "deviceUnlockPinProbe",
   "lastLockReport",
   "leases",
   "dispatchStatus",

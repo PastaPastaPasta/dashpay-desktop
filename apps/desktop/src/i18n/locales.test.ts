@@ -39,6 +39,10 @@ describe("shipped locales", () => {
     expect(LANGUAGES.find((l) => l.tag === "ar")?.dir).toBe("rtl");
   });
 
+  it.each(SHIPPED_LOCALES)("translates the wallet-opening retry advice in $tag", ({ overrides }) => {
+    expect(overrides["onboarding.error.walletOpening"]).toBeTruthy();
+  });
+
   it.each(SHIPPED_LOCALES)("translates transfer reviews and results in $tag", ({ overrides }) => {
     const required = [...flatten(en).keys()].filter((key) =>
       key.startsWith("transfer.review.") || key.startsWith("transfer.outcome."));
