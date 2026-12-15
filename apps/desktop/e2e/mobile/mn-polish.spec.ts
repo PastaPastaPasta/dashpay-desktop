@@ -125,3 +125,17 @@ for (const scale of [1, 1.3])
     const lh = await sheet.locator(".sheet-title").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
     expect(title.height).toBeLessThanOrEqual(lh + 1);
   });
+
+// The tabs come first for a keyboard and a screen reader too, not only on screen: each tab's own
+// actions follow the strip in the document (audit C-04).
+for (const tab of ["governance", "myMasternodes"] as const)
+  test(`the Masternodes tabs precede the ${tab} tab's actions in reading order (C-04)`, async ({ page }) => {
+    await masternodes(page, "governance", tab);
+    const actions = page.getByTestId(tab === "governance" ? "governance-actions" : "mn-actions");
+    await actions.waitFor();
+    const after = await page.getByTestId("masternodes-tabs").evaluate((strip, acts) => {
+      const focusable = [...acts!.querySelectorAll("button, [href], [tabindex]")];
+      return focusable.length > 0 && focusable.every((b) => (strip.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    }, await actions.elementHandle());
+    expect(after).toBe(true);
+  });

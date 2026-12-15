@@ -483,18 +483,18 @@
 /* ------------------------------------------------------------------ Masternodes' tabs (audit C-04) */
 
 /* The tab control comes first, at one place on every tab; each tab's own actions (Set up a
-   masternode, Create proposal, More) sit under it, at the head of that tab's content. */
+   masternode, Create proposal, More) sit under it, at the head of that tab's content, in that
+   order for the eye, the keyboard and a screen reader (MasternodesPage's `head`). */
 [data-layout="compact"] .page-masternodes .page-column {
   display: flex;
   flex-direction: column;
 }
 
 [data-layout="compact"] .page-masternodes .page-column > .tabs {
-  order: -1;
   margin-top: var(--dw-space-s);
 }
 
-[data-layout="compact"] .page-masternodes .page-column > .top-intro:has(.top-intro-actions) {
+[data-layout="compact"] .page-masternodes .page-column > .mg-tab-head {
   padding-top: 0;
   margin-bottom: var(--dw-space-l);
 }

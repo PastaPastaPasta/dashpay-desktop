@@ -58,6 +58,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const compact = useCompact();
   useGovernanceByDefault(network.dirName);
   const backend = useBackend();
   const launch = useLaunch();
@@ -212,9 +213,27 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
     );
   }
 
+  const actionsTestId = tab === "governance" ? "governance-actions" : "mn-actions";
   return (
-    <Page route="masternodes" title={GovText.title} actions={actions} actionsTestId={tab === "governance" ? "governance-actions" : "mn-actions"}>
-      <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
+    <Page route="masternodes" title={GovText.title} actions={compact ? undefined : actions} actionsTestId={actionsTestId}>
+      <Tabs
+        label={GovText.title}
+        tabs={tabs}
+        current={tab}
+        onSelect={setTab}
+        testId="masternodes-tabs"
+        head={
+          // A phone reads the tabs first, then the open tab's own actions (audit C-04).
+          compact &&
+          actions && (
+            <div className="top-intro mg-tab-head">
+              <div className="top-intro-actions" data-testid={actionsTestId}>
+                {actions}
+              </div>
+            </div>
+          )
+        }
+      >
         {tab === "myMasternodes" ? (
           <MyMasternodes
             wallet={wallet}
