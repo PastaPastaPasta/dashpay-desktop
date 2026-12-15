@@ -73,6 +73,28 @@ test("Coin selection states every coin exactly, with its unit, in figures that l
   for (const s of subtitles) expect(s).not.toMatch(/\(change\)/);
 });
 
+// One table of coins, one figure form: Send ▸ Coin control draws the same table as Tools ▸ Coin
+// selection, so its coins are stated the same way, padded to every place, decimals aligned.
+test("Send ▸ Coin control states every coin exactly, as Coin selection does (C2-35)", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "fiat-testnet-dashpay");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  await page.getByTestId("coins-sheet").waitFor();
+  await settle(page);
+  const amounts = page.getByTestId("coin-table").locator(".data-list-title .coin-amount-exact");
+  expect(await amounts.count()).toBeGreaterThan(0);
+  for (const amount of await amounts.all()) {
+    await expect(amount).toHaveText(/^\d[\d,]*\.\d{8}\s*t?DASH$/);
+    expect(await amount.evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toContain("tabular-nums");
+  }
+});
+
 test("Coin selection: a locked change coin keeps its change mark beside its status (C2-35)", async ({ page }) => {
   await page.clock.setFixedTime(FIXTURE_NOW);
   await openPhone(page, "funded");
