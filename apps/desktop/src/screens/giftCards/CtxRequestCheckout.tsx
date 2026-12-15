@@ -141,7 +141,7 @@ export function CtxRequestCheckout({
         <div className="gift-checkout" data-testid="ctx-request-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="ctx" context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(quoted.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(quoted.duffs)} unitName={shown.name} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
             {openFailure && <p className="form-problem" role="alert" data-testid="ctx-request-failed">{openFailure}</p>}
