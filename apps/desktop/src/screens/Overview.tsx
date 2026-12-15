@@ -839,7 +839,7 @@ function PhraseBackupRow({ walletId }: { walletId: string }) {
   return (
     <div className="home-join-row card-l1 phrase-backup" data-testid="home-phrase-backup">
       <button type="button" className="home-join-open" data-testid="home-phrase-backup-action" onClick={open}>
-        <VectorBadge name="backup" look="tint" tone="accent" size={32} />
+        <VectorBadge name="key" look="tint" tone="accent" size={32} />
         <span className="home-join-title">{tr("home.phraseBackup.title")}</span>
         <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
       </button>

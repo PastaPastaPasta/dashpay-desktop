@@ -414,6 +414,13 @@ test.describe("onboarding", () => {
     await openPhone(page, "empty-activity", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toBeVisible();
+    // Its badge is the key, as onboarding's backup offer draws it, in the accent tint at 32.
+    const badge = row.locator(".vbadge");
+    await expect(badge).toHaveClass(/is-tint/);
+    await expect(badge).toHaveClass(/is-accent/);
+    expect(await badge.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(32);
+    await expect(badge.locator("svg path")).toHaveAttribute("d", "M11.5 12h9m-3 0v3m3-3v2.5");
+    await expect(badge.locator("svg circle")).toHaveCount(1);
     await page.getByTestId("home-phrase-backup-action").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     const words = await page.getByTestId("recovery-words").locator(".phrase-word").allTextContents();
