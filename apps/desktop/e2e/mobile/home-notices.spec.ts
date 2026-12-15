@@ -172,3 +172,35 @@ test("A2-02: a move another version started, which this one won't finish, shows 
   await expect(row).toBeVisible();
   expect(await titleWhole(row)).toEqual({ clamp: "none", whole: true });
 });
+
+test("A2-02: across a resize the first frame at the new width already has the button where it ends up", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await home(page, "shielded-checking");
+  const row = page.getByTestId("pending-checking");
+  await expect(row).toBeVisible();
+  // Each frame's width and arrangement as painted: read just after the frame (a task queued in its
+  // animation callback runs once it has been laid out and drawn).
+  await page.evaluate(() => {
+    const log: { width: number; stacked: boolean }[] = [];
+    (window as unknown as { frames_: typeof log }).frames_ = log;
+    const open = document.querySelector('[data-testid="pending-checking"] .home-join-open')!;
+    const tick = () => {
+      // The width this frame is laid out at, and the arrangement it was drawn with.
+      const width = document.documentElement.clientWidth;
+      setTimeout(() => log.push({ width, stacked: open.hasAttribute("data-stacked") }), 0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  for (const width of [320, 412]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(400);
+    const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
+    const at = frames.filter((f) => f.width === width);
+    expect(at.length, `frames at ${width}`).toBeGreaterThan(2);
+    expect(at[0].stacked, `the first frame at ${width}`).toBe(at[at.length - 1].stacked);
+  }
+  const frames = await page.evaluate(() => (window as unknown as { frames_: { width: number; stacked: boolean }[] }).frames_);
+  expect(frames.find((f) => f.width === 320)?.stacked).toBe(true);
+  expect(frames.find((f) => f.width === 412)?.stacked).toBe(false);
+});

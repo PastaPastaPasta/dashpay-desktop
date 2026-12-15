@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 /** Lines `title` takes at `width` px: a copy laid out off screen, so the row's own layout never moves. */
 function linesAt(title: HTMLElement, width: number): number {
   const copy = title.cloneNode(true) as HTMLElement;
+  copy.dataset.measure = "";
   copy.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;display:block;width:${width}px;-webkit-line-clamp:none;line-clamp:none;overflow:visible`;
   title.parentElement!.appendChild(copy);
   const lines = Math.round(copy.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(copy).lineHeight));
@@ -24,7 +25,9 @@ function linesAt(title: HTMLElement, width: number): number {
 
 /** Whether a row's button goes under its title: when beside the button the title would take more than
  * two lines. From the row's width, the button's and the title's words alone, never from which way it
- * is drawn now, so it settles at once and doesn't move between states. */
+ * is drawn now, so it settles at once and doesn't move between states. Decided again when the row's
+ * size, its title or its button's label changes, and set on the element at once, so the frame that
+ * shows the change already has it. */
 function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolean {
   const [stacked, setStacked] = useState(false);
   useLayoutEffect(() => {
@@ -39,14 +42,26 @@ function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolea
       const inner = el.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
       const gap = Number.parseFloat(style.columnGap) || 0;
       const beside = inner - disc.getBoundingClientRect().width - button.getBoundingClientRect().width - 2 * gap;
-      setStacked(linesAt(title, beside) > 2);
+      const now = linesAt(title, beside) > 2;
+      el.toggleAttribute("data-stacked", now);
+      setStacked(now);
     };
     decide();
     const sizes = new ResizeObserver(decide);
     sizes.observe(el);
     const title = el.querySelector(".home-join-title");
     if (title) sizes.observe(title);
-    return () => sizes.disconnect();
+    // Words that change (an amount, a label) without changing the row's size; not the measuring copy.
+    const measuring = (n: Node) => n instanceof HTMLElement && "measure" in n.dataset;
+    const words = new MutationObserver((records) => {
+      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].some(measuring))) return;
+      decide();
+    });
+    words.observe(el, { childList: true, characterData: true, subtree: true });
+    return () => {
+      sizes.disconnect();
+      words.disconnect();
+    };
   }, [open, on]);
   return on && stacked;
 }
