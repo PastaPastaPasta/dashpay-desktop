@@ -358,7 +358,7 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
       {!asking ? (
         // A phone's Reveal is the sheet's full-width action, its word without the window's "…" (audit C-54).
         <DashButton variant="tintedBlue" size={compact ? "large" : "small"} fill={compact} data-testid={`mn-key-${k.index}-reveal`} disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
-          {compact ? t(`${P}.reveal`).replace(/\s*(…|\.\.\.)$/, "") : t(`${P}.reveal`)}
+          {t(compact ? `${P}.revealAction` : `${P}.reveal`)}
         </DashButton>
       ) : model.encrypted ? (
         <PassphrasePrompt

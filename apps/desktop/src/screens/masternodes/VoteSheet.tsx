@@ -145,10 +145,16 @@ function VoteForm({
         <>
           {/* What the proposal asks, exactly (a review states its figures every duff); its standing on a line of its own. */}
           <p className="mg-muted mg-small mg-flush mg-vote-amount">
-            <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} /> {paymentsSuffix(row.paymentsRequested)}
+            {t.rich("masternodes.governance.vote.amountLine", {
+              amount: <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} />,
+              payments: paymentsSuffix(row.paymentsRequested),
+            })}
           </p>
           <p className="mg-muted mg-small mg-flush mg-vote-summary">
-            <StatusChip chip={statusChip(row.status, row.closeCall)} /> {threshold !== undefined && votesView(row.tally, threshold).head}
+            {t.rich("masternodes.governance.vote.standing", {
+              chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
+              votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",
+            })}
           </p>
         </>
       ) : (
