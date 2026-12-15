@@ -133,8 +133,10 @@ jobs:
           $bmp.Save((Join-Path $env:OUT 'zz-desktop-end.png'), [System.Drawing.Imaging.ImageFormat]::Png)
       - name: Summary
         if: always()
+        env:
+          THEME: ${{ inputs.theme }}
         run: |
-          { echo "## windows: $TAG (installed release asset, ${{ inputs.theme }})"; echo
+          { echo "## windows: $TAG (installed release asset, $THEME)"; echo
             cat "$OUT/checksum.txt" 2>/dev/null; echo; cat "$OUT/stack-reserve.txt" 2>/dev/null; echo
             cat "$OUT/flow/summary.md" 2>/dev/null; echo; echo '```'; cat "$OUT/crash-events.txt" 2>/dev/null; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

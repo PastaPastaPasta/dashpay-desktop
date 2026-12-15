@@ -416,20 +416,24 @@ about() {
   "$ax" wait "$pid" '^Version$' 10 >/dev/null || return 1
   echo "Settings ▸ About: Version $v"
 }
-# Tools ▸ Information from the menu bar: a candidate shows the pre-release warning; a final release does not.
+# Tools ▸ Information from the menu bar: a candidate shows the pre-release warning; a final release
+# does not. The banner shows only the most severe warning, so a more severe one is waited out.
 information() {
   "$ax" menu "$pid" '^Tools$' '^Information$' || "$ax" key "$pid" 34 cmd+shift || return 1
   "$ax" wait "$pid" '^Client version$' 60 >/dev/null || return 1
   local warn='^This is a pre-release test build - use at your own risk - do not use for mining or merchant applications$' w
+  local other='^(The wallet was not shut down cleanly|Sync has not made progress|Check your computer.s date|Dash Platform data cannot be verified)'
+  if w=$("$ax" texts "$pid" "$other" | head -n 1) && [[ -n "$w" ]]; then echo "a more severe warning shows first: $w"; fi
   if [[ "${TAG:-}" == *-* ]]; then
-    w=$("$ax" show "$pid" "$warn" 30) || {
-      echo "no pre-release warning; banner: $("$ax" texts "$pid" '^(This is|The wallet|Sync has|Check your|Dash Platform data)' | tr '\n' ';')"
+    w=$("$ax" show "$pid" "$warn" 120) || {
+      echo "no pre-release warning after 120 s; banner: $("$ax" texts "$pid" "$other" | tr '\n' ';')"
       return 1
     }
     echo "Tools ▸ Information warns: $w"
   else
-    sleep 5
-    ! "$ax" texts "$pid" "$warn" | grep -q . || { echo "a final release shows the pre-release warning"; return 1; }
+    "$ax" gone "$pid" "$other" 120 >/dev/null || { echo "a more severe warning still shows after 120 s"; return 1; }
+    sleep 3
+    "$ax" gone "$pid" "$warn" 1 >/dev/null || { echo "a final release shows the pre-release warning"; return 1; }
     echo "Tools ▸ Information: no pre-release warning on a final release"
   fi
 }
@@ -441,7 +445,25 @@ image_panel_up() {
 image_panel_gone() {
   "$ax" role "$pid" AXSheet 30 gone >/dev/null && "$ax" gone "$pid" '^Open QR Code Image$' 30
 }
+# Closes a chooser a failed step left open, so the steps after it see the app.
+dismiss_image_panel() {
+  local i
+  for i in 1 2; do
+    "$ax" role "$pid" AXSheet 1 gone >/dev/null 2>&1 && return 0
+    "$ax" key "$pid" 53 - hid >/dev/null
+    sleep 1
+  done
+  "$ax" press "$pid" '^Cancel$' 3 AXButton@last >/dev/null 2>&1
+  "$ax" role "$pid" AXSheet 10 gone >/dev/null 2>&1 || echo "the chooser is still open"
+}
 send_image() {
+  local r=0
+  send_image_flow || r=$?
+  rm -f "$HOME/Documents/dw-qa-address.png"
+  ((r == 0)) || dismiss_image_panel
+  return $r
+}
+send_image_flow() {
   local to; to=$(shown_address) || return 1
   # In Documents, where the chooser opens.
   local png="$HOME/Documents/dw-qa-address.png"
@@ -470,7 +492,7 @@ send_image() {
   sleep 1
   "$ax" key "$pid" 36 - hid || return 1
   sleep 2
-  if image_panel_up >/dev/null 2>&1; then
+  if "$ax" role "$pid" AXSheet 3 >/dev/null 2>&1; then
     shot send-image-chosen screen
     "$ax" press "$pid" '^Open$' 5 AXButton@last 2>/dev/null || {
       echo "Open not enabled after Go to Folder; selecting the file's row"
@@ -483,11 +505,10 @@ send_image() {
   local held=""
   for _ in $(seq 30); do
     held=$("$ax" value "$pid" 'Dash address|^Send to' 2>/dev/null || true)
-    [[ "$held" == *"$to"* ]] && break
-    "$ax" wait "$pid" "$to" 1 >/dev/null 2>&1 && { held="$to (shown)"; break; }
+    [[ "$held" == "$to" ]] && break
     sleep 1
   done
-  [[ "$held" == *"$to"* ]] || { echo "the recipient holds \"$held\", not $to"; return 1; }
+  [[ "$held" == "$to" ]] || { echo "the recipient holds \"$held\", not $to"; return 1; }
   sleep 3
   alive || return 1
   crash_reports >"$out/.crashes-after"
@@ -495,7 +516,6 @@ send_image() {
   echo "crash reports of the app now: $(tr '\n' ' ' <"$out/.crashes-after")"
   local new; new=$(comm -13 "$out/.crashes-before" "$out/.crashes-after")
   [[ -z "$new" ]] || { echo "new crash report: $new"; return 1; }
-  rm -f "$png"
   echo "Image: chooser cancelled, then a QR image filled the recipient with $to; app alive; no crash report"
 }
 

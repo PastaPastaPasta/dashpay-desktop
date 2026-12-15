@@ -345,11 +345,15 @@ function MenuCommand([string] $menuRe, [string] $itemRe) {
     $name = { param($m, $i) $sb = New-Object System.Text.StringBuilder 256; [void][RcSmoke.Native]::GetMenuString($m, [uint32]$i, $sb, 256, 0x400); ($sb.ToString() -split "`t")[0] -replace '&', '' }
     $bar = [RcSmoke.Native]::GetMenu($script:hwnd)
     if ($bar -eq [IntPtr]::Zero) { throw 'the window has no menu bar' }
-    $tops = @(0..([RcSmoke.Native]::GetMenuItemCount($bar) - 1) | ForEach-Object { & $name $bar $_ })
+    $n = [RcSmoke.Native]::GetMenuItemCount($bar)
+    if ($n -le 0) { throw 'the menu bar is empty' }
+    $tops = @(0..($n - 1) | ForEach-Object { & $name $bar $_ })
     $t = [array]::FindIndex([string[]]$tops, [Predicate[string]] { param($x) $x -match $menuRe })
     if ($t -lt 0) { throw "no menu /$menuRe/ in the menu bar: $($tops -join ', ')" }
     $sub = [RcSmoke.Native]::GetSubMenu($bar, $t)
-    $items = @(0..([RcSmoke.Native]::GetMenuItemCount($sub) - 1) | ForEach-Object { & $name $sub $_ })
+    $n = [RcSmoke.Native]::GetMenuItemCount($sub)
+    if ($n -le 0) { throw "the menu $($tops[$t]) is empty" }
+    $items = @(0..($n - 1) | ForEach-Object { & $name $sub $_ })
     $i = [array]::FindIndex([string[]]$items, [Predicate[string]] { param($x) $x -match $itemRe })
     if ($i -lt 0) { throw "no item /$itemRe/ in $($tops[$t]): $($items -join ', ')" }
     $id = [RcSmoke.Native]::GetMenuItemID($sub, $i)
@@ -428,6 +432,7 @@ Step 'about' {
     [void](WaitFor '^Version$' 10)
     "Settings > About: Version $v"
 }
+# The banner shows only the most severe warning, so a more severe one is waited out.
 Step 'information' {
     try { MenuPick '^&?Tools$' '^&?Information' } catch {
         Write-Host "menu: $($_.Exception.Message); pressing Ctrl+Shift+I"
@@ -436,11 +441,18 @@ Step 'information' {
     }
     [void](WaitFor '^Client version$' 60)
     $warn = '^This is a pre-release test build - use at your own risk - do not use for mining or merchant applications$'
+    $other = "^(The wallet was not shut down cleanly|Sync has not made progress|Check your computer.s date|Dash Platform data cannot be verified)"
+    if (Present $other) { Write-Host "a more severe warning shows first: $((TextsMatching $other) -join '; ')" }
     if ($Tag -match '-') {
-        try { $w = Show $warn 30 } catch { throw "no pre-release warning; banner: $((TextsMatching '^(This is|The wallet|Sync has|Check your|Dash Platform data)') -join '; ')" }
+        try { $w = Show $warn 120 } catch {
+            if ($_.Exception.Message -like 'the app*exited*') { throw }
+            throw "no pre-release warning after 120 s; banner: $((TextsMatching $other) -join '; ')"
+        }
         "Tools > Information warns: $w"
     } else {
-        Start-Sleep -Seconds 5
+        $clear = Poll 120 { if (Present $other) { $null } else { $true } }
+        if ($null -eq $clear) { throw 'a more severe warning still shows after 120 s' }
+        Start-Sleep -Seconds 3
         if (Present $warn) { throw 'a final release shows the pre-release warning' }
         'Tools > Information: no pre-release warning on a final release'
     }
