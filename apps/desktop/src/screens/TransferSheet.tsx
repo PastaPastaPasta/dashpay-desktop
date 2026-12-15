@@ -3,8 +3,8 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useCompact } from "../app/layout";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { revealAmountRow, useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -473,6 +473,12 @@ const HOW: Partial<Record<RouteId, () => string>> = {
 
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+  // The row in view as the route's form lays out, before it is painted: the keypad's reveal then finds it
+  // shown, and nothing scrolls after the first frame.
+  const amountRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (amountRow.current) revealAmountRow(amountRow.current);
+  }, [route]);
   const tr = useT();
   const id = useId();
   const keepsKeypad = useKeepsKeypad();
@@ -586,7 +592,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         </p>
       )}
       {route === "coreToPlatform" && <StuckAdds walletId={walletId} network={network} />}
-      <div className="transfer-amount-row ph-amount-row">
+      <div className="transfer-amount-row ph-amount-row" ref={amountRow}>
         <label className="form-field ph-amount-track">
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
