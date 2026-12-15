@@ -344,6 +344,34 @@ export async function platformMoveWhy(page: Page): Promise<string | null> {
   return why;
 }
 
+export async function makeWalletWatchOnly(page: Page) {
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const wallet = fixture.world.wallets[0];
+    wallet.summary = { ...wallet.summary, watchOnly: true };
+    fixture.emit({ kind: "walletLoadChanged", network: fixture.world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+  });
+}
+
+export async function expectWatchOnlyPayment(page: Page) {
+  const sheet = page.getByTestId("pay-confirm");
+  const question = "Do you want to send this payment?";
+  const note = "This watch-only wallet cannot sign payments.";
+  await expect(sheet).toContainText(question);
+  await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
+  await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText("");
+  await makeWalletWatchOnly(page);
+  await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText(note);
+  await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText(note);
+  await expect(sheet).not.toContainText(question);
+  await expect(sheet.getByTestId("pay-confirm-total")).toBeVisible();
+  await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
+  await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+  await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await sheet.getByTestId("pay-confirm-cancel").click();
+  await expect(sheet).toHaveCount(0);
+}
+
 /** Pay: opens one of the form's folded sections, "Add note" (`pay-add-note`) or "Advanced"
  * (`pay-more-options`), by its button in the options row, unless it is already open. */
 export async function openPaySection(page: Page, section: "pay-add-note" | "pay-more-options") {

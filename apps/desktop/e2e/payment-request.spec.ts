@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, expectWatchOnlyPayment, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Send ▸ Payment request (BIP70/BIP72, IOS-049) on the fixture backend (fixture/paymentRequests.ts:
 // the request URL's host picks dw-app's answer). The request is fetched only once its screen
@@ -35,6 +35,13 @@ async function openResultDetails(page: Page) {
   await page.getByTestId("pay-result-details-toggle").click();
   await expect(page.getByTestId("pay-result-note")).toBeVisible();
 }
+
+test("#2377 a payment request stops asking to send when the wallet becomes watch-only", async ({ page }) => {
+  await openFunded(page);
+  await openUri(page, "dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("pay-request-review").click();
+  await expectWatchOnlyPayment(page);
+});
 
 test("IOS-049 a verified payment request: merchant, memo, outputs, expiry; paid once, with the merchant's answer", async ({ page }) => {
   const errors = trackPageErrors(page);

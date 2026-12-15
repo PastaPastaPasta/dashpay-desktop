@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { XSS_PAYLOADS } from "../src/fixture/wallet";
 
+function builtModule(src: string, origin: string) {
+  const url = new URL(src, origin);
+  return url.origin === origin && url.pathname.startsWith("/assets/");
+}
+
+test("only modules resolved inside the app's assets directory count as bundled", () => {
+  const origin = "https://app.example";
+  expect(builtModule("/assets/main.js", origin)).toBe(true);
+  expect(builtModule("/assets/../main.js", origin)).toBe(false);
+  expect(builtModule("https://other.example/assets/main.js", origin)).toBe(false);
+});
+
 // U6: attacker-controlled text (labels, names) renders as text and never runs.
 test("XSS payloads in a label, a contact name and the wallet name render as text", async ({ page }) => {
   const errors: string[] = [];
@@ -17,7 +29,7 @@ test("XSS payloads in a label, a contact name and the wallet name render as text
   // (#2309), and the bundle's modules under /assets/. An injected script, inline, classic or
   // module, fails here.
   const scripts = await page.locator("script").evaluateAll((all) =>
-    all.map((s) => ({ src: s.getAttribute("src"), module: s.getAttribute("type") === "module", text: s.getAttribute("src") ? "" : (s.textContent ?? "") })),
+    all.map((s) => ({ src: s.getAttribute("src"), resolved: (s as HTMLScriptElement).src, module: s.getAttribute("type") === "module", text: s.getAttribute("src") ? "" : (s.textContent ?? "") })),
   );
   // A local run against `pnpm dev` (Vite's dev server serves its client as JavaScript; the preview
   // build CI tests answers that path with the page) also has Vite's client, the entry's source and
@@ -28,6 +40,7 @@ test("XSS payloads in a label, a contact name and the wallet name render as text
   );
   expect(own.filter((s) => s.src === null)).toEqual([]);
   expect(own.filter((s) => !s.module).map((s) => s.src)).toEqual(["/webview-floor-syntax.js", "/webview-floor.js"]);
-  expect(own.filter((s) => s.module && !s.src!.startsWith("/assets/")).map((s) => s.src)).toEqual([]);
+  const origin = new URL(page.url()).origin;
+  expect(own.filter((s) => s.module && !builtModule(s.resolved, origin)).map((s) => s.src)).toEqual([]);
   expect(errors).toEqual([]);
 });
