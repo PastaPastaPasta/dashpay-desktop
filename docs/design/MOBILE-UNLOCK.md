@@ -41,8 +41,9 @@ wherever a passphrase is accepted.
   field, so no caret and no keyboard; a hardware keyboard types into it. The digits live in a ref,
   never in React state or the DOM, and leave the pad once, as the credential marker. A screen
   reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
-- **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
-  in one row above the keys; the keys on the page colour below. The biometric asks by itself once
+- **Lock screen.** One screen on hero blue for every kind of wallet: the brand, Enter PIN and the
+  dots, then a lock report when there is one, then the pad's flat keys, and Quick receive and Scan
+  to pay in one row below the keys; it scrolls when it is taller than the phone. The biometric asks by itself once
   per appearance, except after a lock the user asked for (below); cancelled, failed or not asked,
   the pad is there, and its biometric key asks. A wrong
   PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
