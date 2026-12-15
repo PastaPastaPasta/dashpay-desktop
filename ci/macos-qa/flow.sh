@@ -360,7 +360,7 @@ shield() {
   "$ax" press "$pid" '^(Confirm|Shield$)' 120 AXButton@last || return 1
   if "$ax" wait "$pid" '^Passphrase$' 5 >/dev/null 2>&1; then
     "$ax" set "$pid" secure:0 "$pass" || return 1
-    "$ax" press "$pid" '^(Confirm|Unlock|Continue|Shield$)' 30 AXButton || return 1
+    "$ax" press "$pid" '^Authorize$' 30 AXButton || return 1
   fi
   local r
   r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|^Your Shielded balance on Home updates after sync|^Not added yet|failed|could not|couldn.t)' 900) || return 1
