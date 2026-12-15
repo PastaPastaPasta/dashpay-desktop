@@ -12,8 +12,8 @@ use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
-    account_0, plan_of, plan_of_sources, read_all, read_raw, rows_added_after, whole_of,
-    whole_of_sources, write, write_raw,
+    account_0, lay_out_of, plan_of, plan_of_sources, read_all, read_raw, rows_added_after,
+    whole_of, whole_of_sources, write, write_raw,
 };
 use super::super::shielded_move::{
     self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
@@ -946,6 +946,40 @@ fn a_write_compares_the_stored_text() {
     let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
     assert_eq!(got.view.state, State::Done);
     assert_eq!(lib.spent().len(), 1);
+}
+
+/// A record written before steps named their account reads as account
+/// 0's, and its rest is finished from account 0.
+#[test]
+fn a_record_from_before_steps_named_their_account_finishes_on_account_0() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    let mut old = serde_json::to_value(&record).unwrap();
+    for step in old["steps"].as_array_mut().unwrap() {
+        step.as_object_mut().unwrap().remove("account").unwrap();
+    }
+    let raw = serde_json::to_string(&old).unwrap();
+    assert!(!raw.contains("\"account\""));
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    fx.engine
+        .block_on(async move { write_raw(&s, wallet, "feed", &raw).await });
+    let read = records(&fx);
+    assert_eq!(read.len(), 1);
+    assert!(read[0].steps.iter().all(|s| s.account == 0));
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    let spent = lib.spent();
+    assert_eq!(
+        spent
+            .iter()
+            .map(|s| (s.account, s.credits))
+            .collect::<Vec<_>>(),
+        vec![(0, 3 * (DASH / 2) - wfee(3))]
+    );
 }
 
 // MARK: a step is moved only by its own transition
@@ -2147,15 +2181,26 @@ fn no_plan_leaves_change_but_on_its_last_transition() {
     let cap = Rules::at(v).unwrap().max;
     let mut over = account_0(&(10..16).map(|n| note(n, cap / 5)).collect::<Vec<_>>());
     over.insert(TIP, nine());
+    let mut big_first = account_0(&[note(90, cap + DASH)]);
+    big_first.insert(TIP, nine());
+    let mut big_and_small = account_0(&[vec![note(90, cap + DASH)], three()].concat());
+    big_and_small.insert(TIP, nine());
     let wallets = [
         account_0(&nine()),
         mixed(),
         account_0(&(0..60).map(|n| note(n, DASH / 10 + n)).collect::<Vec<_>>()),
         over,
+        big_first,
+        big_and_small,
     ];
     for (w, sources) in wallets.iter().enumerate() {
         for to in [To::Core, To::Platform] {
             let (max, _) = whole_of_sources(sources, to, v, moves::MAX_TRANSITIONS);
+            let floored = max - max % 1000;
+            assert!(
+                plan_of_sources(sources, floored, to, v, moves::MAX_TRANSITIONS).is_some(),
+                "wallet {w} {to:?}: Max {floored} plans"
+            );
             let mut planned = 0;
             for k in 1..=40u64 {
                 let credits = max / 40 * k + k * 7_777_777;
@@ -2175,6 +2220,206 @@ fn no_plan_leaves_change_but_on_its_last_transition() {
                 }
             }
             assert!(planned >= 30, "wallet {w} {to:?}: {planned} planned");
+        }
+    }
+}
+
+/// One note worth more than one withdrawal's limit: only a plan's last
+/// transition may take it, as `cap` leaving change, and Max counts one such
+/// transition. The library selects an account's largest notes first, so no
+/// transition of that account spends its other notes while the big one is
+/// unspent: they move in a later move. Max and an amount between the limit
+/// and Max plan with that transition last and every other whole; above Max,
+/// the refusal names Max, which plans.
+#[test]
+fn a_note_over_one_withdrawals_limit_moves_last_and_max_plans() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let cap = Rules::at(v).unwrap().max;
+    let big = note(90, cap + DASH);
+    let other = note(91, cap + 2 * DASH);
+    let nine_moves = 6 * DASH - wfee(6) + (3 * DASH / 2 - wfee(3));
+    let shapes: [(&str, Vec<ShieldedNote>, Vec<ShieldedNote>, u64); 5] = [
+        (
+            "big in account 0, tips",
+            vec![big.clone()],
+            nine(),
+            cap + nine_moves,
+        ),
+        (
+            "big in the tip account",
+            nine(),
+            vec![big.clone()],
+            cap + nine_moves,
+        ),
+        (
+            "big and small in account 0, tips",
+            [vec![big.clone()], three()].concat(),
+            nine(),
+            cap + nine_moves,
+        ),
+        (
+            "big and small in account 0 alone",
+            [vec![big.clone()], three()].concat(),
+            Vec::new(),
+            cap,
+        ),
+        ("big in both", vec![big.clone()], vec![other.clone()], cap),
+    ];
+    for (name, own, tips, max) in shapes {
+        let mut sources = account_0(&own);
+        if !tips.is_empty() {
+            sources.insert(TIP, tips.clone());
+        }
+        let lib = wallet_of_sources(own, tips);
+        let most = most_of(
+            &fx,
+            &lib,
+            moves::ShieldedSpendKind::Core,
+            moves::MAX_TRANSITIONS,
+        );
+        assert_eq!((most.whole, most.whole_every), (max, false), "{name}");
+        let floored = max - max % 1000;
+        for credits in [floored, (cap + floored) / 2, cap + 1000] {
+            if credits > floored {
+                continue;
+            }
+            let steps = plan_of_sources(&sources, credits, To::Core, v, moves::MAX_TRANSITIONS)
+                .unwrap_or_else(|| panic!("{name}: {credits} plans"));
+            assert_eq!(
+                steps.iter().map(|s| s.credits).sum::<u64>(),
+                credits,
+                "{name}"
+            );
+            let (last, rest) = steps.split_last().unwrap();
+            assert!(
+                rest.iter().all(|s| whole_step(&sources, s)),
+                "{name}: {credits}"
+            );
+            assert!(last.credits <= cap, "{name}: {credits}");
+            if credits > nine_moves.min(max) {
+                let over = [&big, &other].map(|n| hex::encode(n.nullifier));
+                assert!(
+                    over.contains(&last.notes[0]),
+                    "{name}: {credits} ends over the limit"
+                );
+            }
+            assert!(
+                quote(&fx, &lib, To::Core, credits).is_ok(),
+                "{name}: {credits} quotes"
+            );
+        }
+        let e = quote(&fx, &lib, To::Core, floored + DASH / 2).unwrap_err();
+        assert!(
+            matches!(e, ShieldedError::TooManyNotes { most, .. } if most == max),
+            "{name}: above Max, {e:?}"
+        );
+    }
+    // Above Max but within what moves in more moves: Max, never a fee; above
+    // every note: a shortfall.
+    let lib = wallet_of([vec![note(92, cap + 100 * DASH)], three()].concat());
+    let e = quote(&fx, &lib, To::Core, cap + 50 * DASH).unwrap_err();
+    assert!(
+        matches!(e, ShieldedError::TooManyNotes { most, .. } if most == cap),
+        "{e:?}"
+    );
+    let held = cap + 103 * DASH;
+    let e = quote(&fx, &lib, To::Core, held + 1).unwrap_err();
+    let ShieldedError::InsufficientFunds { needed, available } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        (available, available - (needed - (held + 1))),
+        (held, held - wfee(4))
+    );
+    // Every transition of the big note's account selects the big note first.
+    let own = [vec![big.clone()], three()].concat();
+    let steps = plan_of_sources(&account_0(&own), 2 * DASH, To::Core, v, 1).unwrap();
+    assert_eq!(steps[0].notes, vec![hex::encode(big.nullifier)]);
+}
+
+/// A layout that would leave change before its last transition is no plan:
+/// the over-limit note's transition laid out first leaves change, so the
+/// layout is refused; laid out last, it plans.
+#[test]
+fn a_layout_leaving_change_before_its_last_transition_is_no_plan() {
+    let v = version(LATEST);
+    let cap = Rules::at(v).unwrap().max;
+    let mut sources = account_0(&[note(90, cap + DASH)]);
+    sources.insert(TIP, nine());
+    let credits = cap + 5 * DASH;
+    assert!(lay_out_of(&sources, &[(0, 1), (TIP, 1)], credits, To::Core, v).is_none());
+    let steps = lay_out_of(&sources, &[(TIP, 1), (0, 1)], credits, To::Core, v).unwrap();
+    assert_eq!(
+        steps.iter().map(|s| s.account).collect::<Vec<_>>(),
+        [TIP, 0]
+    );
+}
+
+/// No refusal points at an amount that is itself refused: Max in whole
+/// duffs quotes, and every refusal naming a `most` (`too_many_notes`,
+/// `below_minimum`) names one that quotes, as it is and in whole duffs.
+/// Over every wallet shape these tests use, to Core and to Platform.
+#[test]
+fn every_most_a_refusal_names_quotes() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let cap = Rules::at(v).unwrap().max;
+    let (big, other) = (note(90, cap + DASH), note(91, cap + 2 * DASH));
+    let small: Vec<ShieldedNote> = (0..60).map(|n| note(n, DASH / 10 + n)).collect();
+    let fifths: Vec<ShieldedNote> = (30..36).map(|n| note(n, cap / 5)).collect();
+    let wallets: [(Vec<ShieldedNote>, Vec<ShieldedNote>); 9] = [
+        (nine(), Vec::new()),
+        (three(), nine()),
+        (small, Vec::new()),
+        (fifths, nine()),
+        (vec![big.clone()], nine()),
+        (nine(), vec![big.clone()]),
+        ([vec![big.clone()], three()].concat(), nine()),
+        ([vec![big.clone()], three()].concat(), Vec::new()),
+        (vec![big], vec![other]),
+    ];
+    for (w, (own, tips)) in wallets.into_iter().enumerate() {
+        let held: u64 = own.iter().chain(&tips).map(|n| n.value).sum();
+        let lib = wallet_of_sources(own, tips);
+        for to in [To::Core, To::Platform] {
+            let kind = match to {
+                To::Core => moves::ShieldedSpendKind::Core,
+                To::Platform => moves::ShieldedSpendKind::Platform,
+            };
+            let max = most_of(&fx, &lib, kind, moves::MAX_TRANSITIONS).whole;
+            let floored = max - max % 1000;
+            if let Err(e) = quote(&fx, &lib, to, floored) {
+                panic!("wallet {w} {to:?}: Max {floored}: {e:?}");
+            }
+            if to == To::Core && cap + DASH <= floored {
+                assert!(
+                    quote(&fx, &lib, to, cap + DASH).is_ok(),
+                    "wallet {w}: cap + 1"
+                );
+            }
+            for k in 1..=60u64 {
+                let credits = held / 50 * k + k * 7_777_777;
+                let most = match quote(&fx, &lib, to, credits) {
+                    Err(ShieldedError::TooManyNotes { most, .. }) => {
+                        assert_eq!(most, max, "wallet {w} {to:?} {credits}");
+                        most
+                    }
+                    Err(ShieldedError::MoveUnderMinimum { most, .. }) => most,
+                    Err(ShieldedError::InsufficientFunds { .. }) => {
+                        assert!(credits > max, "wallet {w} {to:?} {credits}");
+                        continue;
+                    }
+                    Ok(_) => continue,
+                    Err(e) => panic!("wallet {w} {to:?} {credits}: {e:?}"),
+                };
+                for named in [most, most - most % 1000] {
+                    assert!(
+                        quote(&fx, &lib, to, named).is_ok(),
+                        "wallet {w} {to:?} {credits}: names {named}"
+                    );
+                }
+            }
         }
     }
 }

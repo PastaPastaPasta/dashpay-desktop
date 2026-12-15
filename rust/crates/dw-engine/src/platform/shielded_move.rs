@@ -399,39 +399,60 @@ fn unspent(notes: &[ShieldedNote]) -> Vec<&ShieldedNote> {
 /// tip account (`ShieldedLib::spend_sources`).
 pub(crate) type Sources = BTreeMap<u32, Vec<ShieldedNote>>;
 
+/// One account's transitions ([`runs`]).
+struct Run {
+    /// What each moves, each no more than the one before.
+    moves: Vec<u64>,
+    /// Whether they take every note.
+    every: bool,
+    /// Whether the last leaves change: a note that alone moves more than
+    /// one withdrawal's limit.
+    change: bool,
+}
+
 /// What each transition of `kind` moves from one account's `notes`, the
 /// most it can with no change, largest notes first, at most `limits.max`
 /// (the limit of one withdrawal), at most `transitions` of them: one that
 /// would move less than `limits.min` and a duff ([`SLACK`]) ends them. A
 /// note so large that it alone moves more than `limits.max` ends them too,
-/// as a last transition of `limits.max` that leaves change. With whether
-/// they take every note. Each moves no more than the one before.
+/// as a transition of `limits.max` that leaves change, which only a plan's
+/// last transition may: the library selects that note first for any
+/// transition of its account, and its change has no nullifier a step could
+/// name until the library has it.
 fn runs(
     notes: &[ShieldedNote],
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
     limits: Limits,
     transitions: usize,
-) -> Result<(Vec<u64>, bool), ShieldedError> {
+) -> Result<Run, ShieldedError> {
     let max = bound::max_notes(kind, version)?;
     let mut pool = unspent(notes);
-    let mut out = Vec::new();
-    while out.len() < transitions {
+    let mut moves = Vec::new();
+    while moves.len() < transitions {
         let (most, taken) = most_in_one(&pool, max, limits.max, kind, version)?;
         if taken == 0 && !pool.is_empty() {
             let (over, _) = most_in_one(&pool[..1], 1, u64::MAX, kind, version)?;
             if over > limits.max {
-                out.push(limits.max);
-                return Ok((out, false));
+                moves.push(limits.max);
+                return Ok(Run {
+                    moves,
+                    every: false,
+                    change: true,
+                });
             }
         }
         if most < limits.min.saturating_add(SLACK) {
             break;
         }
-        out.push(most);
+        moves.push(most);
         pool.drain(..taken);
     }
-    Ok((out, pool.is_empty()))
+    Ok(Run {
+        moves,
+        every: pool.is_empty(),
+        change: false,
+    })
 }
 
 /// What an amount shown in whole duffs may fall short of its credits: a
@@ -440,7 +461,7 @@ fn runs(
 /// minimum.
 const SLACK: u64 = CREDITS_PER_DUFF - 1;
 
-type Runs = BTreeMap<u32, (Vec<u64>, bool)>;
+type Runs = BTreeMap<u32, Run>;
 
 fn runs_of(
     sources: &Sources,
@@ -455,18 +476,42 @@ fn runs_of(
 }
 
 /// How many of each account's [`runs`] the `n` transitions that move the
-/// most take. Each account's moves no more than the one before, so they are
-/// its first ones.
+/// most take, at most one of them leaving change (the first account's): a
+/// plan has one last transition. Each account's moves no more than the one
+/// before, so they are its first ones.
 fn best(runs: &Runs, n: usize) -> BTreeMap<u32, usize> {
     let mut all: Vec<(u64, u32, usize)> = (runs.iter())
-        .flat_map(|(account, (run, _))| run.iter().enumerate().map(|(i, v)| (*v, *account, i)))
+        .flat_map(|(account, run)| run.moves.iter().enumerate().map(|(i, v)| (*v, *account, i)))
         .collect();
     all.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     let mut counts: BTreeMap<u32, usize> = runs.keys().map(|a| (*a, 0)).collect();
-    for (_, account, _) in all.into_iter().take(n) {
+    let (mut taken, mut change) = (0, false);
+    for (_, account, i) in all {
+        if taken == n {
+            break;
+        }
+        let run = &runs[&account];
+        let changes = run.change && i + 1 == run.moves.len();
+        if changes && change {
+            continue;
+        }
+        change |= changes;
+        taken += 1;
         *counts.entry(account).or_default() += 1;
     }
     counts
+}
+
+/// The accounts `counts` takes transitions of, in the order a plan lays
+/// them out: account order, but the one whose transitions end in change
+/// last.
+fn order(runs: &Runs, counts: &BTreeMap<u32, usize>) -> Vec<(u32, usize)> {
+    let (mut out, last): (Vec<_>, Vec<_>) = (counts.iter())
+        .filter(|(_, n)| **n > 0)
+        .map(|(a, n)| (*a, *n))
+        .partition(|(a, n)| !(runs[a].change && *n == runs[a].moves.len()));
+    out.extend(last);
+    out
 }
 
 /// The most up to `transitions` transitions of `kind` move from every
@@ -483,10 +528,10 @@ fn whole(
     let runs = runs_of(sources, kind, version, limits, transitions)?;
     let counts = best(&runs, transitions);
     let (mut total, mut every) = (0u64, true);
-    for (account, (run, all)) in &runs {
+    for (account, run) in &runs {
         let taken = counts[account];
-        total = (run[..taken].iter()).fold(total, |t, v| t.saturating_add(*v));
-        every &= *all && taken == run.len();
+        total = (run.moves[..taken].iter()).fold(total, |t, v| t.saturating_add(*v));
+        every &= run.every && taken == run.moves.len();
     }
     Ok((total, every))
 }
@@ -497,7 +542,8 @@ fn whole(
 /// one transition of the first such account, as the ordinary spend picks
 /// (`shielded_pool::spend_fee`); a larger one the fewest transitions that
 /// reach it, account 0's first, then each tip account's, each account's
-/// largest notes first. One whose last transition would move less than
+/// largest notes first, but a transition that leaves change last. One whose
+/// last transition would move less than
 /// `limits.min` is `shielded.below_minimum` with the most under it that
 /// moves ([`ShieldedError::MoveUnderMinimum`]).
 fn plan(
@@ -521,7 +567,8 @@ fn plan(
     let runs = runs_of(sources, kind, version, limits, ceiling)?;
     let mut under = None;
     for n in 2..=ceiling {
-        match lay_out(sources, &best(&runs, n), credits, kind, version, limits)? {
+        let order = order(&runs, &best(&runs, n));
+        match lay_out(sources, &order, credits, kind, version, limits)? {
             Layout::Steps(steps) => return Ok(Some(steps)),
             Layout::Under(most) => {
                 under.get_or_insert(most);
@@ -578,14 +625,14 @@ enum Layout {
     Under(u64),
 }
 
-/// `credits` in `counts[account]` transitions of each account, in account
+/// `credits` in `n` transitions of each `(account, n)` of `order`, in that
 /// order, each account's largest notes first, each moving the most it can
 /// until the last. Every transition but the last spends its notes whole: a
 /// change note is the library's only once a pass finds it, and would
 /// change the selection of a later transition of its account.
 fn lay_out(
     sources: &Sources,
-    counts: &BTreeMap<u32, usize>,
+    order: &[(u32, usize)],
     credits: u64,
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
@@ -594,10 +641,10 @@ fn lay_out(
     let max = bound::max_notes(kind, version)?;
     let mut left = credits;
     let mut steps: Vec<MoveStep> = Vec::new();
-    let mut slots: usize = counts.values().sum();
-    for (account, notes) in sources {
-        let mut pool = unspent(notes);
-        for _ in 0..counts.get(account).copied().unwrap_or(0) {
+    let mut slots: usize = order.iter().map(|(_, n)| n).sum();
+    for (account, count) in order {
+        let mut pool = unspent(&sources[account]);
+        for _ in 0..*count {
             if left == 0 {
                 break;
             }
@@ -638,10 +685,11 @@ fn lay_out(
 /// What a move of `credits` to `to` takes: the plan's transitions and the
 /// quote of their totals. Refused as one transition is (`below_minimum`,
 /// the version gates). Above the most `ceiling` transitions move: when more
-/// transitions would move it, `shielded.too_many_notes` whose `most` is
-/// what they move ("move up to … first, then the rest"); else, a shortfall
+/// moves would move it, `shielded.too_many_notes` whose `most` is what
+/// they move ("move up to … first, then the rest"); else, a shortfall
 /// across every account, `shielded.insufficient_funds` whose figures give
-/// the most every note moves (`available - (needed - credits)`).
+/// the most every note moves in any number of moves (`available - (needed
+/// - credits)`).
 pub(crate) async fn move_plan(
     lib: &impl ShieldedLib,
     to: ShieldedMoveTo,
@@ -663,9 +711,15 @@ pub(crate) async fn move_plan(
     let free = (sources.values().flatten())
         .filter(|n| !n.is_spent)
         .fold(0u64, |t, n| t.saturating_add(n.value));
-    // Every note's worth with no ceiling: above it, a shortfall; under it,
-    // the ceiling is what leaves notes out.
-    let (all, _) = whole(&sources, kind, version, limits, usize::MAX)?;
+    // Every note's worth with no ceiling and no limit on one withdrawal (a
+    // note over it moves its change in a later move): above it, a
+    // shortfall; under it, the ceiling or that limit is what leaves notes
+    // out.
+    let unlimited = Limits {
+        max: u64::MAX,
+        ..limits
+    };
+    let (all, _) = whole(&sources, kind, version, unlimited, usize::MAX)?;
     let per = bound::max_notes(kind, version)? as u64;
     let short = || {
         if credits <= all {
@@ -2113,6 +2167,21 @@ pub(crate) mod plan_tests {
         (records(session, wallet).await.unwrap().known.into_iter())
             .map(|s| s.record)
             .collect()
+    }
+
+    /// [`lay_out`] of `credits` in the transitions of `order`, as a plan.
+    pub(crate) fn lay_out_of(
+        sources: &Sources,
+        order: &[(u32, usize)],
+        credits: u64,
+        to: ShieldedMoveTo,
+        version: &PlatformVersion,
+    ) -> Option<Vec<MoveStep>> {
+        let limits = limits(to, version).unwrap();
+        match lay_out(sources, order, credits, to.kind(), version, limits).unwrap() {
+            Layout::Steps(steps) => Some(steps),
+            Layout::Short | Layout::Under(_) => None,
+        }
     }
 
     pub(crate) fn min_of(to: ShieldedMoveTo, version: &PlatformVersion) -> u64 {
