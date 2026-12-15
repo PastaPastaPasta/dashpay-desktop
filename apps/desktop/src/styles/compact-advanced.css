@@ -689,15 +689,17 @@
 
 /* ------------------------------------------------------------------ masternode keys (audit C-54) */
 
-/* The roles share the width equally. */
+/* The roles run the width, each as wide as its label and the room left shared out; a label wraps only
+   between its words, never past its segment. */
 [data-layout="compact"] [data-testid="mn-keys-roles"] {
   width: 100%;
 }
 
 [data-layout="compact"] [data-testid="mn-keys-roles"] > .segment {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-inline: var(--dw-space-xxs);
+  flex: 1 1 auto;
+  min-width: min-content;
+  padding-inline: var(--dw-space-xs);
+  white-space: normal;
 }
 
 /* A keypair is one tappable row with a chevron, no Show pill. */

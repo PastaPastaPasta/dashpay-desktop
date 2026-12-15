@@ -158,16 +158,40 @@ test("the marketplace's view switch runs the width, its segments equal (C-53)", 
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
 });
 
-test("masternode keys: equal role segments, whole rows with a chevron, Reveal full width without an ellipsis (C-54)", async ({ page }) => {
+async function masternodeKeys(page: Page, extra = "") {
   await page.clock.setFixedTime(FIXTURE_NOW);
-  await openPhone(page, "mn-list");
+  await openPhone(page, "mn-list", "light", extra);
   await fromMore(page, "masternodes");
   await page.getByTestId("mn-page-more").tap();
   await page.getByRole("menuitem", { name: /Masternode keys/ }).tap();
   await page.getByTestId("mn-keys").waitFor();
   await settle(page);
-  const widths = await page.getByTestId("mn-keys-roles").locator(".segment").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
-  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+}
+
+for (const width of [360, 390])
+  for (const scale of [1, 1.3])
+    test(`masternode keys: every role's label lies inside its segment and the track, ${width} wide, text ×${scale} (C-54)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await masternodeKeys(page, scale === 1 ? "" : `&textScale=${scale}`);
+      const out = await page.getByTestId("mn-keys-roles").evaluate((track) => {
+        const edge = track.getBoundingClientRect();
+        return [...track.querySelectorAll(".segment")].flatMap((seg) => {
+          const box = seg.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(seg);
+          return [...range.getClientRects()]
+            .filter((r) => r.width > 0 && (r.left < Math.max(box.left, edge.left) - 0.5 || r.right > Math.min(box.right, edge.right) + 0.5))
+            .map((r) => `${seg.textContent}: text ${Math.round(r.left)}–${Math.round(r.right)}, segment ${Math.round(box.left)}–${Math.round(box.right)}`);
+        });
+      });
+      expect(out).toEqual([]);
+    });
+
+test("masternode keys: the roles run the track, whole rows with a chevron, Reveal full width without an ellipsis (C-54)", async ({ page }) => {
+  await masternodeKeys(page);
+  const track = await box(page.getByTestId("mn-keys-roles"));
+  const segs = await page.getByTestId("mn-keys-roles").locator(".segment").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+  expect(segs[segs.length - 1]!.right - segs[0]!.left).toBeGreaterThanOrEqual(track.width - 8);
   const row = await box(page.getByTestId("mn-key-0"));
   const show = await box(page.getByTestId("mn-key-0-show"));
   expect(show.width).toBeGreaterThanOrEqual(row.width - 1);
