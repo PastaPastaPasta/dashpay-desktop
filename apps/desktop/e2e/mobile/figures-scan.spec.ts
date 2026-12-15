@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { onePlainCoin } from "./fixtureCoins";
 import { fromMore, giftSignInOnPhone, openActivity, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
 // The figures rule on a phone (format/amount.ts `short`): a list or a row never prints more than
@@ -68,17 +69,34 @@ test("CoinJoin's figures are short: what it holds, what Mix may take, the progre
   await page.getByTestId("more-coinJoin").tap();
   await page.getByTestId("coinjoin-status").waitFor();
   await settle(page);
-  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', '[data-testid="mix-amount-line"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
+  // Mix's line states a cap ("up to"): it is exact, its own test is in spend-audit (B-24).
+  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
 });
 
-test("Swap's sell caption is short: what can go and what is pending", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+async function swapSell(page: Page) {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-swap").tap();
   await page.getByTestId("dex-start-sell").tap();
   await page.getByTestId("dex-sell-external-available").waitFor();
   await settle(page);
+}
+
+test("Swap's sell caption is short and rounds down: 0.99999810 reads 0.9999, never 1.00", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await swapSell(page);
   await lineFigures(page, "Swap", ['[data-testid="dex-sell-external-available"]']);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.9999 DASH");
+});
+
+test("Swap's sell caption follows Settings ▸ Decimal places", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-decimals-row").tap();
+  await page.getByTestId("settings-decimals-6").tap();
+  await swapSell(page);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.999998 DASH");
 });
 
 test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {

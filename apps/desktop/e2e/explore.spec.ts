@@ -52,7 +52,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Ironside Hardware");
     await rows.filter({ hasText: "Taqueria Sol" }).click();
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Taqueria Sol");
-    await expect(page.getByTestId("explore-detail")).not.toContainText("Dash accepted");
+    await expect(page.getByTestId("explore-detail")).toContainText("Dash accepted");
     await expect(page.getByTestId("explore-detail-actions-call")).toBeVisible();
     await expect(page.getByTestId("explore-detail-actions-website")).toHaveCount(0);
     // The map: a pin per listed place, the chosen one marked; a pin chooses its row.

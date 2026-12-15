@@ -914,7 +914,8 @@ export function SellFlow({
   }, [converted, amountText, setAmountText]);
   const assetReady = !!asset?.nearAssetId && !asset.halted;
   // Typed and parsed in DASH to the duff (`dash`); the captions under the field in the short form.
-  const caption = display({ unit: "dash", decimalDigits: 2 }, network);
+  const decimalDigits = useUi((s) => s.prefs.decimalDigits);
+  const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
   const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);

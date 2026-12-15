@@ -107,10 +107,13 @@ export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<Merch
   const t = useT();
   const saving = discountBps ?? m?.discountBps ?? 0;
   const giftCard = gift || m?.payment === "giftCard";
+  // A phone's rows drop "Dash accepted": every row of a Dash directory would carry it; "Gift card" says the other kind.
+  const dash = !useCompact() && m?.payment === "dash";
   // No badge, no line: an empty one would lift the row's text off its centre.
-  if (!giftCard && saving <= 0) return null;
+  if (!dash && !giftCard && saving <= 0) return null;
   return (
     <span className="explore-badges">
+      {dash && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
       {giftCard && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
       {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: formatDiscountBps(saving) })}</span>}
     </span>

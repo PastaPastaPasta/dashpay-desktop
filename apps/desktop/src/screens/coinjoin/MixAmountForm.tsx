@@ -22,6 +22,8 @@ import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useOneMixBut
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
+const DUFFS_PER_DASH = 100_000_000;
+
 export function MixAmountForm({
   flow: model,
   walletId,
@@ -59,9 +61,10 @@ export function MixAmountForm({
   idleNote?: ReactNode;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
-  /** The page's one button, "Mix": empty, it mixes the most it can, said in the line under the amount. */
+  /** The page's one button: empty, it mixes the most it can ("Mix" on a phone, said in the line under the amount;
+   * "Mix up to 5" in a window), typed, the amount ("Mix 2" in a window). */
   upTo?: boolean;
-  /** Say "Mixing started." under the amount; false where the page's status says it. */
+  /** On a phone, say "Mixing started." under the amount; false where the page's status says it. A window always does. */
   saysStarted?: boolean;
 }) {
   const tr = useT();
@@ -71,6 +74,8 @@ export function MixAmountForm({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefLine(duffs));
+  // A cap ("up to") never reads below itself: every duff.
+  const capText = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const compact = useCompact();
   const fiat = useFiat();
   const id = useId();
@@ -119,11 +124,15 @@ export function MixAmountForm({
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
-      ? saysStarted
+      ? saysStarted || !compact
         ? MIX_AMOUNT_COPY.started
         : ""
-      : plan
-        ? MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))
+      : !compact && upTo && text === ""
+        ? ""
+        : plan
+        ? compact
+          ? MIX_AMOUNT_COPY.maxCore(capText(plan.maxCoreDuffs))
+          : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(capText(plan.maxCoreDuffs))}`
         : most === null
           ? T.loading
           : "");
@@ -136,9 +145,15 @@ export function MixAmountForm({
     });
   };
   const showStart = upTo || !idleAction || text !== "" || flow.busy;
-  // On the page the button is "Mix" whatever the field holds: the amount is the field's (empty, the most it can, said
-  // with what it may take in the line under it), never a second figure on the button.
-  const startLabel = upTo ? MIX_AMOUNT_COPY.mix : MIX_AMOUNT_COPY.start;
+  // On a phone's page the button is "Mix" whatever the field holds: the amount is the field's (empty, the most it can,
+  // said with what it may take in the line under it). A window's names it: empty, the most it may take; typed, the amount.
+  const startLabel = !upTo
+    ? MIX_AMOUNT_COPY.start
+    : compact || amount == null || !plan
+      ? MIX_AMOUNT_COPY.mix
+      : text === ""
+        ? MIX_AMOUNT_COPY.mixUpTo(capText(plan.maxCoreDuffs))
+        : MIX_AMOUNT_COPY.mixAmount(discreet ? shown.masked() : `${shown.brief(amount)} ${shown.name}`);
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">
@@ -179,7 +194,7 @@ export function MixAmountForm({
             data-testid="mix-amount-amount"
             unit={compact ? <Glyph factor={0.78} /> : undefined}
             data-autofocus
-            placeholder={upTo && most !== null && most > 0 && !discreet ? fieldAmount(shown, most) : shown.placeholder}
+            placeholder={compact && upTo && most !== null && most > 0 ? (discreet ? shown.masked() : fieldAmount(shown, most)) : shown.placeholder}
             value={hidden ? mask : flow.text}
             disabled={flow.busy}
             aria-invalid={problem !== null}

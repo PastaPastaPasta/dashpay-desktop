@@ -3,6 +3,7 @@ import { stubMapTiles } from "../helpers";
 import { groupedRows, expectGroupedRows } from "./listGeometry";
 import { boxes, boxOf, expectOneBaseline, expectOneEdge, expectSameBox, expectTapRoom } from "./layoutChecks";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
+import { onePlainCoin } from "./fixtureCoins";
 import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 import { EXPLORE_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 
@@ -365,19 +366,38 @@ async function coinJoin(page: Page, scenario = "funded") {
   await settle(page);
 }
 
-test("B-24: typing an amount keeps the amount card's box; one line says what it may take; the stop note only while mixing", async ({ page }) => {
-  await coinJoin(page);
-  const card = page.getByTestId("coinjoin-mix-amount");
-  await page.getByTestId("mix-amount-amount").tap();
+for (const textScale of ["1", "1.3"])
+  test(`B-24: typing an amount keeps the amount card's box; one line says what it may take, every duff of it; the stop note only while mixing (text size ${textScale})`, async ({ page }) => {
+    await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+    await onePlainCoin(page, 1_234_567_891);
+    await fromMore(page, "coinJoin");
+    await page.getByTestId("coinjoin-status").waitFor();
+    await settle(page);
+    const card = page.getByTestId("coinjoin-mix-amount");
+    const line = page.getByTestId("mix-amount-line");
+    // "Up to" a cap never reads below it: the cap is written to the duff, empty and typed.
+    await expect(line).toHaveText("Uses up to 12.34567891 tDASH, plus fees.");
+    await page.getByTestId("mix-amount-amount").tap();
+    await settle(page);
+    const empty = await boxOf(card);
+    const emptyLine = await boxOf(line);
+    await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
+    await page.keyboard.type("5");
+    await expect(line).toHaveText(/^Uses up to \d+(\.\d+)? tDASH, plus fees\.$/);
+    if (textScale === "1") expect((await boxOf(line)).height, "one line").toBeLessThanOrEqual(1.5 * (await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))));
+    await settle(page);
+    expectSameBox(emptyLine, await boxOf(line), "the line");
+    expectSameBox(empty, await boxOf(card), "the amount card");
+  });
+
+test("B-50: in discreet mode an empty Mix field shows the hidden figure, not a zero", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&coinjoin=on", os());
+  await page.getByTestId("compact-discreet").tap();
+  await fromMore(page, "coinJoin");
+  await page.getByTestId("coinjoin-status").waitFor();
   await settle(page);
-  const empty = await boxOf(card);
-  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
-  await page.keyboard.type("5");
-  const line = page.getByTestId("mix-amount-line");
-  await expect(line).toHaveText(/^Uses up to [\d.]+ tDASH, plus fees\.$/);
-  expect((await boxOf(line)).height, "one line").toBeLessThanOrEqual(1.5 * (await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))));
-  await settle(page);
-  expectSameBox(empty, await boxOf(card), "the amount card");
+  await expect(page.getByTestId("mix-amount-amount")).toHaveAttribute("placeholder", "••••");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
 });
 
 test("B-51, B-72: CoinJoin's links are one group of rows; its cards are the app's one card", async ({ page }) => {

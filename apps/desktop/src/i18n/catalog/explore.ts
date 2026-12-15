@@ -104,6 +104,8 @@ export const explore = {
     failed: "The directory could not be read.",
   },
   merchant: {
+    /** A window's chip on a store that takes Dash itself; a phone shows none. */
+    dash: "Dash accepted",
     giftCard: "Gift card",
     discount: "Save {percent}",
     online: "Online",
