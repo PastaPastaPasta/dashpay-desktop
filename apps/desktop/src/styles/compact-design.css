@@ -755,20 +755,30 @@
   color: var(--dw-role-warning);
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) {
+/* A list being loaded is the same card as one still arriving, on Home and in Activity: one look for
+   every wait, never a blank card or a spinner with words. */
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"], [data-testid="history-loading"], [data-testid="tx-loading"]) {
   display: grid;
   gap: var(--dw-space-xxs);
   padding: var(--dw-space-l);
   text-align: start;
 }
 
+[data-layout="compact"] [data-testid="tx-loading"] {
+  box-sizing: border-box;
+  min-height: 200px;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon),
-[data-layout="compact"] .page-overview [data-testid="history-loading"] > .spinner {
+[data-layout="compact"] :is([data-testid="history-loading"], [data-testid="tx-loading"]) > .spinner {
   display: none;
 }
 
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message),
-[data-layout="compact"] .page-overview [data-testid="history-loading"] > :not(.spinner) {
+[data-layout="compact"] :is([data-testid="history-loading"], [data-testid="tx-loading"]) > :not(.spinner) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -778,8 +788,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after,
-[data-layout="compact"] .page-overview [data-testid="history-loading"]::after {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"], [data-testid="history-loading"], [data-testid="tx-loading"])::after {
   --sk: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
   content: "";
   display: block;

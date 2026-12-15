@@ -123,3 +123,26 @@ test("the band fades into the page beside the action card instead of ending in a
   expect(m.image).toMatch(/(transparent|rgba\(0, 0, 0, 0\))\)$/);
   expect(Math.round(m.bottom - m.card)).toBe(parseFloat(m.overlap));
 });
+
+/** What a History wait draws: the card, its skeleton rows' width, and whether a spinner shows. */
+const waitLook = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const after = getComputedStyle(el, "::after");
+    const spinner = el.querySelector(".spinner");
+    return {
+      card: getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
+      skeleton: after.content !== "none" && parseFloat(after.width) > 100 && parseFloat(after.height) > 100,
+      spinner: !!spinner && getComputedStyle(spinner).display !== "none",
+    };
+  });
+
+test("History being loaded is the skeleton card on Home and in Activity: never a blank card or a spinner", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=history_page");
+  await page.getByTestId("history-loading").waitFor();
+  expect(await waitLook(page, "history-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+  // A hold takes a command's next call only: Activity's own read is held again.
+  await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+  await tab(page, "activity");
+  await page.getByTestId("tx-loading").waitFor();
+  expect(await waitLook(page, "tx-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+});
