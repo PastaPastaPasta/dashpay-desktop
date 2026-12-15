@@ -2429,7 +2429,7 @@
 /* ------------------------------------------------------------------ a balance's sheet */
 
 /* Every balance whole: its name on the left; its figure, its value in the currency and what it holds
-   stacked on the right. The one the sheet opened from reads in bold. */
+   stacked on the right. The total reads in bold; the one the sheet opened from, in the accent. */
 [data-layout="compact"] .exact-balances {
   padding: 0;
 }
@@ -2456,6 +2456,10 @@
   color: var(--dw-role-text-secondary);
 }
 
-[data-layout="compact"] .exact-balances > .detail-row:is([aria-current="true"], [data-testid="exact-total"]) :is(.detail-label, .exact-amount) {
+[data-layout="compact"] .exact-balances > .detail-row[data-testid="exact-total"] :is(.detail-label, .exact-amount) {
   font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .exact-balances > .detail-row[aria-current="true"] .detail-label {
+  color: var(--dw-role-accent);
 }

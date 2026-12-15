@@ -238,5 +238,18 @@ for (const c of [
     await expect(sheet).toBeVisible();
     await expect(sheet.getByTestId(`exact-${c.pool}`).locator(".exact-amount")).toHaveText(c.says);
     await expect(sheet.getByTestId(`exact-${c.pool}`)).toHaveAttribute("aria-current", "true");
+    const marks = await sheet.evaluate((el, pool) => {
+      const look = (row: Element | null) => (row ? { weight: getComputedStyle(row.querySelector(".detail-label")!).fontWeight, colour: getComputedStyle(row.querySelector(".detail-label")!).color } : null);
+      return {
+        current: look(el.querySelector(`[data-testid="exact-${pool}"]`)),
+        other: look(el.querySelector('.exact-balances > .detail-row:not([aria-current], [data-testid="exact-total"])')),
+        total: look(el.querySelector('[data-testid="exact-total"]')),
+      };
+    }, c.pool);
+    expect(Number(marks.total!.weight)).toBeGreaterThan(Number(marks.current!.weight));
+    if (marks.other) {
+      expect(marks.current!.weight).toBe(marks.other.weight);
+      expect(marks.current!.colour).not.toBe(marks.other.colour);
+    }
     expect(((await sheet.getByTestId("exact-total").locator(".exact-amount").textContent()) ?? "").replace(/[^\d.]/g, "")).toContain(total);
   });
