@@ -663,7 +663,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 confirming"), one line as on Transfer. */
+/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 pending"), one line as on Transfer. */
 [data-layout="compact"] .pay-from-value-detail {
   max-width: 100%;
   overflow: hidden;
@@ -1906,7 +1906,7 @@
   display: none;
 }
 
-/* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
+/* Under From's figure, what of Home's Dash it leaves out ("0.20 pending · 2.22 in CoinJoin"): seen, not
    only read out, so the two figures never disagree unexplained. It ends clear of the swap. */
 [data-layout="compact"] .transfer-end > .transfer-from-gap {
   /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em of the row's type (subhead)
