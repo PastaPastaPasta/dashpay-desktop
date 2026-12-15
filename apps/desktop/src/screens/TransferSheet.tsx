@@ -471,8 +471,8 @@ const HOW: Partial<Record<RouteId, () => string>> = {
 
 /** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
  * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
- * that takes goes above the amount row, so the amount, the limit, the fee and Continue still end just over the
- * keypad. Measured when the body or the card changes size (the keypad coming up, a route), never on a key. */
+ * that takes goes round the amount row, centring it between the card and the fee line, so the limit, the fee and
+ * Continue still end just over the keypad. Measured when the body or the card changes size (the keypad coming up, a route), never on a key. */
 function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HTMLDivElement | null>, on: boolean) {
   useLayoutEffect(() => {
     const el = form.current;
@@ -481,16 +481,24 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
     const ends = body?.querySelector<HTMLElement>(".transfer-ends");
     const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
     if (!on || !el || !amount || !body || !ends || !from) return;
+    const limit = el.querySelector<HTMLElement>('[data-testid="transfer-limit"]');
     const fit = () => {
-      const slack = parseFloat(el.style.getPropertyValue("--transfer-slack")) || 0;
+      const slack = (parseFloat(el.style.getPropertyValue("--transfer-slack-above")) || 0) + (parseFloat(el.style.getPropertyValue("--transfer-slack-below")) || 0);
       const at = (n: Element) => n.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
       const margin = parseFloat(getComputedStyle(amount).scrollMarginBlockEnd) || 0;
       // How far the body scrolls to show the amount row and what is under it over the keypad, without the room added.
       const need = Math.max(0, at(amount) + amount.offsetHeight + margin - slack - body.clientHeight);
       const card = at(ends);
-      const stop = need <= card ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= need) ?? need);
+      // Within a pixel is in view: layout rounds, and a fraction of a pixel under the header shows nothing.
+      const stop = need <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= need) ?? need);
       const room = stop === null ? 0 : stop - need;
-      if (Math.abs(room - slack) > 0.5) el.style.setProperty("--transfer-slack", `${room}px`);
+      // The amount row centred between the card and the fee line: the limit's line and its gap are under it.
+      const under = limit ? limit.offsetHeight + parseFloat(getComputedStyle(el).rowGap || "0") : 0;
+      const above = Math.min(room, (room + under) / 2);
+      if (Math.abs(room - slack) > 0.5) {
+        el.style.setProperty("--transfer-slack-above", `${above}px`);
+        el.style.setProperty("--transfer-slack-below", `${room - above}px`);
+      }
       if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
     };
     // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
@@ -508,7 +516,8 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
     return () => {
       watch.disconnect();
       body.removeEventListener("scroll", cover);
-      el.style.removeProperty("--transfer-slack");
+      el.style.removeProperty("--transfer-slack-above");
+      el.style.removeProperty("--transfer-slack-below");
       ends.removeAttribute("data-swap-covered");
     };
   }, [form, row, on]);

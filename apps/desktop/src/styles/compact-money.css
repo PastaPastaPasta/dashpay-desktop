@@ -1933,7 +1933,7 @@
 
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-fee {
   scroll-margin-block-end: calc(
-    var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+    var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
 
@@ -1954,7 +1954,7 @@
   background: var(--ph-sheet-surface, var(--dw-role-canvas));
   /* Sticky stops at the scroller's padding: the sheet's surface carries on under it, over that whole padding,
      so nothing shows through. */
-  box-shadow: 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
+  box-shadow: 0 calc((var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom)) / 2) 0 calc((var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
 }
 
 /* Revealed, the amount row brings the fee line under it (the only drawn reason Continue waits) above the
@@ -1963,7 +1963,7 @@
    picker's choices) is scrolled for it. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form .ph-amount-row {
   scroll-margin-block-end: calc(
-    var(--transfer-form-gap, var(--dw-space-m)) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+    var(--transfer-form-gap, var(--dw-space-m)) + 2 * var(--dw-type-footnote-line) + var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) +
       var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
@@ -1971,7 +1971,7 @@
 /* A form holding Shielded's limit line under the amount brings that line and its gap up too. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form:has(> .transfer-limit) .ph-amount-row {
   scroll-margin-block-end: calc(
-    2 * var(--transfer-form-gap, var(--dw-space-m)) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+    2 * var(--transfer-form-gap, var(--dw-space-m)) + 3 * var(--dw-type-footnote-line) + var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) +
       var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
@@ -1980,6 +1980,20 @@
    two lines' height, not From's three, the swap still on the line between them, and the sheet's gaps close to 8 px.
    No line is shared or cut: the limit, the fee and a refusal keep their own. */
 @media (max-height: 759px) {
+  [data-layout="compact"] [data-testid="transfer-sheet"] {
+    --transfer-foot: var(--dw-space-s);
+  }
+
+  /* Continue 8 px over the keypad, not 16. */
+  [data-layout="compact"] [data-testid="transfer-sheet"] > .sheet-body {
+    padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
+  }
+
+  /* Android's header keeps the grabber's band (it ends 9 px down) and gives the rest to the sheet. */
+  [data-layout="compact"][data-os="android"] [data-testid="transfer-sheet"] > .sheet-header {
+    padding-top: 10px;
+  }
+
   [data-layout="compact"] [data-testid="transfer-body"] {
     --transfer-form-gap: var(--dw-space-s);
     gap: var(--dw-space-s);
@@ -2001,9 +2015,21 @@
 }
 
 /* Where From still cannot stay in view with the keypad up, the room that keeps the body's scroll on a row's edge
-   (TransferSheet's `useWholeRows`), above the amount row. */
+   (TransferSheet's `useWholeRows`), round the amount row: centred between the card and the fee line. */
 [data-layout="compact"] [data-testid="transfer-body"] .topup-form > .ph-amount-row {
-  margin-top: var(--transfer-slack, 0px);
+  margin-block: var(--transfer-slack-above, 0px) var(--transfer-slack-below, 0px);
+}
+
+/* Under 700 px of height (an SE) the amount's box gives up the room round its digits it does not need: 50 px for
+   48 px digits whose ink is some 35 px tall, the digits' size and Max's 44 px press unchanged. */
+@media (max-height: 699px) {
+  [data-layout="compact"] [data-testid="transfer-body"] .ph-amount-row {
+    --ph-amount-box: 50px;
+  }
+
+  [data-layout="compact"] [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
+    line-height: var(--ph-amount-box);
+  }
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */

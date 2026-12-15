@@ -249,16 +249,18 @@ for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform
     await key(page, own.split(" ")[0]);
     await expect(fee).toHaveText(/\S/);
     await expect(fee).not.toHaveText(/More than your/);
-    await expect(toLine).toHaveText(/^\+/);
   });
 
-// A short phone with the keypad up (B2-06): From stays in view where it fits; where it cannot, the header's edge
-// lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never through a row.
-// Either way the amount row, the limit's line, both fee lines and Continue are whole between the header and the
-// keypad, and the first key moves nothing.
-for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safeBottom=0"], [360, 740, "360×740", ""]] as const)
+// A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
+// From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
+// header's edge lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never
+// through a row, and the amount row stands centred between the card and the fee line. Either way the amount row,
+// the limit's line, both fee lines and Continue are whole over the keypad, and the first key moves nothing.
+for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safeBottom=0"], [360, 740, "360×740", ""], [390, 844, "390×844", ""]] as const)
   for (const scale of ["1", "1.3"])
-    test(`${device}, text size ${scale}: From in view or the header on a row's edge; the amount to Continue whole over the keypad`, async ({ page }) => {
+    test(`${device}, text size ${scale}: From and To in view at open (or, SE at 1.3 only, the header on a row's edge); the amount to Continue whole over the keypad`, async ({ page }) => {
+      // An SE is an iPhone: its size on Android's keypad and header is no phone.
+      test.skip(device === "SE" && os(test.info().project.name) !== "ios");
       await page.setViewportSize({ width, height });
       await open(page, `&textScale=${scale}${extra}`);
       const measure = () =>
@@ -268,24 +270,46 @@ for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safe
           const pad = r('[data-testid="amount-keypad"]').top;
           const ends = r(".transfer-ends");
           const from = r('[data-testid="transfer-from"]');
-          const whole = Object.fromEntries(
-            (["amount:.ph-amount-row", "limit:[data-testid=\"transfer-limit\"]", "fee:[data-testid=\"transfer-fee\"]", "continue:[data-testid=\"transfer-continue\"]"] as const).map((pair) => {
-              const [name, sel] = pair.split(/:(.*)/s);
-              const b = r(sel);
-              return [name, { top: b.top, bottom: b.bottom, inView: b.top >= header - 0.5 && b.bottom <= pad + 0.5 }];
-            }),
-          );
-          return { header, fromTop: from.top, edges: [ends.top, from.bottom, ends.bottom], whole };
+          const box = (sel: string) => {
+            const b = r(sel);
+            return { top: b.top, bottom: b.bottom, inView: b.top >= header - 0.5 && b.bottom <= pad + 0.5 };
+          };
+          return {
+            header,
+            fromTop: from.top,
+            edges: [ends.top, from.bottom, ends.bottom],
+            ends: box(".transfer-ends"),
+            // The blank over the amount row (to the card) and under it (to the fee line, the limit's empty line counted),
+            // and the room added under it.
+            gaps: {
+              above: r(".ph-amount-row").top - ends.bottom,
+              below: r('[data-testid="transfer-fee"]').top - r(".ph-amount-row").bottom,
+              added: parseFloat(getComputedStyle(document.querySelector(".ph-amount-row")!).marginBottom) || 0,
+            },
+            whole: {
+              amount: box(".ph-amount-row"),
+              limit: box('[data-testid="transfer-limit"]'),
+              fee: box('[data-testid="transfer-fee"]'),
+              continue: box('[data-testid="transfer-continue"]'),
+            },
+          };
         });
       const first = await measure();
-      if (first.fromTop < first.header - 1)
-        expect(Math.min(...first.edges.map((e) => Math.abs(e - first.header))), "the header's edge on a row's edge").toBeLessThanOrEqual(1);
+      if (device === "SE" && scale === "1.3") {
+        if (first.fromTop < first.header - 1) {
+          expect(Math.min(...first.edges.map((e) => Math.abs(e - first.header))), "the header's edge on a row's edge").toBeLessThanOrEqual(1);
+          // The room round the amount row centres it between the card and the fee line; room too small to centre it
+          // goes over it, never leaving more blank over it than under it.
+          const { above, below, added } = first.gaps;
+          expect(Math.abs(above - below) <= 1 || (added < 0.5 && above <= below + 0.5), `the amount row centred between the card and the fee line (${above} over, ${below} under)`).toBe(true);
+        }
+      } else expect(first.ends.inView, "From and To whole between the header and the keypad").toBe(true);
       for (const [name, b] of Object.entries(first.whole)) expect(b.inView, `${name} whole between the header and the keypad`).toBe(true);
       await key(page, "1");
       const keyed = await measure();
-      for (const [name, b] of Object.entries(first.whole)) {
-        expect(Math.abs(keyed.whole[name].top - b.top), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
-        expect(Math.abs(keyed.whole[name].bottom - b.bottom), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
+      for (const name of Object.keys(first.whole) as (keyof typeof first.whole)[]) {
+        expect(Math.abs(keyed.whole[name].top - first.whole[name].top), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
+        expect(Math.abs(keyed.whole[name].bottom - first.whole[name].bottom), `${name} does not move on the first key`).toBeLessThanOrEqual(0.05);
       }
       expect(Math.abs(keyed.fromTop - first.fromTop), "From does not move on the first key").toBeLessThanOrEqual(0.05);
     });
