@@ -2108,6 +2108,8 @@ pub(crate) async fn views(
     // is; every spend settles first anyway ([`settle_for_spend`]).
     let lock = pool::wallet_lock(session, wallet);
     let idle = lock.try_lock().ok();
+    // A move running as the unlocked read begins may finish before it ends.
+    let moving_then = idle.is_none() && Moving::runs(session, wallet);
     let all = records(session, wallet).await?;
     if all.known.is_empty() && all.other.is_empty() {
         return Ok(Vec::new());
@@ -2138,7 +2140,7 @@ pub(crate) async fn views(
     // handed off and its notes still free until it goes: in flight.
     // A move of the wallet runs (not another listing, nor a spend): its
     // transitions may be with the library.
-    let busy = idle.is_none() && Moving::runs(session, wallet);
+    let busy = idle.is_none() && (moving_then || Moving::runs(session, wallet));
     // Held through the last read of the notes, so no transition is handed
     // off between the records read above and the notes below; let go before
     // anything that may go to the network. Never waited for.
@@ -2299,6 +2301,17 @@ pub(crate) mod plan_tests {
         )
         .await?;
         Ok(ran.record)
+    }
+
+    /// Marks (or unmarks) a move of `wallet` as running, as a move's run does.
+    pub(crate) fn set_moving(session: &NetworkSession, wallet: WalletId, on: bool) {
+        let mut moving =
+            (session.platform.shielded_moving.lock()).unwrap_or_else(PoisonError::into_inner);
+        let n = moving.entry(wallet).or_default();
+        *n = if on { *n + 1 } else { n.saturating_sub(1) };
+        if *n == 0 {
+            moving.remove(&wallet);
+        }
     }
 
     /// Prunes the wallet's records now.

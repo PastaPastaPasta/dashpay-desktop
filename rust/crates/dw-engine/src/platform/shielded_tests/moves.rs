@@ -2852,6 +2852,13 @@ fn the_ceiling_is_refused_as_the_most_one_move_takes_not_as_a_fee() {
     );
 }
 
+/// `listing`, failing `case` if it waits for long (see [`bounded`]).
+async fn within<F: std::future::Future>(case: &str, listing: F) -> F::Output {
+    tokio::time::timeout(std::time::Duration::from_secs(30), listing)
+        .await
+        .unwrap_or_else(|_| panic!("{case}: the listing waited"))
+}
+
 /// `listing` run on `rt`, failing `case` if it waits for long: a listing
 /// never waits for the wallet's lock, so one that does fails rather than
 /// holding up the call it runs inside.
@@ -3057,7 +3064,7 @@ fn busy_first_read_then_spent(opening: bool) -> (State, State, bool, State, Vec<
     let first = run(&fx, &lib, move |s, lib| async move {
         let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
         let _busy = lock.lock().await;
-        moves::views(&s, wallet, &*lib).await
+        within("a first read while busy", moves::views(&s, wallet, &*lib)).await
     })
     .unwrap();
     assert_eq!(
@@ -3281,7 +3288,11 @@ fn views_under_another_holder(
     run(fx, lib, move |s, lib| async move {
         let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
         let _held = lock.lock().await;
-        moves::views(&s, wallet, &*lib).await
+        within(
+            "a listing under another holder",
+            moves::views(&s, wallet, &*lib),
+        )
+        .await
     })
     .unwrap()
 }
@@ -3357,6 +3368,9 @@ fn a_move_that_errs_or_panics_leaves_no_running_mark() {
         0,
         PlatformWalletError::ShieldedBuildError(OPENING_REFUSED.into()),
     ));
+    // The outcome is not written: the record stays flagged and `Sending`, so
+    // it reads stopped only if no move's mark is left behind.
+    outcome_write_fails(&fx, &lib);
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     is_the_opening_refusal(&start(
         &fx,
@@ -3365,6 +3379,16 @@ fn a_move_that_errs_or_panics_leaves_no_running_mark() {
         all,
         &fx.grant(7 * DASH + DASH / 2),
     ));
+    *lib.probe.lock().unwrap() = None;
+    let record = records(&fx)[0].clone();
+    assert_eq!(
+        (
+            record.steps[0].noted.clone(),
+            record.opening,
+            record.dismissed
+        ),
+        (StepNote::Sending, true, false)
+    );
     // The refused opening's record (flagged, its notes free) reads stopped.
     let shown = views_under_another_holder(&fx, &lib);
     assert_eq!(
@@ -3396,4 +3420,57 @@ fn a_move_that_errs_or_panics_leaves_no_running_mark() {
         (State::Unfinished, true),
         "{shown:?}"
     );
+}
+
+/// A listing that finds the lock taken by a move's last transition, which
+/// ends (its mark dropped) while the listing reads: it reads the transition
+/// it saw handed off as pending, never offering Finish for a move just done.
+#[test]
+fn a_listing_whose_move_ends_while_it_reads_never_offers_finish() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, true);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let ended = std::sync::atomic::AtomicBool::new(false);
+    *lib.on_notes_read.lock().unwrap() = Some(Arc::new(move || {
+        if !ended.swap(true, Ordering::SeqCst) {
+            super::super::shielded_move::plan_tests::set_moving(&s, wallet, false);
+        }
+    }));
+    let shown = views_under_another_holder(&fx, &lib);
+    *lib.on_notes_read.lock().unwrap() = None;
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Pending, false),
+        "{shown:?}"
+    );
+}
+
+/// Home's listing from inside the library's call for the transition a
+/// Finish hands off: pending, nothing to finish; the Finish then completes it.
+#[test]
+fn a_listing_during_a_finishs_hand_off_reads_pending() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let seen = list_in_send(&fx, &lib, false);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    let mid = seen.lock().unwrap().clone();
+    assert_eq!(mid.len(), 1, "the listing ran inside the Finish's call");
+    assert_eq!(
+        (mid[0].state, mid[0].can_finish),
+        (State::Pending, false),
+        "{mid:?}"
+    );
+    assert_eq!(done.view.state, State::Done);
 }
