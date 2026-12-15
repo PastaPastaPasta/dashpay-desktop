@@ -181,11 +181,13 @@ auto_lock() {
   [[ -z "$(system_prompts)" ]] || { echo "a system prompt appeared at lock: $(system_prompts)"; return 1; }
   "$ax" set "$pid" secure:0 "wrong ${pass}" || return 1
   "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
-  "$ax" wait "$pid" '^The passphrase entered for the wallet decryption was incorrect\.' 30 || { echo "no wrong-passphrase error"; return 1; }
+  local refused=1
+  "$ax" wait "$pid" '^(Wrong passphrase\.|The passphrase entered for the wallet decryption was incorrect\.)' 30 || { echo "no wrong-passphrase error"; refused=0; }
   "$ax" set "$pid" secure:0 "$pass" || return 1
   "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Receive$' 60 || return 1
   settings_tab Security >/dev/null && "$ax" select "$pid" '1 minute' '^Never$' 'N' >/dev/null 2>&1 || echo "could not set auto-lock back to Never"
+  ((refused)) || return 1
   echo "locked after 1 minute idle; wrong passphrase refused; unlocked"
 }
 updates() {
