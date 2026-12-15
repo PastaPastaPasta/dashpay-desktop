@@ -15,7 +15,7 @@ import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
 import { navigate, openPayForm, openPaymentRequest, switchWallet, ui } from "./ui";
-import { currentPage } from "./currentPage";
+import { currentPage, directlyFocusedField } from "./currentPage";
 
 const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
@@ -92,14 +92,16 @@ export const PAGE_WAIT_FRAMES = 180;
 
 /** Moves focus to the page a link or a menu opened (its title, else the page), so keyboard and
  * screen reader users land on it. Sidebar clicks keep their focus. The move waits a frame for
- * the page, and a frame can come late: focus that moved after the user pressed a key or a pointer
- * meanwhile stays (BL-165). A closing sheet's return to its opener, or a key that moved nothing (a
+ * the page. Keep focus moved by a key or pointer (BL-165), or directly to a text field by assistive
+ * technology (#2359). A closing sheet's return to its opener, or a key that moved nothing (a
  * modifier, Escape), is not the user moving focus: the page takes it. A newer call replaces a
  * pending one, so a window whose frames are paused (hidden) holds one wait, not one per page. */
 export function focusPage() {
   cancelLanding();
   // Where focus was at the first key or pointer press since the call; `undefined` before one.
   let atInput: Element | null | undefined;
+  let field: Element | null = null;
+  const trackField = () => { field = directlyFocusedField(); };
   let waiting = true;
   let landed = () => {};
   landing = new Promise((resolve) => (landed = resolve));
@@ -110,9 +112,13 @@ export function focusPage() {
     cancelLanding = () => {};
     document.removeEventListener("keydown", act, true);
     document.removeEventListener("pointerdown", act, true);
+    document.removeEventListener("focusin", trackField, true);
+    document.removeEventListener("input", trackField, true);
   };
   document.addEventListener("keydown", act, true);
   document.addEventListener("pointerdown", act, true);
+  document.addEventListener("focusin", trackField, true);
+  document.addEventListener("input", trackField, true);
   // A page opened before its chunk is in draws a few frames later (app/lazyScreens.ts); a key or a
   // pointer meanwhile ends the wait, so focus never jumps from what the user has gone on with.
   let frames = PAGE_WAIT_FRAMES;
@@ -123,6 +129,7 @@ export function focusPage() {
     stop();
     const active = document.activeElement;
     if (atInput !== undefined && active && active !== atInput && active !== document.body) return;
+    if (field && active === field && page?.contains(field)) return;
     const target = page?.querySelector<HTMLElement>("h1") ?? page;
     if (!target) return;
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1;

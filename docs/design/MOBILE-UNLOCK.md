@@ -396,6 +396,33 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   sets a new PIN behind the biometric prompt (see "Flows").
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
+- `deviceUnlockPinProbe` (`pinReason`, `pinUnknown`): whether this device can keep a new PIN, asked
+  only by a screen about to offer one: onboarding's protect step, Security's move to a PIN, and
+  Forgot's new credential for every wallet, a PIN wallet's reset included. dw-app writes and deletes
+  one throwaway device-bound item (`dw-pinstate-ff…`) exactly as a PIN's seal and record are
+  written, on the store's own probe worker (an Android executor, an iOS queue, apart from the one
+  every other store call shares), and keeps a lasting answer for the process: the item kept, or the
+  store's `unavailable` for want of secure hardware (`noHardware` on the Android emulator, whose
+  KeyMint is software), of the OS (`osTooOld`) or of a phone (`notSupported`). A PIN's items need
+  no screen lock, so a missing one is never the reason: `unavailable: noSecureLockScreen` (an
+  iPhone's locked keychain reads so) is no answer, as is any other failure: the next request offers
+  the PIN, and the one after asks again. The request answers at once: one probe is out at a time,
+  in the background, and until it answers the request says `pinUnknown` (neither "can" nor
+  "cannot"). An item a probe kept but could not delete is deleted again, on the probe's worker, by
+  later requests; it is never written again. A screen that offers a PIN waits for the probe's
+  answer, asking again each second while `pinUnknown`: onboarding's protect step for 15 s of page
+  time (its loading line), then the passphrase for good; Security for 5 s, then its page without a
+  move to a PIN (a later answer may add it; once drawn, the page stays); the reset with the
+  recovery phrase for 5 s, then a passphrase for the sheet's life. `usePinAvailable()` offers a PIN
+  only from the probe's own answer, without a reason: first run goes straight to the passphrase,
+  Security offers no move to a PIN, and the reset with the phrase sets a passphrase. A PIN wallet
+  made earlier still opens with its own items, and keeps Change PIN.
+- The status (`device_unlock_status`) never starts, waits on or queues behind the probe, and makes
+  no store call for it: the lock screen and every unlock read only the wallet's own items. It
+  reports only an answer the probe already gave (`pinReason`, else `pinUnknown`); `noHardware` and
+  `osTooOld` from it also become the status's `reason`, since the device lock's keys need the same
+  hardware: a screen lock would not help, and the step says the phone can't protect the wallet
+  with its lock.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
   vault's policy alone, exactly as on a passphrase wallet: nothing of a PIN outlives the call it
   was sent with.
@@ -736,9 +763,10 @@ Two limits are disclosed:
   `app.device_unlock_unavailable`; one it would not (`noHardware`, `osTooOld`,
   `notSupported`) is `app.device_unlock_unsupported`, which says to choose a
   passphrase.
-- `availability` can't tell a key outside secure hardware before one is made,
-  so such a phone offers its lock and then refuses at `put` with `noHardware`
-  (logged with the level it saw). Nothing is stored and no vault is written.
+- `availability` can't tell a key outside secure hardware before one is made;
+  the PIN probe makes one (`deviceUnlockPinProbe`, above), so such a phone
+  offers neither a PIN nor its lock. A `put` refused with `noHardware` anyway
+  (logged with the level it saw) stores nothing and writes no vault.
 - The emulator's KeyMint is software, so the rule above refuses every key
   there. For testing only, a debuggable build on the emulator accepts a
   software key when `debug.dw.secure_store.software` is `1`

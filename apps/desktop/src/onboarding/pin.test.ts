@@ -27,7 +27,7 @@ describe("the PIN's credential marker", () => {
   });
 
   it("a PIN wallet is the status's `pin`", () => {
-    const status = { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true, pinWaitSecs: null, pinAttemptsLeft: null };
+    const status = { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
     expect(isPinWallet(null)).toBe(false);
     expect(isPinWallet(status)).toBe(true);
     expect(isPinWallet({ ...status, pin: false })).toBe(false);
@@ -157,7 +157,7 @@ function phoneWorld() {
   const api = Object.assign(world, {
     setPinBiometric: async (pin: string, on: boolean) => {
       if (on) enrolled.push(pin);
-      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: on, pin: true, pinWaitSecs: null, pinAttemptsLeft: null };
+      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: on, pin: true, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
     },
   });
   return { world, api, enrolled };

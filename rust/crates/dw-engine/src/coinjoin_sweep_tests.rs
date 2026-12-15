@@ -483,6 +483,49 @@ fn a_move_to_the_wallet_pays_bip44() {
     assert!(is_bip44_path(&path, dashcore::Network::Regtest), "{path}");
 }
 
+#[test]
+fn a_move_to_the_wallet_skips_issued_addresses_for_every_chunk() {
+    let f = fixture(false);
+    for n in 1..=4 {
+        f.credit_coinjoin(n, COIN);
+    }
+    let wire = hook(&f, 2, &[]);
+    let current = || {
+        f.engine
+            .block_on(f.session.current_receive_address(f.wallet))
+            .unwrap()
+    };
+    let request = current().address;
+    let issued = f
+        .engine
+        .block_on(f.session.next_receive_address(f.wallet, None))
+        .unwrap();
+    f.session
+        .live()
+        .unwrap()
+        .appdb
+        .add_receive_request(&f.wallet.to_string(), 1, &request, Some(COIN), None, None)
+        .unwrap();
+    let expected = current().address;
+    assert_ne!(expected, request);
+    assert_ne!(expected, issued.address);
+
+    assert_eq!(move_to_wallet(&f).unwrap().txids.len(), 2);
+    let destinations = wire
+        .txs()
+        .iter()
+        .map(|tx| {
+            dashcore::Address::from_script(&tx.output[0].script_pubkey, dashcore::Network::Regtest)
+                .unwrap()
+                .to_string()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(destinations[0], expected);
+    assert_ne!(destinations[0], destinations[1]);
+    assert!(!destinations.contains(&request));
+    assert!(!destinations.contains(&issued.address));
+}
+
 /// Q3's interrupted round, for both sweeps: chunk 1 out, chunk 2 of unknown
 /// outcome, chunk 3 never sent. After a restart (the reservations gone)
 /// the next round takes chunk 3's coins only: nothing of chunks 1 and 2 is

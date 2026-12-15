@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
-import { fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
+import { expectWatchOnlyPayment, fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
 
@@ -12,18 +12,27 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
 }
 
+async function openSwapConfirmation(page: Page) {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await page.getByTestId("dex-sell-confirm").click();
+}
+
+test("#2377 a swap stops asking to send when the wallet becomes watch-only", async ({ page }) => {
+  await openSwapConfirmation(page);
+  await expectWatchOnlyPayment(page);
+});
+
 for (const lock of [false, true]) {
   const title = lock ? "Lock revokes a dismissed Swap authorization before it can broadcast"
     : "returning to Swap during authorization cannot start another deposit";
   test(title, async ({ page }) => {
-    await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-    await page.getByTestId("sidebar-swap").click();
-    await page.getByTestId("dex-start-sell").click();
-    await page.getByTestId("dex-sell-amount").fill("1.5");
-    await page.getByTestId("dex-sell-next-dest").click();
-    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-    await page.getByTestId("dex-sell-next-review").click();
-    await page.getByTestId("dex-sell-confirm").click();
+    await openSwapConfirmation(page);
     const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
     const sheet = page.getByTestId("pay-confirm");

@@ -30,6 +30,11 @@ struct LabelArgs: Decodable {
   var label: String
 }
 
+struct ProbeArgs: Decodable {
+  var label: String
+  var write: Bool
+}
+
 struct SecretArgs: Decodable {
   var label: String
   var request: UInt64
@@ -66,6 +71,10 @@ class SecureStorePlugin: Plugin {
   private static let service = "org.dash.wallet.secure-store"
   private static let maxSecret = 128
   private let queue = DispatchQueue(label: "dw-secure-store")
+  /// The PIN probe's own queue: a slow or stuck probe never holds up a call on `queue`.
+  private let probeQueue = DispatchQueue(label: "dw-secure-store-probe")
+  /// The PIN probe's label (dw-app's `PIN_PROBE`): an attempt record's label no PIN slot has.
+  private static let probeLabel = "dw-pinstate-ffffffffffffffffffffffffffffffff"
   private var active: LAContext?
 
   @objc public func availability(_ invoke: Invoke) throws {
@@ -155,6 +164,32 @@ class SecureStorePlugin: Plugin {
     }
   }
 
+  /// The PIN probe, on its own queue, never in line with the store's other calls. With `write`, a
+  /// throwaway device-bound item is kept under the probe's label exactly as a PIN's are
+  /// (`keepBound`), then deleted; `left` when it was kept but not deleted. Without, only the item
+  /// is deleted.
+  @objc public func probe(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ProbeArgs.self)
+    guard args.label == Self.probeLabel else { throw Refused(code: "failed", message: "not the probe's label") }
+    probeQueue.async {
+      if args.write {
+        let status = Self.keepBound(args.label, Data(count: 32))
+        if status != errSecSuccess {
+          let e = Self.refusal(status)
+          invoke.reject(e.message, code: e.code)
+          return
+        }
+      }
+      let deleted = SecItemDelete(Self.query(args.label) as CFDictionary)
+      let gone = deleted == errSecSuccess || deleted == errSecItemNotFound
+      if !gone && !args.write {
+        invoke.reject("keychain \(deleted)", code: "failed")
+        return
+      }
+      invoke.resolve(["left": !gone])
+    }
+  }
+
   /// A device-bound item: no prompt, updated in place when it exists.
   private func putBound(_ invoke: Invoke, _ args: SecretArgs) {
     queue.async {
@@ -167,16 +202,7 @@ class SecureStorePlugin: Plugin {
       }
       var value = Data(buf[0..<len])
       defer { value.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
-      let attributes: [String: Any] = [
-        kSecValueData as String: value,
-        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-      ]
-      var status = SecItemUpdate(Self.query(args.label) as CFDictionary, attributes as CFDictionary)
-      if status == errSecItemNotFound {
-        var item = Self.query(args.label)
-        item.merge(attributes) { _, new in new }
-        status = SecItemAdd(item as CFDictionary, nil)
-      }
+      let status = Self.keepBound(args.label, value)
       if status != errSecSuccess {
         let e = Self.refusal(status)
         invoke.reject(e.message, code: e.code)
@@ -280,6 +306,21 @@ class SecureStorePlugin: Plugin {
   private static func biometricOnly(_ label: String) -> Bool { label.hasPrefix("dw-biounlock-") }
 
   private static func bound(_ label: String) -> Bool { label.hasPrefix("dw-pin") }
+
+  /// Keeps `value` as the label's device-bound item, updated in place when it exists.
+  private static func keepBound(_ label: String, _ value: Data) -> OSStatus {
+    let attributes: [String: Any] = [
+      kSecValueData as String: value,
+      kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    var status = SecItemUpdate(query(label) as CFDictionary, attributes as CFDictionary)
+    if status == errSecItemNotFound {
+      var item = query(label)
+      item.merge(attributes) { _, new in new }
+      status = SecItemAdd(item as CFDictionary, nil)
+    }
+    return status
+  }
 
   private static func refusal(_ status: OSStatus) -> Refused {
     switch status {
