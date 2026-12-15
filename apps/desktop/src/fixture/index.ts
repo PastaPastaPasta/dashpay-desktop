@@ -224,7 +224,8 @@ const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield
 
 type FixtureAnswer = { result: unknown } | { error: unknown };
 
-function moveOutcome(answer: FixtureAnswer): MoveProgressStatus {
+/** The call's closing progress, or `null` for none: a move that stopped with no refusal (the user's). */
+function moveOutcome(answer: FixtureAnswer): MoveProgressStatus | null {
   if ("error" in answer) {
     const code = (answer.error as Partial<AppError> | null)?.code ?? "internal";
     return code === "platform.broadcast_unknown" ? { kind: "pending" } : { kind: "failed", code };
@@ -233,7 +234,9 @@ function moveOutcome(answer: FixtureAnswer): MoveProgressStatus {
   // A move out of Shielded as the engine reports it (`move_progress::move_outcome`).
   if ("view" in result) {
     const v = result.view.state;
-    return v === "done" ? { kind: "done" } : v === "stopped" ? { kind: "failed", code: result.stopped ?? "shielded.coins_changed" } : { kind: "pending" };
+    if (v === "done") return { kind: "done" };
+    if (v === "stopped" || v === "unreadable") return result.stopped === null ? null : { kind: "failed", code: result.stopped };
+    return { kind: "pending" };
   }
   const { state } = result;
   if (typeof state === "string") {
@@ -450,11 +453,11 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       }
       if (progress) {
         for (const stage of stages) progress(stage, { kind: "running" });
-        const status: MoveProgressStatus = moveOutcome(answer);
-        if (status.kind === "done" && heldSettlement) {
+        const status = moveOutcome(answer);
+        if (status?.kind === "done" && heldSettlement) {
           void heldSettlement.then(() => progress(last, status));
           heldSettlement = null;
-        } else progress(last, status);
+        } else if (status) progress(last, status);
       }
       if ("error" in answer) throw answer.error;
       return answer.result;

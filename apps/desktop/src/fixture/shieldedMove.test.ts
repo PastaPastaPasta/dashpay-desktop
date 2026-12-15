@@ -7,7 +7,8 @@ import { SHIELDED_CODES } from "../api/pending";
 import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
-import { protocolBaseFee, WITHDRAWAL_DOCUMENT_FEE_CREDITS } from "./shielded";
+import { MOVE_CORE_MAX, movePlanAcross, protocolBaseFee, wholeAcross, WITHDRAWAL_DOCUMENT_FEE_CREDITS } from "./shielded";
+import { WITHDRAW_RULES } from "./topup";
 
 let fixture: FixtureHandle;
 let backend: IpcBackend;
@@ -69,6 +70,26 @@ describe("fixture move out of Shielded", () => {
     expect(done.view).toMatchObject({ state: "done", movedCredits: String(WHOLE) });
   });
 
+  it("finishing a move the user stopped runs nothing and closes no progress, as the engine; a refused finish closes on its code", async () => {
+    start("shielded-nine-notes-stops");
+    const o = await backend.shieldedMove(W, "core", String(WHOLE), (await opGrant("750000000000")).id, false);
+    const id = o.view.id!;
+    await backend.shieldedMoveDismiss(W, id);
+    const seen: string[] = [];
+    const stop = await backend.onEvent((e) => {
+      if (e.kind === "moveProgress" && e.progressId === 7) seen.push(e.status.kind === "failed" ? `failed ${e.status.code}` : e.status.kind);
+    });
+    const done = await backend.shieldedMoveFinish(W, id, (await opGrant("150000000000")).id, 7);
+    expect(done).toMatchObject({ view: { state: "stopped" }, stopped: null });
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen.filter((k) => k !== "running")).toEqual([]);
+    seen.length = 0;
+    await expect(backend.shieldedMoveFinish(W, "no-such-move", (await opGrant("150000000000")).id, 7)).rejects.toMatchObject({ code: "invalid_argument" });
+    await vi.waitFor(() => expect(seen.at(-1)).toBe("failed invalid_argument"));
+    stop();
+  });
+
   it("with a tip account, Max is every note of both less each transition's fee; account 0's transition runs first", async () => {
     start("shielded-tip-mixed");
     const whole = 1_050_000_000_000n - fee(3) - fee(6) - fee(3);
@@ -91,4 +112,47 @@ describe("fixture move out of Shielded", () => {
     const most = await backend.shieldedMost(W, "core");
     expect(most).toMatchObject({ whole: String(8n * (60_000_000_000n - fee(6))), wholeEvery: false });
   });
+});
+
+// The fixture's move to the Dash wallet keeps one withdrawal's limit as the engine does (shielded_move.rs,
+// `a_note_over_one_withdrawals_limit_moves_last_and_max_plans`): a note over it is one transition of the
+// limit, counted once, laid out last.
+const DASH = 100_000_000_000n;
+const CAP = MOVE_CORE_MAX;
+const MIN = 1_190_000n;
+const flat = WITHDRAWAL_DOCUMENT_FEE_CREDITS;
+const nine = [...Array(6).fill(DASH), ...Array(3).fill(DASH / 2n)] as bigint[];
+const three = Array(3).fill(DASH) as bigint[];
+const big = CAP + DASH;
+const other = CAP + 2n * DASH;
+const NINE_MOVES = 6n * DASH - fee(6) + (3n * DASH) / 2n - fee(3);
+
+describe("fixture: one withdrawal's limit", () => {
+  it("is the fixture's withdrawal limit", () => {
+    expect(MOVE_CORE_MAX).toBe(WITHDRAW_RULES.max);
+  });
+
+  for (const [name, sources, max] of [
+    ["big in account 0, tips", [[big], nine], CAP + NINE_MOVES],
+    ["big in the tip account", [nine, [big]], CAP + NINE_MOVES],
+    ["big and small in account 0, tips", [[big, ...three], nine], CAP + NINE_MOVES],
+    ["big and small in account 0 alone", [[big, ...three], []], CAP],
+    ["big in both", [[big], [other]], CAP],
+  ] as const) {
+    it(`Max and an amount over the limit plan with the over-limit transition last (${name})`, () => {
+      const all = sources.map((s) => [...s]);
+      const whole = wholeAcross(all, flat, 8, MIN, CAP);
+      expect(whole).toEqual({ credits: max, every: false });
+      const floored = max - (max % 1000n);
+      for (const credits of [floored, (CAP + floored) / 2n]) {
+        const steps = movePlanAcross(all, credits, flat, MIN, CAP);
+        expect(steps, `${credits}`).not.toBeNull();
+        expect(steps!.reduce((n, s) => n + s.credits, 0n)).toBe(credits);
+        const last = steps!.at(-1)!;
+        expect(last.credits <= CAP).toBe(true);
+        for (const s of steps!.slice(0, -1)) expect(s.taken.reduce((n, v) => n + v, 0n)).toBe(s.credits + s.fee);
+        if (credits > NINE_MOVES) expect([big, other]).toContain(last.taken[0]);
+      }
+    });
+  }
 });

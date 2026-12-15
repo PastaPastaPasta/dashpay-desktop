@@ -3946,6 +3946,21 @@ select.verbatim,
   flex: none;
 }
 
+/* A prompt that authorises a payment states where it goes whole, as a review does, in a window as on a phone:
+   in its sentence, wrapping at any character, never elided. (`:root`: as specific as the layouts' own
+   address-line rules.) */
+:root .address-line.is-whole {
+  display: inline;
+  max-width: none;
+  white-space: normal;
+  word-break: break-all;
+}
+
+:root .address-line.is-whole > :is(.address-line-head, .address-line-tail) {
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .address-full:has(> .address-line),
 .copy-value.copy-value-line {
   display: flex;
