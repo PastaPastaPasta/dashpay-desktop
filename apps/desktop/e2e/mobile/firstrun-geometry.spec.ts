@@ -98,6 +98,15 @@ test.describe("A-42: one PIN pad wherever a PIN is typed", () => {
       expect(got).toBeGreaterThanOrEqual(22);
     });
 
+  for (const size of [{ width: 390, height: 844 }, { width: 360, height: 740 }])
+    test(`a full-screen pad keeps its 16 px row gap on a tall phone, ${size.width} × ${size.height}`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      await setPin(page, info);
+      expect(Math.abs((await expectOnePad(page, "onboarding-pin")).down - 16)).toBeLessThanOrEqual(0.5);
+      await lockPad(page, info);
+      expect(Math.abs((await expectOnePad(page, "lock-pin")).down - 16)).toBeLessThanOrEqual(0.5);
+    });
+
   test("the payment review's pad is the same pad", async ({ page }, info) => {
     await openPhone(page, "fiat", "light", "&unlock=pin-nobio", osOf(info));
     await page.getByTestId("tab-money").tap();
@@ -401,6 +410,13 @@ test.describe("A2-13, A2-16: one lock screen for every kind of wallet", () => {
     await lockOf(page, info, "device");
     await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toHaveCount(1);
     await lockOf(page, info, "biometric");
+    await expect(page.getByRole("heading", { level: 1, name: "Unlock wallet" })).toHaveCount(1);
+  });
+
+  test("a PIN lock whose PIN is gone has its heading for a screen reader", async ({ page }, info) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&pinFailed=10", osOf(info));
+    await fromMore(page, "lock");
+    await page.getByTestId("lock-forgot").waitFor();
     await expect(page.getByRole("heading", { level: 1, name: "Unlock wallet" })).toHaveCount(1);
   });
 

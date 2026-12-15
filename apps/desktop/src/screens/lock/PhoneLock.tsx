@@ -72,6 +72,7 @@ function PinLock({ pin, scanned, line, faded, onForgot, report }: Feedback & { p
   if (pin.setup) return <><div className="phone-pin-setup" data-testid="lock-new-pin-step">{pin.setup}</div>{report}</>;
   if (pin.gone) return (
     <>
+      <h1 className="sr-only">{t("lock.title")}</h1>
       <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
         <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
         <span className="phone-unlock-label">{t("lock.device.restore")}</span>

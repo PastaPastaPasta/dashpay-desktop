@@ -137,5 +137,5 @@ for (const textScale of ["1", "1.3"])
     const { scroll, client } = await screen.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
     expect(scroll, `content ${scroll} in ${client}`).toBeLessThanOrEqual(client);
     const quick = (await page.getByTestId("lock-quick").boundingBox())!;
-    expect(quick.y + quick.height, "the quick row ends above the home indicator").toBeLessThanOrEqual(640 - 16 + 0.5);
+    expect(quick.y + quick.height, "the quick row ends a step above the home indicator").toBeLessThanOrEqual(640 - 16 - 8);
   });

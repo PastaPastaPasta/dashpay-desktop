@@ -20,7 +20,8 @@
   max-width: 460px;
   min-height: 100%;
   margin-inline: auto;
-  padding: calc(var(--safe-top) + var(--dw-space-xl)) var(--compact-gutter-end) max(var(--dw-space-l), var(--safe-bottom-device)) var(--compact-gutter-start);
+  /* The foot keeps a step above the home indicator: the quick row never sits on the safe line. */
+  padding: calc(var(--safe-top) + var(--dw-space-xl)) var(--compact-gutter-end) calc(max(var(--dw-space-l), var(--safe-bottom-device)) + var(--dw-space-s)) var(--compact-gutter-start);
   display: flex;
   flex-direction: column;
   text-align: center;
@@ -291,6 +292,10 @@
 
   [data-layout="compact"] .phone-pin .pin-title {
     margin-bottom: var(--dw-space-s);
+  }
+
+  [data-layout="compact"] .phone-pin .pin-dots {
+    padding-block: 0;
   }
 
   [data-layout="compact"] .phone-pin-feedback {
