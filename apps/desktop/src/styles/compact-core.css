@@ -1291,15 +1291,6 @@
   text-align: center;
 }
 
-/* Restore's Advanced options: with Continue at the foot, not adrift under the field's reserved rows. */
-[data-layout="compact"] .onboarding-body > [data-testid="restore-advanced"] {
-  margin-top: auto;
-}
-
-[data-layout="compact"] .onboarding-body > [data-testid="restore-advanced"] + .dash-button-large:last-child {
-  margin-top: 0;
-}
-
 /* First run's quiet links (Advanced options, Use a passphrase instead) take a whole target: 44 pt on
    iOS, 48 dp on Android. */
 [data-layout="compact"][data-os="android"] :is(.pin-step-foot, .advanced-link) {
@@ -1446,9 +1437,10 @@
   background: var(--dw-role-card);
 }
 
-/* While the chips float there, the line under them steps aside (its room kept), so no half-covered
-   text shows below them at large text. */
-[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note {
+/* While the chips float there, the line and the link under them step aside (their room kept), so no
+   half-covered text shows below them. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note,
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note + [data-testid="restore-advanced"] {
   visibility: hidden;
 }
 
