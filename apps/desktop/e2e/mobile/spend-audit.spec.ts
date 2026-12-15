@@ -329,7 +329,13 @@ test("B-66, B-67, B-89: the purchase names the merchant once; its values are pil
   await fromMore(page, "explore-spend");
   await giftSignInOnPhone(page);
   await openGiftOnPhone(page, "hudson market");
+  // B2-36: the saving chip reads the same, at one width, before and after a value is picked.
+  const saving = page.getByTestId("gift-detail-discount");
+  const savingBefore = { text: await saving.textContent(), box: await boxOf(saving) };
   await page.getByTestId("gift-amount-2500").tap();
+  await settle(page);
+  expect(await saving.textContent()).toBe(savingBefore.text);
+  expectSameBox(savingBefore.box, await boxOf(saving), "the saving chip");
   const pane = page.getByTestId("gift-purchase-pane");
   await expect(pane.locator(".gift-detail-title-group > h2")).toBeHidden();
   const chip = await page.getByTestId("gift-fixed-chips").locator(".gift-chip-btn").first().evaluate((c) => ({ radius: parseFloat(getComputedStyle(c).borderTopLeftRadius), h: c.getBoundingClientRect().height, border: getComputedStyle(c).borderTopColor }));

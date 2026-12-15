@@ -454,7 +454,7 @@ export function PurchasePane({
       ? options.bestDiscountBps
       : Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
   const activeDiscountBps = chosen && chosen.discountBps !== null && chosen.discountBps > 0 ? chosen.discountBps : 0;
-  const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
+  const headerDiscountBps = Math.max(activeDiscountBps, maxDiscountBps);
   const loadError =
     piggyFailed && ctxOffers.length === 0 && effectiveBitrefill === null
       ? problem(piggyProducts.error, t("giftCards.providerError"))
@@ -515,9 +515,9 @@ export function PurchasePane({
           )}
           {headerDiscountBps > 0 && (
             <span className="gift-discount-pill" data-testid="gift-detail-discount">
-              {t(activeDiscountBps > 0 ? "giftCards.saveBadge" : "giftCards.saveUpTo", {
-                percent: formatDiscountBps(headerDiscountBps),
-              })}
+              {/* The merchant's best saving, the same before and after a value is picked: the summary
+                  states the chosen value's own. */}
+              {t("giftCards.saveUpTo", { percent: formatDiscountBps(headerDiscountBps) })}
             </span>
           )}
         </div>
