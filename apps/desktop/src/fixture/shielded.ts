@@ -488,37 +488,88 @@ function sourcesOf(s: ShieldedWorld): bigint[][] | null {
  * payout's (topup.ts `WITHDRAW_RULES.min`). A move to Platform's is a credit. */
 const MOVE_CORE_MIN = 1_190_000n;
 
+/** The most one transition of a move to the Dash wallet moves: Platform's limit for one withdrawal (the
+ * engine's `withdrawal::Rules::max`, 500 DASH; topup.ts `WITHDRAW_RULES.max`). The fixture mirrors the
+ * engine's rule, it does not share it. A move to Platform's has no such limit. */
+export const MOVE_CORE_MAX = 50_000_000_000_000n;
+
+/** No limit on one transition (a move to Platform's; every note's worth with no ceiling). */
+const UNCAPPED = 1n << 120n;
+
 /** A transition counts toward Max only at its minimum and a duff more, so Max in whole duffs plans
  * (the engine's `SLACK`). */
 const SLACK = CREDITS_PER_DUFF - 1n;
 
-/** What each transition moves from one account's notes, largest first (the engine's `runs`), and whether
- * they take every note. */
-function runsOf(notes: readonly bigint[], flat: bigint, transitions: number, min: bigint): { run: bigint[]; every: boolean } {
+/** The most one transition moves from `pool` with no change, at most `cap`, and how many of its largest
+ * notes it spends (the engine's `most_in_one`). */
+function mostUnder(pool: readonly bigint[], flat: bigint, cap: bigint): { most: bigint; taken: number } {
+  let sum = 0n;
+  let most = 0n;
+  let taken = 0;
+  for (const [i, v] of desc(pool).slice(0, MAX_SPEND_NOTES).entries()) {
+    sum += v;
+    const left = sum - protocolBaseFee(i + 1) - flat;
+    if (left > cap) break;
+    if (left > most) {
+      most = left;
+      taken = i + 1;
+    }
+  }
+  return { most, taken };
+}
+
+type Run = { run: bigint[]; every: boolean; change: boolean };
+
+/** What each transition moves from one account's notes, largest first, at most `cap` each (the engine's
+ * `runs`), whether they take every note, and whether the last leaves change: a note that alone moves more
+ * than `cap` is one transition of `cap`, and ends them. */
+function runsOf(notes: readonly bigint[], flat: bigint, transitions: number, min: bigint, cap: bigint): Run {
   let pool = desc(notes);
   const run: bigint[] = [];
   while (run.length < transitions) {
-    const { most, taken } = mostOne(pool, flat);
+    const { most, taken } = mostUnder(pool, flat, cap);
+    if (taken === 0 && pool.length > 0 && mostUnder(pool.slice(0, 1), flat, UNCAPPED).most > cap) {
+      run.push(cap);
+      return { run, every: false, change: true };
+    }
     if (most <= 0n || most < min + SLACK) break;
     run.push(most);
     pool = pool.slice(taken);
   }
-  return { run, every: pool.length === 0 };
+  return { run, every: pool.length === 0, change: false };
 }
 
-/** How many of each account's transitions the `n` that move the most take (the engine's `best`). */
-function bestOf(runs: { run: bigint[] }[], n: number): number[] {
+/** How many of each account's transitions the `n` that move the most take, at most one of them leaving
+ * change (the engine's `best`). */
+function bestOf(runs: Run[], n: number): number[] {
   const all = runs.flatMap((r, a) => r.run.map((v, i) => ({ v, a, i })));
   all.sort((x, y) => (x.v > y.v ? -1 : x.v < y.v ? 1 : x.a - y.a || x.i - y.i));
   const counts = runs.map(() => 0);
-  for (const { a } of all.slice(0, n)) counts[a]++;
+  let taken = 0;
+  let change = false;
+  for (const { a, i } of all) {
+    if (taken === n) break;
+    const changes = runs[a].change && i === runs[a].run.length - 1;
+    if (changes && change) continue;
+    change ||= changes;
+    taken++;
+    counts[a]++;
+  }
   return counts;
+}
+
+/** The accounts in the order a plan lays them out: account order, but the one whose counted transitions end
+ * in change last (the engine's `order`). */
+function orderOf(runs: Run[], counts: number[]): number[] {
+  const all = counts.map((_, a) => a).filter((a) => counts[a] > 0);
+  const last = all.filter((a) => runs[a].change && counts[a] === runs[a].run.length);
+  return [...all.filter((a) => !last.includes(a)), ...last];
 }
 
 /** The most up to `transitions` transitions move from every account's notes, each one account's (the
  * engine's `whole`), and whether that takes every note. */
-export function wholeAcross(sources: readonly (readonly bigint[])[], flat: bigint, transitions = MAX_TRANSITIONS, min = 1n): { credits: bigint; every: boolean } {
-  const runs = sources.map((notes) => runsOf(notes, flat, transitions, min));
+export function wholeAcross(sources: readonly (readonly bigint[])[], flat: bigint, transitions = MAX_TRANSITIONS, min = 1n, cap = UNCAPPED): { credits: bigint; every: boolean } {
+  const runs = sources.map((notes) => runsOf(notes, flat, transitions, min, cap));
   const counts = bestOf(runs, transitions);
   let credits = 0n;
   let every = true;
@@ -535,8 +586,8 @@ type PlannedStep = { credits: bigint; fee: bigint; taken: bigint[]; source: numb
  * transition of the first account that carries it, else the fewest, account 0's first, each but the last
  * spending its notes whole. One whose last transition would move less than `min` throws `{ under }`, the
  * most under it that moves, in whole duffs. */
-export function movePlanAcross(sources: readonly (readonly bigint[])[], credits: bigint, flat: bigint, min = 1n): PlannedStep[] | null {
-  for (const [source, notes] of sources.entries()) {
+export function movePlanAcross(sources: readonly (readonly bigint[])[], credits: bigint, flat: bigint, min = 1n, cap = UNCAPPED): PlannedStep[] | null {
+  for (const [source, notes] of credits <= cap ? sources.entries() : []) {
     try {
       const pool = desc(notes);
       const picked = noteSelection(pool, credits, flat, protocolBaseFee);
@@ -545,7 +596,7 @@ export function movePlanAcross(sources: readonly (readonly bigint[])[], credits:
       // Not this account's in one transition.
     }
   }
-  const runs = sources.map((notes) => runsOf(notes, flat, MAX_TRANSITIONS, min));
+  const runs = sources.map((notes) => runsOf(notes, flat, MAX_TRANSITIONS, min, cap));
   let under: bigint | null = null;
   for (let n = 2; n <= MAX_TRANSITIONS; n++) {
     const counts = bestOf(runs, n);
@@ -553,11 +604,13 @@ export function movePlanAcross(sources: readonly (readonly bigint[])[], credits:
     let left = credits;
     const steps: PlannedStep[] = [];
     let short = false;
-    for (const [source, notes] of sources.entries()) {
-      let pool = desc(notes);
+    for (const source of orderOf(runs, counts)) {
+      let pool = desc(sources[source]);
       for (let k = 0; k < counts[source] && left > 0n && !short && under === null; k++) {
         slots--;
-        const { most } = mostOne(pool, flat);
+        const full = mostUnder(pool, flat, cap).most;
+        // A note that alone moves more than `cap`: only a last transition takes it, leaving change.
+        const most = full === 0n ? cap : full;
         const take = left < most ? left : most;
         const rest = left - take;
         if (rest > 0n && rest < min && slots > 0) {
@@ -763,7 +816,8 @@ function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: stri
   const c = BigInt(credits);
   if (!sources || c <= 0n) return single();
   const min = to === "core" ? MOVE_CORE_MIN : 1n;
-  const whole = wholeAcross(sources, flat, MAX_TRANSITIONS, min);
+  const cap = to === "core" ? MOVE_CORE_MAX : UNCAPPED;
+  const whole = wholeAcross(sources, flat, MAX_TRANSITIONS, min, cap);
   const free = sources.flat().reduce((n, v) => n + v, 0n);
   if (c > whole.credits) {
     // Above what the ceiling's transitions move: more transitions would move it, or it is a shortfall.
@@ -774,7 +828,7 @@ function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: stri
   }
   let steps: PlannedStep[] | null;
   try {
-    steps = movePlanAcross(sources, c, flat, min);
+    steps = movePlanAcross(sources, c, flat, min, cap);
   } catch (e) {
     const under = (e as { under?: bigint }).under;
     if (under === undefined) throw e;
@@ -906,8 +960,9 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const flat = kind === "core" ? WITHDRAWAL_DOCUMENT_FEE_CREDITS : kind === "platform" ? UNSHIELD_ADDRESS_FEE_CREDITS : 0n;
     const sources = sourcesOf(s) ?? [[BigInt(s.balance)]];
     const min = kind === "core" ? MOVE_CORE_MIN : 1n;
-    const one = wholeAcross(sources, flat, 1, min);
-    const whole = kind === "send" ? one : wholeAcross(sources, flat, MAX_TRANSITIONS, min);
+    const cap = kind === "core" ? MOVE_CORE_MAX : UNCAPPED;
+    const one = wholeAcross(sources, flat, 1, min, cap);
+    const whole = kind === "send" ? one : wholeAcross(sources, flat, MAX_TRANSITIONS, min, cap);
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, spendable: ledgerBalance(s) };
   },
   shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {

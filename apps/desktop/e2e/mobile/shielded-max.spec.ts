@@ -119,6 +119,11 @@ for (const scale of ["1", "1.3"])
   for (const lang of ["en", "en-XA"])
     test(`at its longest figures the line under the amount says its figure whole, never cut (text scale ${scale}, ${lang})`, async ({ page }, info) => {
       await fromShielded(page, "shielded-many-large-notes", "light", info, `&textScale=${scale}&lang=${lang}`);
+      // To Platform: a transition to the Dash wallet moves at most one withdrawal's limit, so only Platform's
+      // limit line reaches six figures.
+      await page.getByTestId("transfer-to").tap();
+      await page.getByTestId("transfer-picker-platform").tap();
+      await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
       const take = page.getByTestId("transfer-limit-take");
       await expect(take).toContainText(/\d{3}\s\d{3}\.\d{2} tDASH/);
       await settle(page);
