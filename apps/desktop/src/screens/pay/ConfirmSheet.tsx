@@ -132,6 +132,7 @@ export function ConfirmSheet({
   // known whether the wallet can sign.
   const wallets = useWallets();
   const watchOnlyKnown = wallets.data?.find((w) => w.walletId === walletId)?.watchOnly;
+  const watchOnlyContact = !!contact && watchOnlyKnown === true;
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
@@ -599,13 +600,15 @@ export function ConfirmSheet({
         <div className="confirm-summary" data-testid="pay-confirm-amount">
           <AmountText className="confirm-amount" text={shown.exact(estimate.totalSent)} unitName={unit} glyphFactor={0.8} />
           {value(estimate.totalSent, "pay-confirm-fiat")}
-          <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
-            {contact?.acceptsToo
-              ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
-              : actions.unsignedFirst
-              ? t("pay.confirm.unsignedQuestion")
-              : t("pay.confirm.question")}
-          </p>
+          {!watchOnlyContact && (
+            <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
+              {contact?.acceptsToo
+                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                : actions.unsignedFirst
+                ? t("pay.confirm.unsignedQuestion")
+                : t("pay.confirm.question")}
+            </p>
+          )}
         </div>
         <dl className="detail-list card-l1" data-testid="pay-confirm-facts">
           {request && <RequestRows request={request} nowMs={nowMs} />}
@@ -635,7 +638,7 @@ export function ConfirmSheet({
               <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}
-          {contact?.acceptsToo && (
+          {contact?.acceptsToo && !watchOnlyContact && (
             <DetailRow label={t("pay.confirm.contactRequest")} testId="pay-confirm-accept">
               {t("pay.confirm.acceptedWith")}
             </DetailRow>
@@ -800,7 +803,7 @@ export function ConfirmSheet({
             {watchOnlyKnown === true ? t("pay.contact.watchOnly") : ""}
           </span>
         )}
-        {contact && watchOnlyKnown === true && (
+        {watchOnlyContact && (
           <p className="placeholder-note" aria-hidden="true" data-testid="pay-confirm-watch-only">
             {t("pay.contact.watchOnly")}
           </p>
