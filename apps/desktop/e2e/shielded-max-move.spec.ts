@@ -129,36 +129,37 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
 });
 
 for (const theme of THEMES)
-  for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", SHELL_WIDTHS.narrow]] as const)
-    test(`the window: Finish's prompt states the whole address the rest goes to, nothing of it cut (${theme}, ${size} width)`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      const errors = await open(page, "shielded-nine-notes-stops-platform", theme);
-      await openTransfer(page, "shieldedToPlatform");
-      await page.getByTestId("transfer-max").click();
-      await page.getByTestId("transfer-continue").click();
-      await authorize(page, page.getByTestId("shielded-go"));
-      const line = page.getByTestId("shielded-move-needsUser");
-      await expect(line).toContainText(" still in Shielded");
-      const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
-      expect(address.length).toBeGreaterThan(60);
-      await page.getByTestId("shielded-move-needsUser-action").click();
-      const shown = page.getByTestId("grant-to-address");
-      await expect(shown).toHaveText(address);
-      await fontsReady(page);
-      const cut = await shown.evaluate((el) => {
-        const head = el.querySelector(".address-line-head") as HTMLElement;
-        const box = el.getBoundingClientRect();
-        const prompt = (el.closest("[role=dialog], .sheet, .grant-in-place") ?? el.parentElement!) as HTMLElement;
-        return {
-          head: head.scrollWidth > head.clientWidth + 0.5,
-          ellipsis: getComputedStyle(head).textOverflow === "ellipsis" && getComputedStyle(head).overflow === "hidden",
-          outside: box.right > prompt.getBoundingClientRect().right + 0.5,
-        };
+  for (const to of ["core", "platform"] as const)
+    for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", SHELL_WIDTHS.narrow]] as const)
+      test(`the window: Finish's prompt states the whole address the rest goes to, nothing of it cut (${to}, ${theme}, ${size} width)`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        const errors = await open(page, to === "core" ? "shielded-nine-notes-stops" : "shielded-nine-notes-stops-platform", theme);
+        await openTransfer(page, to === "core" ? "shieldedToCore" : "shieldedToPlatform");
+        await page.getByTestId("transfer-max").click();
+        await page.getByTestId("transfer-continue").click();
+        await authorize(page, page.getByTestId("shielded-go"));
+        const line = page.getByTestId("shielded-move-needsUser");
+        await expect(line).toContainText(" still in Shielded");
+        const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+        expect(address.length).toBeGreaterThan(to === "core" ? 30 : 60);
+        await page.getByTestId("shielded-move-needsUser-action").click();
+        const shown = page.getByTestId("grant-to-address");
+        await expect(shown).toHaveText(address);
+        await fontsReady(page);
+        const cut = await shown.evaluate((el) => {
+          const head = el.querySelector(".address-line-head") as HTMLElement;
+          const box = el.getBoundingClientRect();
+          const prompt = (el.closest("[role=dialog], .sheet, .grant-in-place") ?? el.parentElement!) as HTMLElement;
+          return {
+            head: head.scrollWidth > head.clientWidth + 0.5,
+            ellipsis: getComputedStyle(head).textOverflow === "ellipsis" && getComputedStyle(head).overflow === "hidden",
+            outside: box.right > prompt.getBoundingClientRect().right + 0.5,
+          };
+        });
+        expect(cut).toEqual({ head: false, ellipsis: false, outside: false });
+        await shot(page, `${theme}-desktop-finish-prompt-${to}-${size}`);
+        expect(errors).toEqual([]);
       });
-      expect(cut).toEqual({ head: false, ellipsis: false, outside: false });
-      await shot(page, `${theme}-desktop-finish-prompt-platform-${size}`);
-      expect(errors).toEqual([]);
-    });
 
 test("Home's × on a move's line stops the move: what is left stays in Shielded, nothing more is signed", async ({ page }) => {
   const errors = await open(page, "shielded-nine-notes-stops");
