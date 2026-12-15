@@ -462,6 +462,8 @@ impl TxDraft {
     /// master fingerprint is known). Signs and reserves nothing and needs no
     /// grant, so watch-only wallets can use it. With automatic change the
     /// next change address is used, as `prepare` does.
+    /// Fully mixed payments take recipients only. The shared plan rejects
+    /// proposal data outputs and swap memos for this source.
     pub async fn create_unsigned(
         self: &Arc<Self>,
     ) -> Result<PartiallySignedTransaction, EngineError> {
