@@ -500,10 +500,13 @@ export function AmountFields({
   onSubtractFee,
   inputRef,
   dock = false,
+  maxOn = false,
 }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   max: ReturnType<typeof useMax>;
+  /** The amount is what Max filled in: a phone's Max shows it is on. */
+  maxOn?: boolean;
   error: string | null;
   available: number | undefined;
   pending?: number;
@@ -528,7 +531,7 @@ export function AmountFields({
         inputRef={inputRef}
         dock={dock}
         said={said}
-        max={{ run: () => void max.run(), disabled: max.disabled }}
+        max={{ run: () => void max.run(), disabled: max.disabled, on: maxOn }}
         onValue={(text) => {
           max.clearError();
           fiat.onChange(text);
@@ -635,7 +638,7 @@ export function PhoneAmountRow({
   inputRef?: Ref<HTMLInputElement>;
   dock?: boolean;
   said: string | null;
-  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null };
+  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean };
   /** What a key does to the text: the entry's own change by default. */
   onValue?: (text: string) => void;
   children?: ReactNode;
@@ -663,7 +666,7 @@ export function PhoneAmountRow({
         />
       </label>
       {max && (
-        <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="ph-amount-max" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+        <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="ph-amount-max" data-testid="pay-max" aria-pressed={max.on} aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
           {t("pay.form.max")}
           {max.busy !== undefined && <span className="spinner" aria-hidden="true" style={{ visibility: max.busy ? "visible" : "hidden" }} />}
         </DashButton>

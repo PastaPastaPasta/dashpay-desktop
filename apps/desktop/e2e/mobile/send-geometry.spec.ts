@@ -363,3 +363,41 @@ test("an unsigned transaction's review closed: focus comes back to what opened i
     .poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName))
     .toMatch(/^(pay-create-psbt|pay-advanced-psbt|pay-options-fold)$/);
 });
+
+test("B2-26: a phone's Send has no tokens row over the form; Tokens is one of its options", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await expect(page.getByTestId("pay-tokens")).toHaveCount(0);
+  // The recipient is the first thing under the header.
+  const header = await box(page.getByTestId("compact-topbar"));
+  const field = await box(page.locator(".pay-recipient-control, [data-testid='pay-address']").first());
+  expect(field.y - (header.y + header.height), "recipient under the header").toBeLessThan(32);
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-options-tokens").tap();
+  await expect(page.getByTestId("wallet-tokens")).toBeVisible();
+});
+
+for (const source of ["Dash wallet", "Shielded balance"] as const)
+  test(`B2-20: Max from ${source} fills its figure and shows it is on until the amount is edited`, async ({ page }, info) => {
+    await openSend(page, info.project.name);
+    if (source !== "Dash wallet") {
+      await page.getByTestId("pay-from-fold").tap();
+      await page.getByTestId("pay-from-fold-sheet").waitFor();
+      await page.getByText(source, { exact: true }).first().tap();
+    }
+    await page.getByTestId("pay-address").fill(ADDRESS);
+    const max = page.getByTestId("pay-max");
+    const field = page.getByTestId("pay-amount");
+    await expect(max).toBeEnabled({ timeout: 15_000 });
+    await expect(max).not.toHaveAttribute("aria-pressed", "true");
+    await max.tap();
+    await expect(max).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    const most = await field.inputValue();
+    expect(most).toMatch(/^\d+(\.\d+)?$/);
+    // One edit turns it off; Max again fills the same figure.
+    await field.tap().catch(() => undefined);
+    await page.getByTestId("amount-key-delete").tap();
+    await expect(max).not.toHaveAttribute("aria-pressed", "true");
+    await max.tap();
+    await expect(max).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    await expect(field).toHaveValue(most);
+  });

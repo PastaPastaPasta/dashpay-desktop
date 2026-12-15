@@ -66,6 +66,8 @@ export function useShieldedPay({
 
   const target = useRef({ to, coreRecipient });
   target.current = { to, coreRecipient };
+  // The text Max filled in: Max shows it is on until the amount is edited.
+  const [filled, setFilled] = useState<string | null>(null);
   const [line] = useState(() =>
     sendMaxLine(async (credits) => {
       const dest = target.current;
@@ -93,11 +95,18 @@ export function useShieldedPay({
     maxError: line.state.kind === "refused" ? errorText(line.state.error) : null,
     max: {
       run: () => {
-        if (available) void sendMax(line, available).then((d) => d !== null && setAmount(fieldAmount(fmt.shown, d)));
+        if (!available) return;
+        void sendMax(line, available).then((d) => {
+          if (d === null) return;
+          const most = fieldAmount(fmt.shown, d);
+          setFilled(most);
+          setAmount(most);
+        });
       },
       disabled: why !== null || (!to && !coreRecipient) || !available || line.maxing || flow.running,
       busy: line.maxing,
       why,
+      on: filled !== null && filled === text,
     },
     review: () => {
       if (to !== null && credits !== null && q !== null && problem === null) flow.pay({ ...shieldedPayRequest(to, credits, memoText || null), tip });
