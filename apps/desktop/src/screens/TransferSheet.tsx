@@ -412,6 +412,16 @@ function StuckAdds({ walletId, network }: { walletId: string; network: NetworkIn
     ));
 }
 
+/** The figure From shows that bounds a move before its quote, or `null` where only the quote can say: the Dash wallet's;
+ * Shielded's once it has settled (while it syncs, the wait for it is the reason, not a stale figure); never Platform's,
+ * whose figure is what a withdrawal can take, not what a Shield can (each keeps back its own fee, and only a
+ * withdrawal is capped). */
+export function sourceBound(from: Pool, pools: Pools): number | null {
+  if (from === "core") return pools.core;
+  if (from === "shielded") return pools.shielded && !pools.shielded.syncing && !pools.shielded.wait ? pools.shielded.duffs : null;
+  return null;
+}
+
 /** The amount as typed, read in the display unit: `undefined` while it is being read. */
 function useParsed(walletText: string, network: NetworkInfo): number | null | undefined {
   const b = useBackend();
@@ -572,10 +582,12 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   useEffect(() => () => line.set(null), [line]);
   // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.
   const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
-  // More than From holds: said with From's own figure, from any source; the Dash wallet's coins still confirming first.
-  const shortfall = amount != null && probe !== null && amount > probe
-    ? (isCoreRoute(route) ? pendingShortfall(amount, probe, pools.corePending ?? 0, fmt) : null) ??
-      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: shown.phone ? phoneAmount(probe) : fmt(probe) })
+  // More than From holds, where From's figure bounds the move before its quote: said with that figure; the Dash wallet's
+  // coins still confirming first.
+  const bound = sourceBound(from, pools);
+  const shortfall = amount != null && bound !== null && amount > bound
+    ? (isCoreRoute(route) ? pendingShortfall(amount, bound, pools.corePending ?? 0, fmt) : null) ??
+      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: shown.phone ? phoneAmount(bound) : fmt(bound) })
     : null;
   const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : shortfall;
   const mixing = useCoinJoinStatus(walletId).data;
@@ -833,12 +845,12 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
   const line = useModel(t.lines[amountRoute ?? "coreToShielded"]);
   const move = usePlatformMoveQuote(walletId, false);
   const parsed = useParsed(route && route === t.begunRoute ? text : "", network);
-  if (route === "coreToMixing") return parsed ?? null;
+  // Mixing: what its own form's check accepts, and nothing else.
+  if (route === "coreToMixing") return parsed != null && t.flows.mix.accepted === text.trim() ? parsed : null;
   if (route === "platformToCore") return move.data?.expectedDuffs ?? null;
   if (amountRoute === null || parsed === null) return null;
-  const from = ROUTES[amountRoute].from;
-  const source = from === "core" ? pools.core : balanceOf(from, pools);
-  if (line.state.kind === "refused" || (parsed !== undefined && source !== null && parsed > source)) return null;
+  const bound = sourceBound(ROUTES[amountRoute].from, pools);
+  if (line.state.kind === "refused" || (parsed !== undefined && bound !== null && parsed > bound)) return null;
   if (line.state.kind !== "quoted") return parsed ?? null;
   const q = line.state.quote;
   return "expectedDuffs" in q ? q.expectedDuffs ?? creditsToDuffs(q.credits) : creditsToDuffs(q.credits);

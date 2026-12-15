@@ -1415,6 +1415,13 @@ const SCENARIOS = {
     w.pending.platform!.dust = "1500000";
     return w;
   },
+  /** Platform's figure is what a withdrawal can take, which keeps back 74,800 duffs more than a Shield does: Platform
+   * to Shielded's Max comes to more than the figure From shows, as on the engine's protocol 12/13 fee tables. */
+  "platform-withdrawal-keeps-more": (t) => {
+    const w = base(t);
+    w.pending.platform!.movableKeep = String(74_800n * 1000n);
+    return w;
+  },
   /** A testnet wallet's Platform addresses: 0.004005 tDASH (400500 duffs), none of it movable, and
    * nothing pending. */
   "platform-dust-small": (t) => {

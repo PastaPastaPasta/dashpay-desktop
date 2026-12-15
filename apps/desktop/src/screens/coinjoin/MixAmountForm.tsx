@@ -4,7 +4,7 @@
 // mixing sets the target to cover the amount and starts the mixer,
 // after the first-use explainer when the wallet has not seen it.
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useWallets } from "../../api/queries";
@@ -110,6 +110,9 @@ export function MixAmountForm({
   const amount = upTo && text === "" ? (most !== null && most > 0 ? most : null) : typed;
   const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const plan = check && "ok" in check ? check.ok : null;
+  // What the check accepts, for Transfer's To: it says what arrives only for an amount this form takes.
+  const accepted = plan !== null && amount != null ? text : null;
+  useEffect(() => model.accept(accepted), [model, accepted]);
   const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =

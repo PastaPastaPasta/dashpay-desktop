@@ -15,7 +15,7 @@ import { PlatformMoveFlow, resetPlatformMoves, type PlatformMoveApi } from "../p
 import { PlatformShieldFlow, resetPlatformShields, type PlatformShieldApi } from "../platform/shield";
 import { resetShielded, ShieldedFlow, type ShieldedApi } from "../shielded/flow";
 import { resetTransfers, TransferModel, type Pools, type TransferApi } from "../transfer/model";
-import { TransferEndpoints } from "./TransferSheet";
+import { sourceBound, TransferEndpoints } from "./TransferSheet";
 
 const initialUi = ui.get();
 
@@ -276,5 +276,28 @@ describe("TransferSheet error fallback", () => {
     expect(cancelMoveGrant).not.toHaveBeenCalled();
     expect(cancelShieldGrant).not.toHaveBeenCalled();
     expect(cancelShieldedGrant).not.toHaveBeenCalled();
+  });
+});
+
+describe("the figure that bounds a move before its quote", () => {
+  const pools: Pools = {
+    core: 300_000_000,
+    shielded: { active: true, syncing: false, duffs: 125_000_000 },
+    platform: { duffs: 40_000_000, dust: false, dustText: "", block: null, waitingText: "" },
+  };
+
+  it("is the Dash wallet's, and Shielded's once it has settled", () => {
+    expect(sourceBound("core", pools)).toBe(300_000_000);
+    expect(sourceBound("shielded", pools)).toBe(125_000_000);
+  });
+
+  it("is none while Shielded syncs: the wait is the reason, not a figure not yet read", () => {
+    expect(sourceBound("shielded", { ...pools, shielded: { active: true, syncing: true, wait: "syncing", duffs: 125_000_000 } })).toBeNull();
+  });
+
+  it("is none from Platform: its figure is what a withdrawal can take, and a Shield's Max can come to more", () => {
+    // The engine's withdrawal keeps back its fee bound and caps at 500 DASH; a Shield keeps back twice its pool fee:
+    // with Platform showing 0.40, a Shield's Max can be 0.40 and 74,800 duffs. Only the quote can say.
+    expect(sourceBound("platform", pools)).toBeNull();
   });
 });

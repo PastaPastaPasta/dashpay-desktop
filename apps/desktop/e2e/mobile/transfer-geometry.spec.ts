@@ -228,10 +228,12 @@ for (const tab of ["home", "activity"])
     expectSameParts(opened, await parts(page));
   });
 
-// More than From holds, from each source: the fee line says so with From's own figure, To keeps its balance
-// (it never promises a refused amount), and that figure typed back is no refusal: the short figure is cut down.
+// More than From holds, where From's figure bounds the move (the Dash wallet, Shielded once settled): the fee line says
+// so with that figure, To keeps its balance (it never promises a refused amount), and the figure typed back is no
+// refusal: the short figure is cut down. From Platform only the quote can say (its figure is a withdrawal's): the
+// engine's refusal, and To still promises nothing.
 for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform", "shielded"]] as const)
-  test(`more than the ${from} balance: said with From's figure, To promises nothing, and the figure itself passes`, async ({ page }) => {
+  test(`more than the ${from} balance: refused, To promises nothing${from === "platform" ? " (the quote's words)" : ", and From's figure itself passes"}`, async ({ page }) => {
     await open(page);
     await pick(page, "from", from);
     await pick(page, "to", to);
@@ -241,15 +243,54 @@ for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform
     const fee = page.getByTestId("transfer-fee");
     await key(page, "9000");
     const name = { core: "Dash", shielded: "Shielded", platform: "Platform" }[from];
-    await expect(fee).toHaveText(`More than your ${name} balance (${own})`);
+    if (from === "platform") await expect(fee).toHaveText(/^Not enough on Platform: /);
+    else await expect(fee).toHaveText(`More than your ${name} balance (${own})`);
     await expect(fee).toHaveClass(/form-problem/);
     await expect(toLine).toHaveText(toBalance);
     await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+    if (from === "platform") return;
     await clear(page);
     await key(page, own.split(" ")[0]);
     await expect(fee).toHaveText(/\S/);
     await expect(fee).not.toHaveText(/More than your/);
   });
+
+// From Platform, From's figure is what a withdrawal can take; a Shield keeps back less, so its Max can come to more.
+// Max is never refused as "more than your balance": it reaches the review (the funds review's M1).
+test("Platform to Shielded: Max above Platform's figure is no refusal; To says it, Continue reaches the review", async ({ page }) => {
+  await openPhone(page, "platform-withdrawal-keeps-more", "light", "", os(test.info().project.name));
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  await pick(page, "from", "platform");
+  await pick(page, "to", "shielded");
+  const shown = Number((await page.getByTestId("transfer-from").locator(".transfer-end-balance").innerText()).split(" ")[0]);
+  await page.getByTestId("transfer-max").tap();
+  await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true");
+  const filled = Number(await page.getByTestId("transfer-amount").inputValue());
+  expect(filled, "Max above the figure From shows").toBeGreaterThan(shown);
+  await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee /);
+  await expect(page.getByTestId("transfer-to").locator(".transfer-end-balance")).toHaveText(/^\+/);
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.locator(".review-summary")).toBeVisible();
+});
+
+// To = Mixing says what arrives only for an amount the Mix form takes; an amount it refuses leaves To on its balance.
+test("Mixing: To says +amount only for an amount the form takes", async ({ page }) => {
+  await open(page);
+  await pick(page, "to", "mixing");
+  const toLine = page.getByTestId("transfer-to").locator(".transfer-end-balance");
+  const balance = await toLine.innerText();
+  expect(balance).toMatch(/^\d/);
+  await page.getByTestId("mix-amount-amount").fill("9000");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/\S/);
+  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+  await expect(toLine).toHaveText(balance);
+  await page.getByTestId("mix-amount-amount").fill("3");
+  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+  await expect(toLine).toHaveText(/^\+3(\.0+)? tDASH$/);
+});
 
 // A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
 // From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
