@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyLink, linkProblem, openTarget, PAGE_WAIT_FRAMES, pageLanded, runCommand, shortcutFor, traceName } from "./shellBridge";
 import { ui } from "./ui";
+import { placePageFocus } from "./currentPage";
 
 const initial = ui.get();
 
@@ -67,7 +68,7 @@ describe("while a network switch runs", () => {
 });
 
 // The page a link or a menu opens takes the focus one frame later, unless the user moved it
-// with a key or a pointer meanwhile (BL-165).
+// with a key or a pointer (BL-165), or directly into a text field (#2359).
 describe("focus after a link or a menu opens a page", () => {
   /** A document whose page has an `h1`, the frames asked for (run by hand; `cancels: false`
    * keeps cancelled ones, as a late frame's timer does), and its key and pointer listeners (fired
@@ -83,7 +84,7 @@ describe("focus after a link or a menu opens a page", () => {
     const doc = {
       body,
       activeElement: body as unknown,
-      querySelector: () => (ran >= drawsAfter ? { querySelector: () => heading } : null),
+      querySelector: () => (ran >= drawsAfter ? { querySelector: () => heading, contains: (el: unknown) => el === field } : null),
       addEventListener: (type: string, f: () => void) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(f),
       removeEventListener: (type: string, f: () => void) => void listeners.get(type)?.delete(f),
     };
@@ -97,7 +98,14 @@ describe("focus after a link or a menu opens a page", () => {
     };
     const fire = (type: string) => listeners.get(type)?.forEach((f) => f());
     const listening = (type?: string) => [...listeners].reduce((n, [t, l]) => n + (type === undefined || t === type ? l.size : 0), 0);
-    return { doc, heading, nextFrame, fire, frames, listening };
+    const field = {
+      matches: () => true,
+      focus: () => {
+        doc.activeElement = field;
+        fire("focusin");
+      },
+    } as unknown as HTMLInputElement;
+    return { doc, heading, field, nextFrame, fire, frames, listening };
   }
 
   it("waits for a page that draws a few frames later, then goes to its heading", () => {
@@ -175,6 +183,57 @@ describe("focus after a link or a menu opens a page", () => {
     runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
     nextFrame();
     expect(doc.activeElement).toBe(heading);
+  });
+
+  it("keeps a directly focused field on a late page even without any key, pointer or text input", async () => {
+    const { doc, field, nextFrame, listening } = shell({ drawsAfter: 2 });
+    runCommand({ kind: "navigate", route: "pay" }, () => undefined);
+    nextFrame();
+    field.focus();
+    nextFrame();
+    expect(doc.activeElement).toBe(field);
+    expect(await settled(pageLanded())).toBe(true);
+    expect(listening()).toBe(0);
+  });
+
+  it("takes focus from a field placed by the app, but keeps a later direct visit to that same field", () => {
+    const { doc, field, heading, nextFrame } = shell();
+    runCommand({ kind: "navigate", route: "joinDashPay" }, () => undefined);
+    placePageFocus(field);
+    nextFrame();
+    expect(doc.activeElement).toBe(heading);
+    runCommand({ kind: "tools", tab: "console" }, () => undefined);
+    placePageFocus(field);
+    doc.activeElement = doc.body;
+    field.focus();
+    nextFrame();
+    expect(doc.activeElement).toBe(field);
+  });
+
+  it("keeps an automatically focused field once the user starts entering text there", () => {
+    const { doc, field, nextFrame, fire } = shell();
+    runCommand({ kind: "navigate", route: "joinDashPay" }, () => undefined);
+    placePageFocus(field);
+    fire("input");
+    nextFrame();
+    expect(doc.activeElement).toBe(field);
+  });
+
+  it("ignores a field outside the new page and forgets direct focus when a newer command replaces the wait", () => {
+    const { doc, field, heading, nextFrame, fire, listening } = shell({ cancels: false });
+    runCommand({ kind: "navigate", route: "pay" }, () => undefined);
+    doc.activeElement = { matches: () => true };
+    fire("focusin");
+    nextFrame();
+    expect(doc.activeElement).toBe(heading);
+    runCommand({ kind: "navigate", route: "pay" }, () => undefined);
+    field.focus();
+    runCommand({ kind: "navigate", route: "activity" }, () => undefined);
+    expect(listening("focusin")).toBe(1);
+    expect(listening("input")).toBe(1);
+    nextFrame();
+    expect(doc.activeElement).toBe(heading);
+    expect(listening()).toBe(0);
   });
 
   it("goes to the heading when a closing sheet gave focus back to its opener", () => {
