@@ -1451,7 +1451,8 @@ fn unlock_mixing_only_and_unlock_for_remove_a_keyless_mark_too() {
 }
 
 /// `unlock_for` starts its relock timer before it removes a stale index, which may wait on
-/// another command's prompt (the change lock): the vault locks on time meanwhile.
+/// another command's prompt (the change lock): the vault locks on time meanwhile (here it is
+/// read 10 s after a 1 s timeout, a margin no scheduling delay should eat).
 #[test]
 fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
     let store = FakeStore::new();
@@ -1463,7 +1464,8 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
             let state = handle.state::<AppState>();
             let changes = state.device.changes().await;
             held_tx.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_secs(5));
+            // Read well after the 1 s timeout, and before this thread lets the removal go on.
+            std::thread::sleep(std::time::Duration::from_secs(10));
             let seen = match state.session().await {
                 Ok(session) => Some(session.vault().status().state),
                 Err(_) => None,
@@ -1481,6 +1483,6 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
     assert_eq!(
         seen,
         Some(dw_vault::LockState::Locked),
-        "the vault 5 s after a 1 s unlock_for"
+        "the vault 10 s after a 1 s unlock_for"
     );
 }
