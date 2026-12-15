@@ -180,6 +180,49 @@ for (const scale of ["1", "1.3"])
     }
   });
 
+// Move money's Transfer opens as Home's shortcut does: the keypad comes up with the sheet, without a tap on the
+// field, from Home or from another tab, so the first key moves nothing (B2-06: it opened without the keypad and
+// leapt 258 px on the first tap).
+for (const tab of ["home", "activity"])
+  test(`Move money's Transfer from ${tab}: the keypad up as from Home's shortcut, one height, the first key moves nothing`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "", os(test.info().project.name));
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    const shortcut = await parts(page);
+    await page.getByTestId("transfer-cancel").evaluate((b: HTMLElement) => b.click());
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    if (tab !== "home") {
+      await page.getByTestId(`tab-${tab}`).tap();
+      await settle(page);
+    }
+    await page.getByTestId("tab-money").tap();
+    await settle(page);
+    // Every frame from the tap: the sheet's own height (its slide is a transform).
+    await page.evaluate(() => {
+      const w = window as unknown as { frames_: string[] };
+      w.frames_ = [];
+      const until = performance.now() + 1200;
+      const sample = () => {
+        const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]');
+        if (sheet) w.frames_.push(String(sheet.offsetHeight));
+        if (performance.now() < until) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await page.getByTestId("money-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await page.waitForTimeout(1300);
+    await settle(page);
+    const frames = await page.evaluate(() => (window as unknown as { frames_: string[] }).frames_);
+    expect(new Set(frames), "one height in every frame").toEqual(new Set([frames.at(-1)]));
+    await expect(page.getByTestId("transfer-amount")).toBeFocused();
+    const opened = await parts(page);
+    expectSameParts(shortcut, opened);
+    await key(page, "1");
+    expectSameParts(opened, await parts(page));
+  });
+
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
   await walk(page);
