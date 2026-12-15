@@ -3,7 +3,7 @@
 // DashPay card is DP6-03's; a phone shows only its quorum warning.
 
 import { useState } from "react";
-import { useBackend } from "../../api/queries";
+import { useBackend, useSyncStatus } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { device } from "../../app/device";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -13,6 +13,7 @@ import { useModel } from "../../onboarding/model";
 import { informationSections, InformationModel } from "../../tools/information";
 import { Outcome, ToolCard, useReloadOnSync } from "./common";
 import { DashPayInfoCard } from "./DashPayInfo";
+import { phaseText } from "../SyncSheet";
 
 export function InformationTab() {
   const t = useT();
@@ -44,7 +45,7 @@ export function InformationTab() {
                   {r.copy && mobile ? (
                     <CopyValue value={r.value} action={t("tools.information.copyBlockHash")} line mono />
                   ) : (
-                    <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : mobile && r.phoneValue ? r.phoneValue : r.value}</span>
+                    <span className={mobile && r.phoneValue ? "tool-value tool-figure" : "tool-value"}>{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : mobile && r.phoneValue ? r.phoneValue : r.value}</span>
                   )}
                   {r.note && <span className="field-hint tool-note">{r.note}</span>}
                 </DetailRow>
@@ -52,7 +53,27 @@ export function InformationTab() {
             </dl>
           </ToolCard>
         ))}
+      {mobile && <SyncPhasesCard />}
       <DashPayInfoCard phone={mobile} />
     </div>
+  );
+}
+
+/** A phone's sync phases: where the Sync progress sheet's network detail lives on a phone. */
+function SyncPhasesCard() {
+  const t = useT();
+  const { locale } = useBackend();
+  const sync = useSyncStatus().data;
+  if (!sync || sync.phases.length === 0) return null;
+  return (
+    <ToolCard title={t("shell.status.syncProgress")} testId="information-sync">
+      <dl className="detail-list">
+        {sync.phases.map((p) => (
+          <DetailRow key={p.phase} label={t(`shell.sync.phase.${p.phase}`)} testId={`information-phase-${p.phase}`}>
+            <span className="tool-value tool-figure">{phaseText(t, p, locale)}</span>
+          </DetailRow>
+        ))}
+      </dl>
+    </ToolCard>
   );
 }

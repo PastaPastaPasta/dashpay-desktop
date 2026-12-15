@@ -7,6 +7,7 @@ import type { LaunchInfo, MasternodeCounts, NodeSummary, NetworkInfo, NodeWarnin
 import { formatLocale, messageTable, t } from "../i18n";
 import { numberFormat } from "../i18n/core";
 import { failureText, Model } from "../onboarding/model";
+import { detailDate } from "../format/tx";
 
 export const NONE = "—";
 
@@ -98,7 +99,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
         { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true, computerOnly: true },
         { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
-        row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)),
+        { ...row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)), phoneValue: detailDate(new Date(info.startupTime * 1000), formatLocale(undefined)) },
       ],
     },
     {
@@ -128,7 +129,10 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
           ...row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
           ...(info.tipHeight === null ? {} : { phoneValue: numberFormat(formatLocale(undefined)).format(info.tipHeight) }),
         },
-        row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)),
+        {
+          ...row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)),
+          ...(info.tipTime === null ? {} : { phoneValue: detailDate(new Date(info.tipTime * 1000), formatLocale(undefined)) }),
+        },
         { ...row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE), ...(info.tipHash ? { copy: true as const } : {}) },
       ],
     },

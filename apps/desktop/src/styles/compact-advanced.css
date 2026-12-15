@@ -824,3 +824,9 @@
 [data-layout="compact"] .mg-choice:has(input:checked) {
   box-shadow: inset 0 0 0 2px var(--dw-role-accent);
 }
+
+/* A figure (a height, a date, a sync phase's count) never breaks inside itself; only hashes and keys
+   wrap anywhere (A2-06, C2-34). */
+[data-layout="compact"] .page-tools .tool-value.tool-figure {
+  overflow-wrap: normal;
+}
