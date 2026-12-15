@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ShieldedSpendQuote, TokenBalance, TokenInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
+import { ChoiceOnPhone } from "../../components/adaptive";
+import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
+import { PasteButton } from "../../components/PasteButton";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
@@ -27,6 +32,7 @@ const PROBLEM_COPY = {
 export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
+  const compact = useCompact();
   const client = useQueryClient();
   const [source, setSource] = useState<SendSource>(token.hasShieldedPool || !identity ? "shielded" : "identity");
   const [recipient, setRecipient] = useState("");
@@ -46,6 +52,11 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const problem = sendProblem({ source, recipient: to, amount, note: withNote ? note : "", token, row, identity });
   const raw = tokenUnits(amount, token.decimals);
   const name = tokenName(token);
+  const sources: { value: SendSource; label: string }[] = [
+    ...(token.hasShieldedPool ? [{ value: "shielded" as const, label: t("tokens.detail.sendSheet.shielded") }] : []),
+    ...(identity ? [{ value: "identity" as const, label: t("tokens.detail.sendSheet.identity") }] : []),
+  ];
+  const recipientSet = to !== "" && problem !== "unavailableSource" && problem !== "invalidRecipient" && problem !== "ownIdentity";
 
   const quoteRun = useRef(0);
   const fetchQuote = async () => {
@@ -138,26 +149,52 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               if (!problem) startReview();
             }}
           >
-            <fieldset className="topup-choices">
-              <legend>{t("tokens.detail.sendSheet.source")}</legend>
-              <label className="topup-choice">
-                <input type="radio" name="token-send-source" checked={source === "shielded"} onChange={() => setSource("shielded")} disabled={!token.hasShieldedPool} />
-                {t("tokens.detail.sendSheet.shielded")}
+            {compact ? (
+              <div className="ph-group token-send-source">
+                <ChoiceOnPhone title={t("tokens.detail.sendSheet.source")} choices={sources} current={source} onPick={setSource} disabled={sources.length < 2} testId="token-send-source">
+                  {null}
+                </ChoiceOnPhone>
+              </div>
+            ) : (
+              <fieldset className="topup-choices">
+                <legend>{t("tokens.detail.sendSheet.source")}</legend>
+                <label className="topup-choice">
+                  <input type="radio" name="token-send-source" checked={source === "shielded"} onChange={() => setSource("shielded")} disabled={!token.hasShieldedPool} />
+                  {t("tokens.detail.sendSheet.shielded")}
+                </label>
+                <label className="topup-choice">
+                  <input type="radio" name="token-send-source" checked={source === "identity"} onChange={() => setSource("identity")} disabled={!identity} />
+                  {t("tokens.detail.sendSheet.identity")}
+                </label>
+              </fieldset>
+            )}
+            <TokenField label={t("tokens.detail.sendSheet.recipient")} paste={(pasted) => pasted && setRecipient(pasted)} pasteTestId="token-send-paste">
+              <input
+                className="mono"
+                data-testid="token-send-recipient"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={source === "identity" ? t("tokens.detail.sendSheet.identityPlaceholder") : t("tokens.detail.sendSheet.shieldedPlaceholder")}
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+              />
+            </TokenField>
+            {compact ? (
+              <div className="ph-amount-row token-send-amount">
+                <label className="form-field ph-amount-track">
+                  {t("tokens.detail.sendSheet.amount")}
+                  <AmountInput data-testid="token-send-amount" autoComplete="off" placeholder="0" dock={recipientSet} value={amount} onValue={setAmount} />
+                </label>
+                <p className="ph-amount-sub" data-testid="token-send-unit">
+                  <bdi>{name}</bdi>
+                </p>
+              </div>
+            ) : (
+              <label className="form-field">
+                {t("tokens.detail.sendSheet.amount")}
+                <AmountInput data-testid="token-send-amount" value={amount} onValue={setAmount} />
               </label>
-              <label className="topup-choice">
-                <input type="radio" name="token-send-source" checked={source === "identity"} onChange={() => setSource("identity")} disabled={!identity} />
-                {t("tokens.detail.sendSheet.identity")}
-              </label>
-            </fieldset>
-            <label className="form-field">
-              {t("tokens.detail.sendSheet.recipient")}
-              <input className="mono" data-testid="token-send-recipient" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
-              <span className="field-hint">{source === "identity" ? t("tokens.detail.sendSheet.identityHint") : t("tokens.detail.sendSheet.shieldedHint")}</span>
-            </label>
-            <label className="form-field">
-              {t("tokens.detail.sendSheet.amount")}
-              <input inputMode="decimal" data-testid="token-send-amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </label>
+            )}
             {withNote && (
               <label className="form-field">
                 {t("tokens.detail.sendSheet.note")}
@@ -169,7 +206,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               {(recipient || amount) && problem ? t(PROBLEM_COPY[problem]) : ""}
             </p>
             <div className="sheet-actions">
-              <DashButton variant="tintedGray" type="button" onClick={onClose}>
+              <DashButton variant="tintedGray" type="button" data-dismiss onClick={onClose}>
                 {t("tokens.detail.sendSheet.cancel")}
               </DashButton>
               <DashButton variant="filledBlue" type="submit" data-testid="token-send-review" disabled={problem !== null}>
@@ -230,6 +267,31 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
           {busy ? t("tokens.detail.sendSheet.sending") : t("tokens.detail.sendSheet.confirm")}
         </DashButton>
       </div>
+    </div>
+  );
+}
+
+/** A field and its label. On a phone the label is read out, not shown (the field's placeholder says
+ * what it takes), and where the clipboard can be read Paste sits at the field's end. */
+export function TokenField({ label, paste, pasteTestId, children }: { label: string; paste: (text: string | null) => void; pasteTestId: string; children: ReactNode }) {
+  const t = useT();
+  if (!useCompact()) {
+    return (
+      <label className="form-field">
+        {label}
+        {children}
+      </label>
+    );
+  }
+  return (
+    <div className="form-field tokens-field">
+      <label className="tokens-field-input">
+        <span className="sr-only">{label}</span>
+        {children}
+      </label>
+      {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+        <PasteButton className="dash-button dash-button-tintedBlue tokens-field-paste" data-testid={pasteTestId} label={t("components.scanner.paste")} onText={paste} />
+      )}
     </div>
   );
 }

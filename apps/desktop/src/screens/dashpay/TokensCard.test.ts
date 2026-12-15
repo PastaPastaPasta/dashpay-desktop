@@ -69,7 +69,7 @@ describe("Tokens card", () => {
     expect(html).not.toMatch(/data-testid="tokens-add"[^>]*disabled/);
   });
 
-  it("lists each token with its balance by its decimals, marks the user's and the unproved", () => {
+  it("lists each token with its balance by its decimals, marks the unproved", () => {
     const html = render(
       ok([
         bal(info("G"), "1250000000000"),
@@ -83,7 +83,7 @@ describe("Tokens card", () => {
     expect(html).toContain("Can&#x27;t read");
     expect(html).toMatch(/12,500|12\.500|12 500/);
     expect(html).toMatch(/42[.,]5/);
-    expect(html.match(/identity-badge">Added</g)).toHaveLength(2);
+    expect(html).not.toContain("identity-badge");
     expect(html).toMatch(/data-unproved="true"[^>]*>Not checked/);
     expect(html.replace(/<[^>]*>/g, " ")).not.toMatch(/credit/i);
   });
@@ -106,7 +106,7 @@ describe("the wallet's token sheet", () => {
   it("says a failed identity read failed and offers a retry, rather than showing no identities", () => {
     const html = sheet({ isError: true, isPending: false, refetch: () => undefined });
     expect(html).toContain('data-testid="wallet-tokens-identities-error"');
-    expect(html).toContain("Couldn&#x27;t read your identities");
+    expect(html).toContain("Couldn&#x27;t load your identities.");
     expect(html).toContain('data-testid="wallet-tokens-identities-retry"');
     expect(html).not.toContain('data-testid="profile-tokens"');
   });

@@ -1471,31 +1471,88 @@
   font-size: var(--dw-type-headline-size);
 }
 
-/* Tokens: an empty list is one row, the title and "No tokens" beside Add token. */
-[data-layout="compact"] .profile-tokens[data-state="empty"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--dw-space-m);
-  row-gap: var(--dw-space-xxs);
+/* Tokens: the list, a token's facts and its transfers are grouped lists (compact-list.css), Add token
+   the list's last row; a failed read is one line and one Try again the sheet's width. */
+/* Their sheets are the canvas the cards stand on, as a balance's sheet (A-50). */
+[data-layout="compact"] .sheet:is([data-testid="profile-tokens-row-sheet"], [data-testid="wallet-tokens"], [data-testid="token-sheet"]) {
+  background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .card-title,
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .tokens-empty {
-  grid-column: 1;
+[data-layout="compact"] .tokens-group .tokens-row {
+  justify-content: flex-start;
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] .tokens-empty > .profile-row-title {
+[data-layout="compact"] .tokens-group .tokens-row .tokens-balances {
+  flex: none;
+  max-width: 60%;
+}
+
+[data-layout="compact"] .tokens-group > .tokens-note,
+[data-layout="compact"] .tokens-group > .tokens-empty .ph-item-title {
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  font-weight: 400;
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .profile-credits-actions {
-  display: block;
-  grid-column: 2;
-  grid-row: 1 / span 2;
+[data-layout="compact"] .tokens-retry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .tokens-retry > .dash-button {
+  width: 100%;
+}
+
+[data-layout="compact"] .tokens-history-title.ph-group-title {
+  margin: 0 0 calc(var(--dw-space-s) - var(--dw-space-l));
+}
+
+[data-layout="compact"] .tokens-history .ph-group-footer {
   margin: 0;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item {
+  align-items: flex-start;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-main {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-side {
+  flex: none;
+}
+
+[data-layout="compact"] .tokens-transfer-main > .profile-credits-line:has(> .address-line) {
+  display: flex;
+  min-width: 0;
+}
+
+/* Send's source row stands with the fields under it: their edge and their stroke. */
+[data-layout="compact"] .token-send-source.ph-group {
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--ph-radius-field);
+}
+
+[data-layout="compact"] .tokens-field {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .tokens-field > .tokens-field-input {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .tokens-field > .tokens-field-input > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .tokens-field > .tokens-field-paste {
+  flex: none;
 }
 
 /* ------------------------------------------------------------------ Notifications */
