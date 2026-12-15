@@ -70,6 +70,26 @@ describe("fixture move out of Shielded", () => {
     expect(done.view).toMatchObject({ state: "done", movedCredits: String(WHOLE) });
   });
 
+  it("finishing a move the user stopped runs nothing and closes no progress, as the engine; a refused finish closes on its code", async () => {
+    start("shielded-nine-notes-stops");
+    const o = await backend.shieldedMove(W, "core", String(WHOLE), (await opGrant("750000000000")).id, false);
+    const id = o.view.id!;
+    await backend.shieldedMoveDismiss(W, id);
+    const seen: string[] = [];
+    const stop = await backend.onEvent((e) => {
+      if (e.kind === "moveProgress" && e.progressId === 7) seen.push(e.status.kind === "failed" ? `failed ${e.status.code}` : e.status.kind);
+    });
+    const done = await backend.shieldedMoveFinish(W, id, (await opGrant("150000000000")).id, 7);
+    expect(done).toMatchObject({ view: { state: "stopped" }, stopped: null });
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen.filter((k) => k !== "running")).toEqual([]);
+    seen.length = 0;
+    await expect(backend.shieldedMoveFinish(W, "no-such-move", (await opGrant("150000000000")).id, 7)).rejects.toMatchObject({ code: "invalid_argument" });
+    await vi.waitFor(() => expect(seen.at(-1)).toBe("failed invalid_argument"));
+    stop();
+  });
+
   it("with a tip account, Max is every note of both less each transition's fee; account 0's transition runs first", async () => {
     start("shielded-tip-mixed");
     const whole = 1_050_000_000_000n - fee(3) - fee(6) - fee(3);
