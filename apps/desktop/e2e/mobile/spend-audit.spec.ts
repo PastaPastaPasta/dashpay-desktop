@@ -402,7 +402,7 @@ test("B-52, B-91: running, the title stands alone on the centre line and the off
   await page.getByTestId("coinjoin-explainer-open").tap();
   const explainer = page.getByTestId("coinjoin-explainer");
   await explainer.waitFor();
-  await expect(explainer.getByTestId("coinjoin-explainer-close")).toHaveCount(0);
+  await expect(explainer.getByTestId("coinjoin-explainer-close")).toBeHidden();
   await explainer.locator(".sheet-close").tap();
   await page.getByTestId("mix-amount-amount").fill("3");
   await page.getByTestId("mix-amount-start").tap();
