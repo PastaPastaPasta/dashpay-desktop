@@ -1,7 +1,7 @@
 // The wipe sheet holds the shell while it is open (U-04 D38).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyLink, linkProblem, openTarget, PAGE_WAIT_FRAMES, runCommand, shortcutFor, traceName } from "./shellBridge";
+import { applyLink, linkProblem, openTarget, PAGE_WAIT_FRAMES, pageLanded, runCommand, shortcutFor, traceName } from "./shellBridge";
 import { ui } from "./ui";
 
 const initial = ui.get();
@@ -130,6 +130,44 @@ describe("focus after a link or a menu opens a page", () => {
     expect(frames.size).toBe(0);
     expect(listening()).toBe(0);
     expect(doc.activeElement).toBe(doc.body);
+  });
+
+  /** Whether `landing` has settled, read after pending promise callbacks run. */
+  async function settled(landing: Promise<void>) {
+    let done = false;
+    void landing.then(() => (done = true));
+    await Promise.resolve();
+    await Promise.resolve();
+    return done;
+  }
+
+  it("says when the page has the focus, and not before", async () => {
+    const { nextFrame } = shell({ drawsAfter: 2 });
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    const landing = pageLanded();
+    nextFrame();
+    expect(await settled(landing)).toBe(false);
+    nextFrame();
+    expect(await settled(landing)).toBe(true);
+  });
+
+  it("says a landing is over when a newer one replaces it, a key ends it, or the page never draws", async () => {
+    const { nextFrame, fire } = shell({ drawsAfter: Infinity });
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    const replaced = pageLanded();
+    runCommand({ kind: "navigate", route: "activity" }, () => undefined);
+    expect(await settled(replaced)).toBe(true);
+    const keyed = pageLanded();
+    expect(await settled(keyed)).toBe(false);
+    fire("keydown");
+    nextFrame();
+    expect(await settled(keyed)).toBe(true);
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    const never = pageLanded();
+    for (let i = 0; i < PAGE_WAIT_FRAMES - 1; i++) nextFrame();
+    expect(await settled(never)).toBe(false);
+    nextFrame();
+    expect(await settled(never)).toBe(true);
   });
 
   it("goes to the page's heading when focus is on the body", () => {
