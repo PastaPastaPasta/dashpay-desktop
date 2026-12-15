@@ -1500,12 +1500,33 @@ fn usernames_land_in_the_background_and_signal_contacts() {
             .collect()
     };
 
+    let marks = &f.s.hub.pump.platform_marks;
+    *guard(marks) = Some(Vec::new());
+    let contacts = PlatformChange::Contacts { identity: b58(ME) };
+    let contact_marks = || {
+        guard(marks)
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|(wallet, changes)| *wallet == f.wallet && changes.contains(&contacts))
+            .count()
+    };
+    let wait_for_reads = || {
+        wait_for("the contact name reads", Duration::from_secs(10), || {
+            f.s.platform.contacts.idle()
+        });
+    };
+
     assert_eq!(f.contacts_signals(), 0);
     let first = f.page();
     assert_eq!(
         usernames(&first),
         BTreeMap::from([(b58(BOB), None), (b58(CAROL), None)])
     );
+    wait_for_reads();
+    assert!(f.s.platform.contacts.names.failed(&id(CAROL)));
+    // The chosen names and Bob's name each mark Contacts. The pump may deliver them together.
+    assert_eq!(contact_marks(), 2);
     wait_for("a Contacts signal", Duration::from_secs(10), || {
         f.contacts_signals() > 0
     });
@@ -1513,17 +1534,13 @@ fn usernames_land_in_the_background_and_signal_contacts() {
         usernames(&f.page()),
         BTreeMap::from([(b58(BOB), Some("bob".to_owned())), (b58(CAROL), None)])
     );
+
+    // The second page read should neither fetch nor mark either name again.
+    wait_for_reads();
     let mut asked = guard(&fake.asked).clone();
     asked.sort();
     assert_eq!(asked, [id(BOB), id(CAROL)]);
-
-    // Bob's is fresh and Carol's failed a moment ago: nothing to ask.
-    std::thread::sleep(Duration::from_millis(300));
-    let signals = f.contacts_signals();
-    f.page();
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(guard(&fake.asked).len(), 2);
-    assert_eq!(f.contacts_signals(), signals);
+    assert_eq!(contact_marks(), 2);
 }
 
 /// Session close cancels a name fetch in flight: it never answers or lands,
