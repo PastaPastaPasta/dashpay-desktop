@@ -1627,8 +1627,8 @@
 }
 
 [data-layout="compact"] .notifications .bell-row-title {
-  font-size: var(--dw-type-body-size);
-  line-height: var(--dw-type-body-line);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
 }
 
 /* An event about no one (a name, a vote) takes a glyph in the avatar's place. */
