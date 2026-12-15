@@ -125,12 +125,13 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           <ul className="psbt-lines" data-testid="psbt-lines">
             {compact
               ? [
-                  // A phone states each address whole, never elided: it is who this transaction pays.
+                  // A phone states each address whole, never elided (it is who this transaction pays): on a
+                  // line of its own when it fits, wrapping in reading order only when it cannot.
                   ...model.outputs.map((o, i) => (
                     <li key={`o${i}`}>
                       {t.rich(o.own ? "tools.psbt.sendsOwn" : "tools.psbt.sends", {
                         amount: o.amount,
-                        to: o.address ? <AddressLine address={o.address} mono whole /> : t("tools.psbt.unknownAddress"),
+                        to: o.address ? <AddressLine address={o.address} whole /> : t("tools.psbt.unknownAddress"),
                       })}
                     </li>
                   )),

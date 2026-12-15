@@ -152,42 +152,79 @@ test("Console's log is as tall as what it holds (C-52)", async ({ page }) => {
 
 // A PSBT is signed and broadcast from what this screen shows: each output's address is whole, never
 // with its middle elided, so the user can check who is paid (an address shortened for show is not a
-// prompt that authorises paying it).
-for (const scale of [1, 1.3])
-  test(`a loaded PSBT states every output's address whole, at 360 wide, text ×${scale}; its one step is the primary (C-52)`, async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 });
-    await page.clock.setFixedTime(FIXTURE_NOW);
-    await openPhone(page, "funded", "light", scale === 1 ? "" : `&textScale=${scale}`);
-    await fromMore(page, "tools-psbt");
-    await page.getByTestId("psbt-paste").fill(Buffer.from("psbt\xffunsigned", "latin1").toString("base64"));
-    await page.getByTestId("psbt-load-text").tap();
-    await page.getByTestId("psbt-lines").waitFor();
-    await settle(page);
-    const lines = page.getByTestId("psbt-lines").locator(".address-line");
-    expect(await lines.count()).toBeGreaterThan(0);
-    for (const l of await lines.all()) {
-      const shown = await l.evaluate((el) => {
-        const full = el.getAttribute("title") ?? "";
-        // Every character drawn: no elided head, nothing clipped by the line's box.
-        const clipped = [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 0.5 || getComputedStyle(s).textOverflow === "ellipsis" && s.scrollWidth > s.clientWidth);
-        // One run of text in reading order: the tail starts after the head's last line, never beside its first.
-        const lines = (sel: string) => {
-          const range = document.createRange();
-          range.selectNodeContents(el.querySelector(sel)!);
-          return [...range.getClientRects()].filter((r) => r.width > 0);
-        };
-        const head = lines(".address-line-head").at(-1)!;
-        const tail = lines(".address-line-tail")[0];
-        const inOrder = !tail || tail.top > head.top + 1 || (Math.abs(tail.top - head.top) <= 1 && tail.left >= head.right - 1);
-        return { full, text: el.textContent ?? "", clipped, cut: el.querySelector("[data-cut]") !== null, inOrder };
-      });
-      expect(shown.text).toBe(shown.full);
-      expect(shown.inOrder, `${shown.full} drawn out of order`).toBe(true);
-      expect(shown.clipped, `${shown.full} cut on screen`).toBe(false);
-      expect(shown.cut).toBe(false);
-    }
-    await expect(page.getByTestId("psbt-lines").locator("..").locator(".psbt-footer > .dash-button-filledBlue")).toHaveCount(1);
-  });
+// prompt that authorises paying it). It takes a line of its own when it fits there, as main's text
+// did, and wraps in reading order only when it cannot.
+const UNSIGNED = Buffer.from("psbt\xffunsigned", "latin1").toString("base64");
+
+async function loadPsbt(page: Page, width: number, scale: number, longAddress?: string) {
+  await page.setViewportSize({ width, height: 740 });
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "funded", "light", scale === 1 ? "" : `&textScale=${scale}`);
+  if (longAddress)
+    await page.evaluate(
+      ([psbt, address]) => {
+        window.__dwFixture!.world.tools.psbts[psbt]!.outputs[0]!.address = address;
+      },
+      [UNSIGNED, longAddress],
+    );
+  await fromMore(page, "tools-psbt");
+  await page.getByTestId("psbt-paste").fill(UNSIGNED);
+  await page.getByTestId("psbt-load-text").tap();
+  await page.getByTestId("psbt-lines").waitFor();
+  await settle(page);
+}
+
+/** Each output address as drawn: its text, its lines, whether a part of it is cut, and whether its
+ * tail starts after its head's last line (one run of text in reading order). */
+async function outputAddresses(page: Page) {
+  const lines = page.getByTestId("psbt-lines").locator(".address-line");
+  expect(await lines.count()).toBeGreaterThan(0);
+  return lines.evaluateAll((els) =>
+    els.map((el) => {
+      const rects = (node: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].filter((r) => r.width > 0);
+      };
+      const head = rects(el.querySelector(".address-line-head")!).at(-1)!;
+      const tail = rects(el.querySelector(".address-line-tail")!)[0];
+      return {
+        full: el.getAttribute("title") ?? "",
+        text: el.textContent ?? "",
+        rows: new Set(rects(el).map((r) => Math.round(r.top))).size,
+        clipped: [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 0.5),
+        cut: el.querySelector("[data-cut]") !== null,
+        inOrder: !tail || tail.top > head.top + 1 || (Math.abs(tail.top - head.top) <= 1 && tail.left >= head.right - 1),
+      };
+    }),
+  );
+}
+
+// The narrowest phone of each kind: a 360 dp Android, a 375 pt iPhone (SE); then a 390 pt one.
+for (const size of ["narrowest", 390] as const)
+  for (const scale of [1, 1.3])
+    test(`a loaded PSBT states every output's address whole, ${size === 390 ? "390" : "the narrowest phone's"} width, text ×${scale}${scale === 1 ? ", each on one line" : ""}; its one step is the primary (C-52)`, async ({ page }, info) => {
+      await loadPsbt(page, size === 390 ? 390 : info.project.name.startsWith("android") ? 360 : 375, scale);
+      for (const a of await outputAddresses(page)) {
+        expect(a.text).toBe(a.full);
+        expect(a.inOrder, `${a.full} drawn out of order`).toBe(true);
+        expect(a.clipped, `${a.full} cut on screen`).toBe(false);
+        expect(a.cut).toBe(false);
+        if (scale === 1) expect(a.rows, `${a.full} on one line`).toBe(1);
+      }
+      await expect(page.getByTestId("psbt-lines").locator("..").locator(".psbt-footer > .dash-button-filledBlue")).toHaveCount(1);
+    });
+
+test("a PSBT output address longer than a line wraps whole, in reading order (C-52)", async ({ page }) => {
+  const long = `y${"L".repeat(61)}`;
+  await loadPsbt(page, 360, 1, long);
+  const [first] = await outputAddresses(page);
+  expect(first!.full).toBe(long);
+  expect(first!.text).toBe(long);
+  expect(first!.rows).toBeGreaterThan(1);
+  expect(first!.inOrder).toBe(true);
+  expect(first!.clipped).toBe(false);
+});
 
 test("the marketplace's view switch runs the width, its segments equal (C-53)", async ({ page }) => {
   await page.clock.setFixedTime(FIXTURE_NOW);

@@ -192,7 +192,7 @@ export class PsbtModel extends Model {
   }
 
   /** Each output's amount and address, for a screen that draws the address itself (a phone states
-   * it whole, wrapping in its sentence). */
+   * it whole, on a line of its own when it fits). */
   get outputs(): { amount: string; address: string | null; own: boolean }[] {
     return (this.analysis?.outputs ?? []).map((o) => ({ amount: this.#amount(o.amount), address: o.address, own: o.isMine }));
   }

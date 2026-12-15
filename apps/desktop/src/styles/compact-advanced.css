@@ -694,6 +694,15 @@
   min-height: 0;
 }
 
+/* A PSBT's output address is whole, in its sentence's own type: it moves to a line of its own when it
+   fits there, and wraps in reading order only when it is longer than a line. */
+[data-layout="compact"] .page-tools .psbt-lines .address-line.is-whole {
+  font: inherit;
+  letter-spacing: inherit;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Its one step full width; Copy and Share a pair under it (compact-list.css `ph-footer`). */
 [data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions.psbt-footer {
   display: flex;
