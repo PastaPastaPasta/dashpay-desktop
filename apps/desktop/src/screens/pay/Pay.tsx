@@ -193,6 +193,7 @@ export function Pay({
   const retryButton = useRef<HTMLButtonElement>(null);
   const psbtButton = useRef<HTMLButtonElement>(null);
   const psbtSummary = useRef<HTMLElement>(null);
+  const optionsRow = useRef<HTMLElement>(null);
   const openedBy = useRef<"review" | "psbt">("review");
 
   const [acceptedContact, setAcceptedContact] = useState<string | null>(null);
@@ -308,7 +309,7 @@ export function Pay({
     if (sentInBackground) sheets.done(false);
   }, [sentInBackground, sheets]);
   const backToForm = () => {
-    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : psbtSummary.current;
+    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : (psbtSummary.current ?? optionsRow.current);
     return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
   };
   const address = entry.address;
@@ -893,7 +894,7 @@ export function Pay({
             )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
-                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold">
+                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold" rowRef={optionsRow}>
                   {(closeOptions) => compact ? (<>
                     {/* A phone's options are one group of rows; the note and Advanced open their own sheets,
                         so a field never sits under the keyboard and nothing grows in place. */}

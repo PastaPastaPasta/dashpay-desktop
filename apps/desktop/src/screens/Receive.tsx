@@ -464,8 +464,11 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
   const readDuffs = amt === "" ? undefined : !reading ? parsed.data : typed?.kind === "ok" ? typed.duffs : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
+  // A press the engine refused while the amount was being read is answered in the amount's own line at once.
+  const [refused, setRefused] = useState<{ text: string; error: string } | null>(null);
   const amountError =
     fiat.error ??
+    (refused?.text === amt ? refused.error : null) ??
     (checked === "" ? null : parsed.data === null ? shown.invalidAmount : parsed.data === 0 ? t("receive.request.amountZero") : null);
   // Fiat that is not an amount, or too large, leaves the DASH text empty: never an "any amount"
   // request from a fiat field holding text.
@@ -490,7 +493,10 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     try {
       // Tapped while the amount was being read: the engine reads the same text now.
       const duffs = ready ? parsed.data : await client.fetchQuery({ queryKey: ["parseAmount", shown.unit, amt], queryFn: () => b.parseAmount(amt, shown.unit), staleTime: Infinity });
-      if (amt !== "" && !(typeof duffs === "number" && duffs > 0)) return;
+      if (amt !== "" && !(typeof duffs === "number" && duffs > 0)) {
+        setRefused({ text: amt, error: duffs === 0 ? t("receive.request.amountZero") : shown.invalidAmount });
+        return;
+      }
       const amount = amt === "" ? null : duffs || null;
       const named = pool !== "shielded" && (includeUsername ?? allowed === true);
       const r = await b.createReceiveRequest(walletId, amount, label.trim() || null, message.trim() || null, named, pool);
@@ -948,7 +954,6 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           />
         </div>
         <div className="receive-shielded-rest">{shieldedContent.after}</div>
-        {shieldedTokens}
       </>
     ) : (
       <>

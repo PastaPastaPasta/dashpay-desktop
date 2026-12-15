@@ -233,8 +233,7 @@ test("B-09: From alone on the Shielded route keeps its four corners", async ({ p
   for (const r of radii) expect(r, `corners ${radii}`).toBeGreaterThan(0);
 });
 
-// A PIN step over a review names the review's headline amount (`.review-summary-amount`, read by the
-// shared in-place PIN step): a routed payment's review and its pending sheet mark their one amount,
+// A routed payment's review and its pending sheet mark their one amount (`.review-summary-amount`),
 // drawn as the row's other values.
 async function expectHeadline(sheet: import("@playwright/test").Locator, amountTestId: string) {
   const headline = sheet.locator(".review-summary-amount");
@@ -257,7 +256,7 @@ test("a routed payment's review marks its headline amount", async ({ page }, inf
   const sheet = page.getByTestId("pay-route-sheet");
   await expect(sheet.getByTestId("pay-route-confirm-amount")).toBeVisible();
   await expectHeadline(sheet, "pay-route-confirm-amount");
-  // Its Total row is marked for the PIN step's line: label and figure, the amount and the fee summed.
+  // Its Total row is marked: label and figure, the amount and the fee summed.
   const total = sheet.locator(".detail-row.review-summary-total");
   await expect(total).toHaveCount(1);
   await expect(total.locator("dt.detail-label")).toHaveText("Total");
@@ -272,17 +271,16 @@ test("a pending two-step payment's sheet marks its headline amount", async ({ pa
   const sheet = page.getByTestId("route-sheet");
   await expect(sheet.getByTestId("route-sheet-amount")).toBeVisible();
   await expectHeadline(sheet, "route-sheet-amount");
-  // Step 2's fee is an estimate the grant caps: the review's Total is the bound a PIN step binds,
-  // the amount and the capped fee, each exact and "up to".
+  // Step 2's fee is an estimate Finish's grant caps: the one figure is that cap, exact and "up to",
+  // with no fee row of its own.
   const v = await page.evaluate(() => Object.values(window.__dwFixture!.world.sendRoutes!)[0][0]);
   const cap = v.amountDuffs + Math.max(v.step2FeeDuffs * 10, 10_000);
   const duffs = async (id: string) => Math.round(Number((await sheet.getByTestId(id).locator("bdi").innerText()).replace(/[^\d.]/g, "")) * 1e8);
   const total = sheet.locator(".detail-row.review-summary-total");
   await expect(total).toHaveCount(1);
   await expect(total.locator("dt.detail-label")).toHaveText("Total, up to");
-  await expect(sheet.getByTestId("route-sheet-fee").locator("xpath=preceding-sibling::dt")).toHaveText("Network fee, up to");
   expect(await duffs("route-sheet-total"), "Total = amount + the capped fee").toBe(cap);
-  expect(await duffs("route-sheet-fee")).toBe(cap - v.amountDuffs);
+  await expect(sheet.getByTestId("route-sheet-fee")).toHaveCount(0);
 });
 
 test("an armed two-step payment's sheet shows no Finish bound: the engine sends step 2 under its own grant", async ({ page }, info) => {
@@ -346,4 +344,22 @@ test("B-19, B-03: a PIN wallet's review keeps one height from opening to the PIN
   const heights = await page.evaluate(() => (window as unknown as { __heights: number[] }).__heights);
   expect(heights.length).toBeGreaterThan(0);
   expect([...new Set(heights)], "the review sheet's heights").toHaveLength(1);
+});
+
+test("an unsigned transaction's review closed: focus comes back to what opened it", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("pay-advanced-psbt").tap();
+  await page.getByTestId("pay-create-psbt").tap();
+  const review = page.getByTestId("pay-confirm");
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(review).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName))
+    .toMatch(/^(pay-create-psbt|pay-advanced-psbt|pay-options-fold)$/);
 });

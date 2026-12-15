@@ -264,7 +264,6 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
             {compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
-            {/* The review's headline amount, as a PIN step over the review names it. */}
             <bdi dir="ltr" className="review-summary-amount">{pay.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
@@ -273,7 +272,6 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
             <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
-          {/* The review's Total, what the payment takes with its fee: a PIN step over the review says it. */}
           <Row label={t("pay.confirm.total")} testId="pay-route-total" className="review-summary-total">
             <bdi dir="ltr">{pay.duffs(total)}</bdi>
           </Row>

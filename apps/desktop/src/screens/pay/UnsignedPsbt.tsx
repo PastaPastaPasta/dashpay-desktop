@@ -31,7 +31,7 @@ export function UnsignedPsbt({
   if (compact)
     return (
       <div className="ph-group pay-psbt-group">
-        <FoldOnPhone title={t("pay.psbt.summary")} testId="pay-advanced-psbt">
+        <FoldOnPhone title={t("pay.psbt.summary")} testId="pay-advanced-psbt" rowRef={summaryRef}>
           <p className="placeholder-note" data-testid="pay-psbt-note">
             {watchOnly ? t("pay.psbt.watchOnly") : t("pay.psbt.note")}
           </p>

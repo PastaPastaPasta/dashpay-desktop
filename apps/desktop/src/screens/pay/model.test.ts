@@ -43,6 +43,7 @@ import {
   withSubtractFee,
 } from "./model";
 import { t } from "../../i18n";
+import { productName } from "../../i18n/deviceCopy";
 
 const err = (code: AppError["code"], data: AppError["data"] = null): AppError => ({ code, message: code, data });
 const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
@@ -246,6 +247,10 @@ describe("the engine's refusals", () => {
     const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
     expect(notSentOutcome(started, () => failureText(started, "test"))).toEqual({ kind: "failed", text: started.message, error: "invalid_argument" });
     expect(notSentOutcome(err("uri.payment_request_expired"), () => "unused").text).toBe("This payment request has expired.");
+    // A phone names the app as it is called there.
+    expect(productName(notSentOutcome(err("send.held_until_restart")).text, "en", true)).toBe(
+      "Its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.",
+    );
     // The review's line keeps its own words.
     expect(failureText(err("send.no_peers"), "test")).toBe("No connection to the Dash network. The payment was not sent.");
   });

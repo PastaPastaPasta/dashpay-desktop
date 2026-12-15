@@ -9,7 +9,7 @@
 //     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
 //     window renders nothing of it, so its layout stays exactly as is.
 
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
@@ -347,9 +347,12 @@ export function FoldOnPhone({
   disabled = false,
   icon,
   tone,
+  rowRef,
   children,
 }: {
   title: string;
+  /** The row itself, for focus to come back to. */
+  rowRef?: Ref<HTMLElement>;
   /** What is chosen now, on the row's end. */
   value?: ReactNode;
   /** A line under the row's title (what the options hold). */
@@ -370,6 +373,7 @@ export function FoldOnPhone({
   return (
     <>
       <button
+        ref={rowRef as Ref<HTMLButtonElement> | undefined}
         type="button"
         className="fold-row ph-item ph-row"
         data-testid={testId}

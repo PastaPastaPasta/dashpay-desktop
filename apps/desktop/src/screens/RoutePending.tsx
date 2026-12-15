@@ -202,7 +202,6 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.amount")}</dt>
           <dd className="detail-value" data-testid="route-sheet-amount">
-            {/* The review's headline amount, as a PIN step over the review names it. */}
             <bdi dir="ltr" className="review-summary-amount">{fmt.duffs(v.amountDuffs)}</bdi>
             {onItsWay && (
               <>
@@ -214,23 +213,13 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
             )}
           </dd>
         </div>
-        {/* Step 2 waiting on Finish: its fee is an estimate Finish's grant caps, so the review says
-            the bound a PIN step over it binds. */}
         {v.state.kind === "ready" && v.auto.kind !== "armed" && (
-          <>
-            <div className="detail-row">
-              <dt className="detail-label">{tr("transfer.review.networkFeeAtMost")}</dt>
-              <dd className="detail-value" data-testid="route-sheet-fee">
-                <bdi dir="ltr">{exact.duffs(finishCap(v) - v.amountDuffs)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row review-summary-total">
-              <dt className="detail-label">{tr("transfer.review.rows.totalAtMost")}</dt>
-              <dd className="detail-value" data-testid="route-sheet-total">
-                <bdi dir="ltr">{exact.duffs(finishCap(v))}</bdi>
-              </dd>
-            </div>
-          </>
+          <div className="detail-row review-summary-total">
+            <dt className="detail-label">{tr("transfer.review.rows.totalAtMost")}</dt>
+            <dd className="detail-value" data-testid="route-sheet-total">
+              <bdi dir="ltr">{exact.duffs(finishCap(v))}</bdi>
+            </dd>
+          </div>
         )}
       </dl>
       {text && (
