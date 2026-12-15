@@ -181,6 +181,8 @@ expect fail "empty double quotes before ccache" "$rel" '      - run: export CC="
 expect fail "empty single quotes before ccache" "$rel" "      - run: export CC=''ccache"
 expect fail "adjacent quotes around ccache" "$rel" '      - run: export CC="""ccache gcc"""'
 expect fail "mixed quotes before ccache" "$rel" "      - run: make CC=\"\"'ccache gcc'"
+expect fail "space inside the quote before ccache" "$rel" '      - run: export CC=" ccache gcc"'
+expect fail "space inside adjacent quotes before ccache" "$rel" '      - run: export CXX=""" ccache g++"'
 expect pass "ordinary compiler path" "$rel" '      - run: export CC=/usr/bin/gcc'
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""

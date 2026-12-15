@@ -45,7 +45,7 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_ASSIGNMENT = re.compile(
-    r"""\b(?:CC|CXX)\s*=\s*["']*(?:(?:[^\s;&|]*/)?ccache\b|\$\([^)]*\bccache\b)""",
+    r"""\b(?:CC|CXX)\s*=\s*["' \t]*(?:(?:[^\s;&|]*/)?ccache\b|\$\([^)]*\bccache\b)""",
     re.I,
 )
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
