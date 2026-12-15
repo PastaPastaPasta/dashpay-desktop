@@ -240,7 +240,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
       {compact ? (
         // A phone lists each waiting request once, under Contact requests, and what was seen by day, as Activity does.
         <>
-          {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
+          {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} timeOnly testId="notifications-new" />}
           {shown.earlier.length > 0 && <EarlierByDay events={shown.earlier} nameOf={nameOf} onOpen={openEvent} />}
         </>
       ) : (
