@@ -185,6 +185,11 @@
   --pin-icon-off: 0.64;
 }
 
+/* The lock's links ("Forgot PIN?", "Use passphrase instead") are full targets: 48 dp on Android. */
+[data-layout="compact"][data-os="android"] .phone-lock .phone-link {
+  min-height: 48px;
+}
+
 [data-layout="compact"] .phone-lock .lock-tile:active,
 [data-layout="compact"] .phone-lock .phone-link:active {
   background: var(--lock-hairline);

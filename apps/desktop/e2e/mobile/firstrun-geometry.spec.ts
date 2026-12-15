@@ -341,6 +341,11 @@ test.describe("A2-13, A2-16: one lock screen for every kind of wallet", () => {
   });
 });
 
+test("A2-14: the lock's escape is a full target", async ({ page }, info) => {
+  await lockPad(page, info);
+  await expectTarget(page.getByTestId("lock-forgot"), osOf(info), "Forgot PIN?");
+});
+
 test("A2-15: a wrong PIN says Wrong PIN, with no count while many tries remain", async ({ page }, info) => {
   await lockPad(page, info);
   await enterPin(page, "lock-pin", "000000");
