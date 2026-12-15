@@ -254,7 +254,7 @@ test("a key pressed before a page's late landing frame keeps the focus it moved 
   // the page's frame came before Tab and the test proves nothing.
   await frames.late(true);
   const ran = await page.evaluate(async (c) => {
-    await window.__dwFixture!.shellCommand(c);
+    window.__dwFixture!.shellEvent({ kind: "command", command: c });
     return (window as unknown as { __lateRan: number }).__lateRan;
   }, { kind: "navigate", route: "receive" } as ShellCommand);
   await page.keyboard.press("Tab");
@@ -265,6 +265,19 @@ test("a key pressed before a page's late landing frame keeps the focus it moved 
   await frames.settled();
   await expect(page.getByTestId("page-receive").locator("h1")).not.toBeFocused();
   expect(await moved.evaluate((el) => el !== null && el === document.activeElement)).toBe(true);
+});
+
+test("a menu command settles once its page has the focus, so a field filled next keeps the focus and its text (#2340)", async ({ page }) => {
+  const frames = await lateFrames(page, 1500);
+  await open(page, "funded");
+  await frames.late(true);
+  await command(page, { kind: "navigate", route: "pay" });
+  expect(await page.getByTestId("page-pay").locator("h1").evaluate((h1) => h1 === document.activeElement)).toBe(true);
+  const address = page.getByTestId("pay-address");
+  await address.fill(ADDRESS);
+  await frames.settled();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(ADDRESS);
 });
 
 test("in a browser the menus' shortcuts work from the keyboard", async ({ page }) => {

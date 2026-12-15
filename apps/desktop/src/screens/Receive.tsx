@@ -12,7 +12,7 @@ import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQ
 import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
-import { PoolIcon } from "../components/PoolIcon";
+import { PoolIcon } from "../components/ReceivePoolIcon";
 import { device } from "../app/device";
 import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
