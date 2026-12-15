@@ -172,7 +172,7 @@ export function ResultSheet({
             </DetailRow>
           </dl>
         </DetailsPanel>
-      ) : facts}
+      ) : compact && facts ? <div className="result-facts">{facts}</div> : facts}
       {/* A phone's actions stay while a retry runs: Try again says it is sending, in its place (B-03);
           its sent actions are in reading order, View details over Done (D-60). The window keeps its
           status line in place of the actions. */}

@@ -159,6 +159,18 @@ test("B-28, D-60: every outcome's mark is one size; the sent actions read top to
   for (const m of Object.values(marks)) expect(m).toEqual({ width: 64, height: 64 });
 });
 
+test("B2-29: a result's facts read as the review's rows", async ({ page }, info) => {
+  await result(page, info.project.name, "unknown");
+  const m = await reviewLayout(page.locator(".result-facts"));
+  expect(m.rows.map((r) => r.label)).toEqual(["Network fee", "Transaction ID"]);
+  for (const row of m.rows) {
+    expect(Math.abs(row.labelStart - m.card.textStart), `${row.label}: label on the card's start`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueEnd - m.card.textEnd), `${row.label}: value on the card's end`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueCentre - row.labelCentre), `${row.label}: label on its value's centre`).toBeLessThanOrEqual(1);
+    expect(row.overflow, `${row.label}: inside the card`).toBeLessThanOrEqual(0.5);
+  }
+});
+
 test("B-75: right to left, the rows' chevrons point to the start", async ({ page }, info) => {
   await openPhone(page, "fiat-testnet-dashpay", "light", "&lang=ar", os(info.project.name));
   await page.getByTestId("tab-money").tap();

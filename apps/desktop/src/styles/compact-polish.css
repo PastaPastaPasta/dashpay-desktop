@@ -92,7 +92,7 @@
   --ph-sheet-surface: var(--dw-role-canvas);
 }
 
-[data-layout="compact"] .confirm .card-l1 {
+[data-layout="compact"] :is(.confirm, .result-facts) .card-l1 {
   background: var(--dw-role-card);
 }
 
@@ -119,13 +119,13 @@
   margin-top: var(--dw-space-xs);
 }
 
-[data-layout="compact"] :is(.confirm, .review-summary) .detail-list {
+[data-layout="compact"] :is(.confirm, .review-summary, .result-facts) .detail-list {
   padding: 0 var(--dw-space-m);
 }
 
 /* Each label sits on the centre of its value, however many lines the value takes (B2-02). */
 [data-layout="compact"] :is(.confirm, .review-summary) .review-summary-rows > .detail-row,
-[data-layout="compact"] .confirm .detail-row {
+[data-layout="compact"] :is(.confirm, .result-facts) .detail-row {
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
   align-items: center;
   gap: var(--dw-space-m);
@@ -133,16 +133,22 @@
   padding: var(--dw-space-s) 0;
 }
 
-[data-layout="compact"] :is(.confirm, .review-summary) .detail-label {
+[data-layout="compact"] :is(.confirm, .review-summary, .result-facts) .detail-label {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] :is(.confirm, .review-summary) .detail-value {
+[data-layout="compact"] :is(.confirm, .review-summary, .result-facts) .detail-value {
   min-width: 0;
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
   text-align: end;
+}
+
+/* A result's facts read as the review's rows (B2-29). */
+[data-layout="compact"] .result-facts {
+  align-self: stretch;
+  text-align: start;
 }
 
 [data-layout="compact"] .confirm .detail-value > .confirm-fiat {
@@ -153,11 +159,11 @@
    one line; who is paid keeps the label on its first line and the full address wraps under itself, at any
    point. */
 /* A long figure at a large text size keeps its digits whole and takes its unit to the next line, inside the card. */
-[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount {
+[data-layout="compact"] :is(.confirm, .review-summary, .result-facts) .detail-value .amount {
   white-space: normal;
 }
 
-[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount-number {
+[data-layout="compact"] :is(.confirm, .review-summary, .result-facts) .detail-value .amount-number {
   white-space: nowrap;
 }
 
