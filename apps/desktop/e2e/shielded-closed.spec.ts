@@ -3,9 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// The upgrade's move of the old Shielded records stopped (`shielded.store_closed`): Home says Shielded
-// couldn't open and why, the rest of the wallet works, and the notice offers Restart where a start may
-// open it and Report a problem where the user needs support. A restart that opens Shielded removes it.
+// The upgrade's move of the old Shielded records stopped (`shielded.store_closed`): Home says in one
+// line that Shielded couldn't open, the rest of the wallet works, and the notice's sheet says why, with
+// Restart where a start may open it and Report a problem where the user needs support. A restart that
+// opens Shielded removes it.
 // DW_ROUTE_SHOTS=<dir> (passed through by scripts/e2e-docker.sh) also writes each screenshot there.
 
 const shots = process.env.DW_ROUTE_SHOTS;
@@ -26,6 +27,12 @@ async function unlockAfterRestart(page: Page) {
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("lock-field").press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+}
+
+/** The notice's sheet: why, and what may open Shielded. */
+async function details(page: Page) {
+  await page.getByTestId("shielded-closed-open").click();
+  await expect(page.getByTestId("shielded-closed-sheet")).toBeVisible();
 }
 
 async function shoot(page: Page, name: string) {
@@ -49,7 +56,15 @@ for (const theme of FUNCTIONAL_THEMES) {
       const notice = page.getByTestId("shielded-closed-notice");
       await expect(notice).toBeVisible();
       await expect(notice).toHaveAttribute("data-reason", r.reason);
-      await expect(notice.getByRole("heading")).toHaveText("Shielded couldn't open");
+      // Home: the title alone, one line; why and the actions are in its sheet.
+      await expect(page.getByTestId("shielded-closed-title")).toHaveText("Shielded couldn't open");
+      await expect(notice.locator(".protocol-advisory-body p")).toHaveCount(1);
+      await expect(notice.getByTestId("shielded-closed-restart")).toHaveCount(0);
+      await expect(notice.getByTestId("shielded-closed-issues-hint")).toHaveCount(0);
+      await expect(page.getByTestId("breakdown-core")).toBeVisible();
+      await shoot(page, `home-shielded-closed-${r.reason}-${theme}`);
+      await details(page);
+      await expect(page.getByTestId("shielded-closed-sheet").locator("[data-reason]")).toHaveAttribute("data-reason", r.reason);
       await expect(page.getByTestId("shielded-closed-text")).toContainText(r.text);
       await expect(page.getByTestId("shielded-closed-text")).toContainText("The rest of your wallet works as usual.");
       if (r.report) await expect(page.getByTestId("shielded-closed-text")).toContainText(KEEP);
@@ -57,8 +72,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(page.getByTestId("shielded-closed-report")).toHaveCount(r.report ? 1 : 0);
       await expect(page.getByTestId("shielded-closed-issues-hint")).toHaveCount(r.report ? 1 : 0);
       if (r.report) await expect(page.getByTestId("shielded-closed-report")).toHaveText("Report a problem");
-      await expect(page.getByTestId("breakdown-core")).toBeVisible();
-      await shoot(page, `home-shielded-closed-${r.reason}-${theme}`);
+      await shoot(page, `home-shielded-closed-${r.reason}-sheet-${theme}`);
       expect(errors).toEqual([]);
     });
   }
@@ -66,6 +80,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 
 test("Restart starts again, and the notice goes once Shielded opens", async ({ page }) => {
   const errors = await open(page, "shielded-closed-in-use", "light");
+  await details(page);
   await page.getByTestId("shielded-closed-restart").click();
   await unlockAfterRestart(page);
   await page.getByTestId("hero").waitFor();
@@ -76,6 +91,7 @@ test("Restart starts again, and the notice goes once Shielded opens", async ({ p
 
 test("Report a problem opens the issues page", async ({ page }) => {
   await open(page, "shielded-closed-damaged", "light");
+  await details(page);
   await page.getByTestId("shielded-closed-report").click();
   await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
 });

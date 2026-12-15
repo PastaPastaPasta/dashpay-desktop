@@ -7,12 +7,15 @@ import { authorize } from "../helpers";
 
 const NO_CARD = /unfinished|locked to add|not applied/i;
 
+/** Home's rows for a transfer that needs the user (a card in a window, a notice row each on a phone). */
+const attention = (page: import("@playwright/test").Page) => page.locator('.home-notice[data-testid^="pending-"], [data-testid="transfer-attention"]');
+
 test.describe("a transfer on its way is pending", () => {
   test("Shielded's row says pending, history titles it Shield, and Home has no card", async ({ page }) => {
     await openPhone(page, "home-pending-shield");
     await expect(page.getByTestId("breakdown-shielded")).toContainText(/1(\.0+)? .*pending|pending/);
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText(/^1(\.0+)? ?\S* pending$/);
-    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(attention(page)).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(NO_CARD);
     const row = page.locator(".tx-row").filter({ has: page.getByText("Shield", { exact: true }) }).first();
     await expect(row).toBeVisible();
@@ -25,7 +28,7 @@ test.describe("a transfer on its way is pending", () => {
   test("Platform's row says pending for an add on its way", async ({ page }) => {
     await openPhone(page, "home-pending-fund");
     await expect(page.getByTestId("breakdown-platform").locator(".breakdown-subtitle")).toHaveText(/pending$/);
-    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(attention(page)).toHaveCount(0);
     await expect(page.locator(".tx-row", { hasText: "Top Up" }).first()).toContainText("Pending");
   });
 
@@ -41,7 +44,7 @@ test.describe("a transfer on its way is pending", () => {
     await expect(caption).not.toHaveText(/pending/);
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-amount").first()).not.toHaveText(amount);
     await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(attention(page)).toHaveCount(0);
     expect((await page.getByTestId("hero-breakdown").boundingBox())?.height).toBe(box?.height);
   });
 
@@ -57,19 +60,25 @@ test.describe("a transfer on its way is pending", () => {
     await expect(sheet.getByTestId("pending-finish")).toBeVisible();
   });
 
-  test("a finish that failed asks for attention in one line with Try again", async ({ page }) => {
+  test("a finish that failed asks for attention in one notice row with Try again", async ({ page }) => {
     await openPhone(page, "home-pending-failed");
     const line = page.getByTestId("pending-failed");
     await expect(line).toBeVisible();
-    await expect(line).toContainText("Couldn't add");
-    await expect(page.getByTestId("pending-failed-action")).toHaveText("Try again");
+    // A notice row like every other, its amount with the Dash mark, and Try again its own button: the
+    // row itself runs nothing, since Try again may send at once.
+    await expect(line).toHaveClass(/home-notice/);
+    await expect(line.locator(".home-join-title")).toContainText("Couldn't add");
+    await expect(line.locator(".home-join-title .amount .glyph")).toHaveCount(1);
+    await expect(line.locator(".home-join-title .amount-unit")).toHaveCount(0);
+    await expect(line.locator("button.home-join-open")).toHaveCount(0);
+    await expect(line.getByTestId("pending-failed-action")).toHaveText("Try again");
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/);
   });
 
   test("a restore's lock is pending on its row, and its sheet offers Finish", async ({ page }) => {
     await openPhone(page, "recovery-one");
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText(/pending$/);
-    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(attention(page)).toHaveCount(0);
     await page.getByTestId("breakdown-shielded").tap();
     await settle(page);
     await page.getByTestId("balance-info-sheet").getByTestId("unfinished-finish").tap();

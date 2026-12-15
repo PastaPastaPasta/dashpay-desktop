@@ -8858,8 +8858,20 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
+/* A notice's amount keeps its figure and mark together. */
+.home-join-title .amount,
+.transfer-attention-text .amount {
+  white-space: nowrap;
+}
+
 .restored-state-panel .history-gap-actions {
   margin-top: 0;
+}
+
+/* In the restored banner's sheet: the sheet is its card. */
+.sheet .restored-state-panel {
+  margin-bottom: 0;
+  padding: 0;
 }
 
 .history-gap-notice {
