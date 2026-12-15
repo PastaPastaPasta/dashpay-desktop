@@ -1012,6 +1012,10 @@ export const dashpay = {
       tokens: "Tokens",
       /** A token's place in its contract, over the contract's id. */
       position: "Position {position}",
+      /** The copy buttons beside the group's ids. */
+      copyOwner: "Copy owner ID",
+      copyAdmin: "Copy admin ID",
+      copyContract: "Copy contract ID",
     },
     /** Under a CRITICAL binding that can reach tokens: a group, or a contract with tokens or one an
      * update could add tokens to. Only CRITICAL keys can sign token transitions. */

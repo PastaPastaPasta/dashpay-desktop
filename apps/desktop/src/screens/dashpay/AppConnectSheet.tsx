@@ -106,24 +106,25 @@ export function GroupDetails({ group }: { group: ConnectGroup }) {
   const t = useT();
   // Ids, each on one line (a phone elides its middle) with its copy, so every one can be read and copied whole;
   // a document type or a token names itself over its contract's id. A kind with none has no row.
-  const rows: [string, string, { id: string; name?: string }[]][] = [
-    ["owner", t("dashpay.connect.group.owner"), [{ id: group.owner }]],
-    ["admins", t("dashpay.connect.group.admins"), group.admins.map((id) => ({ id }))],
-    ["contracts", t("dashpay.connect.group.contracts"), group.contracts.map((id) => ({ id }))],
-    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => ({ id: d.contract, name: d.documentType }))],
-    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => ({ id: k.contract, name: t("dashpay.connect.group.position", { position: String(k.position) }) }))],
+  const copyContract = t("dashpay.connect.group.copyContract");
+  const rows: [string, string, string, { id: string; name?: string }[]][] = [
+    ["owner", t("dashpay.connect.group.owner"), t("dashpay.connect.group.copyOwner"), [{ id: group.owner }]],
+    ["admins", t("dashpay.connect.group.admins"), t("dashpay.connect.group.copyAdmin"), group.admins.map((id) => ({ id }))],
+    ["contracts", t("dashpay.connect.group.contracts"), copyContract, group.contracts.map((id) => ({ id }))],
+    ["documentTypes", t("dashpay.connect.group.documentTypes"), copyContract, group.documentTypes.map((d) => ({ id: d.contract, name: d.documentType }))],
+    ["tokens", t("dashpay.connect.group.tokens"), copyContract, group.tokens.map((k) => ({ id: k.contract, name: t("dashpay.connect.group.position", { position: String(k.position) }) }))],
   ];
   return (
     <dl className="connect-group" data-testid="connect-group">
       {rows
-        .filter(([, , items]) => items.length > 0)
-        .map(([key, label, items]) => (
+        .filter(([, , , items]) => items.length > 0)
+        .map(([key, label, copy, items]) => (
           <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
             <dt className="field-hint">{label}</dt>
             {items.map(({ id, name }) => (
               <dd key={`${name ?? ""}${id}`} className="connect-group-id">
                 {name !== undefined && <span className="connect-group-name">{name}</span>}
-                <CopyValue value={id} label={label} mono line ltr />
+                <CopyValue value={id} action={copy} mono line ltr />
               </dd>
             ))}
           </div>
@@ -152,7 +153,7 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
       </label>
       {contract !== null && (
         <span className="connect-binding-detail">
-          <CopyValue value={contract} label={t("dashpay.connect.group.contracts")} mono line ltr />
+          <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr />
         </span>
       )}
       {scope.kind === "group" && <GroupDetails group={scope.group} />}

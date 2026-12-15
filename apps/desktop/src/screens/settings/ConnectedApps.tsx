@@ -49,7 +49,7 @@ function KeyItem({ item, detailed }: { item: ConnectedAppKey; detailed: boolean 
       {detailed && contract !== null && (
         <FoldOnPhone title={t("common.details")} testId="connected-app-key-details">
           <span className="connected-app-key-detail">
-            <CopyValue value={contract} label={t("dashpay.connect.group.contracts")} mono line ltr />
+            <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr />
           </span>
         </FoldOnPhone>
       )}
