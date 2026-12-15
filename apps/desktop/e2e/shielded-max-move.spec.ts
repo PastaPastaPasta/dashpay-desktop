@@ -233,5 +233,32 @@ for (const theme of THEMES)
       // The move's amount, both transitions' (fee apart): 5.99625240 + 1.49699380.
       await expect(move).toContainText("7.4932");
       await shot(page, `${theme}-desktop-activity-move-${to}`);
+      // The count is the list's: the move once, its legs not at all, under every filter. A CoinJoin
+      // group is one line of the transactions it says it holds.
+      const list = page.getByTestId("tx-list");
+      const listed = async () =>
+        (await list.locator("button[data-txid]").count()) +
+        (await list.locator(".tx-mixing-group").allInnerTexts()).reduce((n, g) => n + Number(/· (\d+) transactions/.exec(g)?.[1] ?? 0), 0);
+      const counted = async () => ((await page.getByTestId("tx-footer").count()) === 0 ? null : Number((await page.getByTestId("tx-footer").innerText()).replace(/\D/g, "")));
+      const filters: [string, () => Promise<void>][] = [
+        ["all", async () => {}],
+        ["received", () => page.getByTestId("tx-category-received").click()],
+        ["sent", () => page.getByTestId("tx-category-sent").click()],
+        ["today", async () => {
+          await page.getByTestId("tx-category-all").click();
+          await page.getByTestId("tx-date").click();
+          await page.getByTestId("tx-date-today").click();
+        }],
+      ];
+      for (const [name, pick] of filters) {
+        await pick();
+        await expect(page.getByTestId("tx-footer"), name).toBeVisible();
+        await expect
+          .poll(async () => {
+            const [c, l] = [await counted(), await listed()];
+            return c === l ? "the same" : `${c} counted, ${l} listed`;
+          }, { message: name })
+          .toBe("the same");
+      }
       expect(errors).toEqual([]);
     });

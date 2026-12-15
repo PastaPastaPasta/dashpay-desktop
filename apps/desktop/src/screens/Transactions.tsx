@@ -134,9 +134,11 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
     return withRoutes([...own.map((a, _, all) => platformRow(a, all)), ...pool], routes.list);
   }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+  // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
+  const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
-    [showAll, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount, routes.key, shielded.data],
+    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
+    [shownCore, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
@@ -195,7 +197,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const empty = historyList.kind === "empty" && filtered ? EMPTY.activityFiltered : historyEmptyCopy({ arrival: historyList.kind === "arriving" && historyList.why !== "pending" ? historyList.why : "settled", home: false });
   const coreTotal = history.data?.pages[0]?.totalMatching ?? null;
   // Every extra row the filters keep counts, loaded or not; Export is the Core history only.
-  const total = localFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal + extraShown.length;
+  const total = localFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal - (coreRows.length - shownCore.length) + extraShown.length;
   const ctx = useRowContext(network);
 
   // Export (QT-093): the records the filters select, all pages, as Dash Core's CSV or a tax format.
