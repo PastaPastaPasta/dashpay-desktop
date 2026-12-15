@@ -18,6 +18,8 @@ import { display } from "../format/display";
 import { DEFAULT_PREFS } from "../app/ui";
 import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
+import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
+import { moveView } from "../shielded/testNotes";
 import { t } from "../i18n";
 import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
 
@@ -1068,5 +1070,33 @@ describe("Shielded change in a list", () => {
     const residual = { id: "r2", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;
     const row = shieldedRow(residual);
     expect(shownAmount(row.amount, row.txType).signed).toBe(false);
+  });
+});
+
+describe("a move out of Shielded of several transitions in the whole Activity list", () => {
+  const move = (to: "core" | "platform") =>
+    moveView({ id: "m1", to, address: to === "core" ? "yOwn" : "tdash1own", credits: "749000000000", feeCredits: "800000", movedCredits: "749000000000", transitions: 2, doneTransitions: 2, state: "done", createdAt: 1000, steps: ["599000000000", "150000000000"], activities: ["a", "b"] });
+  const leg = (id: string, credits: string, fee: string, at: number, to: "core" | "platform") =>
+    shield(id, { kind: to === "core" ? "withdrawal" : "unshield", direction: "selfTransfer", credits, feeCredits: fee, counterparty: to === "core" ? null : "tdash1own", memo: null, createdAt: at, ...(to === "core" ? { coreTxid: `payout-${id}` } : {}) });
+  const payout = (id: string, duffs: number, at: number): TxRow => ({ ...core(`payout-${id}`, at, duffs), txType: "platformTransfer", category: "platform", address: "yOwn" });
+
+  it("to the Dash wallet: one row once both payouts landed, with the move's amount and its fees summed", () => {
+    const folded = withShieldedMoves([leg("b", "150000000000", "300000", 1100, "core"), leg("a", "599000000000", "500000", 1050, "core")], [move("core")]);
+    const coreRows = withShieldedLegs([payout("b", 149_999_000, 1200), payout("a", 598_999_000, 1150), core("other", 900)], folded);
+    const { rows } = activityList(withoutMovePayouts(coreRows, folded), false, folded.map((a) => shieldedRow(a)));
+    expect(rows.map((r) => r.txid)).toEqual(["shielded:withdrawal:a", "other"]);
+    // An internal move: its amount, no sign; the row's fee is the transitions' summed.
+    expect(rows[0].amount).toBe(creditsToDuffs("749000000000"));
+    expect(folded[0]).toMatchObject({ credits: "749000000000", feeCredits: "800000" });
+  });
+
+  it("to a Platform address: one row once both receipts landed", () => {
+    const folded = withShieldedMoves([leg("b", "150000000000", "300000", 1100, "platform"), leg("a", "599000000000", "500000", 1050, "platform")], [move("platform")]);
+    const receipts = moveLegRows(folded).receipts;
+    const platform = [act("from-shielded-a", { kind: "fromShielded", credits: "599000000000", at: 1060 }), act("from-shielded-b", { kind: "fromShielded", credits: "150000000000", at: 1110 }), act("p-other")];
+    const extra = [...platform.filter((a) => !receipts.has(a.id)).map((a, _, all) => platformRow(a, all)), ...folded.map((a) => shieldedRow(a))];
+    const { rows } = activityList([core("other", 900)], false, extra);
+    expect(rows.filter((r) => r.txid.includes("from-shielded") || r.txid.startsWith("shielded:"))).toHaveLength(1);
+    expect(rows.map((r) => r.txid)).toContain("shielded:unshield:a");
   });
 });
