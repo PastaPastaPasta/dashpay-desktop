@@ -1941,14 +1941,9 @@ fn a_failed_widening_keeps_the_marker_for_the_next_load() {
         .wallet_id;
     store_checkpoint(&engine, &session, id, HEIGHT);
     engine.block_on(session.unload_wallet(id)).unwrap();
-    crate::keys::FAIL_WIDEN.lock().unwrap().push(id.0);
-
-    let loaded = engine.block_on(session.load_wallet(id));
-
-    crate::keys::FAIL_WIDEN
-        .lock()
-        .unwrap()
-        .retain(|w| *w != id.0);
+    let loaded = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
+        engine.block_on(session.load_wallet(id))
+    });
     loaded.unwrap();
     assert_eq!(
         wide_scan(&engine, &session, id),
@@ -1984,14 +1979,9 @@ fn a_rescan_goes_on_when_one_wallet_fails_to_widen() {
     start_offline_spv(&engine, &session);
     narrow_coinjoin(&engine, &session, w2);
     commit_batch(&engine, &session, w2, HEIGHT);
-    crate::keys::FAIL_WIDEN.lock().unwrap().push(w1.0);
-
-    let rescanned = engine.block_on(session.rescan(crate::RescanFrom::Genesis));
-
-    crate::keys::FAIL_WIDEN
-        .lock()
-        .unwrap()
-        .retain(|w| *w != w1.0);
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), w1, || {
+        engine.block_on(session.rescan(crate::RescanFrom::Genesis))
+    });
     rescanned.unwrap();
     assert_eq!(
         gap(&engine, &session, w2, cj()),
@@ -2104,14 +2094,9 @@ fn a_rescan_that_cannot_widen_a_wallet_marks_it_for_the_next_load() {
         .wallet_id;
     store_checkpoint(&engine, &session, w, HEIGHT);
     start_offline_spv(&engine, &session);
-    crate::keys::FAIL_WIDEN.lock().unwrap().push(w.0);
-
-    let rescanned = engine.block_on(session.rescan(crate::RescanFrom::Height(500)));
-
-    crate::keys::FAIL_WIDEN
-        .lock()
-        .unwrap()
-        .retain(|x| *x != w.0);
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), w, || {
+        engine.block_on(session.rescan(crate::RescanFrom::Height(500)))
+    });
     rescanned.unwrap();
     assert_eq!(
         wide_scan(&engine, &session, w),
@@ -2139,14 +2124,9 @@ fn a_rescan_from_the_birth_that_cannot_widen_keeps_a_marker_below_the_birth() {
         .unwrap();
     set_wide_scan(&engine, &session, w, Some(crate::keys::WideScan::From(5)));
     start_offline_spv(&engine, &session);
-    crate::keys::FAIL_WIDEN.lock().unwrap().push(w.0);
-
-    let rescanned = engine.block_on(session.rescan(crate::RescanFrom::WalletBirth));
-
-    crate::keys::FAIL_WIDEN
-        .lock()
-        .unwrap()
-        .retain(|x| *x != w.0);
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), w, || {
+        engine.block_on(session.rescan(crate::RescanFrom::WalletBirth))
+    });
     rescanned.unwrap();
     assert_eq!(
         wide_scan(&engine, &session, w),
@@ -2269,12 +2249,49 @@ fn an_import_whose_registration_fails_puts_the_marker_back() {
     );
 }
 
-/// Removes wallet `id` from a test failure list once `f` has run.
-fn failing<T>(list: &std::sync::Mutex<Vec<[u8; 32]>>, id: WalletId, f: impl FnOnce() -> T) -> T {
-    list.lock().unwrap().push(id.0);
-    let out = f();
-    list.lock().unwrap().retain(|w| *w != id.0);
-    out
+/// Scopes fault injection to one session and wallet, including during unwinding.
+fn failing_in<T>(
+    list: &crate::keys::WalletFaults,
+    data_dir: &std::path::Path,
+    id: WalletId,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Guard<'a>(&'a crate::keys::WalletFaults, std::path::PathBuf, [u8; 32]);
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            self.0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|(dir, w)| !(dir == &self.1 && *w == self.2));
+        }
+    }
+    let dir = data_dir.to_path_buf();
+    list.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((dir.clone(), id.0));
+    let _guard = Guard(list, dir, id.0);
+    f()
+}
+
+#[test]
+fn a_restore_read_fault_only_applies_in_the_session_that_armed_it() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let (_other_dir, other_engine, other_session, other_id) = engine_wallet();
+    assert_eq!(id, other_id);
+    failing_in(
+        &crate::keys::FAIL_RESTORE_READ,
+        session.data_dir(),
+        id,
+        || {
+            assert!(engine.block_on(session.lookahead_row(id)).is_err());
+            assert!(
+                other_engine
+                    .block_on(other_session.lookahead_row(id))
+                    .is_ok()
+            );
+        },
+    );
+    assert!(engine.block_on(session.lookahead_row(id)).is_ok());
 }
 
 fn created(engine: &Engine, session: &Arc<NetworkSession>) -> WalletId {
@@ -2296,7 +2313,10 @@ fn a_session_open_that_cannot_widen_a_done_wallet_marks_it_pending() {
     store_checkpoint(&engine, &session, id, HEIGHT);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
 
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
 
     assert_eq!(
         wide_scan(&engine, &session, id),
@@ -2331,8 +2351,8 @@ fn a_session_open_that_cannot_store_an_owed_replay_does_not_open() {
     );
     let rows = crate::failed_open_tests::stored_rows(&data_dir, id);
 
-    let opened = failing(&crate::keys::FAIL_WIDEN, id, || {
-        failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
+    let opened = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        failing_in(&crate::keys::FAIL_WIDE_SCAN_IO, &data_dir, id, || {
             engine.block_on(engine.open_network(DashNetwork::Regtest, offline()))
         })
     });
@@ -2371,9 +2391,12 @@ fn a_load_that_cannot_store_its_marker_is_refused() {
     engine.block_on(session.unload_wallet(id)).unwrap();
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
 
-    let loaded = failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
-        engine.block_on(session.load_wallet(id))
-    });
+    let loaded = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_IO,
+        session.data_dir(),
+        id,
+        || engine.block_on(session.load_wallet(id)),
+    );
 
     assert!(loaded.is_err());
     let live = session.live().unwrap();
@@ -2392,9 +2415,12 @@ fn an_unload_that_cannot_store_its_marker_is_refused() {
     let id = created(&engine, &session);
     store_checkpoint(&engine, &session, id, HEIGHT);
 
-    let unloaded = failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
-        engine.block_on(session.unload_wallet(id))
-    });
+    let unloaded = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_IO,
+        session.data_dir(),
+        id,
+        || engine.block_on(session.unload_wallet(id)),
+    );
 
     assert!(unloaded.is_err());
     let live = session.live().unwrap();
@@ -2417,7 +2443,8 @@ fn a_session_open_that_cannot_read_the_restore_state_keeps_the_marker() {
     engine.block_on(session.store_lookahead(id, 200));
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Birth));
 
-    let session = failing(&crate::keys::FAIL_RESTORE_READ, id, || {
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_RESTORE_READ, &data_dir, id, || {
         reopen(&engine, session)
     });
 
@@ -2635,15 +2662,20 @@ fn a_recovery_scan_whose_write_fails_stores_neither_its_replay_nor_its_lookahead
     start_offline_spv(&engine, &session);
     let marker = wide_scan(&engine, &session, id);
 
-    let recovered = failing(&crate::keys::FAIL_LOOKAHEAD_WRITE, id, || {
-        engine.block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(20),
-                session.coinjoin_recovery_scan(id),
-            )
-            .await
-        })
-    });
+    let recovered = failing_in(
+        &crate::keys::FAIL_LOOKAHEAD_WRITE,
+        session.data_dir(),
+        id,
+        || {
+            engine.block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(20),
+                    session.coinjoin_recovery_scan(id),
+                )
+                .await
+            })
+        },
+    );
 
     assert!(
         matches!(&recovered, Ok(Err(e)) if e.to_string().contains("test: lookahead not stored")),
@@ -2796,7 +2828,7 @@ fn a_rescan_that_cannot_widen_a_wallet_without_a_marker_marks_it_owed() {
     set_wide_scan(&engine, &session, id, None);
     start_offline_spv(&engine, &session);
 
-    let rescanned = failing(&crate::keys::FAIL_WIDEN, id, || {
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
         engine.block_on(session.rescan(crate::RescanFrom::WalletBirth))
     });
 
@@ -2818,7 +2850,7 @@ fn a_rescan_above_birth_that_cannot_widen_an_unmarked_wallet_marks_it_from_birth
     set_wide_scan(&engine, &session, id, None);
     start_offline_spv(&engine, &session);
 
-    let rescanned = failing(&crate::keys::FAIL_WIDEN, id, || {
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
         engine.block_on(session.rescan(crate::RescanFrom::Height(900)))
     });
 
@@ -2839,10 +2871,13 @@ fn a_rescan_above_birth_of_an_unmarked_wallet_refuses_when_marker_write_fails() 
     set_wide_scan(&engine, &session, id, None);
     start_offline_spv(&engine, &session);
 
-    let rescanned = failing(&crate::keys::FAIL_WIDEN, id, || {
-        failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
-            engine.block_on(session.rescan(crate::RescanFrom::Height(900)))
-        })
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
+        failing_in(
+            &crate::keys::FAIL_WIDE_SCAN_IO,
+            session.data_dir(),
+            id,
+            || engine.block_on(session.rescan(crate::RescanFrom::Height(900))),
+        )
     });
 
     assert!(rescanned.is_err(), "{rescanned:?}");
@@ -2872,7 +2907,12 @@ fn an_attach_whose_stored_lookahead_cannot_be_read_changes_no_marker() {
         ))
     };
 
-    let refused = failing(&crate::keys::FAIL_RESTORE_READ, id, attach);
+    let refused = failing_in(
+        &crate::keys::FAIL_RESTORE_READ,
+        session.data_dir(),
+        id,
+        attach,
+    );
 
     assert!(
         matches!(&refused, Err(EngineError::Storage(m)) if m.contains("test: lookahead not read")),
@@ -2974,7 +3014,8 @@ fn a_replay_below_the_birth_whose_lower_birth_cannot_be_stored_is_held() {
     let id = born_at_700(&engine, &session);
     store_setting(&engine, &session, id, "replay", "2:1000:99:0:0");
 
-    let session = failing(&crate::tools::FAIL_BIRTH_STORE, id, || {
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::tools::FAIL_BIRTH_STORE, &data_dir, id, || {
         drop(session);
         assert!(
             engine
@@ -3018,7 +3059,10 @@ fn a_failed_widening_under_a_replay_below_the_birth_owes_from_its_start() {
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
     store_setting(&engine, &session, id, "replay", "2:1000:99:0:0");
 
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
 
     assert_eq!(
         wide_scan(&engine, &session, id),
@@ -3076,13 +3120,16 @@ fn a_lower_birth_height_that_cannot_widen_owes_the_wide_scan_from_its_checkpoint
     create_vault(&engine, &session);
     let id = born_at_700(&engine, &session);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::From(HEIGHT))
     );
 
-    let set = failing(&crate::keys::FAIL_WIDEN, id, || {
+    let set = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
         engine.block_on(session.set_birth_height(id, 100))
     });
 
@@ -3108,7 +3155,10 @@ fn a_fork_below_a_pending_marker_lowers_it_to_the_fork() {
     let id = created(&engine, &session);
     store_checkpoint(&engine, &session, id, HEIGHT);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
     assert_eq!(
         wide_scan(&engine, &session, id),
         Some(crate::keys::WideScan::From(HEIGHT))
@@ -3246,7 +3296,8 @@ fn a_marker_that_cannot_be_read_at_open_is_owed_from_the_birth() {
         Some(crate::keys::WideScan::From(100)),
     );
 
-    let session = failing(&crate::keys::FAIL_WIDE_SCAN_READ, id, || {
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDE_SCAN_READ, &data_dir, id, || {
         reopen(&engine, session)
     });
 
@@ -3307,10 +3358,13 @@ fn a_rescan_that_cannot_mark_a_wallet_it_cannot_widen_is_refused() {
     store_checkpoint(&engine, &session, w, HEIGHT);
     start_offline_spv(&engine, &session);
 
-    let rescanned = failing(&crate::keys::FAIL_WIDEN, w, || {
-        failing(&crate::keys::FAIL_WIDE_SCAN_IO, w, || {
-            engine.block_on(session.rescan(crate::RescanFrom::Height(500)))
-        })
+    let rescanned = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), w, || {
+        failing_in(
+            &crate::keys::FAIL_WIDE_SCAN_IO,
+            session.data_dir(),
+            w,
+            || engine.block_on(session.rescan(crate::RescanFrom::Height(500))),
+        )
     });
 
     assert!(rescanned.is_err());
@@ -3502,7 +3556,10 @@ fn a_failed_widening_under_a_cancelled_hold_keeps_the_birth_owed() {
     let birth = birth_height(&engine, &session, id).saturating_sub(1);
     assert!(birth < 800, "{birth}");
 
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
 
     assert_eq!(
         wide_scan(&engine, &session, id),
@@ -3579,7 +3636,10 @@ fn a_start_that_cannot_widen_keeps_an_unfinished_replays_start() {
     store_synced_only(&session, id, HEIGHT);
     assert_eq!(replay_record(&engine, &session, id), Some((0, HEIGHT)));
 
-    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    let data_dir = session.data_dir().to_path_buf();
+    let session = failing_in(&crate::keys::FAIL_WIDEN, &data_dir, id, || {
+        reopen(&engine, session)
+    });
 
     assert_eq!(
         wide_scan(&engine, &session, id),
@@ -3630,7 +3690,12 @@ fn an_attach_stores_its_replay_before_its_lookahead() {
         ))
     };
 
-    let refused = failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, attach);
+    let refused = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_IO,
+        session.data_dir(),
+        id,
+        attach,
+    );
 
     assert!(refused.is_err());
     assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
@@ -3663,15 +3728,20 @@ fn a_recovery_scan_whose_marker_cannot_be_read_stores_nothing() {
     store_checkpoint(&engine, &session, id, HEIGHT);
     start_offline_spv(&engine, &session);
 
-    let recovered = failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
-        engine.block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(20),
-                session.coinjoin_recovery_scan(id),
-            )
-            .await
-        })
-    });
+    let recovered = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_IO,
+        session.data_dir(),
+        id,
+        || {
+            engine.block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(20),
+                    session.coinjoin_recovery_scan(id),
+                )
+                .await
+            })
+        },
+    );
 
     assert!(
         matches!(&recovered, Ok(Err(e)) if e.to_string().contains("test: marker not read")),
@@ -3692,9 +3762,12 @@ fn a_birth_height_that_cannot_be_stored_changes_nothing() {
     store_checkpoint(&engine, &session, id, HEIGHT);
     let before = birth_height(&engine, &session, id);
 
-    let set = failing(&crate::tools::FAIL_BIRTH_STORE, id, || {
-        engine.block_on(session.set_birth_height(id, before + 500))
-    });
+    let set = failing_in(
+        &crate::tools::FAIL_BIRTH_STORE,
+        session.data_dir(),
+        id,
+        || engine.block_on(session.set_birth_height(id, before + 500)),
+    );
 
     assert!(set.is_err());
     assert_eq!(birth_height(&engine, &session, id), before);
@@ -3722,9 +3795,12 @@ fn a_rescan_with_a_range_it_cannot_apply_marks_the_wallet_from_its_start() {
     );
     start_offline_spv(&engine, &session);
 
-    let rescanned = failing(&crate::keys::FAIL_RESTORE_READ, id, || {
-        engine.block_on(session.rescan(crate::RescanFrom::Height(500)))
-    });
+    let rescanned = failing_in(
+        &crate::keys::FAIL_RESTORE_READ,
+        session.data_dir(),
+        id,
+        || engine.block_on(session.rescan(crate::RescanFrom::Height(500))),
+    );
 
     rescanned.unwrap();
     assert_eq!(
@@ -3748,7 +3824,7 @@ fn a_refused_second_rescan_changes_no_marker() {
         .block_on(session.rescan(crate::RescanFrom::Height(900)))
         .unwrap();
 
-    let second = failing(&crate::keys::FAIL_WIDEN, id, || {
+    let second = failing_in(&crate::keys::FAIL_WIDEN, session.data_dir(), id, || {
         engine.block_on(session.rescan(crate::RescanFrom::Height(500)))
     });
 
@@ -3775,9 +3851,12 @@ fn an_import_that_cannot_read_the_previous_marker_is_refused() {
     );
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::From(5)));
 
-    let imported = failing(&crate::keys::FAIL_WIDE_SCAN_READ, id, || {
-        import_phrase(&engine, &session, IMPORT_READ_PHRASE, 0)
-    });
+    let imported = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_READ,
+        session.data_dir(),
+        id,
+        || import_phrase(&engine, &session, IMPORT_READ_PHRASE, 0),
+    );
 
     assert!(imported.is_err());
     assert!(!session.vault().has_wallet_secret(&id.0));
@@ -3801,11 +3880,16 @@ fn a_watch_only_import_that_cannot_read_the_previous_marker_is_refused() {
     let id = crate::multiwallet::watch_only_wallet_id(&xpub, dashcore::Network::Regtest);
     set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::From(5)));
 
-    let imported = failing(&crate::keys::FAIL_WIDE_SCAN_READ, id, || {
-        engine.block_on(
-            session.import_watch_only(xpub.to_string(), crate::WatchOnlyOptions::default()),
-        )
-    });
+    let imported = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_READ,
+        session.data_dir(),
+        id,
+        || {
+            engine.block_on(
+                session.import_watch_only(xpub.to_string(), crate::WatchOnlyOptions::default()),
+            )
+        },
+    );
 
     assert!(imported.is_err());
     assert!(
@@ -4199,7 +4283,7 @@ fn an_attach_the_vault_refuses_keeps_the_live_coinjoin_gap() {
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     let manager = session.manager().unwrap();
     engine
-        .block_on(crate::keys::ensure_coinjoin_scan_gap(&manager, id))
+        .block_on(session.ensure_coinjoin_scan_gap(&manager, id))
         .unwrap();
     let wide = gap(&engine, &session, id, cj());
     assert!(wide > 200, "{wide}");
@@ -4958,9 +5042,12 @@ fn keys_attached_with_an_earlier_birth_that_are_refused_put_the_birth_back() {
     commit_batch(&engine, &session, id, HEIGHT + 100);
     let marker = wide_scan(&engine, &session, id);
 
-    let refused = failing(&crate::keys::FAIL_LOOKAHEAD_WRITE, id, || {
-        import(HEIGHT - 500, Some(200))
-    });
+    let refused = failing_in(
+        &crate::keys::FAIL_LOOKAHEAD_WRITE,
+        session.data_dir(),
+        id,
+        || import(HEIGHT - 500, Some(200)),
+    );
 
     assert!(refused.is_err());
     assert!(!session.vault().has_wallet_secret(&id.0));
@@ -5084,7 +5171,12 @@ fn keys_attached_alone_whose_lower_birth_cannot_be_stored_leave_the_replay_owed(
     assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
     store_checkpoint(&engine, &session, id, HEIGHT + 100);
 
-    let refused = failing(&crate::tools::FAIL_BIRTH_STORE, id, || import(HEIGHT - 500));
+    let refused = failing_in(
+        &crate::tools::FAIL_BIRTH_STORE,
+        session.data_dir(),
+        id,
+        || import(HEIGHT - 500),
+    );
 
     assert!(refused.is_err());
     assert_eq!(birth_height(&engine, &session, id), HEIGHT);
@@ -5132,11 +5224,19 @@ fn keys_attached_whose_birth_cannot_be_put_back_leave_the_replay_owed_for_a_retr
         assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
         store_checkpoint(&engine, &session, id, HEIGHT + 100);
 
-        let refused = failing(&crate::keys::FAIL_BIRTH_PUT_BACK, id, || {
-            failing(&crate::keys::FAIL_LOOKAHEAD_WRITE, id, || {
-                import(&session, HEIGHT - 500, Some(200))
-            })
-        });
+        let refused = failing_in(
+            &crate::keys::FAIL_BIRTH_PUT_BACK,
+            session.data_dir(),
+            id,
+            || {
+                failing_in(
+                    &crate::keys::FAIL_LOOKAHEAD_WRITE,
+                    session.data_dir(),
+                    id,
+                    || import(&session, HEIGHT - 500, Some(200)),
+                )
+            },
+        );
 
         assert!(refused.is_err(), "{case}");
         assert_eq!(birth_height(&engine, &session, id), HEIGHT - 500, "{case}");
@@ -5201,9 +5301,12 @@ fn keys_attached_again_with_a_later_birth_lower_the_birth_to_the_replay_still_ow
             let info = wm.get_wallet_info_mut(&id.0).unwrap();
             info.core_wallet.update_synced_height(0);
         });
-        let refused = failing(&crate::tools::FAIL_BIRTH_STORE, id, || {
-            import(HEIGHT - 700, None)
-        });
+        let refused = failing_in(
+            &crate::tools::FAIL_BIRTH_STORE,
+            session.data_dir(),
+            id,
+            || import(HEIGHT - 700, None),
+        );
         assert!(refused.is_err());
         assert_eq!(
             wide_scan(&engine, &session, id),
@@ -5259,7 +5362,12 @@ fn keys_attached_alone_over_an_unreadable_marker_leave_the_replay_owed() {
     let owed = crate::keys::WideScan::From(HEIGHT + 50);
     set_wide_scan(&engine, &session, id, Some(owed));
 
-    let attached = failing(&crate::keys::FAIL_WIDE_SCAN_READ, id, || import(&session));
+    let attached = failing_in(
+        &crate::keys::FAIL_WIDE_SCAN_READ,
+        session.data_dir(),
+        id,
+        || import(&session),
+    );
 
     assert_eq!(attached.unwrap(), id);
     assert!(session.vault().has_wallet_secret(&id.0));
@@ -5413,9 +5521,12 @@ fn multi_wallet_rescan_publishes_earlier_rewinds_when_a_later_wallet_fails() {
     start_offline_spv(&engine, &session);
 
     let from = HEIGHT - 500;
-    let err = failing(&crate::tools::FAIL_BIRTH_STORE, second, || {
-        engine.block_on(session.rescan(crate::RescanFrom::Height(from)))
-    })
+    let err = failing_in(
+        &crate::tools::FAIL_BIRTH_STORE,
+        session.data_dir(),
+        second,
+        || engine.block_on(session.rescan(crate::RescanFrom::Height(from))),
+    )
     .expect_err("second wallet's birth store fails");
     assert!(
         err.to_string().contains("test: birth height not stored"),

@@ -431,6 +431,30 @@ describe("fixture backend", () => {
     expect(await able.deviceUnlockPinProbe!()).toEqual({ pinUnknown: false });
   });
 
+  it("holds every call for a startup hold= option until release() is called", async () => {
+    const { b, fixture } = backend({ scenario: "funded", holds: ["shielded_status"] });
+    let firstDone = false;
+    let secondDone = false;
+    const p1 = b.shieldedStatus(FIXTURE_WALLET_ID).then((v) => {
+      firstDone = true;
+      return v;
+    });
+    const p2 = b.shieldedStatus(FIXTURE_WALLET_ID).then((v) => {
+      secondDone = true;
+      return v;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(firstDone).toBe(false);
+    expect(secondDone).toBe(false);
+    fixture.release("shielded_status");
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1?.balance).toBe("125000000000");
+    expect(r2?.balance).toBe("125000000000");
+    // Calls after release() answer immediately without waiting.
+    const r3 = await b.shieldedStatus(FIXTURE_WALLET_ID);
+    expect(r3?.balance).toBe("125000000000");
+  });
+
   it("carries the sentinel the production bundle check looks for", () => {
     expect(installFixture({ scenario: "funded" }).sentinel).toBe(FIXTURE_SENTINEL);
   });
