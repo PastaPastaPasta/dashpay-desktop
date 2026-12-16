@@ -317,15 +317,20 @@ test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Sec
   }
 });
 
-test("Activity: Export sits in the bar beside the bell, the title row holds the title alone, and no other page shows it", async ({ page }) => {
+test("Activity: Export takes the bar's end, where Home's bell sits; the title row holds the title alone, and no other page shows it", async ({ page }) => {
   await openPhone(page);
-  await openActivity(page);
   const centre = async (id: string) => {
     const b = (await page.getByTestId(id).boundingBox())!;
-    return Math.round(b.y + b.height / 2);
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
   };
+  await page.getByTestId("compact-bell").waitFor();
+  const bell = await centre("compact-bell");
+  await openActivity(page);
   await expect(page.getByTestId("compact-topbar").getByTestId("tx-export-open")).toBeVisible();
-  expect(await centre("tx-export-open")).toBe(await centre("compact-bell"));
+  // Activity carries no bell and no profile button: Export is the bar's one end control.
+  await expect(page.getByTestId("compact-bell")).toHaveCount(0);
+  await expect(page.getByTestId("compact-profile")).toHaveCount(0);
+  expect(await centre("tx-export-open")).toEqual(bell);
   const titleRow = page.getByTestId("page-activity").getByTestId("page-header");
   await expect(titleRow.locator("button:visible")).toHaveCount(0);
   await tab(page, "home");
@@ -334,11 +339,13 @@ test("Activity: Export sits in the bar beside the bell, the title row holds the 
 });
 
 test("a pushed page's action and Activity's Export never share the bar's slot: My profile pushed over Activity and back", async ({ page }) => {
-  await openPhone(page, "fiat-contacts");
+  // Activity has no profile button: with two wallets its wallet menu opens My profile.
+  await openPhone(page, "dashpay-two-wallets");
   await openActivity(page);
   const bar = page.getByTestId("compact-topbar");
   await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
-  await page.getByTestId("compact-profile").tap();
+  await page.getByTestId("toolbar-wallet-picker").tap();
+  await page.getByTestId("toolbar-menu-profile").tap();
   await expect(page.getByTestId("compact-title")).toHaveText("My profile");
   await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
   expect(await bar.locator(".compact-topbar-end > *").count()).toBeLessThanOrEqual(1);

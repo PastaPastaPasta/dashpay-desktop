@@ -234,11 +234,12 @@ function VersionRow() {
 }
 
 /** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
-function Licenses({ onBack }: { onBack: () => void }) {
+function Licenses({ open, onBack }: { open: boolean; onBack: () => void }) {
   const t = useT();
-  const pane = usePushedPane<HTMLElement>(true, t("settings.about.license.open"), onBack);
+  const pane = usePushedPane<HTMLElement>(open, t("settings.about.license.open"), onBack);
+  if (!open && !pane.closing) return null;
   return (
-    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")}>
+    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")} {...pane.props}>
       <div className="licenses-text" data-testid="settings-about-license-text">
         {t("settings.about.license.text")
           .split("\n\n")
@@ -330,11 +331,9 @@ export function AboutTab() {
           </CompactOnly>
         </div>
       </SettingsCard>
-      {licenses && (
-        <CompactOnly>
-          <Licenses onBack={() => setLicenses(false)} />
-        </CompactOnly>
-      )}
+      <CompactOnly>
+        <Licenses open={licenses} onBack={() => setLicenses(false)} />
+      </CompactOnly>
       {/* A phone has these in Help & support. */}
       <RegularOnly>
         <ProjectLinksCard />

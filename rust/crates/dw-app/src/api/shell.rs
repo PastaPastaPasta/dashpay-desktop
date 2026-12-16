@@ -67,7 +67,7 @@ commands! {
         Ok(Some(match links::route_text(&network, text.expose())? {
             Routed::Route(route) => route,
             // Not stashed as a payment or contact link: nothing to open.
-            Routed::Invitation | Routed::Connect(_) => return Ok(None),
+            Routed::Invitation | Routed::Connect(_) | Routed::Sign(_) => return Ok(None),
         }))
     }
 

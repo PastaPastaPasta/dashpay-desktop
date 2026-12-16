@@ -31,6 +31,30 @@
   animation-name: compact-fade;
 }
 
+/* Closed by back, it slides out to the end as it came, over the page now live under it
+   (components/PushedPane.tsx); nothing in it takes a tap meanwhile. */
+[data-layout="compact"] .pushed-pane[data-closing] {
+  animation: compact-pane-out 200ms ease-in forwards;
+  pointer-events: none;
+}
+
+[data-layout="compact"][dir="rtl"] .pushed-pane[data-closing] {
+  animation-name: compact-pane-fade-out;
+}
+
+@keyframes compact-pane-out {
+  to {
+    opacity: 0.6;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes compact-pane-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"] .pushed-pane {
     animation: none;

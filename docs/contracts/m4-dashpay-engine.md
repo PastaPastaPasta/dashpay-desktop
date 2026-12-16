@@ -76,6 +76,7 @@ type is `pub(crate)`.
 | `shielded.rs` | 0.1 E1 (RELEASE-PLAN §1 "Shielded") | `shielded_status`, `shielded_sync_info`, `shielded_sync`, `shielded_receive_address`, `shield_quote`, `shield_from_core`, `resume_shield`, `shield_mixed_quote`, `stuck_shield_fundings`, `shield_mixed_coins`, `shielded_send_quote`, `shielded_send`, `unshield_quote`, `unshield_to_core`, `unshield_to_platform_quote`, `unshield_to_platform`, `shielded_move_quote`, `shielded_most`, `shielded_move`, `shielded_move_finish`, `shielded_move_dismiss`, `shielded_moves`, `shielded_history` |
 | `unfinished.rs` | 0.2 RECOVERY | `unfinished_transfers`, `finish_transfer`, `recover_transfer_quote`, `recover_transfer` |
 | `app_connect.rs` | 1.0 F24 | `app_connect_sheet`, `app_connect_quote`, `app_connect_approve`, `app_connect_retry_send`, `app_connect_list`, `app_connect_disconnect_quote`, `app_connect_disconnect` |
+| `app_sign.rs`, `app_sign_describe.rs` | DIP pasta-app-connect | `app_sign_sheet`, `app_sign_approve`, `app_sign_retry_broadcast`; `SignSheet`, `SignDone`, `SignKeyInfo`, `SignField`, `SignItem`, `SignWarning` |
 | `errors.rs` | E0-05 (the mapping, §6) and each domain's owner | the error enums of §4 |
 
 ## 1. Conventions (changes to m1-engine.md §1)
@@ -1178,6 +1179,16 @@ No Platform query lists the tokens an identity holds, so the wallet keeps a watc
 | `shielded_token_transfer(token, amount, recipient, grant)` | async | Send to a Shielded address with the quoted grant. `shielded.not_synced{journal}` while the dispatch journal is not read and `shielded.unrecorded_spend` while the wallet holds an unrecorded spend (never confirmable here), then `shielded.spend_pending` while an earlier Shielded spend of the main account has not settled (reserved notes, a retained signed transition, or a journaled dispatch not yet proved; a read failure refuses too), before the quote, the grant or a key: a transfer of unknown result may still go through, and a second would spend other notes. An accepted transfer remains pending until sync; `platform.broadcast_unknown` when its result and what the library holds of it cannot be told, which the caller treats as pending, never as not sent. | `ShieldedError` |
 | `token_transfer(identity, token, amount, recipient, note, grant)` | async | Transfer a listed token to a different identity. The amount is a positive count of smallest units within the proved balance and Platform’s transfer limit. Only tokens with history accept a public note. The grant covers the document fee reserve. Returns the proved transfer document id or `None` when execution is uncertain, including for tokens without history. Do not retry a pending transfer automatically. | `PlatformError` |
 
+### 2.18 Transition signing (`app_sign.rs`; DIP pasta-app-connect)
+
+Signs and broadcasts a caller-built unsigned identity-signed `StateTransition` delivered by a `dashpay://sign` URI. The transition is decoded with a depth limit, checked against the wallet's network before any Platform read, checked against `exp` using both the wallet clock and Platform's proved block time, and matched to the holding wallet without ever switching wallets silently. Signing requires a passphrase-only `AppSign` grant bound to `(identity, transition_hash, key_id)`, redeems the grant only when the vault holds that exact key, and narrows the signer to that single key id. Failed broadcasts with uncertain outcomes park the signed bytes and never answer `ac=stale` or `ac=failed` if a retry cannot prove confirmation.
+
+| Call | Kind | Semantics | Errors |
+|---|---|---|---|
+| `app_sign_sheet(link)` | async | `SignSheet{identity_id, identity, username, transition_hash_bytes, transition_hash, signing_key, app_id, app_owner, expires_at_secs, block_time_ms, kind, summary, warnings, fields, items, raw_fields_json, description_complete, user_fee_increase}`: decodes the unsigned identity-signed transition, locates its owner identity in the active wallet (or names another holding wallet via `sign.wrong_wallet`), selects the lowest-privilege eligible unbound/unlimited ECDSA key matching Platform's requirements, and produces plain-language fields, warnings (`MasterKey`, `FeeIncrease`, `MovesFunds`, `PartialDescription`), and full decoded JSON. | `SignError` |
+| `app_sign_approve(link, grant)` | async | Re-verifies network, `exp`, identity ownership, protocol version, and the `AppSign` grant's `(identity, transition_hash, key_id)` binding against the selected signing key, redeems the grant only while holding that exact key, signs the transition as given, broadcasts it with proof confirmation, and parks the signed bytes on transient broadcast failure or insufficient credits. | `SignError` |
+| `app_sign_retry_broadcast(link)` | async | Re-broadcasts the identical parked signed bytes under the identity write lock without re-checking `exp` or re-signing; when a prior broadcast had an ambiguous outcome and Platform now refuses the retry with stale/rejected, probes Platform for a proof of the signed transition and returns `Ok(SignDone)` if confirmed or `sign.outcome_unknown` (never `sign.stale` or `sign.rejected`) otherwise. | `SignError` |
+
 ## 3. Surface (generated)
 
 The exact public surface: records, enums, error enums, signatures and the headers of every trait impl, with the
@@ -1364,6 +1375,67 @@ impl DashPay {
     pub async fn app_connect_list(&self, identity: String) -> Result<ConnectedApps, ConnectError>;
     pub async fn app_connect_disconnect_quote(&self, identity: String, request: String) -> Result<DisconnectQuote, ConnectError>;
     pub async fn app_connect_disconnect(&self, identity: String, request: String, grant: String) -> Result<DisconnectDone, ConnectError>;
+}
+// src/platform/app_sign.rs
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignKeyInfo {
+    pub key_id: KeyID,
+    pub purpose: String,
+    pub security_level: String,
+    pub key_type: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignSheet {
+    pub identity_id: [u8 ; 32],
+    pub identity: String,
+    pub username: Option<String>,
+    pub transition_hash_bytes: [u8 ; 32],
+    pub transition_hash: String,
+    pub signing_key: SignKeyInfo,
+    pub app_id: Option<String>,
+    pub app_owner: Option<String>,
+    pub expires_at_secs: u64,
+    pub block_time_ms: u64,
+    pub kind: String,
+    pub summary: String,
+    pub warnings: Vec<SignWarning>,
+    pub fields: Vec<SignField>,
+    pub items: Vec<SignItem>,
+    pub raw_fields_json: String,
+    pub description_complete: bool,
+    pub user_fee_increase: u16,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignDone {
+    pub identity: String,
+    pub key_id: KeyID,
+    pub transaction_id: String,
+}
+impl DashPay {
+    pub async fn app_sign_sheet(&self, link: SignUri) -> Result<SignSheet, SignError>;
+    pub async fn app_sign_approve(&self, link: SignUri, grant: String) -> Result<SignDone, SignError>;
+    pub async fn app_sign_retry_broadcast(&self, link: SignUri) -> Result<SignDone, SignError>;
+}
+// src/platform/app_sign_describe.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignWarning {
+    MasterKey,
+    FeeIncrease,
+    MovesFunds,
+    PartialDescription,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignField {
+    pub label: String,
+    pub value: String,
+    pub mono: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignItem {
+    pub heading: String,
+    pub fields: Vec<SignField>,
+    pub warning: Option<String>,
 }
 // src/platform/contacts.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1855,6 +1927,29 @@ impl ConnectError {
     pub fn status(&self) -> Option<dw_uri::connect::Status>;
 }
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignError {
+    Network,
+    Unsupported,
+    Invalid,
+    Stale,
+    UnknownIdentity { identity: String },
+    WrongWallet { wallet_id: String, wallet_name: String, identity: String, username: Option<String> },
+    NoEligibleKey,
+    Answered,
+    Credits { needed: u64, available: u64 },
+    BroadcastFailed,
+    OutcomeUnknown,
+    NothingToRetry,
+    Rejected,
+    Platform(PlatformError),
+}
+impl SignError {
+    pub fn code(&self) -> &'static str;
+    pub fn platform(&self) -> Option<&PlatformError>;
+    pub fn keeps_open(&self) -> bool;
+    pub fn status(&self) -> Option<dw_uri::connect::Status>;
+}
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AvatarError {
     TooLarge,
     Unsupported,
@@ -1962,6 +2057,7 @@ pub enum FlowKind {
     TokenTransfer,
     AppConnect,
     AppDisconnect,
+    AppSign,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -3493,6 +3589,7 @@ available}` and so on); a binding forwards them as parameters, as m1's review ru
 | `InvitationError` | `invitation.invalid`, `invitation.claimed`, `invitation.expired`, `invitation.already_has_identity` |
 | `AvatarError` | `avatar.too_large`, `avatar.unsupported`, `avatar.fetch_failed`, `avatar.hash_mismatch`, `avatar.upload_unconfigured` |
 | `ConnectError` | `connect.network`, `connect.unsupported`, `connect.invalid`, `connect.stale`, `connect.protocol`, `connect.no_identity`, `connect.hint`, `connect.owner`, `connect.answered`, `connect.credits`, `connect.plan_changed`, `connect.send_failed`, `connect.failed` |
+| `SignError` | `sign.network`, `sign.unsupported`, `sign.invalid`, `sign.stale`, `sign.unknown_identity`, `sign.wrong_wallet`, `sign.no_eligible_key`, `sign.answered`, `sign.credits`, `sign.broadcast_failed`, `sign.outcome_unknown`, `sign.nothing_to_retry`, `sign.rejected` |
 | `CreditsError` | `credits.funding_insufficient`, `credits.below_minimum`, `credits.coins_locked`, `credits.top_up_pending`, `credits.withdrawal_out_of_range`, `credits.withdrawal_landed`, `credits.move_pending`, `credits.recipient_invalid`, `credits.send_out_of_range`, `credits.fund_pending`, `credits.too_many_inputs`, `credits.quote_changed`, `credits.tip_changed`, `credits.coins_changed`, `credits.mixing_active`, `credits.move_running`, `credits.preflight_refused`, `credits.rules_unsupported` |
 | `ShieldedError` | `shielded.not_active`, `shielded.not_synced`, `shielded.invalid_address`, `shielded.insufficient_funds`, `shielded.funding_insufficient`, `shielded.below_minimum`, `shielded.coins_locked`, `shielded.shield_pending`, `shielded.too_many_inputs`, `shielded.too_many_notes`, `shielded.pool_too_small`, `shielded.unrecorded_spend`, `shielded.tip_pending`, `shielded.spend_pending`, `shielded.spend_refused`, `shielded.mixing_active`, `shielded.nothing_to_move`, `shielded.coins_unconfirmed`, `shielded.move_running`, `shielded.coins_changed`, `shielded.store_closed` |
 

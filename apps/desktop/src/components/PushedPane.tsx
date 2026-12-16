@@ -4,10 +4,14 @@
 // shows back and `title`, back (the button, Android's back, iOS's swipe) runs `onBack`, the page
 // under it is inert, and focus moves into it and back to where it was; closed, a phone shows
 // nothing of it. The pane keeps its element across a layout change, so a rotation loses no input.
+// Closed by back, it slides out to the end over the page, inert, as it slid in (`closing`); it goes in one
+// frame when it holds a secret or a camera, and when a page change is already sliding (one slide a
+// navigation; components/sheetExit.ts).
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type AnimationEvent } from "react";
 import { useCompact } from "../app/layout";
 import { useSubPage } from "../app/navigation";
+import { SECRET_IN_VIEW, useClosing } from "./sheetExit";
 
 /** Makes the page around `pane` inert, up to the page's <main>; returns the undo. */
 export function holdPageUnder(pane: HTMLElement): () => void {
@@ -28,6 +32,7 @@ export function usePushedPane<T extends HTMLElement>(open: boolean, title: strin
   const pushed = compact && open;
   useSubPage(pushed, title, onBack);
   const ref = useRef<T>(null);
+  const exit = useClosing(open, compact && !ref.current?.querySelector(SECRET_IN_VIEW));
   const stillOpen = useRef(open);
   stillOpen.current = open;
   // What opened the pane, kept across layout changes while it stays open.
@@ -49,5 +54,15 @@ export function usePushedPane<T extends HTMLElement>(open: boolean, title: strin
       if (!stillOpen.current && back?.isConnected && !pane.contains(back) && !document.activeElement?.closest('[role="dialog"]')) back.focus({ preventScroll: true });
     };
   }, [pushed]);
-  return { shown: !compact || open, className: pushed ? " pushed-pane" : "", ref };
+  return {
+    shown: !compact || open || exit.closing,
+    closing: exit.closing,
+    className: pushed || exit.closing ? " pushed-pane" : "",
+    props: {
+      "data-closing": exit.closing || undefined,
+      inert: exit.closing,
+      onAnimationEnd: (e: AnimationEvent) => exit.closing && e.target === e.currentTarget && exit.end(),
+    },
+    ref,
+  };
 }
