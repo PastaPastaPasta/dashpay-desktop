@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { device } from "../../app/device";
 import { leaveFinishedFlow } from "../../app/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePaymentPending, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePaymentPending, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
+import { txNotesKey } from "../../history/taxCategory";
+import { walletDisplayName } from "../../format/walletName";
 import { heldForRescan } from "../../app/rescanHold";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
@@ -51,9 +53,10 @@ import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
-import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
+import { editRecipient, type RecipientEntry, type FoundHit, type AddressRecipient } from "./recipient";
+import { otherWalletPayees, type ReviewedWallet, type WalletPayee } from "./wallet";
 import { PayScanModel, type Scanned } from "./scan";
-import { useDraft } from "./useDraft";
+import { useDraft, type DraftApi } from "./useDraft";
 import { RouteConfirmSheet, useRouteSourceBalance } from "./SendRoute";
 import { RouteLines, RouteSheet } from "../RoutePending";
 import { paymentTotal, routeErrorText, type PaymentQuote } from "./sendRouteFlow";
@@ -82,12 +85,43 @@ export function Pay({
   const lockState = useLockStatus().data?.state;
   const locked = lockState === "locked";
   const draft = useDraft(walletId, locked);
-  const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly;
+  const walletsQuery = useWallets();
+  const allWallets = walletsQuery.data ?? [];
+  const currentWallet = allWallets.find((w) => w.walletId === walletId);
+  const watchOnly = currentWallet?.watchOnly;
+  const allWalletIds = useMemo(() => allWallets.map((w) => w.walletId), [allWallets]);
+  const walletDashPay = useWalletDashPayInfoMap(allWalletIds);
+  const otherWallets = useMemo(
+    () => otherWalletPayees(allWallets, walletId, walletDashPay),
+    [allWallets, walletId, walletDashPay],
+  );
+  const currentWalletName = currentWallet
+    ? walletDisplayName(currentWallet, walletDashPay.get(walletId)?.mainName)
+    : null;
   const { owner, retry: retryOwner } = useContactsOwner(walletId);
   const selection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
   const contact = selection?.contact ?? null;
   const identity = selection?.identity ?? null;
+  const targetWalletId = useUi((s) => s.payWallet?.walletId === walletId ? s.payWallet.targetWalletId : null);
   const [shownAs, setShownAs] = useState<PickedPayee | null>(null);
+  const [shownWallet, setShownWallet] = useState<WalletPayee | null>(null);
+  const targetWalletLive = targetWalletId !== null ? (otherWallets.find((w) => w.walletId === targetWalletId) ?? null) : null;
+  const targetWallet = targetWalletLive ?? (targetWalletId !== null && shownWallet?.walletId === targetWalletId ? shownWallet : null);
+  const targetWalletClosed = targetWalletId !== null && targetWalletLive === null && walletsQuery.isSuccess;
+  const targetAddressQuery = useQuery({
+    queryKey: keys.receiveAddress(targetWalletId ?? ""),
+    queryFn: () => b.currentReceiveAddress(targetWalletId!),
+    enabled: targetWalletLive !== null && !locked,
+    staleTime: 0,
+    retry: false,
+  });
+  const targetAddress = targetWalletLive !== null && !targetAddressQuery.isError ? (targetAddressQuery.data?.address ?? null) : null;
+  const walletError = targetWalletClosed
+    ? t("pay.recipient.walletClosed")
+    : targetWalletLive !== null && targetAddressQuery.isError
+      ? errorMessage(targetAddressQuery.error)
+      : null;
+  const walletChecking = targetWalletLive !== null && targetAddressQuery.isPending;
   const [found, setFound] = useState<FoundHit | null>(null);
   const [external, setExternal] = useState<ExternalCryptoMatch | null>(null);
   const [externalAssetId, setExternalAssetId] = useState<string>("");
@@ -170,9 +204,10 @@ export function Pay({
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
   const [more, setMore] = useState<MoreRow[]>([]);
-  const multi = !tip && contact === null && found === null && multiRecipientPay(network);
+  const multi = !tip && contact === null && found === null && targetWalletId === null && multiRecipientPay(network);
   const nextRow = useRef(1);
-  const noteShown = noteOpen ?? (contact ? note !== "" : label !== "" || message !== "");
+  const simpleNote = contact !== null || targetWalletId !== null;
+  const noteShown = noteOpen ?? (simpleNote ? note !== "" : label !== "" || message !== "");
   const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && watchOnly === true));
   const setSubtractFee = useCallback((on: boolean) => {
     setSubtractFeeFirst(on);
@@ -213,6 +248,7 @@ export function Pay({
     setExternal(null);
     setExternalAssetId("");
     setShownAs(null);
+    setShownWallet(null);
     setAcceptedContact(null);
     setChecked(null);
     setLostFound(null);
@@ -221,13 +257,13 @@ export function Pay({
   };
   const changeRecipient = (text: string) => {
     resetRecipient(text);
-    if (contact !== null) {
+    if (contact !== null || targetWalletId !== null) {
       setNote("");
       resetSource();
       setAdvanced(DEFAULT_ADVANCED);
       setSubtractFee(subtractFeeByDefault());
     }
-    ui.set({ payContact: null, payPrefill: null });
+    ui.set({ payContact: null, payWallet: null, payPrefill: null });
   };
   const clearAddress = () => {
     changeRecipient("");
@@ -262,14 +298,23 @@ export function Pay({
     setAdvanced(DEFAULT_ADVANCED);
     setSubtractFee(subtractFeeByDefault());
     setShownAs(picked);
-    ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payCoins: null });
+    ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payWallet: null, payCoins: null });
+    requestAnimationFrame(() => amountField.current?.focus());
+  };
+  const pickWallet = (picked: WalletPayee) => {
+    clearAddress();
+    setMore([]);
+    setAdvanced(DEFAULT_ADVANCED);
+    setSubtractFee(subtractFeeByDefault());
+    setShownWallet(picked);
+    ui.set({ payContact: null, payWallet: { walletId, targetWalletId: picked.walletId }, payCoins: null });
     requestAnimationFrame(() => amountField.current?.focus());
   };
   const pickUser = (hit: FoundHit, input?: string) => {
     if (owner.kind !== "identity") return;
     if (input !== undefined) {
       const current = entryNow.current;
-      if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+      if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
     }
     if (hit.relation === "contact") {
       pickContact({
@@ -296,14 +341,60 @@ export function Pay({
   const scanner = useModel(useMemo(() => new PayScanModel(b, network.dirName, (s) => onScanned.current(s)), [b, network.dirName]));
   useEffect(() => () => scanner.dispose(), [scanner]);
 
-  const sheets = usePaySheets(payFormKey(walletId, contact ?? undefined), walletId, draft, () => {
+  const walletSendMeta = useRef(new Map<number, { toWalletId: string; toName: string; fromName: string | null; note: string }>());
+  const [reviewedWallet, setReviewedWallet] = useState<ReviewedWallet | null>(null);
+  const reviewedWalletNow = useRef<ReviewedWallet | null>(null);
+  const payDraft: DraftApi = useMemo(() => ({
+    ...draft,
+    prepare: async (spec, grantId) => {
+      const prepared = await draft.prepare(spec, grantId);
+      const reviewed = reviewedWalletNow.current;
+      if (reviewed !== null && !isContact(spec.recipient) && spec.recipient.address === reviewed.address) {
+        walletSendMeta.current.set(prepared.prepared.handle, {
+          toWalletId: reviewed.wallet.walletId,
+          toName: reviewed.wallet.name,
+          fromName: reviewed.fromName,
+          note: reviewed.note,
+        });
+      }
+      return prepared;
+    },
+    abandon: async (d, prepared) => {
+      walletSendMeta.current.delete(prepared);
+      return draft.abandon(d, prepared);
+    },
+    broadcast: async (d, prepared) => {
+      const outcome = await draft.broadcast(d, prepared);
+      const meta = walletSendMeta.current.get(prepared);
+      if (meta) {
+        walletSendMeta.current.delete(prepared);
+        const { txid } = outcome;
+        void Promise.allSettled([
+          b.setTxLabel(walletId, txid, meta.toName),
+          b.setTxTaxCategory(walletId, txid, "transferOut"),
+          meta.fromName ? b.setTxLabel(meta.toWalletId, txid, meta.fromName) : Promise.resolve(),
+          b.setTxTaxCategory(meta.toWalletId, txid, "transferIn"),
+          meta.note ? b.setTxNote(meta.toWalletId, txid, meta.note) : Promise.resolve(),
+        ]).then(() => {
+          void client.invalidateQueries({ queryKey: keys.receiveAddress(meta.toWalletId) });
+          void client.invalidateQueries({ queryKey: keys.historyAll(walletId) });
+          void client.invalidateQueries({ queryKey: keys.historyAll(meta.toWalletId) });
+          void client.invalidateQueries({ queryKey: txNotesKey(walletId) });
+          void client.invalidateQueries({ queryKey: txNotesKey(meta.toWalletId) });
+        });
+      }
+      return outcome;
+    },
+  }), [b, client, draft, walletId]);
+
+  const sheets = usePaySheets(payFormKey(walletId, contact ?? (targetWalletId ? `wallet:${targetWalletId}` : undefined)), walletId, payDraft, () => {
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
     setAdvanced(DEFAULT_ADVANCED);
     resetSource();
-    if (contact !== null) setNote("");
+    if (contact !== null || targetWalletId !== null) setNote("");
     else clearAddressForm();
-  }, contact === null ? "link" : null);
+  }, contact === null && targetWalletId === null ? "link" : null);
   const { phase } = sheets;
   const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
   useEffect(() => {
@@ -311,9 +402,11 @@ export function Pay({
   }, [sentInBackground, sheets]);
   const backToForm = () => {
     if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : (psbtSummary.current ?? optionsRow.current);
-    return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
+    return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : (contact || targetWallet) ? amountField.current : recipientField.current);
   };
-  const address = entry.address;
+  const address: AddressRecipient | null = targetWalletId !== null
+    ? (targetAddress !== null ? { kind: "address", route: "core", address: targetAddress, amount: null, label: null, message: null, memo: null, username: null } : null)
+    : entry.address;
   // Picking a balance can end the card sooner (a balance that pays through another has no amount
   // and no Review). The room the card took stays until the recipient changes, so a page scrolled
   // to its end does not scroll back and move the balances under the pointer.
@@ -324,7 +417,7 @@ export function Pay({
   };
   useLayoutEffect(() => {
     if (pageKeep.current) pageKeep.current.style.minHeight = "";
-  }, [entry.revision, contact]);
+  }, [entry.revision, contact, targetWalletId]);
   const shieldedStatus = useShieldedStatus(walletId).data ?? null;
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
@@ -373,7 +466,7 @@ export function Pay({
   const rescanHeld = heldForRescan(plainRead.error);
   const core = walletBalance ? corePools(walletBalance, coinjoin, plainSpendable, paymentPending.spendable) : null;
   const recipientPool = platform ? "platform" : shieldedTo ? "shielded" : undefined;
-  const sourceKey = contact ?? "address";
+  const sourceKey = contact ?? (targetWalletId ? `wallet:${targetWalletId}` : "address");
   // Every source can be picked for every kind of address. A pick holds for the kind of address
   // it was made for: a Shielded or Platform address starts on its own balance until another is picked.
   const pickKey = `${sourceKey}|${recipientPool ?? ""}`;
@@ -453,7 +546,7 @@ export function Pay({
   const chosenForYou = !recipientPool && explicit === null && started?.by === "funded" && source === started.source && chosenReason(rows, source) === null;
   const activity = usePlatformActivity(walletId);
   const { duffs } = amount;
-  const revision = `${instance}:${entry.revision}`;
+  const revision = `${instance}:${entry.revision}:${targetWalletId ?? ""}:${targetAddress ?? ""}`;
   const balance = useBalancePay({
     walletId, identity, contact, source: balanceSource, duffs, shown, blocked: chosenReason(rows, balanceSource),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
@@ -490,7 +583,7 @@ export function Pay({
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<PaymentQuote | null>(null);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -549,13 +642,15 @@ export function Pay({
     ? null
     : contact !== null && identity !== null
       ? { identity, contact, amount: duffs, subtractFee, note: note.trim() || null }
-      : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+      : targetWalletId !== null
+        ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
+        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
   const platformSubmitting = useModel(sendFor(b, walletId)).running;
   const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routed;
-  const { estimate, general, notice: estimateNotice, fieldError, fieldLine, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
+  const { estimate, general, notice: estimateNotice, fieldError, fieldLine, ready: estimated, offer } = useEstimate(walletId, payDraft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
@@ -613,10 +708,17 @@ export function Pay({
   const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
+    const walletReviewed = targetWallet !== null && !isContact(spec.recipient)
+      ? { wallet: targetWallet, address: spec.recipient.address, fromName: currentWalletName, note: spec.recipient.message ?? "" }
+      : null;
+    reviewedWalletNow.current = walletReviewed;
+    setReviewedWallet(walletReviewed);
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? (payee?.payee.name ?? null)
-      : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
+      : walletReviewed !== null
+        ? walletReviewed.wallet.name
+        : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
   };
@@ -732,7 +834,7 @@ export function Pay({
   const optionsNote = [
     subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
     // The note itself, not the word for it (B-90).
-    (contact ? note.trim() : message.trim()) || null,
+    (simpleNote ? note.trim() : message.trim()) || null,
     more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
     advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
   ].filter(Boolean).join(" · ") || undefined;
@@ -787,7 +889,7 @@ export function Pay({
         } else if (moveFirst) {
           return;
         } else if (routed) {
-          if (quote && !routeQuote.isFetching) setRouteConfirm(quote);
+          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined });
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
@@ -803,19 +905,22 @@ export function Pay({
             retryOwner={retryOwner}
             inputRef={recipientField}
             text={entry.text}
-            address={address}
+            address={targetWalletId !== null ? null : address}
             external={external}
             contact={payee}
             found={found}
+            wallets={otherWallets}
+            wallet={targetWallet}
+            walletChecking={walletChecking}
             disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
-            addressError={addrError ?? fieldError("address")}
+            addressError={walletError ?? addrError ?? fieldError("address")}
             shieldedHint={shieldedTo && !spendsOff}
             scanner={scanner}
             onText={changeRecipient}
             onValidation={validate}
             onAddress={(next, input) => {
               const current = entryNow.current;
-              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
               updateEntry({ ...current, text: next.address, address: next });
               if (next.route === "platform" && amountOrigin.current === "coreMax") setAmountFrom("none", "");
               fillRequest(next);
@@ -823,16 +928,17 @@ export function Pay({
             }}
             onExternal={(match, input) => {
               const current = entryNow.current;
-              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
               updateEntry({ ...current, text: match.address });
               setExternal(match);
               setExternalAssetId(match.assetId);
               requestAnimationFrame(() => amountField.current?.focus());
             }}
             onContact={pickContact}
+            onWallet={pickWallet}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
-            onMyself={contact === null ? () => transferFor(b, walletId).start(undefined) : undefined}
+            onMyself={contact === null && targetWalletId === null ? () => transferFor(b, walletId).start(undefined) : undefined}
             onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");
@@ -920,8 +1026,8 @@ export function Pay({
                           {t("pay.form.subtractFee")}
                         </SwitchRow>
                       )}
-                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || (contact ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
-                        setPhoneLabel(!contact && label !== "");
+                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(simpleNote ? note : message).trim() || (simpleNote ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
+                        setPhoneLabel(!simpleNote && label !== "");
                         setPhoneSheet("note");
                       }} />
                       {multi && (
@@ -952,12 +1058,12 @@ export function Pay({
                               <input
                                 {...p}
                                 {...(phoneLabel ? {} : { "aria-label": t("pay.options.note") })}
-                                data-testid={contact ? "pay-note" : "pay-message"}
+                                data-testid={simpleNote ? "pay-note" : "pay-message"}
                                 data-autofocus
-                                value={contact ? note : message}
+                                value={simpleNote ? note : message}
                                 autoComplete="off"
                                 enterKeyHint="done"
-                                onChange={(e) => (contact ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
+                                onChange={(e) => (simpleNote ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
                                 onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
                               />
                             );
@@ -1017,8 +1123,8 @@ export function Pay({
                   )}
                 </div>
                 <div className="pay-options-panel" id={`${instance}-note`} role="group" aria-labelledby={`${instance}-note-toggle`} data-testid="pay-add-note" hidden={!noteShown}>
-                  {contact ? (
-                    <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
+                  {simpleNote ? (
+                    <FormField label={t("pay.contact.note")} hint={t(targetWalletId !== null ? "pay.recipient.walletNoteHint" : "pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
                     </FormField>
                   ) : (
@@ -1100,14 +1206,22 @@ export function Pay({
       {routeConfirm && (
         <RouteConfirmSheet
           tip={tip}
-          quote={routeConfirm}
+          quote={routeConfirm.quote}
+          wallet={routeConfirm.wallet}
           walletId={walletId}
           network={network}
           onClose={(started) => {
+            const routedWallet = routeConfirm.wallet;
             setRouteConfirm(null);
             if (started) {
-              clearAddressForm();
-              setAmountFrom("none", "");
+              if (routedWallet) {
+                setAmountFrom("none", "");
+                setNote("");
+                void client.invalidateQueries({ queryKey: keys.receiveAddress(routedWallet.walletId) });
+              } else {
+                clearAddressForm();
+                setAmountFrom("none", "");
+              }
             }
           }}
         />
@@ -1127,12 +1241,13 @@ export function Pay({
           coins={advanced}
           walletId={walletId}
           network={network}
-          draft={draft}
+          draft={payDraft}
           unsigned={phase.unsigned}
           returnFocus={backToForm}
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}
           onSend={sheets.begin}
+          wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
             identity, payee: payee.payee, acceptsToo: accepts,
             onAccepted: () => {
@@ -1173,7 +1288,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
           const sent = phase.outcome.kind === "sent";
           sheets.done(show);
           if (sent && !show) leaveFinishedFlow();

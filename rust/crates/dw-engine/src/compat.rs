@@ -1154,7 +1154,7 @@ impl NetworkSession {
         id: WalletId,
     ) -> Result<Option<(u32, u32)>, EngineError> {
         #[cfg(test)]
-        if crate::keys::fails_for(&crate::keys::FAIL_RESTORE_READ, id) {
+        if crate::keys::fails_for(&crate::keys::FAIL_RESTORE_READ, self.data_dir(), id) {
             return Err(EngineError::Storage("test: range not read".into()));
         }
         let key = id.to_string();

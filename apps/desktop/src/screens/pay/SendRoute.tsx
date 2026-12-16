@@ -16,11 +16,14 @@ import { leaveFinishedFlow } from "../../app/navigation";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton, Icon } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { WalletName } from "../../components/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
+import { type WalletPayee } from "./wallet";
+import { ReviewedWalletPayee } from "./WalletPayeeView";
 
 function Row({ label, testId, children, address, className }: { label: string; testId: string; children: ReactNode; address?: boolean; className?: string }) {
   return (
@@ -35,10 +38,11 @@ function Row({ label, testId, children, address, className }: { label: string; t
 
 /** A payment the sheet started, from Send to its result: on its way, paid, or stopped. Sending and
  * sent share one footprint, so nothing moves when the payment lands; a stopped one says more. */
-function RouteProgressView({ progress, amount, recipient, refused, starting, resuming, onResume, onClose, onDone }: {
+function RouteProgressView({ progress, amount, recipient, recipientName, refused, starting, resuming, onResume, onClose, onDone }: {
   progress: RouteProgress;
   amount: string;
   recipient: string;
+  recipientName?: string;
   /** Why Resume did not send it. */
   refused: string | null;
   /** Start still runs: the payment can't be left yet. */
@@ -49,8 +53,11 @@ function RouteProgressView({ progress, amount, recipient, refused, starting, res
   onDone: () => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   // A phone keeps the address to one line; the window shows every character, as a payment's review must.
-  const to = useCompact() ? <AddressLine address={recipient} /> : <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
+  const to = recipientName
+    ? <WalletName className="verbatim" name={recipientName} />
+    : compact ? <AddressLine address={recipient} /> : <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
   const sent = progress.kind === "sent";
   const stopped = progress.kind === "stopped" ? progress : null;
   const look = sent ? "result-sent" : stopped?.ended ? "result-failed" : stopped ? "result-unknown" : "";
@@ -107,9 +114,10 @@ export function useRouteSourceBalance(walletId: string, source: PaymentQuote["so
   return undefined;
 }
 
-export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
+export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClose }: {
   tip?: TipRecipient;
   quote: PaymentQuote;
+  wallet?: WalletPayee;
   walletId: string;
   network: NetworkInfo;
   onClose: (started: boolean) => void;
@@ -246,6 +254,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           progress={progress}
           amount={pay.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
+          recipientName={wallet?.name}
           refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
           resuming={flow.busy === "finish"}
@@ -261,8 +270,10 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
       {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
       <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
-          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!compact}>
-            {compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
+          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
+            {wallet ? (
+              <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
+            ) : compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
             <bdi dir="ltr" data-headline="">{pay.duffs(quote.amountDuffs)}</bdi>

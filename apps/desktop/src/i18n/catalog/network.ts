@@ -57,6 +57,7 @@ export const network = {
     tokenTransfer: "token transfer",
     appConnect: "app sign-in",
     appDisconnect: "disconnecting an app",
+    appSign: "signing a transition",
   },
   busyDraining: "Still finishing a request on this network. Try again in a moment.",
   walletOpening: "A wallet is still opening. Switch networks once it is open.",

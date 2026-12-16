@@ -4,6 +4,8 @@
 // back on the page in the same frame as before; an inert, hidden copy plays the exit and is removed when it
 // ends. A sheet that opens meanwhile takes over at once, and leaving the app drops them: the copies give way.
 
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { ui } from "../app/ui";
 
 export const EXIT_MS = 200;
@@ -19,6 +21,10 @@ export const EXIT_MS = 200;
  * - `video`: a live camera, which a copy would show blank.
  * Any other input with a value in it counts too (`typedIn`). */
 export const NO_COPY = 'input[type="password"], textarea, .pin-keys, .pin-dots, .phrase-grid, .phrase-input, video';
+
+/** What closing in place (`useClosing`) never keeps on screen for its exit: a passphrase or key typed, the
+ * PIN pad, a recovery phrase, a live camera. Nothing is copied there, so typed text may slide out with it. */
+export const SECRET_IN_VIEW = 'input[type="password"], .pin-keys, .pin-dots, .phrase-grid, .phrase-input, video';
 
 /** Inputs whose value is a choice, not text. */
 const CHOICE_INPUT = 'input:is([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="color"])';
@@ -106,15 +112,46 @@ export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
   return copy;
 }
 
-/** A sheet opened: the copies still leaving go at once, so two sheets never cross. */
+/** What closes in place (`useClosing`): each ends its exit at once. */
+const closing = new Set<() => void>();
+
+/** A sheet opened: the copies still leaving go at once, so two sheets never cross. So does whatever is
+ * closing in place. */
 export function giveWay() {
   for (const copy of leaving) copy.remove();
   leaving.clear();
+  for (const end of [...closing]) end();
+}
+
+/** A phone's menu or pane that closes in place rather than by a copy: it stays mounted, inert, for its
+ * exit (`closing`), then goes; `end` ends it early (the exit's `animationend`). It closes in one frame
+ * when `animate` is false, under reduced motion, while a secret view is up (`useSecretScreen`), and when
+ * a page change is already sliding (`data-nav`, app/navigation.ts): one motion a navigation. Lock and
+ * leaving the app end it at once (`giveWay`). */
+export function useClosing(open: boolean, animate: boolean): { shown: boolean; closing: boolean; end: () => void } {
+  const [was, setWas] = useState(open);
+  const [leavingNow, setLeaving] = useState(false);
+  if (was !== open) {
+    setWas(open);
+    setLeaving(!open && animate && ui.get().secrets === 0 && document.documentElement.dataset.nav === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+  useEffect(() => {
+    if (!leavingNow) return;
+    const end = () => setLeaving(false);
+    closing.add(end);
+    const timer = setTimeout(end, EXIT_MS + 100);
+    return () => {
+      closing.delete(end);
+      clearTimeout(timer);
+    };
+  }, [leavingNow]);
+  const shut = leavingNow && !open;
+  return { shown: open || shut, closing: shut, end: () => setLeaving(false) };
 }
 
 // The app went to the background: its timers may not run until it is back, and nothing should wait there.
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") giveWay();
+    if (document.visibilityState === "hidden") flushSync(giveWay);
   });
 }

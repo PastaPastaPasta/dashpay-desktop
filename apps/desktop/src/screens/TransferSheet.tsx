@@ -526,6 +526,73 @@ function contentHeight(body: HTMLElement): number {
   return bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0);
 }
 
+/** Calls `resized` when one of `boxes` changes size (the laid-out box, as a ResizeObserver sees it), before the frame
+ * that shows it is painted, and never from a ResizeObserver callback: a fit there resizes the sheet, a box another
+ * observer of that frame was already given, and its notice is left undelivered ("ResizeObserver loop"). It looks after
+ * every change inside the sheet's scrim and to <html>'s attributes, on a window or visual viewport resize, as fonts load,
+ * and on each frame while sizes still change; a ResizeObserver callback only starts that frame-by-frame look. Only in
+ * the phone layout: leaving it, the sheet's fits are about to be torn down. Returns its teardown. */
+function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
+  const sizes = () =>
+    boxes
+      .map((el) => {
+        const style = getComputedStyle(el);
+        return `${style.width} ${style.height}`;
+      })
+      .join(",");
+  let last = sizes();
+  const phone = () => document.documentElement.dataset.layout === "compact";
+  const changed = () => {
+    if (!phone() || sizes() === last) return false;
+    resized();
+    last = sizes();
+    return true;
+  };
+  let frame = 0;
+  let quiet = 0;
+  const tick = () => {
+    quiet = changed() ? 0 : quiet + 1;
+    frame = quiet < 3 ? requestAnimationFrame(tick) : 0;
+  };
+  const watch = () => {
+    quiet = 0;
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+  const look = () => {
+    changed();
+    watch();
+  };
+  const scrim = boxes[0]?.closest(".sheet-scrim");
+  const page = new MutationObserver(look);
+  page.observe(scrim ?? document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  if (scrim) page.observe(document.documentElement, { attributes: true });
+  // <html> only for its depth: delivered as the window resizes, it lets what the keypad's own observer resizes in that
+  // frame (its keys shrink below 700 tall) be delivered again in the same frame, not left undelivered.
+  const boxesSeen = new ResizeObserver(watch);
+  for (const el of [document.documentElement, ...boxes]) boxesSeen.observe(el);
+  addEventListener("resize", look);
+  visualViewport?.addEventListener("resize", look);
+  document.fonts?.addEventListener("loadingdone", look);
+  return () => {
+    cancelAnimationFrame(frame);
+    page.disconnect();
+    boxesSeen.disconnect();
+    removeEventListener("resize", look);
+    visualViewport?.removeEventListener("resize", look);
+    document.fonts?.removeEventListener("loadingdone", look);
+  };
+}
+
+/** Marks the From/To card `data-swap-covered` while the sheet's header covers the swap: it sits on the line between From
+ * and To, so scrolled to or past that line, the header covers half of it. */
+function swapCover(body: HTMLElement, ends: HTMLElement): () => void {
+  const swap = ends.querySelector<HTMLElement>(".transfer-swap");
+  return () => {
+    const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
+    if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
+  };
+}
+
 /** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
  * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
  * that takes goes round the amount row, centring it between the card and the fee line, so the limit, the fee and
@@ -570,20 +637,13 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
       if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
       formHeights.set(body, contentHeight(body) - room);
     };
-    // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
-    const swap = ends.querySelector<HTMLElement>(".transfer-swap");
-    const cover = () => {
-      const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
-      if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
-    };
+    const cover = swapCover(body, ends);
     fit();
     cover();
-    const watch = new ResizeObserver(() => (fit(), cover()));
-    watch.observe(body);
-    watch.observe(ends);
+    const unwatch = watchSizes([body, ends], () => (fit(), cover()));
     body.addEventListener("scroll", cover, { passive: true });
     return () => {
-      watch.disconnect();
+      unwatch();
       body.removeEventListener("scroll", cover);
       el.style.removeProperty("--transfer-slack-above");
       el.style.removeProperty("--transfer-slack-below");
@@ -1018,7 +1078,8 @@ function MixingStep({ children }: { children: ReactNode }) {
     const fit = () => {
       // Never held taller than the body can be (the keypad up since): where the hold is what makes the form that tall,
       // what would scroll comes off it. A line grown past it scrolls as it would.
-      const over = body.scrollHeight - body.clientHeight;
+      // To the fraction of a pixel: `scrollHeight` rounds, and a hold taken off a fraction too far shrinks the sheet.
+      const over = contentHeight(body) - body.getBoundingClientRect().height;
       const held = added("--transfer-mix-form");
       if (over > 1 && held > 0 && form.getBoundingClientRect().height <= held + 0.5) root.style.setProperty("--transfer-mix-form", `${Math.max(0, held - over)}px`);
       const slack = added("--transfer-slack-above");
@@ -1037,8 +1098,9 @@ function MixingStep({ children }: { children: ReactNode }) {
       if (Math.abs(room - slack) > 0.5) root.style.setProperty("--transfer-slack-above", `${room}px`);
       if (Math.abs(body.scrollTop - stop) > 0.5) {
         body.scrollTop = stop;
-        // Not laid out that far yet (a refusal's words still arriving): again on the next frame.
-        if (Math.abs(body.scrollTop - stop) > 0.5) {
+        // Not laid out that far yet (a refusal's words still arriving): again on the next frame. Not for a stop between
+        // two whole pixels, which WebKit cannot scroll to: asked again each frame, it never would.
+        if (stop > body.scrollHeight - body.clientHeight + 0.5) {
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(fit);
         }
@@ -1047,7 +1109,8 @@ function MixingStep({ children }: { children: ReactNode }) {
     let frame = 0;
     // A line that empties and refills within a frame (a new amount's words) can pull the body back with no size
     // change left to see: a scroll the user did not make fits again. One they make (a finger, a wheel, the body's
-    // scroll bar, a scrolling key) stands until something resizes.
+    // scroll bar, a scrolling key) stands until one of the step's boxes changes size, for as little as one change to the
+    // page (the line under the amount empties and refills as an amount is read again).
     let user = false;
     const resized = () => {
       user = false;
@@ -1064,19 +1127,21 @@ function MixingStep({ children }: { children: ReactNode }) {
       frame = requestAnimationFrame(fit);
     };
     const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
+    const cover = swapCover(body, ends);
     fit();
-    const sizes = new ResizeObserver(resized);
-    // Only boxes the step's own room never resizes (a margin is outside a box): a box it resized inside this callback
-    // would be a ResizeObserver loop. The form is held by CSS, and the scroll listener below fits again if the body is
-    // pulled back.
-    for (const el of [line, actions, row, body, ends]) sizes.observe(el);
+    cover();
+    // The form is held by CSS, and the scroll listener below fits again if the body is pulled back.
+    const unwatch = watchSizes([line, actions, row, body, ends], () => (resized(), cover()));
     for (const type of inputs) body.addEventListener(type, touched, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
+    body.addEventListener("scroll", cover, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      sizes.disconnect();
+      unwatch();
       for (const type of inputs) body.removeEventListener(type, touched);
       body.removeEventListener("scroll", scrolled);
+      body.removeEventListener("scroll", cover);
+      ends.removeAttribute("data-swap-covered");
       root.style.removeProperty("--transfer-slack-above");
       root.style.removeProperty("--transfer-mix-form");
     };

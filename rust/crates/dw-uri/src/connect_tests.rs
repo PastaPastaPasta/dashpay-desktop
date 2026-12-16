@@ -1257,11 +1257,11 @@ fn the_return_link_gets_the_status_appended() {
 #[test]
 fn unknown_verbs_need_a_newer_wallet() {
     for uri in [
-        "dashpay://sign?v=2&n=t&exp=1&st=AAAA",
-        "DASHPAY://SIGN?v=2",
-        "dashpay://sign",
+        "dashpay://future?v=2&n=t&exp=1&st=AAAA",
+        "DASHPAY://FUTURE?v=2",
+        "dashpay://future",
         "dashpay://future/",
-        "dashpay://x@sign?v=2",
+        "dashpay://x@future?v=2",
     ] {
         assert!(needs_newer_wallet(uri), "{uri}");
         assert!(!is_connect_link(uri), "{uri}");
@@ -1270,6 +1270,9 @@ fn unknown_verbs_need_a_newer_wallet() {
     let request_uri = request_uri();
     for uri in [
         CONNECT_VECTOR_URI,
+        "dashpay://sign?v=2&n=t&exp=1&st=AAAA",
+        "DASHPAY://SIGN?v=2",
+        "dashpay://sign",
         "dashpay://invite?assetlocktx=00",
         "DashPay://Invite?x=1",
         "dashpay://user?id=1",
@@ -1310,6 +1313,10 @@ fn deep_link_routing_takes_connect_and_leaves_invitations_alone() {
     }
     assert_eq!(
         classify_link("dashpay://sign?v=2&n=t"),
+        DeepLink::DashSign("dashpay://sign?v=2&n=t".to_owned())
+    );
+    assert_eq!(
+        classify_link("dashpay://future?v=2&n=t"),
         DeepLink::NeedsNewerWallet
     );
     assert_eq!(
@@ -1322,12 +1329,16 @@ fn deep_link_routing_takes_connect_and_leaves_invitations_alone() {
     );
     assert!(!matches!(
         classify_link("dash:XyZ?amount=1"),
-        DeepLink::DashConnect(_) | DeepLink::NeedsNewerWallet
+        DeepLink::DashConnect(_) | DeepLink::DashSign(_) | DeepLink::NeedsNewerWallet
     ));
     let uphold_cb = format!("{CONNECT_VECTOR_URI}&x=uphold");
     assert_eq!(classify_link(&uphold_cb), DeepLink::DashConnect(uphold_cb));
-    assert!(matches!(
+    assert_eq!(
         classify_link("dashpay://sign?ret=uphold"),
+        DeepLink::DashSign("dashpay://sign?ret=uphold".to_owned())
+    );
+    assert!(matches!(
+        classify_link("dashpay://future?ret=uphold"),
         DeepLink::Integration(_)
     ));
     let long_invite = format!("dashpay://{}@invite?du=a", "a".repeat(260));

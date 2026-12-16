@@ -55,14 +55,14 @@ describe("device variant keys", () => {
 describe("t on each device", () => {
   it("reads every message as written on a computer", () => {
     onDevice("macos");
-    expect(t("home.backupReminder.text")).toBe(en.home.backupReminder.text);
+    expect(t("settings.security.turnOffText")).toBe(en.settings.security.turnOffText);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay Desktop");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
   });
 
   it("takes the phone's wording and name on a phone, and the OS's own where it has one", () => {
     onDevice("android");
-    expect(t("home.backupReminder.text")).toBe(en.home.backupReminder["text@mobile"]);
+    expect(t("settings.security.turnOffText")).toBe(en.settings.security["turnOffText@mobile"]);
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
     expect(t("settings.security.encrypt")).toBe("Encrypt wallet");
