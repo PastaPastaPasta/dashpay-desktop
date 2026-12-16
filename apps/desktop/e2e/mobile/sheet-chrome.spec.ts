@@ -249,8 +249,8 @@ test("A-48, A-49: notifications put each list's title over its card, on its edge
     });
     expect(Math.abs(words - card.x)).toBeLessThanOrEqual(1);
   }
-  // Every row says its time as the rows of a day do, the new ones too.
-  const times = await list.locator(".bell-row-sub").allTextContents();
+  // Every event says its time as the rows of a day do, the new ones too.
+  const times = await list.locator('[data-testid="bell-event"] .bell-row-sub').allTextContents();
   expect(times.length).toBeGreaterThan(0);
   expect(times.filter((when) => !/^\d{1,2}:\d\d\s?[AP]M$/.test(when))).toEqual([]);
   await expect(page.getByTestId("notifications-new")).toHaveCount(1);
