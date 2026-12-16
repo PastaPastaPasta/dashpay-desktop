@@ -81,6 +81,34 @@ describe("list display", () => {
     expect(listShowsCount(listDisplay({ ...base, rowCount: 1 }), false)).toBe(true);
   });
 
+  it("keeps the count footer steady across an ordinary new block when smoothed sync is caught up (#64)", () => {
+    const newBlock = listDisplay({ ...base, rowCount: 3, arrival: "syncing", settled: true });
+    expect(newBlock).toEqual({ kind: "rows", incomplete: false });
+    expect(listShowsCount(newBlock, false)).toBe(true);
+    // Starting, stopped, unreadable, or syncing while smoothed sync is also behind still hides the count.
+    for (const arrival of ["starting", "stopped", "unreadable"] as const) {
+      expect(listShowsCount(listDisplay({ ...base, rowCount: 3, arrival, settled: true }), false)).toBe(false);
+    }
+    expect(listShowsCount(listDisplay({ ...base, rowCount: 3, arrival: "syncing", settled: false }), false)).toBe(false);
+    // An empty list still waits for raw catch-up.
+    expect(listDisplay({ ...base, rowCount: 0, arrival: "syncing", settled: true })).toEqual({ kind: "arriving", why: "syncing" });
+  });
+
+  it("does not flash loading on a filtered empty list during a timed background Platform poll (#64)", () => {
+    const polled = optionalHistorySource(
+      { isPending: false, isError: false, isSuccess: true, isFetching: true, data: [{ id: "1" }], backgroundPoll: true },
+      0,
+    );
+    expect(polled).toEqual({ pending: false, failed: false, hasSnapshot: true, rowCount: 0, refreshing: false });
+    expect(listDisplay({ ...base, extras: [polled!] })).toEqual({ kind: "empty" });
+    // An event-driven refresh (backgroundPoll false) still shows arriving.
+    const invalidated = optionalHistorySource(
+      { isPending: false, isError: false, isSuccess: true, isFetching: true, data: [{ id: "1" }], backgroundPoll: false },
+      0,
+    );
+    expect(listDisplay({ ...base, extras: [invalidated!] })).toEqual({ kind: "arriving", why: "pending" });
+  });
+
   it("does not offer an empty snapshot that is being read again as empty", () => {
     // A payment arrived: history and coins are stale until their reads are back.
     expect(listDisplay({ ...base, refreshing: true })).toEqual({ kind: "arriving", why: "pending" });

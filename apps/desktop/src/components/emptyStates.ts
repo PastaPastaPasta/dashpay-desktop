@@ -135,7 +135,7 @@ export function isUnsupportedOptionalSource(error: unknown): boolean {
 }
 
 export function optionalHistorySource(
-  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; fetchStatus?: "fetching" | "paused" | "idle"; data: unknown; error?: unknown },
+  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; fetchStatus?: "fetching" | "paused" | "idle"; data: unknown; error?: unknown; backgroundPoll?: boolean },
   rowCount: number,
 ): ListSource | null {
   if (q.isPending && q.fetchStatus === "idle") return null;
@@ -146,7 +146,7 @@ export function optionalHistorySource(
     failed: q.isError,
     hasSnapshot: q.data !== undefined,
     rowCount: q.data == null ? 0 : rowCount,
-    refreshing: q.isFetching,
+    refreshing: q.isFetching && !q.backgroundPoll,
   };
 }
 
@@ -178,6 +178,9 @@ export function listDisplay(input: {
   hasSnapshot: boolean;
   refreshing?: boolean;
   arrival: ListArrival;
+  /** The smoothed sync status (the status bar's) is caught up: an ordinary new block on a
+   * caught-up wallet keeps a row list counted rather than blinking the footer out (#64). */
+  settled?: boolean;
   /** Optional sources that are actually on this list. Omit a missing command (`null`). */
   extras?: ListSource[];
 }): ListDisplay {
@@ -192,7 +195,10 @@ export function listDisplay(input: {
   // Optional rows alone, before the first Core answer, would move under the pointer when Core's land.
   if (sourceWaiting(primary)) return { kind: "arriving", why: "pending" };
   const rows = sources.reduce((n, s) => n + (s.hasSnapshot ? s.rowCount : 0), 0);
-  if (rows > 0) return { kind: "rows", incomplete: input.arrival !== "settled" || sources.some((s) => !s.hasSnapshot || s.failed) };
+  if (rows > 0) {
+    const behind = input.arrival !== "settled" && !(input.arrival === "syncing" && input.settled === true);
+    return { kind: "rows", incomplete: behind || sources.some((s) => !s.hasSnapshot || s.failed) };
+  }
   if (sources.some(sourceGap)) return { kind: "failed" };
   if (sources.some(sourceWaiting) || input.arrival !== "settled") {
     const why = sources.some(sourceWaiting) && input.arrival === "settled" ? "syncing" : input.arrival;

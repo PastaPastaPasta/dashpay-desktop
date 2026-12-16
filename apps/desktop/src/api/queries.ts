@@ -322,13 +322,19 @@ export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | nu
 /** The Platform-address activity rows, newest first; `null` while dw-app has no such command. */
 export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({
+  const client = useQueryClient();
+  const q = useQuery({
     queryKey: keys.platformActivity(walletId),
     queryFn: () => b.platformActivity(walletId),
     enabled,
     retry: false,
-    refetchInterval: (q) => platformActivityRefetchMs(q.state.data),
+    refetchInterval: (query) => platformActivityRefetchMs(query.state.data),
   });
+  // A timed 30s background poll while a Platform move is pending does not invalidate the query:
+  // mark it so an empty filtered Activity list doesn't flash "Loading transactions" (#64).
+  const state = client.getQueryState(keys.platformActivity(walletId));
+  const backgroundPoll = q.isFetching && !q.isPending && !q.isError && state?.isInvalidated !== true && platformActivityRefetchMs(q.data) !== false;
+  return { ...q, backgroundPoll };
 }
 
 /** What "Move to Dash wallet" would take and pay out, read while its sheet asks to confirm. */
@@ -765,6 +771,19 @@ export function scanHeightsStale(owner: object) {
   scanStale.set(owner, (scanStale.get(owner) ?? 0) + 1);
 }
 
+/** The scan-height query function: if a sync event invalidates scan heights while this read is in
+ * flight, schedules one trailing invalidation once it settles (exported for unit tests, #64). */
+export function scanHeightFetcher(b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) {
+  return async ({ signal }: { signal?: AbortSignal }) => {
+    const asked = scanStale.get(b) ?? 0;
+    try {
+      return await b.walletScanHeight(walletId);
+    } finally {
+      if (!signal?.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(invalidate, 0);
+    }
+  };
+}
+
 /** This wallet's filter checkpoint. A sync event reads it again. A read with no answer cached yet
  * is not restarted by an invalidation (TanStack hands it the read already out), so a read that an
  * event overtook reads once more after it settles. */
@@ -773,20 +792,13 @@ export function useWalletScanHeight(walletId: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.scanHeight(walletId),
-    queryFn: async ({ signal }) => {
-      const asked = scanStale.get(b) ?? 0;
-      try {
-        return await b.walletScanHeight(walletId);
-      } finally {
-        if (!signal.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(() => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) }), 0);
-      }
-    },
+    queryFn: scanHeightFetcher(b, walletId, () => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) })),
     retry: false,
   });
 }
 
-/** Whether this wallet's empty lists are final (`catchUpArrival`), and the way to read again what
- * could not be read. */
+/** Whether this wallet's empty lists are final (`catchUpArrival`), whether the smoothed sync status
+ * is caught up (`settled`), and the way to read again what could not be read. */
 export function useWalletCatchUp(walletId: string) {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
@@ -797,11 +809,12 @@ export function useWalletCatchUp(walletId: string) {
     scanFailed: scan.isError,
     scanHeight: scan.data,
   });
+  const settled = sync.data?.caughtUp === true;
   const recheck = () => {
     if (sync.isError) void sync.refetch();
     if (scan.isError) void scan.refetch();
   };
-  return { arrival, recheck };
+  return { arrival, settled, recheck };
 }
 
 // Whether the device is online, heard from the window's start: a change before a screen that reads
