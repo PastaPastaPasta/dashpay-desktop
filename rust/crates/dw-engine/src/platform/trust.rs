@@ -61,7 +61,8 @@ pub(crate) const UNKNOWN_QUORUM_WAIT: Duration = Duration::from_secs(120);
 /// ([`WaitBound`]): well inside the read's own budget
 /// (`bounded_read::READ_BUDGET`, 30 s), so the read ends with
 /// `platform.timeout` and can be tried again while SPV catches up. Waits
-/// outside such a read (the background passes) keep [`UNKNOWN_QUORUM_WAIT`].
+/// outside such a read (the background passes) keep [`UNKNOWN_QUORUM_WAIT`];
+/// a protocol-version refresh bounds its own by its deadline.
 pub(crate) const INTERACTIVE_QUORUM_WAIT: Duration = Duration::from_secs(10);
 /// A quorum that failed closed fails at once for this long: the SDK retries
 /// a failed proof on other nodes, which cite the same quorum.

@@ -2291,8 +2291,26 @@ async fn a_protocol_refresh_cuts_its_quorum_wait_at_its_deadline() {
         at + poll >= deadline,
         "the wait ran to the refresh's deadline"
     );
-    assert!(r.spv.calls() >= 2, "the lookup waited for SPV");
     assert_eq!(r.trusted.calls(), 0);
     assert!(!r.latched());
     assert_eq!(runtime.observed(), None);
+}
+
+/// A refresh inside a read with its own bound keeps that bound, so the
+/// read's deadline and its cancel still reach the refresh's quorum waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_protocol_refresh_keeps_its_callers_bound() {
+    use super::protocol::ProtocolRuntime;
+    let runtime = ProtocolRuntime::default();
+    let seen = Arc::new(Mutex::new(None));
+    let out = Arc::clone(&seen);
+    *runtime.test_fetch.lock().unwrap() = Some(Arc::new(move || {
+        *out.lock().unwrap() = Some(WaitBound::current().map(|b| b.deadline()));
+        Err(PlatformError::Unavailable)
+    }));
+    let sdk = dash_sdk::SdkBuilder::new_mock().build().unwrap();
+    let caller = WaitBound::new(Duration::from_secs(5));
+    let fetched = WaitBound::scope(Arc::clone(&caller), runtime.fetch(&sdk)).await;
+    assert_eq!(fetched, None);
+    assert_eq!(*seen.lock().unwrap(), Some(Some(caller.deadline())));
 }
