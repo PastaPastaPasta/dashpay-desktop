@@ -205,12 +205,15 @@
 
 [data-layout="compact"] .transfer-end {
   position: relative;
-  align-items: flex-end;
-  gap: 0;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: var(--dw-space-s);
+  row-gap: 0;
   min-height: 64px;
-  justify-content: center;
   padding-block: var(--dw-space-s);
-  padding-inline: 6.5em calc(16px + var(--dw-space-s));
+  padding-inline: 0 calc(16px + var(--dw-space-s));
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -218,19 +221,23 @@
 }
 
 [data-layout="compact"] .transfer-end-label {
-  position: absolute;
-  inset-inline-start: 0;
-  top: 50%;
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  align-self: center;
   max-width: 6em;
   color: var(--dw-role-text-primary);
   font-size: var(--dw-type-body-size);
   line-height: var(--dw-type-body-line);
   text-align: start;
-  transform: translateY(-50%);
+}
+
+[data-layout="compact"] .transfer-end > :not(.transfer-end-label):not(.transfer-end-chevron) {
+  grid-column: 2;
+  justify-self: end;
 }
 
 [data-layout="compact"] .transfer-end > .transfer-end-balance {
-  align-self: flex-end;
+  align-self: center;
   min-block-size: 0;
   overflow-wrap: anywhere;
   text-overflow: clip;

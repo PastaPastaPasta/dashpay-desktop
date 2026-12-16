@@ -1914,9 +1914,9 @@
 /* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
    only read out, so the two figures never disagree unexplained. It ends clear of the swap. */
 [data-layout="compact"] .transfer-end > .transfer-from-gap {
-  /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em of the row's type (subhead)
-     at the start and 24 px at the end; the swap is 36 px on the row's centre, with 4 px clear. */
-  max-inline-size: calc(50cqi + 3.25 * var(--dw-type-subhead-size) - 34px);
+  /* From the row's end to the swap's edge: the content box (cqi) is the row less 24 px at the end;
+     the swap is 36 px on the row's centre, with 4 px clear. */
+  max-inline-size: calc(50cqi - 34px);
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   line-height: var(--dw-type-footnote-line);

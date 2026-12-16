@@ -162,6 +162,7 @@ test("From's balance is never elided from 1M at text size 1.3 on a 360-wide phon
     scrollWidth: el.scrollWidth,
     textOverflow: getComputedStyle(el).textOverflow,
   }));
+  expect(await balance.locator("bdi").evaluate((el) => el.getClientRects().length)).toBe(1);
   expect(metrics.textOverflow).not.toBe("ellipsis");
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
 });
