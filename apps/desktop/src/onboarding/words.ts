@@ -41,18 +41,20 @@ export function suggestions(prefix: string, limit = 5): string[] {
 }
 
 /** Word suggestions for the word being typed in `text`, drawn from the BIP39 language of the
- * phrase (#2449). While the language is still ambiguous, English chips are never offered for a
- * prefix that is already a complete word in another supported list. */
+ * phrase (#2449). Earlier words in no list (typos) are ignored. While the language is still
+ * ambiguous, English chips are never offered for a prefix that is already a complete word in
+ * another supported list. */
 export function suggestionsForPhrase(text: string, hint: MnemonicLanguageName | null = null, limit = 5): string[] {
   const lower = partialWord(text).normalize("NFC").toLowerCase();
   if (!lower) return [];
-  const before = wordsOf(normalizePhrase(text).normalize("NFC")).slice(0, -1);
-  if (hint && before.every((w) => WORD_SETS[hint].has(w))) {
+  const known = wordsOf(normalizePhrase(text).normalize("NFC"))
+    .slice(0, -1)
+    .filter((w) => BIP39_LANGUAGES.some((lang) => WORD_SETS[lang].has(w)));
+  if (hint && known.every((w) => WORD_SETS[hint].has(w))) {
     return suggestionsFrom(BIP39_WORDLISTS[hint], lower, limit);
   }
-  const candidates =
-    before.length === 0 ? BIP39_LANGUAGES : BIP39_LANGUAGES.filter((lang) => before.every((w) => WORD_SETS[lang].has(w)));
-  if (candidates.length === 0) return [];
+  const holding = BIP39_LANGUAGES.filter((lang) => known.every((w) => WORD_SETS[lang].has(w)));
+  const candidates = holding.length > 0 ? holding : BIP39_LANGUAGES;
   if (candidates.length === 1) return suggestionsFrom(BIP39_WORDLISTS[candidates[0]], lower, limit);
   const matching = candidates.filter((lang) => BIP39_WORDLISTS[lang].some((w) => w.startsWith(lower)));
   if (matching.length === 0) return [];

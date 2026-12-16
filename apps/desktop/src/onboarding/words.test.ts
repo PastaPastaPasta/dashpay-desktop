@@ -48,6 +48,16 @@ describe("suggestionsForPhrase (#2449)", () => {
     expect(suggestionsForPhrase("abandon favori")).toEqual([]);
   });
 
+  test("an earlier typo does not stop suggestions for later words", () => {
+    expect(suggestionsForPhrase("abandn abil")).toEqual(["ability"]);
+    expect(suggestionsForPhrase("abandon ability abandn ac")).toEqual(["access", "accident", "account", "accuse", "achieve"]);
+    expect(suggestionsForPhrase("abandn abil", "english")).toEqual(["ability"]);
+    expect(suggestionsForPhrase("ábaco abdomn ab")).toContain("abeja");
+    expect(suggestionsForPhrase("abandn favor")).toEqual([]);
+    expect(suggestionsForPhrase("abandon ábaco ac")).toEqual(["access", "accident", "account", "accuse", "achieve"]);
+    expect(suggestionsForPhrase("abandon ábaco favor")).toEqual([]);
+  });
+
   test("keeps English suggestions unaffected, including exact English words that prefix longer ones", () => {
     expect(suggestionsForPhrase("act")[0]).toBe("act");
     expect(suggestionsForPhrase("abandon ability ac")).toEqual(["access", "accident", "account", "accuse", "achieve"]);
@@ -77,6 +87,6 @@ describe("suggestionsForPhrase (#2449)", () => {
         }),
       ),
     );
-    expect(html).not.toContain('data-testid="restore-suggestions"');
+    expect(html).not.toContain('data-testid="restore-suggestion"');
   });
 });
