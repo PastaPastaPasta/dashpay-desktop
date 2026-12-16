@@ -90,6 +90,21 @@ for (const theme of THEMES) {
     }
   });
 
+  for (const scenario of ["funded", "catching-up-payment"]) {
+    test(`scrolled to its end, Home's action card is whole or gone, never a faded ghost under the bar (${scenario}, ${theme})`, async ({ page }) => {
+      await openPhone(page, scenario, theme, "&safeTop=47&safeBottom=34");
+      await band(page).waitFor();
+      await settle(page);
+      await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await frames(page);
+      const card = await page.getByTestId("page-home").evaluate((el) => {
+        const c = el.querySelector<HTMLElement>("[data-testid='shortcut-card']")!;
+        return { opacity: Number(getComputedStyle(c).opacity), gap: Math.round(c.getBoundingClientRect().top - el.getBoundingClientRect().top) };
+      });
+      expect(card.opacity === 1 || card.opacity <= 0.01, `opacity ${card.opacity} at ${card.gap} px below the bar`).toBe(true);
+    });
+  }
+
   test(`at rest every part of Home's band is whole, even the row nearest the bar (${theme})`, async ({ page }) => {
     await openPhone(page, "catching-up-payment", theme, "&safeTop=47&safeBottom=34");
     await band(page).waitFor();
