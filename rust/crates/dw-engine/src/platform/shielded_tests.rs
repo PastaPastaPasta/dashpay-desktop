@@ -604,10 +604,6 @@ pub(crate) struct FakeShielded {
     /// The wallet's Platform payment account; its pool read fails when
     /// `None`.
     platform: Mutex<Option<pool::PlatformPool>>,
-    /// How many times `platform_receive_address` was called (#553).
-    platform_receive_calls: AtomicU32,
-    /// Activity ids of `FromShieldedRecord` unshields (#637).
-    from_shielded_ids: Mutex<HashSet<[u8; 32]>>,
     network: Network,
     /// The next spend's failure, after the keys are out.
     fails: Mutex<Option<PlatformWalletError>>,
@@ -864,8 +860,6 @@ impl Default for FakeShielded {
                 receive: own_platform(0),
                 addresses: (0..3).map(own_platform).collect(),
             })),
-            platform_receive_calls: AtomicU32::new(0),
-            from_shielded_ids: Mutex::default(),
             network: Network::Regtest,
             fails: Mutex::new(None),
             spent: Mutex::new(Vec::new()),
@@ -1505,30 +1499,6 @@ impl ShieldedLib for FakeShielded {
         Ok(pool.addresses.contains(address))
     }
 
-    async fn platform_account_readable(&self) -> Result<(), PlatformError> {
-        self.platform
-            .lock()
-            .unwrap()
-            .as_ref()
-            .ok_or(PlatformError::Storage {
-                detail: "the payment account could not be read".into(),
-            })?;
-        Ok(())
-    }
-
-    async fn platform_receive_address(&self) -> Result<PlatformAddress, PlatformError> {
-        self.platform_receive_calls.fetch_add(1, Ordering::SeqCst);
-        let pool = self.platform.lock().unwrap().clone();
-        let pool = pool.ok_or(PlatformError::Storage {
-            detail: "the payment account could not be read".into(),
-        })?;
-        Ok(pool.receive)
-    }
-
-    async fn own_platform_unshields(&self) -> HashSet<[u8; 32]> {
-        self.from_shielded_ids.lock().unwrap().clone()
-    }
-
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
         let rows = self.rows.lock().unwrap().clone();
         Ok((rows.iter().chain(&self.activity)).map(|r| r.id).collect())
@@ -1577,6 +1547,12 @@ impl ShieldedLib for FakeShielded {
 
     async fn pool_notes(&self) -> Option<u64> {
         *self.pool_notes.lock().unwrap()
+    }
+
+    async fn platform_pool(&self) -> Result<pool::PlatformPool, PlatformError> {
+        (self.platform.lock().unwrap().clone()).ok_or(PlatformError::Storage {
+            detail: "the payment account could not be read".into(),
+        })
     }
 
     async fn shield_locks(&self) -> Vec<LockInfo> {
@@ -2682,7 +2658,6 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: true,
                 tip: true,
-                progress_id: None,
             },
         )
         .await
@@ -2702,7 +2677,6 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: false,
                 tip: true,
-                progress_id: None,
             },
         )
         .await
@@ -3777,7 +3751,6 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     crate::platform::ShieldedSendOptions {
                         confirm_unrecorded: true,
                         tip: false,
-                        progress_id: None,
                     },
                 )
                 .await
@@ -3805,7 +3778,6 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
                     tip: false,
-                    progress_id: None,
                 },
             )
             .await,
@@ -5293,8 +5265,7 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 String::new(),
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
-                    tip: false,
-                    progress_id: None,
+                    tip: false
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
@@ -8388,73 +8359,5 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         assert!(started.elapsed() >= Duration::from_secs(120));
         drop(held);
         s.platform.shielded_refreshes.end(ask);
-    });
-}
-
-/// #2295: a read-only background shielded pass parked in a quorum wait is
-/// preempted promptly when a spend calls `hold_passes`; a pass with pending
-/// redrives is never preempted; and fairness protects the next pass after a
-/// preemption so a stream of sends cannot starve sync.
-#[test]
-fn hold_passes_preempts_read_only_pass_in_quorum_wait_respecting_redrives_and_fairness() {
-    use super::trust::{Cut, WaitBound};
-
-    let fx = Fixture::new(0);
-    let s = Arc::clone(&fx.s);
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap();
-    rt.block_on(async move {
-        // 1. Read-only pass parked on a quorum wait: `hold_passes` cancels it
-        //    and acquires the lock well within 1 s.
-        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
-        let s_pass = Arc::clone(&s);
-        let pass = tokio::spawn(async move {
-            let _spends = s_pass.platform.shielded_spends.read().await;
-            pool::with_pass_wait_bound(&s_pass, false, async move {
-                let bound = WaitBound::current().expect("read-only pass has WaitBound");
-                let _ = entered_tx.send(());
-                bound.ended().await
-            })
-            .await
-        });
-        entered_rx.await.unwrap();
-        let started = std::time::Instant::now();
-        let held = pool::hold_passes(&s).await.unwrap();
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "send took too long: {:?}",
-            started.elapsed()
-        );
-        assert_eq!(pass.await.unwrap(), Cut::Cancel);
-        drop(held);
-
-        // 2. Fairness: the very next read-only pass after a cancelled pass runs
-        //    without a cancellable bound so a stream of sends cannot starve it.
-        let s_fair = Arc::clone(&s);
-        let has_bound =
-            pool::with_pass_wait_bound(&s_fair, false, async { WaitBound::current().is_some() })
-                .await;
-        assert!(
-            !has_bound,
-            "pass immediately after a cancel must not be preemptible"
-        );
-
-        // 3. After the fairness pass finishes, preemption is re-enabled, except
-        //    when `has_redrives == true` (a redrive's broadcast is never cut).
-        let has_bound_redrive =
-            pool::with_pass_wait_bound(&s, true, async { WaitBound::current().is_some() }).await;
-        assert!(
-            !has_bound_redrive,
-            "pass with pending redrives must never be preemptible"
-        );
-
-        let has_bound_again =
-            pool::with_pass_wait_bound(&s, false, async { WaitBound::current().is_some() }).await;
-        assert!(
-            has_bound_again,
-            "subsequent read-only pass is preemptible again"
-        );
     });
 }

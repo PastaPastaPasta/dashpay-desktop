@@ -402,9 +402,9 @@ fn a_payout_takes_only_its_own_flows_lease() {
     assert_eq!(lib.spent_fvks(), [fvk], "the wallet's shielded spend key");
 }
 
-/// #664 F1: a Platform payout's flow lease holds no shielded spend key: a
-/// Shielded payout under it is refused immediately with `platform.grant_invalid`
-/// before any address is reserved or any payout row is written.
+/// A Platform payout's flow lease holds no shielded spend key: a Shielded
+/// payout under it fails closed before anything is signed, the row
+/// settles not sent and the address goes back with the pair.
 #[test]
 fn a_platform_flow_lease_fails_closed_at_the_shielded_spend_key() {
     let f = fixture(false);
@@ -418,11 +418,16 @@ fn a_platform_flow_lease_fails_closed_at_the_shielded_spend_key() {
         })
         .unwrap();
     let refused = f.shielded(&lib, BOB, &lease).unwrap_err();
-    assert_eq!(code(&refused), "platform.grant_invalid", "{refused:?}");
+    assert_eq!(code(&refused), "platform.needs_grant", "{refused:?}");
     assert!(lib.spent_fvks().is_empty(), "nothing signed");
-    assert!(f.payout_rows().is_empty(), "no payout row written");
+    let rows = f.payout_rows();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].1, "not_sent");
     assert!(f.lock(BOB).is_none());
-    assert!(f.reserved(BOB).is_none(), "no address reserved");
+    assert_eq!(
+        f.reserved(BOB).map(|a| a.to_string()),
+        Some(rows[0].3.clone())
+    );
 }
 
 /// The kill matrix (C5a): the call killed at each step relaunches into
@@ -865,119 +870,4 @@ fn a_payout_whose_dispatch_was_not_recorded_is_not_sent_with_its_address_consume
     assert!(f.reserved(BOB).is_none(), "its address stays consumed");
     assert!(lib.withdrawn_to().is_empty(), "the library sent nothing");
     assert!(!f.dispatched(&rows[0].0));
-}
-
-/// #664: a definitive pool-floor refusal (library holds no notes after the
-/// refusal) settles the payout as `not_sent` and frees the contact right away,
-/// keeping the payout address consumed (P5).
-#[test]
-fn a_definitive_pool_floor_refusal_settles_payout_not_sent_and_frees_contact() {
-    let f = fixture(false);
-    let lib = f.hooked();
-    // Do NOT call `lib.hold_failed()`: the library cleared its holds on a
-    // definitive pool-floor refusal.
-    lib.fail_with(PlatformWalletError::ShieldedBroadcastFailed(
-        "state transition broadcast failed: Shielded pool has insufficient notes for \
-         outgoing transition: pool has 3 notes but minimum 250 required"
-            .into(),
-    ));
-    let refused = f.shielded(&lib, BOB, &f.credits_grant()).unwrap_err();
-    assert_eq!(code(&refused), "shielded.pool_too_small");
-    let rows = f.payout_rows();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].1, "not_sent");
-    assert!(
-        f.lock(BOB).is_none(),
-        "contact is freed after definitive refusal"
-    );
-    assert!(f.reserved(BOB).is_none(), "address stays consumed (P5)");
-}
-
-/// #570: a note saved with a Shielded contact payment is returned on the
-/// matching withdrawal row in `name_shielded_payouts` (strictly via the payout
-/// row naming the withdrawal's transition, never via address match) and
-/// survives reload.
-#[test]
-fn a_shielded_contact_payment_note_is_returned_on_shielded_activity_and_survives_reload() {
-    use crate::platform::{
-        ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus, ShieldedDirection,
-    };
-
-    let f = fixture(false);
-    let lib = f.hooked();
-    let mut call = f.call(BOB, credits(), &f.credits_grant(), false);
-    call.note = Some("Dinner split".into());
-    let paid = f
-        .engine
-        .block_on(crate::platform::shielded_payout::pay(
-            &f.session, f.wallet, &*lib, call,
-        ))
-        .unwrap();
-    assert_eq!(paid.state, PayoutState::Sent);
-    let address = lib.withdrawn_to()[0].clone();
-    let artifact = f
-        .engine
-        .block_on(f.session.leases.shielded_artifacts(f.wallet))
-        .unwrap()
-        .into_iter()
-        .find(|a| a.st_hash == Some(FakeShielded::st_hash(0)))
-        .expect("payout artifact");
-
-    let make_rows = || {
-        vec![
-            ShieldedActivity {
-                id: hex::encode(artifact.activity),
-                kind: ShieldedActivityKind::Withdrawal,
-                direction: ShieldedDirection::Out,
-                credits: credits(),
-                fee_credits: Some(1_000),
-                counterparty: Some(address.clone()),
-                memo: None,
-                block_height: None,
-                status: ShieldedActivityStatus::Confirmed,
-                created_at: Some(1_700_000_000),
-                contact: None,
-                note: None,
-                refusal: None,
-                core_txid: None,
-                not_before: None,
-                not_after: None,
-            },
-            // Unrelated withdrawal to the exact same address with a different
-            // activity id must NOT receive the note via address matching.
-            ShieldedActivity {
-                id: hex::encode([0x99u8; 32]),
-                kind: ShieldedActivityKind::Withdrawal,
-                direction: ShieldedDirection::Out,
-                credits: credits(),
-                fee_credits: Some(1_000),
-                counterparty: Some(address.clone()),
-                memo: None,
-                block_height: None,
-                status: ShieldedActivityStatus::Confirmed,
-                created_at: Some(1_700_000_001),
-                contact: None,
-                note: None,
-                refusal: None,
-                core_txid: None,
-                not_before: None,
-                not_after: None,
-            },
-        ]
-    };
-
-    // Survives reload of payment locks/state.
-    f.restart_payments();
-    let mut rows = make_rows();
-    f.engine
-        .block_on(f.session.name_shielded_payouts(f.wallet, &mut rows));
-    assert_eq!(rows[0].note.as_deref(), Some("Dinner split"));
-    assert_eq!(
-        rows[0].memo, None,
-        "withdrawal payload memo stays unchanged"
-    );
-    assert_eq!(
-        rows[1].note, None,
-        "note must come from transition match, never address match"
-    );
 }

@@ -3087,8 +3087,8 @@ export function shieldedSendQuote(walletId: string, to: string, credits: string)
 /**
  * Shielded → Shielded: sends `credits` to `to` under `grant`.
  */
-export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean, progressId: number | null): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip, progressId });
+export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip });
 }
 
 /**
@@ -5788,7 +5788,7 @@ export type CommandArgs = {
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
   shielded_send_quote: { walletId: string; to: string; credits: string };
-  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean; progressId: number | null };
+  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };

@@ -1299,22 +1299,11 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         tip: bool,
-        progress_id: Option<u32>,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(
-                to,
-                credits,
-                memo,
-                grant,
-                dw_engine::platform::ShieldedSendOptions {
-                    confirm_unrecorded,
-                    tip,
-                    progress_id,
-                },
-            )
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip })
             .await?
             .into())
     }

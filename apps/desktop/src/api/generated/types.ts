@@ -5066,10 +5066,6 @@ pendingDispatch?: PendingDispatch, createdAt: number | null,
  */
 contact?: TxCounterparty,
 /**
- * The note saved with a Shielded contact payment (#570).
- */
-note?: string,
-/**
  * Set on a spend whose outcome is held open, or a refusal released.
  */
 refusal?: ShieldedRefusal,

@@ -316,7 +316,6 @@ pub struct PendingShield {
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
     pub tip: bool,
-    pub progress_id: Option<u32>,
 }
 
 /// What a spend of `credits` from the pool costs: a shielded send or an
@@ -615,11 +614,6 @@ pub struct ShieldedActivity {
     /// contact payout's row, else by the destination address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<Counterparty>,
-    /// The note saved with a Shielded contact payment (#570): read strictly
-    /// from the payout row that names the withdrawal's transition, never from
-    /// an address match.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
     /// A spend whose outcome the wallet holds open (#444): held while it
     /// cannot rule out that the spend executes (a refusal at its broadcast,
     /// a sent spend whose outcome the journal does not hold yet, or one it
@@ -896,8 +890,7 @@ impl DashPay {
         options: ShieldedSendOptions,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
-        let progress_id = options.progress_id;
-        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             pool::send(
                 &session,
                 wallet,
@@ -908,9 +901,6 @@ impl DashPay {
                 options,
             )
             .await
-        });
-        move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
-            move_progress::spend_outcome(outcome.state)
         })
         .await
     }

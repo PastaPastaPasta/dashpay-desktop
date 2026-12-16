@@ -859,11 +859,9 @@ pub enum ShieldedError {
     /// would spend `notes` notes, more than the `max` one transition
     /// carries at the protocol version (its size limit). `most` is the most
     /// one spend of that kind moves, in credits: the largest `max` notes less
-    /// their fee when calculated at quote time, or `0` when the library
-    /// refuses at spend time with note counts only (`ShieldedTooManyNotes`).
-    /// Refused at the quote and again before the grant is redeemed, so
-    /// nothing is reserved or signed.
-    #[error("{}", format_too_many_notes(.notes, .max, .most))]
+    /// their fee. Refused at the quote and again before the grant is
+    /// redeemed, so nothing is reserved or signed.
+    #[error("the spend needs {notes} notes; at most {max} fit one transition ({most} credits)")]
     TooManyNotes { notes: u64, max: u64, most: u64 },
     /// A move of several transitions whose amount would leave its last one
     /// under `min`, the least one transition moves (Platform's withdrawal
@@ -1194,14 +1192,6 @@ impl From<crate::EngineError> for PlatformError {
             E::Contact(ContactError::Platform(e)) => e,
             other => internal(other),
         }
-    }
-}
-
-fn format_too_many_notes(notes: &u64, max: &u64, most: &u64) -> String {
-    if *most == 0 {
-        format!("the spend needs {notes} notes; at most {max} fit one transition")
-    } else {
-        format!("the spend needs {notes} notes; at most {max} fit one transition ({most} credits)")
     }
 }
 
@@ -1555,31 +1545,6 @@ mod mapping_tests {
         assert_eq!(PlatformError::from(wrapped).code(), "internal");
         let retry = Sdk::NoAvailableAddressesToRetry(Box::new(Sdk::Generic("x".into())));
         assert_eq!(PlatformError::from(retry).code(), "platform.unavailable");
-    }
-
-    #[test]
-    fn too_many_notes_omits_zero_credit_limit() {
-        let count_only = ShieldedError::TooManyNotes {
-            notes: 7,
-            max: 6,
-            most: 0,
-        };
-        assert_eq!(count_only.code(), "shielded.too_many_notes");
-        assert_eq!(
-            count_only.to_string(),
-            "the spend needs 7 notes; at most 6 fit one transition"
-        );
-
-        let with_limit = ShieldedError::TooManyNotes {
-            notes: 7,
-            max: 6,
-            most: 500_000_000,
-        };
-        assert_eq!(with_limit.code(), "shielded.too_many_notes");
-        assert_eq!(
-            with_limit.to_string(),
-            "the spend needs 7 notes; at most 6 fit one transition (500000000 credits)"
-        );
     }
 }
 

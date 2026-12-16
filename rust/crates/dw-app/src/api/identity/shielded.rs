@@ -963,10 +963,6 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<crate::dto::history::TxCounterparty>,
-    /// The note saved with a Shielded contact payment (#570).
-    #[ts(optional)]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
     /// Set on a spend whose outcome is held open, or a refusal released.
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1000,7 +996,6 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             status,
             created_at,
             contact,
-            note,
             refusal,
             core_txid,
             not_before,
@@ -1020,7 +1015,6 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
                 .then_some(PendingDispatch::Queued),
             created_at,
             contact: contact.map(Into::into),
-            note,
             refusal: refusal.map(Into::into),
             core_txid,
             not_before,

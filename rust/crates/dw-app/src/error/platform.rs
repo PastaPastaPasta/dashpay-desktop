@@ -960,42 +960,6 @@ mod tests {
         for e in shielded {
             assert_eq!(AppError::from(e.clone()).code_str(), e.code());
         }
-        let count_only = AppError::from(ShieldedError::TooManyNotes {
-            notes: 7,
-            max: 6,
-            most: 0,
-        });
-        assert_eq!(count_only.code_str(), "shielded.too_many_notes");
-        assert_eq!(
-            count_only.message,
-            "the spend needs 7 notes; at most 6 fit one transition"
-        );
-        assert_eq!(
-            count_only.data,
-            Some(ErrorData::SpendNotes {
-                notes: 7,
-                max: 6,
-                most: 0,
-            })
-        );
-        let with_limit = AppError::from(ShieldedError::TooManyNotes {
-            notes: 7,
-            max: 6,
-            most: 5,
-        });
-        assert_eq!(with_limit.code_str(), "shielded.too_many_notes");
-        assert_eq!(
-            with_limit.message,
-            "the spend needs 7 notes; at most 6 fit one transition (5 credits)"
-        );
-        assert_eq!(
-            with_limit.data,
-            Some(ErrorData::SpendNotes {
-                notes: 7,
-                max: 6,
-                most: 5,
-            })
-        );
         let connect = [
             ConnectError::Network,
             ConnectError::Unsupported,

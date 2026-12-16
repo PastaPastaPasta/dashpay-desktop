@@ -30,7 +30,7 @@ function setup(lock = { encrypted: false }) {
     shieldFromCore: vi.fn(async (_w: string, a: FundAmount, grant: string, _progressId?: number) => (calls.push(`add ${duffsOf(a)} ${grant}`), APPLIED)),
     resumeShield: vi.fn(async (_w: string, txid: string, grant: string) => (calls.push(`resume ${txid} ${grant}`), APPLIED)),
     shieldedSend: vi.fn(
-      (_w: string, to: string, c: string, memo: string | null, grant: string, _confirm?: boolean, _tip?: boolean, _progressId?: number) =>
+      (_w: string, to: string, c: string, memo: string | null, grant: string) =>
         new Promise<ShieldedSpendOutcome>((resolve) => {
           calls.push(`send ${to} ${c} ${memo} ${grant}`);
           answer = resolve;
@@ -325,7 +325,7 @@ describe("the shielded flow", () => {
   });
 
   it("Pay's Review opens the send at its confirm step, Back closes it, and a call still going shows instead", async () => {
-    const { flow, api, answer } = setup();
+    const { flow, answer } = setup();
     flow.pay({ kind: "send", credits: "20000000000", to: TO, memo: "hi" });
     expect([flow.open, flow.kind, flow.step, flow.request]).toEqual([true, "send", "confirm", { kind: "send", credits: "20000000000", to: TO, memo: "hi" }]);
     flow.back();
@@ -336,8 +336,6 @@ describe("the shielded flow", () => {
     flow.close();
     flow.pay({ kind: "send", credits: "1", to: "tdash1zother", memo: null });
     expect([flow.open, flow.step, flow.request]).toEqual([true, "running", { kind: "send", credits: "20000000000", to: TO, memo: null }]);
-    const progressId = api.shieldedSend.mock.calls[0].at(-1) as number;
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
     answer(SPEND);
     await going;
     flow.close();
@@ -546,8 +544,10 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     const before = call.mock.calls.length;
     const going = flow.run(GRANT, false, undefined, { deltaDuffs, amountCredits: credits, baselineDuffs });
     await vi.waitFor(() => expect(call.mock.calls.length).toBe(before + 1));
-    const progressId = call.mock.calls.at(-1)!.at(-1) as number;
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    if (kind === "out") {
+      const progressId = call.mock.calls.at(-1)!.at(-1) as number;
+      flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    }
     answer();
     await going;
     expect(flow.displayStep).toBe("done");
@@ -813,29 +813,5 @@ describe("a move of several transitions", () => {
     api.shieldedMoveFinish.mockImplementationOnce(finished("core"));
     expect((await flow.finishMove("m1", "150020000000", true)).kind).toBe("ran");
     expect(api.platformAddressesSync).not.toHaveBeenCalled();
-  });
-
-  it("passes progressId and tracks spend stages for shielded send (#1721)", async () => {
-    const { flow, api } = setup();
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    api.shieldedSend.mockImplementationOnce(async () => (await answered, SPEND));
-    flow.begin("send");
-    flow.next({ kind: "send", credits: "100000000", to: TO, memo: null });
-    const going = flow.run(GRANT);
-    await vi.waitFor(() => expect(api.shieldedSend).toHaveBeenCalledTimes(1));
-    const progressId = api.shieldedSend.mock.calls[0].at(-1) as number;
-    expect(typeof progressId).toBe("number");
-    flow.recordProgress({ progressId, stage: "shieldedProof", status: { kind: "running" } });
-    expect(flow.moveSteps.map((row) => row.stage)).toEqual(["checkTransfer", "shieldedProof", "platformSubmission"]);
-    expect(flow.moveSteps.find((row) => row.stage === "shieldedProof")?.state).toBe("current");
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
-    expect(flow.moveSteps.find((row) => row.stage === "shieldedProof")?.state).toBe("done");
-    expect(flow.moveSteps.find((row) => row.stage === "platformSubmission")?.state).toBe("current");
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
-    answer();
-    await going;
-    expect(flow.displayStep).toBe("done");
-    expect(flow.moveSteps.every((row) => row.state === "done")).toBe(true);
   });
 });

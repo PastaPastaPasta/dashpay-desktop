@@ -1144,15 +1144,6 @@ fn a_retired_dispatch_is_released_only_after_a_covering_prune_proof() {
     assert!(o.pass());
     assert_eq!(o.selectable(&c).0, vec![nf(2)]);
     assert_eq!(o.artifact_status(1).0, "registered");
-    assert_eq!(
-        o.engine.block_on(super::super::shielded_release::presence(
-            &o.session,
-            main_wallet(),
-            [1; 32],
-        )),
-        Some(Some(SET_HEIGHT)),
-        "anchor height stays stored while the artifact is open (#912)"
-    );
     drop(c);
     o.close();
 
@@ -1164,15 +1155,6 @@ fn a_retired_dispatch_is_released_only_after_a_covering_prune_proof() {
         o.artifact_status(1),
         ("not_executed".into(), Some("pruned".into()))
     );
-    assert_eq!(
-        o.engine.block_on(super::super::shielded_release::presence(
-            &o.session,
-            main_wallet(),
-            [1; 32],
-        )),
-        Some(None),
-        "anchor height is deleted once the artifact settles (#912)"
-    );
     assert_eq!(o.selectable(&c).0, sorted(vec![nf(1), nf(2)]));
     drop(c);
     o.close();
@@ -1181,116 +1163,6 @@ fn a_retired_dispatch_is_released_only_after_a_covering_prune_proof() {
     let c = o.bound();
     o.save_notes(&c, &[1, 2]);
     assert_eq!(o.selectable(&c).0, sorted(vec![nf(1), nf(2)]));
-    o.close();
-}
-
-/// #912: one malformed stored anchor height holds only its own spend (never
-/// stops the wallet's other spends from settling), and a later verified read
-/// replaces malformed values like `+5` or digits above `u64::MAX`, while a
-/// lower height leaves a valid stored height intact.
-#[test]
-fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
-    use super::super::shielded_release::{presence, record_presence};
-
-    let root = Root::new(&[]).with_tree(TREE);
-    let o = root.open();
-    o.artifact(1, ANCHOR, "registered");
-    o.artifact(2, ANCHOR, "registered");
-    for (act, n) in [(1u8, nf(1)), (2u8, nf(2))] {
-        o.journal()
-            .execute(
-                "INSERT INTO shielded_artifact_note (wallet, activity, nullifier) VALUES (?1, ?2, ?3)",
-                rusqlite::params![&main_wallet().0[..], &[act; 32][..], &n[..]],
-            )
-            .unwrap();
-    }
-    let scope = dw_appdb::local_scope(&main_wallet().to_string());
-    let bad_key = format!("shielded_anchor_recorded/{}", hex::encode([1u8; 32]));
-    o.engine
-        .block_on(o.session.appdb_op({
-            let (scope, bad_key) = (scope.clone(), bad_key.clone());
-            move |db| db.set_setting_durable(&scope, &bad_key, Some("+5"))
-        }))
-        .unwrap();
-    o.engine
-        .block_on(record_presence(
-            &o.session,
-            main_wallet(),
-            [2; 32],
-            SET_HEIGHT,
-        ))
-        .unwrap();
-    // A lower height leaves the stored height unchanged.
-    o.engine
-        .block_on(record_presence(
-            &o.session,
-            main_wallet(),
-            [2; 32],
-            SET_HEIGHT - 1,
-        ))
-        .unwrap();
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [2; 32])),
-        Some(Some(SET_HEIGHT))
-    );
-    // Malformed value reads as no height (`Some(None)`), not an error.
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [1; 32])),
-        Some(None)
-    );
-    o.close();
-
-    // Spend 2 settles on the prune proof even though spend 1 has a malformed height;
-    // spend 1 stays held.
-    let o = root.open_answering(pass_sdk(TREE, &[[0xee; 32]]));
-    let c = o.bound();
-    o.save_notes(&c, &[1, 2, 3]);
-    assert!(o.pass());
-    assert_eq!(o.artifact_status(1).0, "registered");
-    assert_eq!(
-        o.artifact_status(2),
-        ("not_executed".into(), Some("pruned".into()))
-    );
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [2; 32])),
-        Some(None),
-        "spend 2's anchor height is pruned after settlement"
-    );
-    assert_eq!(o.selectable(&c).0, sorted(vec![nf(2), nf(3)]));
-    // `+5` and digits above `u64::MAX` are both replaced by `record_presence`.
-    o.engine
-        .block_on(record_presence(&o.session, main_wallet(), [1; 32], 42))
-        .unwrap();
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [1; 32])),
-        Some(Some(42))
-    );
-    o.engine
-        .block_on(o.session.appdb_op({
-            let (scope, bad_key) = (scope.clone(), bad_key.clone());
-            move |db| {
-                db.set_setting_durable(&scope, &bad_key, Some("99999999999999999999999999999"))
-            }
-        }))
-        .unwrap();
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [1; 32])),
-        Some(None)
-    );
-    o.engine
-        .block_on(record_presence(&o.session, main_wallet(), [1; 32], 55))
-        .unwrap();
-    assert_eq!(
-        o.engine
-            .block_on(presence(&o.session, main_wallet(), [1; 32])),
-        Some(Some(55))
-    );
-    drop(c);
     o.close();
 }
 

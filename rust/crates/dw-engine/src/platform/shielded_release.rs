@@ -146,8 +146,7 @@ fn stored_height(value: &str) -> Option<u64> {
 }
 
 /// The highest height the anchor of `wallet`'s spend `st_hash` was proved
-/// recorded at (`Some(None)`: none or malformed stored value); `None` when
-/// `app.sqlite` cannot be read (#912).
+/// recorded at (`Some(None)`: none); `None` when it cannot be read.
 pub(crate) async fn presence(
     session: &NetworkSession,
     wallet: WalletId,
@@ -158,25 +157,7 @@ pub(crate) async fn presence(
     let value = (session.appdb_op(move |db| db.setting(&scope, &key)).await).ok()?;
     match value {
         None => Some(None),
-        Some(v) => Some(stored_height(&v)),
-    }
-}
-
-/// Removes the stored anchor height of `wallet`'s spend `st_hash` once the
-/// spend's artifact has settled (#912). Best effort: never fails settlement.
-pub(crate) async fn clear_presence(session: &NetworkSession, wallet: WalletId, st_hash: [u8; 32]) {
-    let scope = dw_appdb::local_scope(&wallet.to_string());
-    let key = presence_key(st_hash);
-    if let Err(e) = session
-        .appdb_op(move |db| db.set_setting_durable(&scope, &key, None))
-        .await
-    {
-        tracing::warn!(
-            wallet_id = %wallet,
-            transition = %hex::encode(st_hash),
-            error = %e,
-            "the settled shielded spend's anchor height was not removed"
-        );
+        Some(v) => stored_height(&v).map(Some),
     }
 }
 
