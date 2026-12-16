@@ -236,8 +236,10 @@ describe("the wallet's votes", () => {
     expect(nodeName(node({ kind: "evonode" }))).toBe("Evonode 1a2b3c4d");
   });
 
-  it("needs my vote: open, with a valid masternode and no vote seen", () => {
+  it("needs my vote: open, with a valid masternode and no resolved vote of its own (#541)", () => {
     expect(needsMyVote(row("dashcon-2027-venue"), [node()])).toBe(true);
+    // A vote seen only under a shared voting key (without a resolved outpoint vote) still needs this masternode's vote.
+    expect(needsMyVote(row("dashcon-2027-venue"), [node({ keyHolders: 2, keyLastVote: "yes" })])).toBe(true);
     expect(needsMyVote(row("dashcon-2027-venue"), [node({ currentVote: "yes" })])).toBe(false);
     expect(needsMyVote(row("dashcon-2027-venue"), [node({ valid: false })])).toBe(false);
     expect(needsMyVote(row("old-website-redesign"), [node()])).toBe(false);
