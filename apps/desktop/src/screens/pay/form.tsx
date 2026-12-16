@@ -3,6 +3,7 @@
 // with the fee line and Review.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
@@ -659,24 +660,47 @@ export function AmountFields({
 const FIT_STEPS = 2;
 
 /** A one-line text that never wraps: while it runs past its line, its type steps down a size, as an amount's
- * digits do; back to the first size when the text or the line's width changes. */
+ * digits do, and past the last step scales to its line; back to the first size when the text or the line's width
+ * changes or its glyphs do. Every step is taken before paint: in layout effects, and on a width change or a
+ * glyph change in a ResizeObserver's callback. */
 function useFitLine(text: string | null) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [step, setStep] = useState(0);
+  const words = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
-  useLayoutEffect(() => setStep(0), [text, width]);
+  const [drawn, setDrawn] = useState(0);
+  // A step is the step of one text at one width, as its glyphs are then drawn: another starts again at the first size.
+  const key = `${text}\u0000${width}\u0000${drawn}`;
+  const [fit, setFit] = useState<{ key: string; step: number; px: number | null }>({ key, step: 0, px: null });
+  const step = fit.key === key ? fit.step : 0;
+  const px = fit.key === key ? fit.px : null;
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && step < FIT_STEPS && el.scrollWidth > el.clientWidth + 0.5) setStep(step + 1);
+    if (!el || el.scrollWidth <= el.clientWidth + 0.5) return;
+    if (step < FIT_STEPS) return setFit({ key, step: step + 1, px: null });
+    // Past the last step its type scales to its line, as the amount's digits do at their smallest size: never cut.
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    setFit({ key, step, px: Math.floor(((size * el.clientWidth) / el.scrollWidth) * 10) / 10 });
   });
   useEffect(() => {
     const row = ref.current?.closest(".ph-amount-row");
     if (!row) return;
-    const seen = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    // Rendered in the callback, before the frame at the new width is painted: never a frame of the old step.
+    const seen = new ResizeObserver((entries) =>
+      flushSync(() => {
+        for (const entry of entries) {
+          if (entry.target === row) setWidth(Math.round(entry.contentRect.width));
+          else setDrawn(Math.round(entry.contentRect.width * 10));
+        }
+      }),
+    );
     seen.observe(row);
+    // The words at the line's first size, which no step resizes: their width changes only as their glyphs do (a
+    // script's face, Cyrillic say, arriving after the line was fitted), and the line is fitted again before that
+    // frame is painted.
+    if (words.current) seen.observe(words.current);
     return () => seen.disconnect();
   }, [text === null]);
-  return { ref, step };
+  return { ref, words, step, px };
 }
 
 export function PhoneAmountRow({
@@ -734,9 +758,14 @@ export function PhoneAmountRow({
       )}
       <div className="ph-amount-sub amount-switch-line" id={said ? undefined : `${id}-sub`}>
         {said ? (
-          <span ref={fit.ref} id={`${id}-error`} className="field-error" data-fit={fit.step || undefined}>
-            {said}
-          </span>
+          <>
+            <span ref={fit.ref} id={`${id}-error`} className="field-error" data-fit={fit.step || undefined} style={fit.px === null ? undefined : { fontSize: `${fit.px}px` }}>
+              {said}
+            </span>
+            <span ref={fit.words} className="field-error-words" aria-hidden="true">
+              {said}
+            </span>
+          </>
         ) : (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />

@@ -554,6 +554,15 @@
   text-align: center;
 }
 
+/* The refusal's words at the line's first size, out of sight: the line fits again as their glyphs change. */
+[data-layout="compact"] .amount-switch-line > .field-error-words {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: inherit;
+}
+
 [data-layout="compact"] .amount-switch-line > .field-error[data-fit="1"] {
   font-size: var(--dw-type-footnote-size);
 }

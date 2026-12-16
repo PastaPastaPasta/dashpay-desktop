@@ -18,33 +18,33 @@ export function fitFigure(figure: HTMLElement) {
   }
 }
 
-/** On a phone, every review figure under `root` keeps its figure and unit on one line: while one runs past
- * its cell its type steps down (never cut), again when the sheet's width, its rows or the fonts change. */
+/** On a phone, every review figure under `root` keeps its figure and unit on one line: while one runs past its cell
+ * its type steps down, never cut. Each step is taken before the frame that would show the figure otherwise is
+ * painted: as the sheet first lays out, as its rows change (a mutation is seen before the next paint), as <html>
+ * changes (its text size) or resizes (the window's width; as the shallowest box, the boxes a fit resizes after it
+ * are delivered again in the same frame, so no ResizeObserver loop), and as fonts load. */
 export function useFitFigures(root: RefObject<HTMLElement | null>, on: boolean) {
   useLayoutEffect(() => {
     const el = root.current;
     if (!on || !el) return;
     const fitAll = () => el.querySelectorAll<HTMLElement>(FIGURES).forEach(fitFigure);
-    let frame = 0;
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fitAll);
-    };
     fitAll();
-    let width = el.clientWidth;
+    const viewport = document.documentElement;
+    let width = viewport.clientWidth;
     const sized = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      later();
+      if (viewport.clientWidth === width) return;
+      width = viewport.clientWidth;
+      fitAll();
     });
-    sized.observe(el);
-    const changed = new MutationObserver(later);
+    sized.observe(viewport);
+    const changed = new MutationObserver(fitAll);
     changed.observe(el, { subtree: true, childList: true, characterData: true });
-    void document.fonts?.ready.then(later);
+    changed.observe(viewport, { attributes: true });
+    document.fonts?.addEventListener("loadingdone", fitAll);
     return () => {
-      cancelAnimationFrame(frame);
       sized.disconnect();
       changed.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fitAll);
     };
   }, [root, on]);
 }
