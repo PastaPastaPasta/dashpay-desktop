@@ -40,18 +40,24 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
-/** The length of the longest of `coins`' figures as `full` writes them (a wallet's whole list:
- * counted one by one, never spread into one call). */
+/** The length of the longest of `coins`' figures as `full` writes them: the largest coin's, as a
+ * figure only grows with its value (a wallet's whole list: compared one by one, never spread into one
+ * call, and one figure written). */
 export function longestFigure(coins: readonly Utxo[], full: (duffs: number) => string): number {
-  let longest = 0;
-  for (const u of coins) longest = Math.max(longest, full(u.amount).length);
-  return longest;
+  if (coins.length === 0) return 0;
+  let most = coins[0].amount;
+  for (const u of coins) if (u.amount > most) most = u.amount;
+  return full(most).length;
 }
 
 /** A table's figures that write their unit out (mDASH, μDASH, duffs): where any row is too narrow for
  * its figure, its unit and its date side by side, every row writes its unit under its figure
- * (`data-unit-under`), so the figures keep one column, left to right and right to left. */
-function useUnitsUnder(figures: string, on: boolean, deps: readonly unknown[]) {
+ * (`data-unit-under`), so the figures keep one column, left to right and right to left. Checked as
+ * the table is drawn, and again when the screen's width or the text size changes: what it watches
+ * (the window's width and a figure's box) never changes by the rows growing, so a check never sets
+ * off another, and nothing is checked at rest. `key` is what else changes the answer (the unit, the longest
+ * figure, the number of rows). */
+function useUnitsUnder(figures: string, on: boolean, key: string) {
   useLayoutEffect(() => {
     if (!on || typeof ResizeObserver === "undefined") return;
     const all = () => [...document.querySelectorAll<HTMLElement>(`[data-figures="${figures}"]`)];
@@ -68,12 +74,30 @@ function useUnitsUnder(figures: string, on: boolean, deps: readonly unknown[]) {
       for (const f of each) f.toggleAttribute("data-unit-under", cramped);
     };
     check();
-    const list = all()[0]?.closest(".data-list");
-    const watch = new ResizeObserver(check);
-    if (list) watch.observe(list);
-    return () => watch.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [figures, on, ...deps]);
+    // The screen's width (a turn, a window resized) and the text size (a figure's height): checked
+    // again only when either is not what the last check saw.
+    const now = () => `${document.documentElement.clientWidth} ${all()[0]?.querySelector(".amount-number")?.getBoundingClientRect().height ?? 0}`;
+    let seen = now();
+    const again = () => {
+      const at = now();
+      if (at === seen) return;
+      seen = at;
+      check();
+    };
+    window.addEventListener("resize", again);
+    const watch = new ResizeObserver(again);
+    const number = all()[0]?.querySelector(".amount-number");
+    if (number) watch.observe(number);
+    // A web font that arrives after the table is drawn changes its widths without changing a size
+    // watched here: checked once more then.
+    let live = true;
+    void document.fonts?.ready.then(() => live && check());
+    return () => {
+      live = false;
+      window.removeEventListener("resize", again);
+      watch.disconnect();
+    };
+  }, [figures, on, key]);
 }
 
 /** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
@@ -197,9 +221,10 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
   // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
   const compact = useCompact();
-  const figure = useMemo(() => (compact ? ({ "--coin-figure": `${longestFigure(coins, shown.full)}ch` } as CSSProperties) : undefined), [compact, coins, shown]);
+  const longest = useMemo(() => (compact ? longestFigure(coins, shown.full) : 0), [compact, coins, shown]);
+  const figure = useMemo(() => ({ "--coin-figure": `${longest}ch` }) as CSSProperties, [longest]);
   const figures = useId();
-  useUnitsUnder(figures, compact && !drawsGlyph(shown.name), [coins, shown]);
+  useUnitsUnder(figures, compact && !drawsGlyph(shown.name), `${shown.name} ${longest} ${coins.length}`);
   const phoneAmount = (u: Utxo) => (
     <span className="coin-figure" data-figures={figures} style={figure}>
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
