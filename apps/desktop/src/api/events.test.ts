@@ -14,6 +14,7 @@ import { dashpayKeys } from "../dashpay/queries";
 import { mnKeys } from "../masternodes/queries";
 import { lockGeneration, lockUnconfirmed, resetWalletGate, seedLockStatus, walletGateClosed } from "./lockGate";
 import { keys } from "./queries";
+import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { IpcBackend } from "./tauri";
 
 const LOCK: LockStatus = { state: "locked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
@@ -63,6 +64,7 @@ describe("event bridge", () => {
       ["masternodes", "detail", "w"],
       ["dashpay", "sendRoutes", "w"],
       ["payoutUnlocks", "w"],
+      ["shieldLocks", "w"],
     ]);
     expect(invalidationsFor({ kind: "walletRemoved", network: "testnet", walletId: "w" })).toEqual([keys.wallets, keys.dashpayStatus("w"), keys.restoreStatus]);
     expect(invalidationsFor({ kind: "balances", network: "testnet", walletId: "w", balances: null })).toEqual([
@@ -339,6 +341,23 @@ describe("event bridge", () => {
     client.setQueryData(keys.scanHeight("a"), 50);
     emit({ kind: "eventsOverflowed" });
     expect(client.getQueryData(keys.scanHeight("a"))).toBeUndefined();
+  });
+
+  it("a removed wallet loses its created-here mark: one added again with its id is a restore (issue 2398)", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    noteCreatedWallet("a");
+    noteCreatedWallet("b");
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, new QueryClient(), "testnet");
+    emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
+    expect(isCreatedWallet("a")).toBe(false);
+    expect(isCreatedWallet("b")).toBe(true);
   });
 
   it("a wallet that comes or goes drops its cached receive reads (DP3-03b D17)", async () => {

@@ -2,6 +2,7 @@
 // signal names exactly the queries to refetch (events.ts).
 
 import { mark } from "../app/startup";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
@@ -18,7 +19,7 @@ import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watch
 import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
-import { catchUpArrival } from "../components/emptyStates";
+import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 
 /** A history query without its paging fields. */
@@ -99,6 +100,8 @@ export const keys = {
    * (history/payoutNames.ts). Outside the history's key, like `droppedNotices`; a history change
    * invalidates it by name, after the lists. */
   payoutUnlocks: (walletId: string) => ["payoutUnlocks", walletId] as const,
+  /** The wallet's Core asset locks, which a Shielded add may pair with (history/shieldLocks.ts). */
+  shieldLocks: (walletId: string) => ["shieldLocks", walletId] as const,
   txDetailAll: (walletId: string) => ["txDetail", walletId] as const,
   txDetail: (walletId: string, txid: string) => ["txDetail", walletId, txid] as const,
   /** Under the detail's key, so `historyChanged` refreshes the actions with the facts. */
@@ -322,13 +325,19 @@ export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | nu
 /** The Platform-address activity rows, newest first; `null` while dw-app has no such command. */
 export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({
+  const client = useQueryClient();
+  const q = useQuery({
     queryKey: keys.platformActivity(walletId),
     queryFn: () => b.platformActivity(walletId),
     enabled,
     retry: false,
-    refetchInterval: (q) => platformActivityRefetchMs(q.state.data),
+    refetchInterval: (query) => platformActivityRefetchMs(query.state.data),
   });
+  // A timed 30s background poll while a Platform move is pending does not invalidate the query:
+  // mark it so an empty filtered Activity list doesn't flash "Loading transactions".
+  const state = client.getQueryState(keys.platformActivity(walletId));
+  const backgroundPoll = q.isFetching && !q.isPending && !q.isError && state?.isInvalidated !== true && platformActivityRefetchMs(q.data) !== false;
+  return { ...q, backgroundPoll };
 }
 
 /** What "Move to Dash wallet" would take and pay out, read while its sheet asks to confirm. */
@@ -765,6 +774,19 @@ export function scanHeightsStale(owner: object) {
   scanStale.set(owner, (scanStale.get(owner) ?? 0) + 1);
 }
 
+/** The scan-height query function: if a sync event invalidates scan heights while this read is in
+ * flight, schedules one trailing invalidation once it settles (exported for unit tests). */
+export function scanHeightFetcher(b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) {
+  return async ({ signal }: { signal?: AbortSignal }) => {
+    const asked = scanStale.get(b) ?? 0;
+    try {
+      return await b.walletScanHeight(walletId);
+    } finally {
+      if (!signal?.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(invalidate, 0);
+    }
+  };
+}
+
 /** This wallet's filter checkpoint. A sync event reads it again. A read with no answer cached yet
  * is not restarted by an invalidation (TanStack hands it the read already out), so a read that an
  * event overtook reads once more after it settles. */
@@ -773,35 +795,35 @@ export function useWalletScanHeight(walletId: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.scanHeight(walletId),
-    queryFn: async ({ signal }) => {
-      const asked = scanStale.get(b) ?? 0;
-      try {
-        return await b.walletScanHeight(walletId);
-      } finally {
-        if (!signal.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(() => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) }), 0);
-      }
-    },
+    queryFn: scanHeightFetcher(b, walletId, () => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) })),
     retry: false,
   });
 }
 
-/** Whether this wallet's empty lists are final (`catchUpArrival`), and the way to read again what
- * could not be read. */
+/** Whether this wallet's empty lists are final (`catchUpArrival`), whether its row list is caught up
+ * as the status bar shows it (`settled`, held across a new block's scan-height read by
+ * `keepsSettled`), and the way to read again what could not be read. */
 export function useWalletCatchUp(walletId: string) {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
-  const arrival = catchUpArrival({
-    status: sync.raw,
-    failed: sync.isError,
-    scanPending: scan.isPending,
-    scanFailed: scan.isError,
-    scanHeight: scan.data,
-  });
+  const scanReading = { failed: sync.isError, scanPending: scan.isPending, scanFailed: scan.isError, scanHeight: scan.data };
+  const arrival = catchUpArrival({ status: sync.raw, ...scanReading });
+  const [last, setLast] = useState({ walletId, settled: false });
+  const settled =
+    catchUpArrival({ status: sync.data, ...scanReading }) === "settled" ||
+    keepsSettled({
+      wasSettled: last.walletId === walletId && last.settled,
+      status: sync.data,
+      failed: sync.isError,
+      rereading: scan.isFetching && !scan.isPending && !scan.isError,
+      scanHeight: scan.data,
+    });
+  if (last.walletId !== walletId || last.settled !== settled) setLast({ walletId, settled });
   const recheck = () => {
     if (sync.isError) void sync.refetch();
     if (scan.isError) void scan.refetch();
   };
-  return { arrival, recheck };
+  return { arrival, settled, recheck };
 }
 
 // Whether the device is online, heard from the window's start: a change before a screen that reads
@@ -1050,7 +1072,10 @@ export function useDashPayShell(walletId: string | undefined) {
     queryFn: () => b.dashpayStatus(walletId!),
     enabled: !!walletId,
   });
-  const main = mainIdentityOf(status.data);
+  const sync = useSyncStatus().data;
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
+  const effective = effectiveDashPayStatus(walletId, status.data, sync);
+  const main = mainIdentityOf(effective);
   const identities = useQuery({
     queryKey: keys.identities(walletId ?? ""),
     queryFn: () => b.identities(walletId!),
@@ -1070,7 +1095,7 @@ export function useDashPayShell(walletId: string | undefined) {
     enabled: !!walletId && main !== null,
   });
   return {
-    status: status.isError ? undefined : status.data,
+    status: status.isError ? undefined : effective,
     main: mainSummaryOf(identities, main),
     unread: unread.data ?? null,
     requests: requests.data ?? 0,

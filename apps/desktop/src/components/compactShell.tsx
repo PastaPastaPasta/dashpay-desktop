@@ -134,19 +134,22 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setEndSlot} />
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-              <VectorIcon name="bell" size={24} />
+            <span className="toolbar-bell">
+              <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                <VectorIcon name="bell" size={24} />
+              </button>
               {!!unread && (
                 <span className="toolbar-badge" aria-hidden="true">
                   {badgeText(unread)}
                 </span>
               )}
-            </button>
+            </span>
           </span>
         </>
       )}
@@ -300,7 +303,7 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
     run();
   };
   return (
-    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" onClose={onClose}>
+    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" slideOut onClose={onClose}>
       <ul className="money-actions" role="list">
         {actions.map((a) => (
           <li key={a.id}>

@@ -255,6 +255,9 @@ codes! {
         /// A vault write may have finished after it failed: only a new
         /// session, which reads the vault from disk, can tell. Restart the app.
         DeviceUnlockRestart = "app.device_unlock_restart",
+        /// An earlier recovery from the recovery phrase never finished saving
+        /// its new vault. Finish recovery before changing the unlock method.
+        DeviceUnlockRecoveryUnfinished = "app.device_unlock_recovery_unfinished",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",

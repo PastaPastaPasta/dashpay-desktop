@@ -65,7 +65,10 @@ test("Home: a balance's sheet gives the total and every balance whole, named, wi
   await expect(sheet.getByTestId("exact-total")).toContainText("Total32.04698287 tDASH");
   await expect(sheet.getByTestId("exact-total-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
   await expect(sheet.getByTestId("exact-core")).toContainText("Dash30.39698287 tDASH");
-  await expect(sheet.getByTestId("exact-core")).toContainText("0.20 pending");
+  await expect(sheet.getByTestId("exact-core")).toContainText("0.20 tDASH pending");
+  await expect(sheet.locator(".amount-unit")).toHaveCount(0);
+  await expect(sheet.locator(".exact-amount .glyph")).toHaveCount(4);
+  await expect(sheet.getByTestId("exact-core").locator(".exact-fact .glyph")).toHaveCount(1);
   await expect(sheet).not.toContainText("Included in your balance");
   await expect(sheet.getByTestId("exact-shielded")).toContainText("Shielded1.25 tDASH");
   await expect(sheet.getByTestId("exact-platform")).toContainText("Platform0.40 tDASH");
@@ -81,14 +84,15 @@ test("Home: Dash's sheet names the coins mixing left in CoinJoin, with their fig
   await page.getByTestId("hero").waitFor();
   // Held coins keep a breakdown: Dash's row opens its sheet.
   await page.getByTestId("breakdown-core").tap();
-  await expect(page.getByTestId("exact-core")).toContainText(/\d\.\d+ in CoinJoin/);
+  await expect(page.getByTestId("exact-core")).toContainText(/\d\.\d+ tDASH in CoinJoin/);
 });
 
 test("Home: a wallet with Dash alone shows one balance, its pending line opening Dash's sheet", async ({ page }) => {
   await openPhone(page, "fiat-testnet-dash-only");
   await page.getByTestId("hero").waitFor();
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
-  await expect(page.getByTestId("hero-pending")).toHaveText("0.20 pending");
+  await expect(page.getByTestId("hero-pending")).toHaveText("0.20 tDASH pending");
+  await expect(page.getByTestId("hero-pending").locator(".glyph")).toHaveCount(1);
   await page.getByTestId("hero-pending").tap();
   await expect(page.getByTestId("balance-info-sheet")).toBeVisible();
   await expect(page.getByTestId("balance-info-exact")).toBeVisible();

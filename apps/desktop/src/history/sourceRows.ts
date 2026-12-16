@@ -12,7 +12,7 @@ import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { isolated } from "../format/amount";
-import { contactName, figureType, isProblem, shownAmount, TxTitle } from "../format/tx";
+import { contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -30,6 +30,12 @@ export type ActivityRow = TxRow & {
   amountUnknown?: true;
   /** Credits that came to less than one duff: the row's amount is 0 only because duffs cannot hold it. */
   belowDuff?: true;
+  /** An own lock's: what arrived where it went (the Shielded add paired with it, or its Platform credit). */
+  arrived?: number;
+  /** `arrived` is Platform's estimate of the credit, not its exact figure. */
+  arrivedEstimated?: true;
+  /** A Shielded add's: the Core asset lock that paid for it, when Shielded's own records link them. */
+  coreTxid?: string;
 };
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
@@ -41,50 +47,99 @@ export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => s
     const one = fmt(1, false);
     return { text: phone && one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
   }
-  const shown = shownAmount(row.amount, figureType(row));
-  return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
+  const type = figureType(row);
+  const ownLock = row.txType === "assetLock" && type === "platformTransfer";
+  const shown = shownAmount(ownLock ? lockArrived(row) : row.amount, type);
+  const text = fmt(shown.duffs, shown.signed);
+  return { text: ownLock && (row as ActivityRow).arrivedEstimated ? `≈ ${text}` : text, duffs: shown.duffs, below: false };
 }
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
 
 export const SourceRowText = {
-  platformIncoming: "Received on Platform",
-  platformOutgoing: "Sent from Platform",
-  moveToCore: TxTitle.withdraw,
-  platformSend: "Sent to a Platform address",
+  get platformIncoming() {
+    return t("activity.sourceRow.platformIncoming");
+  },
+  get platformOutgoing() {
+    return t("activity.sourceRow.platformOutgoing");
+  },
+  get moveToCore() {
+    return TxTitle.withdraw;
+  },
+  get platformSend() {
+    return t("activity.sourceRow.platformSend");
+  },
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: TxTitle.topUp,
+  get toIdentity() {
+    return TxTitle.topUp;
+  },
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
-  fromCore: TxTitle.topUp,
+  get fromCore() {
+    return TxTitle.topUp;
+  },
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
-  fromShielded: TxTitle.unshield,
+  get fromShielded() {
+    return TxTitle.unshield;
+  },
   /** A move of the Platform addresses' credits into this wallet's own Shielded balance. */
-  toShielded: TxTitle.shield,
+  get toShielded() {
+    return TxTitle.shield;
+  },
   /** The value left on a transfer to Shielded that Platform refused, recovered to the Platform balance. */
-  recovered: "Recovered from an unfinished transfer",
+  get recovered() {
+    return t("activity.sourceRow.recovered");
+  },
   /** What Platform returned to this wallet's Platform address when it could not create the
    * identity a username paid from Shielded (C-funding F12). */
-  registrationRefund: "Username payment refund",
+  get registrationRefund() {
+    return t("activity.sourceRow.registrationRefund");
+  },
   /** A move the engine superseded with a retry: neither a loss nor a completed move. */
-  replaced: "Replaced by a retry",
+  get replaced() {
+    return t("activity.sourceRow.replaced");
+  },
   /** A move, send or top-up that failed by height but may still execute: not "Not accepted". */
-  mayLand: "May still go through",
+  get mayLand() {
+    return t("activity.sourceRow.mayLand");
+  },
   /** A Shielded spend a scan found whose cost (its fee) it cannot know: never a "0.00". */
-  amountUnknown: "Amount not known",
-  shieldedAdd: TxTitle.shield,
-  shieldedToPlatform: TxTitle.unshield,
-  shieldedSentToPlatform: "Sent to Platform",
-  shieldedReceived: "Received in Shielded",
-  shieldedSent: "Sent from Shielded",
-  shieldedPaid: "Paid from Shielded",
+  get amountUnknown() {
+    return t("activity.sourceRow.amountUnknown");
+  },
+  get shieldedAdd() {
+    return TxTitle.shield;
+  },
+  get shieldedToPlatform() {
+    return TxTitle.unshield;
+  },
+  get shieldedSentToPlatform() {
+    return t("activity.sourceRow.shieldedSentToPlatform");
+  },
+  get shieldedReceived() {
+    return t("activity.sourceRow.shieldedReceived");
+  },
+  get shieldedSent() {
+    return t("activity.sourceRow.shieldedSent");
+  },
+  get shieldedPaid() {
+    return t("activity.sourceRow.shieldedPaid");
+  },
   /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
-  shieldedChange: "Shielded change",
+  get shieldedChange() {
+    return t("activity.sourceRow.shieldedChange");
+  },
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
-  contactPayment: "Paid from Platform",
+  get contactPayment() {
+    return t("activity.sourceRow.contactPayment");
+  },
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
-  cancelMove: "Cancel of an earlier move",
+  get cancelMove() {
+    return t("activity.sourceRow.cancelMove");
+  },
   /** The cancel of a held contact payment from Platform. */
-  cancelPayment: "Cancel of an earlier payment",
+  get cancelPayment() {
+    return t("activity.sourceRow.cancelPayment");
+  },
 };
 
 const REPLACED = ":replaced";
@@ -212,6 +267,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
     ...(a.kind === "spend" && a.direction === "out" && BigInt(a.credits) === 0n && a.feeCredits === null ? { amountUnknown: true as const } : {}),
     ...(amount === 0 && !toSelf && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
+    ...(a.kind === "shieldFromCore" && a.coreTxid ? { coreTxid: a.coreTxid } : {}),
   };
 }
 
@@ -323,8 +379,11 @@ const newestFirst = (a: ActivityRow, b: ActivityRow) => (at(a) === at(b) ? 0 : a
 const isSyntheticWithdrawal = (r: TxRow): boolean =>
   r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
 
+/** The Platform fund record of a Core asset lock that adds to the wallet's own Platform addresses: a lock nothing
+ * names, or one the engine names an own Platform top-up ("Add from Dash wallet"). */
 export function platformFundId(row: TxRow): string | null {
-  return row.txType === "assetLock" && !row.purpose && row.amount < 0 ? `fund-${row.txid}` : null;
+  const own = !row.purpose || (row.purpose.kind === "platformTopUp" && row.ownMove === true);
+  return row.txType === "assetLock" && own && row.amount < 0 ? `fund-${row.txid}` : null;
 }
 
 export function isPlatformFund(record: PlatformActivity): boolean {
@@ -342,16 +401,26 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
     const fund = id && funds.get(id);
     if (!fund) return row;
     funds.delete(fund.id);
-    return { ...row, platformFund: fund };
+    if (fund.state !== "done") return { ...row, platformFund: fund };
+    return { ...row, platformFund: fund, arrived: creditsToDuffs(fund.credits), ...(fund.estimated ? { arrivedEstimated: true as const } : {}) };
   });
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
-type Pair = { extraIdx: number; coreIdx: number; delta: number };
+/** `keys`: the extra row's and the Core row's txids, which break a tie in time the same way in every view, whatever
+ * the order of the rows it lists. */
+type Pair = { extraIdx: number; coreIdx: number; delta: number; keys?: readonly [string, string] };
+
+const byKey = (a: Pair, b: Pair): number => {
+  if (!a.keys || !b.keys) return 0;
+  const [ae, ac] = a.keys;
+  const [be, bc] = b.keys;
+  return ae < be ? -1 : ae > be ? 1 : ac < bc ? -1 : ac > bc ? 1 : 0;
+};
 
 /** One closest-in-time pairing of `extra` rows with Core rows: each Core row's paired extra row, by index. */
 function matchPairs(pairs: Pair[]): Map<number, number> {
-  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
+  pairs.sort((a, b) => a.delta - b.delta || byKey(a, b) || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
   const matchedExtra = new Set<number>();
   const byCore = new Map<number, number>();
   for (const p of pairs) {
@@ -377,30 +446,69 @@ const SHIELD_AFTER_LOCK_SECS = 86_400;
 /** A pairing with no time on either side goes after every timed one. */
 const UNTIMED = Number.MAX_SAFE_INTEGER;
 
-/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
- * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
- * closest in time first (issue 1718). */
-function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  if (extra.length === 0) return extra;
+/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock Shielded links the
+ * add to (`coreTxid`), else, for an add no link names, a lock no add links to that covers the amount
+ * added plus at most `SHIELD_FEES_MAX`, the add recorded in the lock's window, closest in time first
+ * (issue 1718). What each lock added, by its index in `coreRows`, is `arrived`. `competing`: the wallet's
+ * other Shield locks, which an add may pair with instead, so every view and the details sheet pair alike;
+ * an add paired with one of them stays. `pairUnlinked` false (the other locks not all read): an add no link
+ * names pairs with no lock, so no lock shows another's add, and one each listed lock may have made is not
+ * listed apart from it. */
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[], competing: readonly TxRow[] = [], pairUnlinked = true): { extra: ActivityRow[]; arrived: Map<number, number> } {
+  const none = { extra, arrived: new Map<number, number>() };
+  if (extra.length === 0) return none;
   const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
   if (payments.size) extra = extra.filter((row) => {
     const [source, kind, id] = row.txid.split(":");
     return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
   });
-  const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
-  if (locks.length === 0) return extra;
-  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  const shield = (r: TxRow) => r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0;
+  const listed = coreRows.flatMap((r, idx) => (shield(r) ? [{ idx, txid: r.txid, locked: -r.amount, timestamp: r.timestamp }] : []));
+  if (listed.length === 0) return { ...none, extra };
+  const seen = new Set(listed.map((l) => l.txid));
+  const others = competing.filter((r) => shield(r) && !seen.has(r.txid) && seen.add(r.txid));
+  const locks = [...listed, ...others.map((r, i) => ({ idx: -1 - i, txid: r.txid, locked: -r.amount, timestamp: r.timestamp }))];
+  const adds = (r: ActivityRow) => r.txid.startsWith("shielded:shieldFromCore:") && r.status.kind === "confirmed" && r.amount > 0;
+  // An add Shielded links to its lock pairs with that lock; amount and time pair only what no link names.
+  const linked = new Set(extra.flatMap((r) => (r.txid.startsWith("shielded:shieldFromCore:") && r.coreTxid ? [r.coreTxid] : [])));
+  const byCore = new Map<number, number>();
   extra.forEach((r, extraIdx) => {
-    if (!r.txid.startsWith("shielded:shieldFromCore:") || r.status.kind !== "confirmed" || r.amount <= 0) return;
+    const lock = adds(r) && r.coreTxid ? locks.find((l) => l.txid === r.coreTxid) : undefined;
+    if (lock && !byCore.has(lock.idx)) byCore.set(lock.idx, extraIdx);
+  });
+  const pairs: Pair[] = [];
+  extra.forEach((r, extraIdx) => {
+    if (!adds(r) || r.coreTxid) return;
     for (const lock of locks) {
+      if (linked.has(lock.txid)) continue;
       const fees = lock.locked - r.amount;
       if (fees < 0 || fees > SHIELD_FEES_MAX) continue;
       const timed = lock.timestamp !== null && r.timestamp !== null;
       if (timed && (r.timestamp! < lock.timestamp! - SHIELD_BEFORE_LOCK_SECS || r.timestamp! > lock.timestamp! + SHIELD_AFTER_LOCK_SECS)) continue;
-      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
+      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED, keys: [r.txid, lock.txid] });
     }
   });
-  return dropPaired(extra, pairs);
+  const unpaired = new Set<number>();
+  if (!pairUnlinked) for (const idx of matchPairs(pairs.filter((p) => p.coreIdx >= 0)).values()) unpaired.add(idx);
+  else if (pairs.length) for (const [core, idx] of matchPairs(pairs)) byCore.set(core, idx);
+  for (const core of [...byCore.keys()]) if (core < 0) byCore.delete(core);
+  if (byCore.size === 0 && unpaired.size === 0) return { ...none, extra };
+  const matched = new Set([...byCore.values(), ...unpaired]);
+  return { extra: extra.filter((_, idx) => !matched.has(idx)), arrived: new Map([...byCore].map(([core, idx]) => [core, extra[idx].amount])) };
+}
+
+/** What a Shield lock added to Shielded, from Shielded's own adds (`legs`), as History pairs them against the
+ * same `competing` locks. */
+export function shieldArrived(lock: TxRow, legs: ActivityRow[], competing: readonly TxRow[] = [], pairUnlinked = true): number | undefined {
+  return dedupeCoreShields([lock], legs, competing, pairUnlinked).arrived.get(0);
+}
+
+/** What an own lock added where it went, for its details heading, as its History row says: a done Platform fund's
+ * credit, else, for a lock named a Shield (by the engine or by Shielded's scan: `named`), its Shielded add. */
+export function detailArrived(named: TxRow | undefined, fund: PlatformActivity | undefined, legs: readonly ShieldedActivity[] | null | undefined, competing: readonly TxRow[] = [], pairUnlinked = true): number | undefined {
+  if (fund?.state === "done") return creditsToDuffs(fund.credits);
+  if (!named || named.purpose?.kind !== "shield" || !legs) return undefined;
+  return shieldArrived(named, legs.map((a) => shieldedRow(a)), competing, pairUnlinked);
 }
 
 /** Drops the Platform and Shielded withdrawals whose Core payout is listed. Naming the payout is
@@ -491,19 +599,30 @@ function payoutPairs(coreRows: readonly TxRow[], extra: ActivityRow[]): Pair[] {
   return pairs;
 }
 
-export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
-  const paired = pairPlatformFunds(rows, extra);
-  const remaining = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+/** Core `rows` with Platform and Shielded's own records: each own lock with what it added (`sources`, every
+ * record, so a view that lists none of them still shows the figure the list does), and the records `extra`
+ * lists that no Core row already stands for. `competing`: the wallet's Shield locks, paired as one set;
+ * `pairUnlinked` false while they are not all read. */
+export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter, pairing: { sources?: ActivityRow[]; competing?: readonly TxRow[]; pairUnlinked?: boolean } = {}) {
+  const sources = pairing.sources ?? extra;
+  const paired = pairPlatformFunds(rows, sources);
+  const shields = dedupeCoreShields(rows, sources, pairing.competing, pairing.pairUnlinked);
+  const kept = new Set<ActivityRow>(shields.extra);
+  const funds = new Set(paired.extra.flatMap((row) => (row.platformFund ? [row.platformFund.id] : [])));
+  const sourced = new Set(sources);
+  const unpaired = extra.filter((row) => (row.platformFund ? funds.has(row.platformFund.id) : !sourced.has(row) || kept.has(row)));
+  const remaining = dedupePayouts(rows, unpaired);
   const extraShown = filter ? filterExtra(remaining, filter) : remaining;
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
   const shown = oldest === null ? extraShown : extraShown.filter((row) => at(row) >= oldest);
   // Stable: on a tie the Core row stays first.
-  const merged = shown.length === 0 ? paired.core : [...paired.core, ...shown].sort(newestFirst);
+  const core = shields.arrived.size === 0 ? paired.core : paired.core.map((row, idx) => (shields.arrived.has(idx) ? { ...row, arrived: shields.arrived.get(idx) } : row));
+  const merged = shown.length === 0 ? core : [...core, ...shown].sort(newestFirst);
   return { rows: merged, extraShown };
 }
 
-export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[]): ActivityRow[] {
-  return activityList(rows, more, extra).rows;
+export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], competing?: readonly TxRow[], pairUnlinked?: boolean): ActivityRow[] {
+  return activityList(rows, more, extra, undefined, { competing, pairUnlinked }).rows;
 }
 
 const decorateSource = (row: ActivityRow): RowDecor => {
@@ -516,8 +635,10 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   return {
     title,
     ...(party ? { party } : {}),
-    // "Received in Shielded" says it already: one statement, not the title and a chip.
-    ...(title.includes(tag) ? {} : { tag }),
+    // "Received in Shielded" says it already: one statement, not the title and a chip. A move
+    // between the wallet's own balances (Shield, Unshield, Top Up, Withdraw) carries no pool chip:
+    // its name says where the money went.
+    ...(title.includes(tag) || row.txType === "platformTransfer" ? {} : { tag }),
     ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : row.amountUnknown ? { note: SourceRowText.amountUnknown, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
   };
 };
@@ -588,19 +709,22 @@ export function decorateActivityRow(
     if (pendingShields.has(row.txid)) return { title: row.purpose?.kind === "shieldPayment" ? t("pay.route.sentToShielded") : t("transfer.status.toShielded"), note: TxTitle.chipPending };
     if (pendingFunds.has(row.txid)) return { title: t("transfer.status.toPlatform"), note: TxTitle.chipPending };
   }
+  // An own move carries no pool chip: "Shield", "Top Up" and "Unshield" say where the money went.
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
-    return { tag: SOURCE_TAG.shielded };
+    return {};
   }
   if (row.txType === "assetLock" && row.platformFund) {
-    const transfer = { tag: SOURCE_TAG.platform };
+    const transfer = {};
     if (isProblem(row.status) || row.status.dropped) return transfer;
+    // On its way, the row is named by where its dispatch stands ("Sent"), not by where the money
+    // goes: the Platform chip says that.
     if (row.platformFund.state === "pending") {
-      return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
+      return { tag: SOURCE_TAG.platform, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
   if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === TxTitle.unshield)) {
-    return { tag: SOURCE_TAG.shielded };
+    return {};
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
     const swap = dexOrders.get(normalizeDexTxid(row.txid));
