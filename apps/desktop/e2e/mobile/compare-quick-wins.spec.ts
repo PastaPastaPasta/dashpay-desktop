@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
-import { openActivity, openPhone, tab } from "./phone";
+import { openActivity, openPhone, settle, tab } from "./phone";
 
 // Small fixes from the side-by-side with the official phone wallets (Home's backup card, the top
 // bar's bell, the money sheet's Swap, Activity's filter note).
@@ -33,3 +33,24 @@ test("A13, A34: the bell and the profile button are on Home only, not on Activit
   await page.getByTestId("compact-bell").tap();
   await expect(page.getByTestId("page-notifications")).toBeVisible();
 });
+
+for (const [network, swap] of [["testnet", false], ["mainnet", true]] as const)
+  test(`A30: on ${network} the money sheet ${swap ? "offers" : "does not offer"} Swap, and its tiles fill the row`, async ({ page }) => {
+    await openPhone(page, "funded", "light", network === "mainnet" ? "&network=mainnet" : "");
+    await page.getByTestId("tab-money").tap();
+    const products = page.getByTestId("money-products");
+    await products.waitFor();
+    await settle(page);
+    const ids = await products.locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+    expect(ids).toEqual(["money-stores", "money-atms", "money-buy", ...(swap ? ["money-swap"] : [])]);
+    // No hole: the tiles share the row's width, the last one ends where the row's content does.
+    const row = await products.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return { left: r.left + parseFloat(s.paddingLeft), right: r.right - parseFloat(s.paddingRight) };
+    });
+    const tiles = await products.locator("li").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, width: r.width })));
+    expect(Math.abs(tiles[0].left - row.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(tiles.at(-1)!.right - row.right)).toBeLessThanOrEqual(1);
+    for (const t of tiles) expect(Math.abs(t.width - tiles[0].width)).toBeLessThanOrEqual(0.5);
+  });

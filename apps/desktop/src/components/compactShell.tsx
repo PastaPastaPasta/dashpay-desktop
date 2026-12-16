@@ -250,7 +250,7 @@ type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; 
 /** The tab bar's centre: moving your own Dash first, as Home's shortcuts start (the same four, in
  * their order and look), then where to spend and buy it, one tap each. A product this build lacks is
  * left out; what decides it is known before the sheet opens. */
-export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+export function MoneySheet({ walletId, mainnet, onClose }: { walletId: string; mainnet: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
@@ -273,7 +273,8 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },
-    { id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") },
+    // Swaps run on mainnet only (DexPage): elsewhere the sheet does not offer one.
+    ...(mainnet ? [{ id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }] : []),
   ];
   const go = (run: () => void) => () => {
     onClose();
