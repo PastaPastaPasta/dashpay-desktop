@@ -807,53 +807,53 @@ for (const [typed, counted] of [["12345", "l"], ["30196982.8", "s"]] as const)
     expect(await wholeAmount(page)).toMatchObject({ text: typed, field: true, sizer: true });
   });
 
-  for (const place of ["page", "transfer"] as const)
-    for (const textScale of ["1", "1.3"])
-      test(`B-24: Mix's button shows no hint of its own: at rest and across four keys its top and the sheet's stay put (${place}, text size ${textScale})`, async ({ page }) => {
-        await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
-        await openMix(page, place);
-        const start = page.getByTestId("mix-amount-start");
-        await expect(start).toBeVisible();
-        await expect(page.getByTestId("mix-amount-line")).not.toHaveText(/Reading/);
-        await settle(page);
-        // No hint line beside the button; a screen reader hears the line under the amount instead.
-        await expect(page.locator(".dash-button-why")).toHaveCount(0);
-        const lineId = await page.getByTestId("mix-amount-line").getAttribute("id");
-        if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", lineId!);
-        const watch = () =>
-          page.evaluate(() => {
-            const w = window as unknown as { __tops: string[]; __watch: boolean };
-            w.__tops = [];
-            w.__watch = true;
-            const tick = () => {
-              const b = document.querySelector('[data-testid="mix-amount-start"]')?.getBoundingClientRect().top;
-              const sheet = document.querySelector('[data-testid="transfer-sheet"]')?.getBoundingClientRect().top;
-              w.__tops.push(`${Math.round(b ?? -1)}/${Math.round(sheet ?? -1)}`);
-              if (w.__watch) requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-          });
-        const seen = () =>
-          page.evaluate(() => {
-            const w = window as unknown as { __tops: string[]; __watch: boolean };
-            w.__watch = false;
-            return [...new Set(w.__tops)];
-          });
-        // At rest.
-        await watch();
-        await page.waitForTimeout(400);
-        expect(await seen(), "at rest: the button's top / the sheet's top").toHaveLength(1);
-        // The keypad up (it lifts a pinned button once), then four keys.
-        await page.getByTestId("mix-amount-amount").tap();
-        await settle(page);
-        await watch();
-        for (const k of ["3", "0", "5", "1"]) {
-          await page.keyboard.type(k);
-          await page.waitForTimeout(120);
-        }
-        await settle(page);
-        expect(await seen(), "across four keys: the button's top / the sheet's top, every frame").toHaveLength(1);
-      });
+for (const place of ["page", "transfer"] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`B-24: Mix's button shows no hint of its own: at rest and across four keys its top and the sheet's stay put (${place}, text size ${textScale})`, async ({ page }) => {
+      await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+      await openMix(page, place);
+      const start = page.getByTestId("mix-amount-start");
+      await expect(start).toBeVisible();
+      await expect(page.getByTestId("mix-amount-line")).not.toHaveText(/Reading/);
+      await settle(page);
+      // No hint line beside the button; a screen reader hears the line under the amount instead.
+      await expect(page.locator(".dash-button-why")).toHaveCount(0);
+      const lineId = await page.getByTestId("mix-amount-line").getAttribute("id");
+      if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", lineId!);
+      const watch = () =>
+        page.evaluate(() => {
+          const w = window as unknown as { __tops: string[]; __watch: boolean };
+          w.__tops = [];
+          w.__watch = true;
+          const tick = () => {
+            const b = document.querySelector('[data-testid="mix-amount-start"]')?.getBoundingClientRect().top;
+            const sheet = document.querySelector('[data-testid="transfer-sheet"]')?.getBoundingClientRect().top;
+            w.__tops.push(`${Math.round(b ?? -1)}/${Math.round(sheet ?? -1)}`);
+            if (w.__watch) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+      const seen = () =>
+        page.evaluate(() => {
+          const w = window as unknown as { __tops: string[]; __watch: boolean };
+          w.__watch = false;
+          return [...new Set(w.__tops)];
+        });
+      // At rest.
+      await watch();
+      await page.waitForTimeout(400);
+      expect(await seen(), "at rest: the button's top / the sheet's top").toHaveLength(1);
+      // The keypad up (it lifts a pinned button once), then four keys.
+      await page.getByTestId("mix-amount-amount").tap();
+      await settle(page);
+      await watch();
+      for (const k of ["3", "0", "5", "1"]) {
+        await page.keyboard.type(k);
+        await page.waitForTimeout(120);
+      }
+      await settle(page);
+      expect(await seen(), "across four keys: the button's top / the sheet's top, every frame").toHaveLength(1);
+    });
 
 test("B2-09: Swap ▸ Buy's largest figure shrinks to fit beside its unit, never cut", async ({ page }) => {
   await phone(page);
