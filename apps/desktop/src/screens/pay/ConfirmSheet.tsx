@@ -19,7 +19,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -294,6 +294,72 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  // A short phone at a large text size: the review is taller than its sheet, so the pad is scrolled
+  // whole into view, its bottom keys never under the sheet's edge (#2436): before the frame it shows in,
+  // and again in any frame the sheet's body or what it holds has changed size (the form's keypad going, a
+  // line arriving). The review's top edge then stops between two blocks or rows, never across one (half a
+  // figure under the header), with Total still whole; the room that takes is added under the pad. Checked
+  // at the start of each frame, not by a resize observer: the room it adds would resize what one watches.
+  const credential = useRef<HTMLDivElement>(null);
+  const padShown = compact && pinPad;
+  useLayoutEffect(() => {
+    const block = credential.current;
+    const body = block?.closest<HTMLElement>(".sheet-body");
+    const form = block?.parentElement;
+    if (!padShown || !block || !body || !form) return;
+    const sized = () => `${body.clientWidth} ${body.clientHeight} ${body.scrollHeight}`;
+    let fitted = "";
+    const fit = () => {
+      block.style.paddingBottom = "";
+      const style = getComputedStyle(body);
+      const edge = body.getBoundingClientRect();
+      const need = body.scrollTop + block.getBoundingClientRect().bottom + parseFloat(style.paddingBottom) - edge.bottom;
+      if (need <= 0.5) {
+        body.scrollTop = 0;
+      } else {
+        const top = (el: Element) => el.getBoundingClientRect().top - edge.top + body.scrollTop - parseFloat(style.paddingTop);
+        const total = form.querySelector('[data-testid="pay-confirm-total"]');
+        const stop = [...form.children, ...form.querySelectorAll(".detail-list > .detail-row")]
+          .filter((el) => el !== block && el.getBoundingClientRect().height > 0)
+          .map(top)
+          .sort((x, y) => x - y)
+          .find((at) => at >= need && (total === null || at <= top(total)));
+        const room = stop === undefined ? 0 : stop - need;
+        if (room > 0) block.style.paddingBottom = `${room}px`;
+        body.scrollTop = need + room;
+        // A sheet the room made taller rather than longer: the stop is out of reach (a scroll is whole pixels), so
+        // the pad alone is scrolled in.
+        if (body.scrollTop < need + room - 1) {
+          block.style.paddingBottom = "";
+          body.scrollTop = need;
+        }
+      }
+      fitted = sized();
+    };
+    fit();
+    // Only while the sheet settles: the check stops after half a second with nothing changed, and a resize of the
+    // window starts it again. Nothing runs at rest.
+    let frame = 0;
+    let calm = 0;
+    const keep = () => {
+      if (sized() !== fitted) {
+        fit();
+        calm = 0;
+      } else calm++;
+      frame = calm < 30 ? requestAnimationFrame(keep) : 0;
+    };
+    const wake = () => {
+      calm = 0;
+      if (frame === 0) frame = requestAnimationFrame(keep);
+    };
+    wake();
+    window.addEventListener("resize", wake);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", wake);
+      block.style.paddingBottom = "";
+    };
+  }, [padShown]);
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
     disabled: !pinPad || pinBlocked,
@@ -741,7 +807,7 @@ export function ConfirmSheet({
           </p>
         )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
-        <div className="confirm-credential" data-testid="pay-confirm-credential">
+        <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
         {pinPad && (
           <PinPadView

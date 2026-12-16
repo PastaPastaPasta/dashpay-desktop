@@ -1176,6 +1176,12 @@
   background: var(--dw-role-card);
 }
 
+/* With nothing left to show (the PIN step: Send gives way to the pad, Cancel is the ×), no band at all:
+   an empty sticky band would lie over the pad's bottom keys (#2436). */
+[data-layout="compact"] .confirm .sheet-actions:not(:has(> :not([data-testid="pay-confirm-cancel"], .dash-button-tintedBlue[data-testid="pay-confirm-unsigned"]))) {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ the sent sheet (ResultSheet) */
 
 [data-layout="compact"] .result {
