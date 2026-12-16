@@ -152,6 +152,131 @@ fn export_with_imports<T: TS + 'static>(cfg: &Config, exports: &mut Exports) -> 
     visit.result
 }
 
+/// Commands allowed while the open network session's vault is `Locked` (#139).
+/// Every other IPC command is refused at the IPC boundary with `vault.locked`
+/// so code running in the webview cannot read wallet balances, history,
+/// addresses, or contacts while the lock screen is shown.
+pub(crate) const LOCKED_ALLOWED_COMMANDS: &[&str] = &[
+    // App & window chrome / settings
+    "launch_info",
+    "startup_mark",
+    "recent_notices",
+    "ui_settings",
+    "set_ui_settings",
+    "open_releases_page",
+    "open_project_link",
+    "quit_app",
+    "restart_app",
+    // Network lifecycle & store-upgrade recovery
+    "open_network",
+    "close_network",
+    "active_network",
+    "get_network_choice",
+    "existing_networks",
+    "network_chosen",
+    "switch_network",
+    "restore_status",
+    "restore_retry",
+    "restore_network",
+    "restore_available",
+    "request_restore",
+    "keep_current_files",
+    "cancel_restore",
+    "recover_in_fresh_folder",
+    // Vault lock / unlock / recovery / PIN / device unlock / self-authenticating credential ops
+    "lock_status",
+    "lock",
+    "auto_lock",
+    "unlock",
+    "unlock_mixing_only",
+    "unlock_for",
+    "authorize",
+    "change_passphrase",
+    "add_passphrase",
+    "change_pin",
+    "pin_to_passphrase",
+    "device_to_pin",
+    "enroll_biometric_unlock",
+    "remove_biometric_unlock",
+    "relock_pending",
+    "last_lock_report",
+    "quick_unlock_provider",
+    "quick_unlock",
+    "device_approval_eligible",
+    "device_unlock_status",
+    "device_unlock_pin_probe",
+    "unlock_with_device",
+    "unlock_with_biometrics",
+    "unlock_with_pin",
+    "reset_pin_with_biometric",
+    "recover_with_device",
+    "recover_with_pin",
+    "check_mnemonic",
+    "recover_with_mnemonic",
+    "destroy_vault",
+    // Lock report reconciliation & cleanup of actions cut short by lock
+    "leases",
+    "dispatch_status",
+    "end_flow",
+    "finish_without_platform",
+    "revoke_grant",
+    "draft_abandon",
+    "close_draft",
+    "bitrefill_gift_card_cancel_sign_in",
+    // Forgot passphrase / tapped notification wallet-id lookup (balances redacted while locked)
+    "list_wallets",
+    // Shell links, stashed links & native menus
+    "take_links",
+    "route_link",
+    "stashed_links",
+    "open_stashed_link",
+    "dismiss_stashed_link",
+    "shell_sync",
+    // Lock-screen receive QR & scan-to-pay intake (read no balances/history)
+    "current_receive_address",
+    "build_payment_uri",
+    "qr_matrix",
+    "scan_qr_image",
+    "scan_qr_file",
+    "screen_scan_mode",
+    "scan_qr_screen",
+    "cancel_screen_scan",
+    "classify_address",
+    // Sync resume after reset past lock
+    "start_spv",
+    // Device / OS chrome (no wallet content)
+    "device_info",
+    "device_haptic",
+    "device_set_status_bar",
+    "device_notifications",
+    "device_notify",
+    "device_paste_text",
+    "device_paste_hint",
+    "device_paste_button",
+    "device_open_app_settings",
+    "device_set_screen_bright",
+    "device_uncover",
+    "device_page_loaded",
+    "device_set_texts",
+    // Self-test harness (compiled only with `feature = "selftest"`)
+    "selftest_report",
+    "selftest_checkpoint",
+    "selftest_unlock",
+    "selftest_link_routed",
+];
+
+/// Refuses commands outside [`LOCKED_ALLOWED_COMMANDS`] with `vault.locked`
+/// while the open session's vault is in `LockState::Locked` (#139).
+pub(crate) fn check_locked_gate(
+    command: &str,
+    state: &crate::state::AppState,
+) -> Result<(), crate::error::AppError> {
+    if state.is_vault_locked() && !LOCKED_ALLOWED_COMMANDS.contains(&command) {
+        return Err(crate::error::AppError::from(dw_vault::VaultError::Locked));
+    }
+    Ok(())
+}
+
 /// The size of what `f` returns.
 #[cfg(test)]
 pub(crate) fn output_size<A, R>(_: impl FnOnce(A) -> R) -> usize {
@@ -186,6 +311,7 @@ macro_rules! commands {
                     $state: ::tauri::State<'_, $crate::state::AppState>,
                     $($arg: $ty),*
                 ) -> ::std::result::Result<$ret, $crate::error::AppError> {
+                    $crate::ipc::check_locked_gate(stringify!($name), &$state)?;
                     let _ = &$state;
                     $body
                 }

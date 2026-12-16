@@ -61,22 +61,40 @@ impl InstanceLock {
     /// the D-Bus name) gets it once that process is gone.
     pub const LAUNCH_WAIT: Duration = Duration::from_secs(3);
 
+    /// Marks the lock file as shutting down so a relaunch knows the holder is
+    /// closing (#426).
+    pub fn mark_closing(&self) {
+        self._lock.mark_closing();
+    }
+
     /// Takes the lock of the existing data root `root`, retrying for up to
     /// `wait`, or fails with `app.already_running` while another holder has
     /// it (this process's too). The file is opened as the one name of a
     /// regular file (`dw_fs::open_sole_file`: never through a symlink, 0600
     /// when made).
     pub fn acquire(root: &Path, wait: Duration) -> Result<Self, AppError> {
-        use dw_fs::instance::InstanceError;
+        use dw_fs::instance::{HolderKind, InstanceError, read_holder};
         match dw_fs::instance::InstanceLock::acquire(root, wait) {
             Ok(lock) => Ok(InstanceLock { _lock: lock }),
-            Err(InstanceError::Busy) => Err(AppError::app(
-                AppCode::AlreadyRunning,
-                format!(
-                    "another DashPay Desktop is already running on {}",
-                    root.display()
-                ),
-            )),
+            Err(InstanceError::Busy) => {
+                let message = match read_holder(root) {
+                    Some(info) if info.kind == HolderKind::Cli => format!(
+                        "dwcli (pid {}) is already using {}",
+                        info.pid,
+                        root.display()
+                    ),
+                    Some(info) if info.kind == HolderKind::App && info.closing => format!(
+                        "DashPay Desktop (pid {}) is still closing on {}",
+                        info.pid,
+                        root.display()
+                    ),
+                    _ => format!(
+                        "another DashPay Desktop is already running on {}",
+                        root.display()
+                    ),
+                };
+                Err(AppError::app(AppCode::AlreadyRunning, message))
+            }
             Err(InstanceError::Io(e)) => Err(AppError::app(
                 AppCode::DataDir,
                 format!("cannot lock {}: {e}", root.join(Self::FILE).display()),
@@ -109,7 +127,18 @@ pub fn refuse(e: &AppError, release: impl FnOnce(), show: impl FnOnce(RefusalDia
 /// The dialog of a launch refused with `e`: `app.already_running` only. A
 /// lock that cannot be taken at all (`app.data_dir`) is printed only.
 pub fn refusal_dialog(e: &AppError) -> Option<RefusalDialog> {
-    (e.code_str() == AppCode::AlreadyRunning.as_str()).then_some(RefusalDialog {
+    if e.code_str() != AppCode::AlreadyRunning.as_str() {
+        return None;
+    }
+    if e.message.starts_with("dwcli ") {
+        return Some(RefusalDialog {
+            title: "Dash Wallet CLI is using this data folder",
+            body: "Another Dash Wallet tool (dwcli) is currently using this data folder. Close \
+                   dwcli and try again.",
+            button: "OK",
+        });
+    }
+    Some(RefusalDialog {
         title: "DashPay Desktop is still closing",
         body: "DashPay Desktop is still finishing closing from the last time it ran. Try again in \
                a moment. If this keeps happening, check that no other copy of DashPay Desktop is \
@@ -217,6 +246,31 @@ mod tests {
         );
         let unlockable = AppError::app(AppCode::DataDir, "cannot lock");
         assert_eq!(refusal_dialog(&unlockable), None);
+    }
+
+    #[test]
+    fn instance_lock_refusal_names_cli_vs_app_holder() {
+        let dir = dw_testutil::private_tempdir();
+        let root = data_root(Some(&dir.path().join("root")), || unreachable!()).unwrap();
+        let cli = dw_fs::instance::InstanceLock::share(&root).unwrap();
+        let refused = InstanceLock::acquire(&root, Duration::ZERO).unwrap_err();
+        assert!(refused.message.contains("dwcli"), "{}", refused.message);
+        let dialog = refusal_dialog(&refused).expect("dialog");
+        assert!(dialog.title.contains("CLI"), "{}", dialog.title);
+        drop(cli);
+
+        let app = InstanceLock::acquire(&root, Duration::ZERO).unwrap();
+        app.mark_closing();
+        let refused = InstanceLock::acquire(&root, Duration::ZERO).unwrap_err();
+        assert!(
+            refused.message.contains("still closing"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(
+            refusal_dialog(&refused).unwrap().title,
+            "DashPay Desktop is still closing"
+        );
     }
 
     #[test]

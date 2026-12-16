@@ -514,8 +514,24 @@ fn verify(
 commands! {
     #[facade("NetworkSession::wallet_infos")]
     fn list_wallets(state) -> Vec<WalletSummary> {
-        let infos = state.session().await?.wallet_infos()?;
-        Ok(infos.into_iter().map(WalletSummary::from).collect())
+        let session = state.session().await?;
+        let locked = session.vault().lock_state() == dw_vault::LockState::Locked;
+        let infos = session.wallet_infos()?;
+        Ok(infos
+            .into_iter()
+            .map(|info| {
+                let mut summary = WalletSummary::from(info);
+                // While locked, `list_wallets` is kept only for Forgot
+                // passphrase's wallet picker and notification routing: strip
+                // balances and metadata (#139).
+                if locked {
+                    summary.balances = None;
+                    summary.birth_height = None;
+                    summary.created_at = None;
+                }
+                summary
+            })
+            .collect())
     }
 
     /// One registered wallet.

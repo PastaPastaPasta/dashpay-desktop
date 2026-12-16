@@ -665,6 +665,21 @@ impl EventMemory {
 
 type EventObserver = Arc<dyn Fn(&AppEvent) + Send + Sync>;
 
+impl AppEvent {
+    /// Whether this event carries wallet content (balances, txids, or DashPay
+    /// contact/identity activity) that must not be emitted to the renderer
+    /// while the vault is locked (#139).
+    pub(crate) fn carries_wallet_content(&self) -> bool {
+        matches!(
+            self,
+            AppEvent::Balances { .. }
+                | AppEvent::NewTransactions { .. }
+                | AppEvent::HistoryChanged { .. }
+                | AppEvent::DashPayNews { .. }
+        )
+    }
+}
+
 /// The engine's sink: hands each event to the forwarder thread.
 pub struct TauriSink {
     tx: mpsc::SyncSender<AppEvent>,
@@ -694,6 +709,12 @@ impl TauriSink {
         observer: Option<EventObserver>,
     ) -> Result<Self, AppError> {
         let mut sink = Self::with_forwarder(QUEUE, memory, move |event| {
+            if event.carries_wallet_content()
+                && tauri::Manager::try_state::<crate::state::AppState>(&app)
+                    .is_some_and(|s| s.is_vault_locked())
+            {
+                return;
+            }
             if let Err(e) = app.emit(EVENT, event) {
                 eprintln!("dw-app: could not forward an engine event: {e}");
             }

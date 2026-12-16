@@ -508,10 +508,16 @@ fn run_desktop() {
         if let RunEvent::Exit = event
             && let Some(state) = handle.try_state::<AppState>()
         {
+            if let Some(lock) = handle.try_state::<instance::InstanceLock>() {
+                lock.mark_closing();
+            }
+            state.mark_instance_closing();
             shell::quit::hide_for_exit(handle);
             #[cfg(desktop)]
             shell::device::clear_secret();
-            // Flush and release every wallet database before the process ends.
+            // Flush and release every wallet database before the process ends,
+            // bounded to `AppState::SHUTDOWN_TIMEOUT` so a hung shutdown never
+            // leaves an invisible process holding `instance.lock` (#426).
             // Boxed: this is the main thread (#2094).
             if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
