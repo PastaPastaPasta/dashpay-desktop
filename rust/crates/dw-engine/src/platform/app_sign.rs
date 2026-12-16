@@ -226,6 +226,50 @@ fn check_freshness(link: &SignUri, now_secs: u64) -> Result<(), SignError> {
     }
 }
 
+/// Checks `exp` for a decoded transition hash, returning `OutcomeUnknown`
+/// instead of `Stale` whenever that transition already entered an ambiguous
+/// broadcast state (so the app is never answered `ac=stale` for a transition
+/// that may already have landed on Platform).
+fn check_freshness_for_hash(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+    transition_hash: [u8; 32],
+    link: &SignUri,
+    now_secs: u64,
+) -> Result<(), SignError> {
+    match check_freshness(link, now_secs) {
+        Ok(()) => Ok(()),
+        Err(SignError::Stale)
+            if session
+                .platform
+                .app_sign
+                .is_ambiguous(wallet_id, transition_hash) =>
+        {
+            Err(SignError::OutcomeUnknown)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+async fn resolve_expired_ambiguous(
+    net: &impl SignNet,
+    session: &NetworkSession,
+    wallet_id: WalletId,
+    transition_hash: [u8; 32],
+    approved_key_id: KeyID,
+) -> Result<SignDone, SignError> {
+    if let Some(mut parked) = session
+        .platform
+        .app_sign
+        .get(wallet_id, transition_hash)
+        .filter(|e| e.key_id == approved_key_id)
+    {
+        parked.may_have_landed = true;
+        return broadcast_or_park(net, session, parked).await;
+    }
+    Err(SignError::OutcomeUnknown)
+}
+
 /// Decodes an untrusted unsigned identity-signed `StateTransition`, enforcing
 /// DIP "Transition Signing" rules #1 (bounded decode + unsigned) and #2 (scope:
 /// identity-signed only).
@@ -485,12 +529,12 @@ pub(crate) async fn sheet_with_net(
     link: &SignUri,
 ) -> Result<SignSheet, SignError> {
     check_network(session.network.clone(), link)?;
-    if let Some(now) = net.wallet_now_secs() {
-        check_freshness(link, now)?;
-    }
-
     let (st, owner_id, transition_hash) =
         decode_unsigned_identity_transition(&link.transition_bytes)?;
+    if let Some(now) = net.wallet_now_secs() {
+        check_freshness_for_hash(session, wallet_id, transition_hash, link, now)?;
+    }
+
     let (_index, username) = locate_identity_in_session(session, wallet_id, owner_id).await?;
 
     let protocol_version = net.protocol_version().await?;
@@ -502,7 +546,13 @@ pub(crate) async fn sheet_with_net(
     let identity = maybe_identity.ok_or_else(|| SignError::UnknownIdentity {
         identity: b58(&owner_id),
     })?;
-    check_freshness(link, block_time_ms / 1000)?;
+    check_freshness_for_hash(
+        session,
+        wallet_id,
+        transition_hash,
+        link,
+        block_time_ms / 1000,
+    )?;
 
     let contract_ids = batch_contract_ids(&st);
     let contracts = fetch_contracts(net, &contract_ids).await?;
@@ -565,12 +615,18 @@ pub(crate) async fn approve_with_net(
     grant: String,
 ) -> Result<SignDone, SignError> {
     check_network(session.network.clone(), link)?;
-    if let Some(now) = net.wallet_now_secs() {
-        check_freshness(link, now)?;
-    }
-
     let (mut st, owner_id, transition_hash) =
         decode_unsigned_identity_transition(&link.transition_bytes)?;
+    let ambiguous_at_entry = session
+        .platform
+        .app_sign
+        .is_ambiguous(wallet_id, transition_hash);
+    let expired_at_entry = net
+        .wallet_now_secs()
+        .is_some_and(|now| check_freshness(link, now).is_err());
+    if expired_at_entry && !ambiguous_at_entry {
+        return Err(SignError::Stale);
+    }
 
     // Verify grant matches this exact (identity, transition_hash) before any
     // write lock or redemption.
@@ -597,9 +653,29 @@ pub(crate) async fn approve_with_net(
     let locks = identity_locks(wallet_id, owner_id);
     let _write_guard = locks.write.lock().await;
 
-    // Re-check `exp` right before signing (DIP "sign URI").
-    if let Some(now) = net.wallet_now_secs() {
-        check_freshness(link, now)?;
+    // Re-check `exp` right before signing (DIP "sign URI"). If this transition
+    // already entered an ambiguous broadcast state, never answer `ac=stale`:
+    // resolve parked bytes without signing, or return `OutcomeUnknown`.
+    if expired_at_entry
+        || net
+            .wallet_now_secs()
+            .is_some_and(|now| check_freshness(link, now).is_err())
+    {
+        if session
+            .platform
+            .app_sign
+            .is_ambiguous(wallet_id, transition_hash)
+        {
+            return resolve_expired_ambiguous(
+                net,
+                session,
+                wallet_id,
+                transition_hash,
+                approved_key_id,
+            )
+            .await;
+        }
+        return Err(SignError::Stale);
     }
 
     let protocol_version = net.protocol_version().await?;
@@ -611,7 +687,23 @@ pub(crate) async fn approve_with_net(
     let identity = maybe_identity.ok_or_else(|| SignError::UnknownIdentity {
         identity: b58(&owner_id),
     })?;
-    check_freshness(link, block_time_ms / 1000)?;
+    if check_freshness(link, block_time_ms / 1000).is_err() {
+        if session
+            .platform
+            .app_sign
+            .is_ambiguous(wallet_id, transition_hash)
+        {
+            return resolve_expired_ambiguous(
+                net,
+                session,
+                wallet_id,
+                transition_hash,
+                approved_key_id,
+            )
+            .await;
+        }
+        return Err(SignError::Stale);
+    }
 
     let contract_ids = batch_contract_ids(&st);
     let contracts = fetch_contracts(net, &contract_ids).await?;

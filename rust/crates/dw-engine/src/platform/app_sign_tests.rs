@@ -779,3 +779,60 @@ fn reapproving_same_transition_after_ambiguous_broadcast_or_outcome_unknown_neve
             .is_ambiguous(f.wallet, sheet.transition_hash_bytes)
     );
 }
+
+#[test]
+fn expired_resent_link_after_ambiguous_broadcast_or_outcome_unknown_never_returns_stale() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 789_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // 1. Link A hits Retryable -> parked + ambiguous marker set.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, f.grant_for(&sheet)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // 2. Clock moves past `exp` (both wallet clock and Platform block time).
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 1_200;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 1_200) * 1000;
+
+    // Sheet for the expired identical URI must return OutcomeUnknown, NEVER Stale.
+    let sheet_err = f.sheet(&link).unwrap_err();
+    assert_eq!(sheet_err, SignError::OutcomeUnknown);
+    assert_eq!(sheet_err.status(), None);
+
+    // Approve for the expired identical URI while bytes are parked resolves the
+    // parked bytes without signing: if wait_signed proves it landed -> Ok(SignDone).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, 3);
+
+    // 3. OutcomeUnknown case (nothing parked, only ambiguous marker remains) past exp:
+    let st2 = credit_transfer_st(id(ME), 790_000_000, 0);
+    let link2 = f.sign_uri(&st2, NOW_SECS + 2_000, NetworkSel::Devnet);
+    let sheet2 = f.sheet(&link2).unwrap();
+
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(f.retry(&link2).unwrap_err(), SignError::OutcomeUnknown);
+
+    // Advance past link2's exp: both sheet and approve must return OutcomeUnknown, never Stale.
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 3_000;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 3_000) * 1000;
+    assert_eq!(f.sheet(&link2).unwrap_err(), SignError::OutcomeUnknown);
+    assert_eq!(
+        f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
+        SignError::OutcomeUnknown
+    );
+}
