@@ -6,7 +6,7 @@ import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { ChoiceOnPhone } from "../../components/adaptive";
 import { AddressLine } from "../../components/AddressLine";
-import { AmountInput } from "../../components/AmountInput";
+import { AmountInput, useKeypad } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { PasteButton } from "../../components/PasteButton";
 import { pasteGuard } from "./pasteGuard";
@@ -46,6 +46,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
+  const keypad = useKeypad();
   const client = useQueryClient();
   const [source, setSource] = useState<SendSource>(token.hasShieldedPool || !identity ? "shielded" : "identity");
   const [recipient, setRecipient] = useState("");
@@ -219,7 +220,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
                 }}
               />
             </TokenField>
-            {compact ? (
+            {keypad ? (
               <div className="ph-amount-row token-send-amount">
                 <label className="form-field ph-amount-track">
                   {t("tokens.detail.sendSheet.amount")}

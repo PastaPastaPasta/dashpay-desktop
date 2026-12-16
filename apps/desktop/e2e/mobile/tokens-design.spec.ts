@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { TOKEN } from "../../src/fixture/tokens";
-import { authorize, THEMES, trackPageErrors, type Theme } from "../helpers";
+import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Profile ▸ Tokens on a phone, on the shared phone specs: the list a grouped card with Add token its
@@ -386,3 +386,23 @@ for (const scale of ["1", "1.3"])
     }
     expect(errors).toEqual([]);
   });
+
+// A phone-sized window with no app keypad (a narrow desktop window): the amount is the ordinary field.
+test("in a compact window without the app's keypad the amount field shows what is typed", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-tokens", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").click();
+  await row(page, TOKEN.gem).click();
+  await page.getByTestId("token-send").click();
+  const amount = page.getByTestId("token-send-amount");
+  await amount.fill("100");
+  await expect(amount).toHaveValue("100");
+  const box = (await amount.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(30);
+  expect(box.width).toBeGreaterThanOrEqual(60);
+  expect(await amount.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).color !== "rgba(0, 0, 0, 0)" && getComputedStyle(el).fontSize !== "0px")).toBe(true);
+  await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
