@@ -200,7 +200,8 @@ test("IOS-050 the picker searches the contacts and requests, and Change goes bac
   // A search hides the frequent strip.
   await expect(page.getByTestId("pay-frequent")).toHaveCount(0);
   await pickerRow(page, "Carol").click();
-  await expect(page.getByTestId("pay-banner")).toHaveAttribute("data-kind", "note");
+  // Carol's channel is still being set up, which a payment finishes: no banner.
+  await expect(page.getByTestId("pay-banner")).toHaveCount(0);
   await expect(page.getByTestId("pay-amount")).toBeVisible();
   await page.getByTestId("pay-payee-change").click();
   await expect(page.getByTestId("pay-address")).toBeVisible();
