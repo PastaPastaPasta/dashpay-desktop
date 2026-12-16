@@ -18,6 +18,7 @@ import "./styles/compact-history.css";
 import "./styles/compact-polish.css";
 import "./styles/compact-advanced.css";
 import "./styles/compact-design.css";
+import "./styles/compact-lock.css";
 import "./styles/compact-rows.css";
 import "./styles/compact-list.css";
 import "./styles/compact-amount.css";
