@@ -108,7 +108,7 @@ describe("useCredential", () => {
       // The device-unlock read follows the lock's.
       for (let i = 0; i < 5 && !seen?.pin; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
       expect(seen?.pin).toBe(true);
-      await act(async () => void seen!.claimStep({ read: () => ({ height: null, line: "", title: "" }) }));
+      await act(async () => void seen!.claimStep({ read: () => ({ height: null, line: { text: "", figure: "" }, title: "" }) }));
       let result: unknown = "pending";
       let settled = 0;
       await act(async () => {

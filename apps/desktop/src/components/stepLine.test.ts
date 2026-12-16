@@ -1,16 +1,46 @@
 import { describe, expect, it } from "vitest";
+import { exact, formatWithUnit, unitName, type Chain, type Unit } from "../format/amount";
 import { grantCapDuffs, lineDuffs, lineForGrant } from "./sheet";
 
 describe("a PIN step's line against its grant", () => {
-  it("reads the review's figure in its unit, to the duff", () => {
-    expect(lineDuffs("Total 0.20162852 tDASH")).toBe(20_162_852n);
-    expect(lineDuffs("Total, up to 1.845 tDASH")).toBe(184_500_000n);
-    expect(lineDuffs("Total 12 345.5 mDASH")).toBe(1_234_550_000n);
-    expect(lineDuffs("Total 1.25 μtDASH")).toBe(125n);
-    expect(lineDuffs("Total 4 200 duffs")).toBe(4_200n);
-    expect(lineDuffs("Total ••••")).toBeNull();
-    expect(lineDuffs("Total 12.00 USD")).toBeNull();
-    expect(lineDuffs("Total 0.123456789 tDASH")).toBeNull();
+  it("reads a figure exactly as the app draws it, to the duff", () => {
+    expect(lineDuffs("0.20162852 tDASH")).toBe(20_162_852n);
+    expect(lineDuffs("1.845 tDASH")).toBe(184_500_000n);
+    expect(lineDuffs("12 345.5 mDASH")).toBe(1_234_550_000n);
+    expect(lineDuffs("1.25 μtDASH")).toBe(125n);
+    expect(lineDuffs("4 200 duffs")).toBe(4_200n);
+    expect(lineDuffs("1845 DASH")).toBe(184_500_000_000n);
+  });
+
+  it("reads nothing it does not draw: another separator, a sign, a comma, a second number, too many decimals, no unit", () => {
+    for (const figure of [
+      "1 845 tDASH",
+      "1 845 tDASH",
+      "1 845 tDASH",
+      "1,845 tDASH",
+      "−1.845 tDASH",
+      "-1.845 tDASH",
+      "+1.845 tDASH",
+      "2 1.5 tDASH",
+      "1.5 tDASH 2",
+      "0.123456789 tDASH",
+      "1.845  tDASH",
+      "1.845",
+      "••••",
+      "12.00 USD",
+      "1 8450 tDASH",
+    ])
+      expect(lineDuffs(figure), JSON.stringify(figure)).toBeNull();
+  });
+
+  it("reads back every unit's own drawing on both chains", () => {
+    const amounts = [0, 1, 99, 100_000, 20_162_852, 184_500_000, 123_456_789_012];
+    for (const unit of ["DASH", "mDASH", "uDASH", "duffs"] as Unit[])
+      for (const chain of ["main", "test"] as Chain[])
+        for (const duffs of amounts) {
+          expect(lineDuffs(formatWithUnit(unit, duffs, false, "standard", chain)), `${unit} ${chain} ${duffs}`).toBe(BigInt(duffs));
+          expect(lineDuffs(`${exact(duffs, false, unit)} ${unitName(unit, chain)}`), `exact ${unit} ${chain} ${duffs}`).toBe(BigInt(duffs));
+        }
   });
 
   it("takes a grant's duffs and its credits rounded up to the duff; a grant without an amount has no cap", () => {
@@ -20,11 +50,14 @@ describe("a PIN step's line against its grant", () => {
     expect(grantCapDuffs([])).toBeNull();
   });
 
-  it("shows the review's total only when it is the grant's cap", () => {
+  it("shows the review's total only when its figure is the grant's cap", () => {
     const spend = [{ kind: "spend" as const, maxDuffs: 184_500_000 }];
-    expect(lineForGrant("Total, up to 1.845 tDASH", spend)).toBe("Total, up to 1.845 tDASH");
-    expect(lineForGrant("Total, up to 1.844 tDASH", spend)).toBe("");
-    expect(lineForGrant("Total 1.845 tDASH", [{ kind: "governance" }])).toBe("");
-    expect(lineForGrant("", spend)).toBe("");
+    const line = (figure: string) => ({ text: `Total, up to ${figure}`, figure });
+    expect(lineForGrant(line("1.845 tDASH"), spend)).toBe("Total, up to 1.845 tDASH");
+    expect(lineForGrant(line("1.844 tDASH"), spend)).toBe("");
+    expect(lineForGrant(line("1.845 tDASH"), [{ kind: "governance" }])).toBe("");
+    // A label ending in a digit never joins the figure.
+    expect(lineForGrant({ text: "You pay 2 1.845 tDASH", figure: "2 1.845 tDASH" }, spend)).toBe("");
+    expect(lineForGrant({ text: "", figure: "" }, spend)).toBe("");
   });
 });

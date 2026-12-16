@@ -56,7 +56,7 @@ function hold(by: number) {
 /** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
  * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
  * cannot tell. */
-let lastPress: { el: Element; at: number; taken: boolean; lines: Map<Element, string> } | null = null;
+let lastPress: { el: Element; at: number; taken: boolean; lines: Map<Element, StepLine> } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false, lines: new Map() };
@@ -89,22 +89,25 @@ if (typeof document !== "undefined") {
  * breakdown's sum (`FeeParts`) is not one. */
 const totalRows = (panel: HTMLElement) => [...panel.querySelectorAll(".review-summary-total")].filter((row) => !row.closest(".review-fee-sheet-parts"));
 
-/** A PIN step's one line above its dots: the review's total, its words and its figure as the review
- * draws them ("Total, up to 1.85 tDASH"); `""` when the review has no total row, or one without both
- * (the title says it). */
-export function stepLine(panel: HTMLElement | null): string {
+/** A PIN step's one line above its dots, as the review draws it: `text` its words and its figure
+ * ("Total, up to 1.85 tDASH"), `figure` the figure's own text as drawn (`lineDuffs` reads it). Both
+ * `""` when the review has no total row, or one without both (the title says it). */
+export type StepLine = { text: string; figure: string };
+export const NO_STEP_LINE: StepLine = { text: "", figure: "" };
+export function stepLine(panel: HTMLElement | null): StepLine {
   const rows = panel ? totalRows(panel) : [];
-  if (rows.length !== 1) return "";
-  const text = (part: string) => rows[0].querySelector(part)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-  const [label, figure] = [text(".detail-label"), text(".detail-value")];
-  return label && figure ? `${label} ${figure}` : "";
+  if (rows.length !== 1) return NO_STEP_LINE;
+  const drawn = (part: string) => rows[0].querySelector(part)?.textContent ?? "";
+  const label = drawn(".detail-label").replace(/\s+/g, " ").trim();
+  const figure = drawn(".detail-value").trim();
+  return label && figure ? { text: `${label} ${figure.replace(/\s+/g, " ")}`, figure } : NO_STEP_LINE;
 }
 
 /** `panel`'s step line as it read at the press that asked for the grant, the press that also fixed
  * what the grant is for: a later refresh of the review (a quote read while the grant is asked) is
  * not what was authorised. A review the press opened, so had no line yet, reads as it is now. */
-export function lineAsPressed(panel: HTMLElement | null): string {
-  if (!panel) return "";
+export function lineAsPressed(panel: HTMLElement | null): StepLine {
+  if (!panel) return NO_STEP_LINE;
   const p = lastPress;
   const pressed = p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.lines.get(panel) : undefined;
   return pressed ?? stepLine(panel);
@@ -118,17 +121,19 @@ const UNIT_DUFFS: ReadonlyArray<[RegExp, bigint, number]> = [
   [/^t?duffs$/u, 1n, 0],
 ];
 
-/** A step line's figure in duffs, read from the review's own words ("Total, up to 1.845 tDASH");
- * `null` when it holds no whole figure with its unit (hidden amounts, another currency). */
-export function lineDuffs(line: string): bigint | null {
-  const m = /(\d[\d\u2009\u202f\u00a0 ]*)(?:\.(\d+))?\s*(\S+)\s*$/u.exec(line);
+/** A review's figure in duffs, read exactly as the app draws it (amount.ts `format` with its unit's
+ * name: "1.845 tDASH", "12\u2009345.5 mDASH"): digits grouped by U+2009 only, a "." and at most the
+ * unit's decimals, one space, the unit. `null` for anything else (hidden amounts, another currency, a
+ * sign, a comma, another space, a second number): the line then shows nothing. */
+export function lineDuffs(figure: string): bigint | null {
+  const m = /^(\d{1,3}(?:\u2009\d{3})+|\d+)(?:\.(\d+))? (\S+)$/u.exec(figure);
   if (!m) return null;
   const unit = UNIT_DUFFS.find(([name]) => name.test(m[3]));
   if (!unit) return null;
   const [, factor, decimals] = unit;
   const frac = m[2] ?? "";
   if (frac.length > decimals) return null;
-  return BigInt(m[1].replace(/\D/g, "")) * factor + BigInt(frac.padEnd(decimals, "0") || "0");
+  return BigInt(m[1].replaceAll("\u2009", "")) * factor + BigInt(frac.padEnd(decimals, "0") || "0");
 }
 
 /** What a grant for `purposes` lets leave, in duffs: its `maxDuffs`, and its `maxCredits` rounded up
@@ -152,9 +157,9 @@ export function grantCapDuffs(purposes: readonly GrantPurposeSpec[]): bigint | n
 
 /** A PIN step's line for a grant for `purposes`: the review's total only when its figure is what the
  * grant lets leave; otherwise none (a total above a PIN pad is the grant's cap, or is not shown). */
-export function lineForGrant(line: string, purposes: readonly GrantPurposeSpec[]): string {
+export function lineForGrant(line: StepLine, purposes: readonly GrantPurposeSpec[]): string {
   const cap = grantCapDuffs(purposes);
-  return line !== "" && cap !== null && lineDuffs(line) === cap ? line : "";
+  return line.text !== "" && cap !== null && lineDuffs(line.figure) === cap ? line.text : "";
 }
 
 /** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:

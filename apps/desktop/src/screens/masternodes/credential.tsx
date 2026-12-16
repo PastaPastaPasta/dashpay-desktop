@@ -21,7 +21,7 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { growWithStep, lineAsPressed, lineForGrant, SheetStep } from "../../components/sheet";
+import { growWithStep, lineAsPressed, lineForGrant, SheetStep, type StepLine } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -71,7 +71,7 @@ export interface Credential {
 export type BeforeStep = { height: number | null; line: string; title: string };
 const NOTHING_BEFORE: BeforeStep = { height: null, line: "", title: "" };
 /** A field that can draw the step, and reads its sheet as the grant is asked for. */
-export type StepField = { read: () => BeforeStep };
+export type StepField = { read: () => Omit<BeforeStep, "line"> & { line: StepLine } };
 
 /** `windowAmount`: what the grant would charge the signing window, in duffs, or `null` for a grant
  * the window never issues (a vote or a masternode operation), which always asks on an encrypted vault. `active` false (a held
@@ -196,8 +196,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 
   const authorizeWithPin = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
     // The sheet as it is asked for: the step shows this total whatever the hidden sheet shows later.
-    const read = fields.current[0]?.read() ?? NOTHING_BEFORE;
-    before.current = { ...read, line: lineForGrant(read.line, [purpose]) };
+    const read = fields.current[0]?.read();
+    before.current = read ? { ...read, line: lineForGrant(read.line, [purpose]) } : NOTHING_BEFORE;
     left.current = false;
     try {
       return await authorizeWithPinOnce(purpose);
