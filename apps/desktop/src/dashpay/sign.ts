@@ -56,6 +56,9 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
   get "sign.broadcast_failed"() {
     return t("dashpay.sign.err.broadcastFailed");
   },
+  get "sign.outcome_unknown"() {
+    return t("dashpay.sign.err.outcomeUnknown");
+  },
   get "sign.nothing_to_retry"() {
     return t("dashpay.sign.err.nothingToRetry");
   },
@@ -152,14 +155,15 @@ export class SignFlow extends Model {
   busy = false;
   readonly grants: GrantModel;
   #loads = 0;
+  #startedLoad = false;
   #closed = false;
 
   constructor(
-    private readonly api: SignApi,
-    readonly walletId: string,
+    private api: SignApi,
+    public walletId: string,
     readonly linkId: string,
     readonly returnsTo: string | null,
-    private readonly onClose: () => void,
+    private onClose: () => void,
   ) {
     super();
     this.grants = new GrantModel(api);
@@ -174,6 +178,25 @@ export class SignFlow extends Model {
     return this.phase !== "signing" && this.phase !== "retrying";
   }
 
+  /** Re-attaches a mounted sheet to an existing flow (e.g. after wallet lock/unlock or wallet switch). */
+  rebind(api: SignApi, walletId: string, onClose: () => void) {
+    this.api = api;
+    this.onClose = onClose;
+    if (this.walletId !== walletId) {
+      this.walletId = walletId;
+      if (this.phase === "wrongWallet" || !this.#startedLoad) {
+        void this.load();
+      }
+    }
+  }
+
+  /** Loads the sheet once; preserves in-progress/finished/retryable states across lock/unlock remounts. */
+  ensureLoaded() {
+    if (!this.#startedLoad) {
+      void this.load();
+    }
+  }
+
   clearActionError() {
     if (this.actionError === null) return;
     this.actionError = null;
@@ -181,6 +204,7 @@ export class SignFlow extends Model {
   }
 
   async load(): Promise<void> {
+    this.#startedLoad = true;
     const n = ++this.#loads;
     this.phase = "loading";
     this.error = null;
@@ -337,7 +361,27 @@ export class SignFlow extends Model {
     this.#closed = true;
     this.#loads++;
     this.grants.cancel();
+    signFlows.delete(this.linkId);
     void this.api.appSignDismiss(this.linkId).catch(() => null);
     this.onClose();
   }
+}
+
+const signFlows = new Map<string, SignFlow>();
+
+/** Returns the active `SignFlow` for `linkId`, preserving signing/done/retry state across lock/unlock remounts. */
+export function signFlowFor(api: SignApi, walletId: string, linkId: string, returnsTo: string | null, onClose: () => void): SignFlow {
+  const existing = signFlows.get(linkId);
+  if (existing && !existing.closed) {
+    existing.rebind(api, walletId, onClose);
+    return existing;
+  }
+  const flow = new SignFlow(api, walletId, linkId, returnsTo, onClose);
+  signFlows.set(linkId, flow);
+  return flow;
+}
+
+/** Tests: forget every cached signing flow. */
+export function resetSignFlows() {
+  signFlows.clear();
 }

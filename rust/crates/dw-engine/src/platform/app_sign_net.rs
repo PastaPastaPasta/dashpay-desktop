@@ -71,6 +71,15 @@ pub(crate) trait SignNet: Send + Sync {
         owner: Identifier,
         signed_bytes: &[u8],
     ) -> impl Future<Output = Result<(), SignBroadcastError>> + Send;
+
+    /// Probes Platform for a proof of the already-signed state transition
+    /// without broadcasting it again (used when retrying an ambiguous
+    /// broadcast that Platform now refuses with a stale/rejected error).
+    fn wait_signed(
+        &self,
+        owner: Identifier,
+        signed_bytes: &[u8],
+    ) -> impl Future<Output = Result<(), SignBroadcastError>> + Send;
 }
 
 pub(crate) struct SdkSign(pub(crate) Arc<dash_sdk::Sdk>);
@@ -115,7 +124,10 @@ pub(crate) fn classify_broadcast_error(err: dash_sdk::Error) -> SignBroadcastErr
             if let Some(cause) = &ste.cause {
                 classify_consensus_error(cause)
             } else {
-                tracing::info!(code = ste.code, "dashpay://sign broadcast error without cause");
+                tracing::info!(
+                    code = ste.code,
+                    "dashpay://sign broadcast error without cause"
+                );
                 SignBroadcastError::Rejected
             }
         }
@@ -149,13 +161,12 @@ impl SignNet for SdkSign {
         owner: Identifier,
         signed_bytes: &[u8],
     ) -> Result<(), SignBroadcastError> {
-        let transition = StateTransition::deserialize_from_bytes_trusted(signed_bytes).map_err(
-            |e| {
+        let transition =
+            StateTransition::deserialize_from_bytes_trusted(signed_bytes).map_err(|e| {
                 SignBroadcastError::Retryable(PlatformError::Internal {
                     detail: format!("deserialize signed transition: {e}"),
                 })
-            },
-        )?;
+            })?;
         // Use `broadcast_and_wait_for_affected_state` because balance-transfer
         // transition families (IdentityCreditTransfer, IdentityCreditWithdrawal,
         // IdentityCreditTransferToAddresses) return verified `AffectedState`
@@ -166,6 +177,25 @@ impl SignNet for SdkSign {
             .await;
         // Refresh the SDK's cached identity nonce so subsequent wallet writes
         // stay in sync with Platform.
+        self.0.refresh_identity_nonce(&owner).await;
+        let _ = self.0.get_identity_nonce(owner, false, None).await;
+        result.map(|_| ()).map_err(classify_broadcast_error)
+    }
+
+    async fn wait_signed(
+        &self,
+        owner: Identifier,
+        signed_bytes: &[u8],
+    ) -> Result<(), SignBroadcastError> {
+        let transition =
+            StateTransition::deserialize_from_bytes_trusted(signed_bytes).map_err(|e| {
+                SignBroadcastError::Retryable(PlatformError::Internal {
+                    detail: format!("deserialize signed transition: {e}"),
+                })
+            })?;
+        let result = transition
+            .wait_for_affected_state::<StateTransitionProofResult>(&self.0, None)
+            .await;
         self.0.refresh_identity_nonce(&owner).await;
         let _ = self.0.get_identity_nonce(owner, false, None).await;
         result.map(|_| ()).map_err(classify_broadcast_error)

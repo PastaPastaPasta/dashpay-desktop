@@ -127,6 +127,7 @@ codes! {
         Answered = "sign.answered",
         Credits = "sign.credits",
         BroadcastFailed = "sign.broadcast_failed",
+        OutcomeUnknown = "sign.outcome_unknown",
         NothingToRetry = "sign.nothing_to_retry",
         Rejected = "sign.rejected",
     }
@@ -663,6 +664,7 @@ impl From<SignError> for AppError {
                 Some(ErrorData::Credits { needed, available }),
             ),
             S::BroadcastFailed => (SignCode::BroadcastFailed, None),
+            S::OutcomeUnknown => (SignCode::OutcomeUnknown, None),
             S::NothingToRetry => (SignCode::NothingToRetry, None),
             S::Rejected => (SignCode::Rejected, None),
             S::Platform(e) => return e.into(),
@@ -1074,6 +1076,7 @@ mod tests {
                 available: 1,
             },
             SignError::BroadcastFailed,
+            SignError::OutcomeUnknown,
             SignError::NothingToRetry,
             SignError::Rejected,
         ];

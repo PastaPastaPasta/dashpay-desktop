@@ -1231,6 +1231,7 @@ export const dashpay = {
       answered: "You've already answered this signing request. Ask the app for a new one.",
       credits: "You need {amount} more in your DashPay balance. Top up, then try again.",
       broadcastFailed: "The transition was signed, but broadcasting it failed. Retry to broadcast the exact same signed bytes.",
+      outcomeUnknown: "This transition may already have been applied on Dash Platform. Check your activity and the app before approving another request.",
       nothingToRetry: "There is no signed transition waiting to retry. Ask the app for a new request.",
       rejected: "Dash Platform rejected this transition. Ask the app to build a fresh request.",
       check: "Couldn't check this signing request with Dash Platform. Try again.",

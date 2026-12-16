@@ -49,8 +49,7 @@ fn read_mnemonic_file(path: &str) -> Zeroizing<Vec<u8>> {
     let raw = std::fs::read_to_string(path).expect("read DW_TESTNET_SIGN_MNEMONIC_FILE");
     let trimmed = raw.trim();
     if trimmed.starts_with('{') {
-        let v: serde_json::Value =
-            serde_json::from_str(trimmed).expect("parse mnemonic JSON file");
+        let v: serde_json::Value = serde_json::from_str(trimmed).expect("parse mnemonic JSON file");
         let phrase = v
             .get("mnemonic")
             .or_else(|| v.get("phrase"))
@@ -221,8 +220,8 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
     // Encode into a real `dashpay://sign` URI and parse via `dw-uri`.
     let exp = now_secs() + 600;
     let uri_str = build_sign_uri_string("t", exp, &unsigned);
-    let parsed: SignUri = dw_uri::sign::parse(&uri_str, MAX_SIGN_URI_BYTES_OS)
-        .expect("parse dashpay://sign URI");
+    let parsed: SignUri =
+        dw_uri::sign::parse(&uri_str, MAX_SIGN_URI_BYTES_OS).expect("parse dashpay://sign URI");
     assert_eq!(parsed.network, NetworkSel::Testnet);
     assert_eq!(
         parsed.callback.as_ref().map(|c| c.host()),
@@ -230,9 +229,11 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
     );
 
     // Negative check 1: wrong network (`n=m`) refuses before network read.
-    let mainnet_uri =
-        dw_uri::sign::parse(&build_sign_uri_string("m", exp, &unsigned), MAX_SIGN_URI_BYTES_OS)
-            .unwrap();
+    let mainnet_uri = dw_uri::sign::parse(
+        &build_sign_uri_string("m", exp, &unsigned),
+        MAX_SIGN_URI_BYTES_OS,
+    )
+    .unwrap();
     let net_err = engine
         .block_on(dashpay.app_sign_sheet(mainnet_uri))
         .unwrap_err();

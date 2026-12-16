@@ -124,6 +124,10 @@ struct PendingSign {
     key_id: KeyID,
     transaction_id: String,
     signed_bytes: Vec<u8>,
+    /// True once at least one broadcast attempt ended with an ambiguous /
+    /// unconfirmed outcome (timeout, network error, unconfirmed wait), meaning
+    /// the transition may already have committed on Platform.
+    may_have_landed: bool,
 }
 
 /// In-memory cache of signed transitions whose broadcast failed with a
@@ -248,9 +252,9 @@ fn lookup_doc_security_level(
     cid: Identifier,
     doc_type: &str,
 ) -> Result<SecurityLevel, ProtocolError> {
-    let contract = contracts.get(&cid).ok_or_else(|| {
-        ProtocolError::Generic(format!("contract {} not found", b58(&cid)))
-    })?;
+    let contract = contracts
+        .get(&cid)
+        .ok_or_else(|| ProtocolError::Generic(format!("contract {} not found", b58(&cid))))?;
     let dt = contract.document_type_for_name(doc_type)?;
     Ok(dt.security_level_requirement())
 }
@@ -286,9 +290,7 @@ fn key_requirements(
             Ok((purposes, by_purpose))
         }
         other => {
-            let purposes = other
-                .purpose_requirement()
-                .ok_or(SignError::Unsupported)?;
+            let purposes = other.purpose_requirement().ok_or(SignError::Unsupported)?;
             let mut by_purpose = BTreeMap::new();
             for &p in &purposes {
                 if let Some(levels) = other.security_level_requirement(p) {
@@ -534,8 +536,14 @@ pub(crate) async fn approve_with_net(
 
     // Verify grant matches this exact (identity, transition_hash) before any
     // write lock or redemption.
-    let approved_key_id =
-        check_sign_grant(session, wallet_id, &grant, owner_id.to_buffer(), transition_hash).await?;
+    let approved_key_id = check_sign_grant(
+        session,
+        wallet_id,
+        &grant,
+        owner_id.to_buffer(),
+        transition_hash,
+    )
+    .await?;
 
     // Check funds gate (restored wallets wait for first full sync).
     session
@@ -578,10 +586,14 @@ pub(crate) async fn approve_with_net(
     if !is_eligible_signing_key(key, &purposes, &levels_by_purpose) {
         return Err(SignError::NoEligibleKey);
     }
+    let selected = select_signing_key(&st, &identity, &contracts)?;
+    if selected.id() != approved_key_id {
+        return Err(PlatformError::GrantInvalid.into());
+    }
 
     // Redeem the AppSign grant only if the vault actually holds this exact key.
-    let path = key_path(session.vault.network(), identity_index, key.id())
-        .map_err(PlatformError::from)?;
+    let path =
+        key_path(session.vault.network(), identity_index, key.id()).map_err(PlatformError::from)?;
     let held: Vec<HeldKey> = vec![(path, key.data().to_vec())];
     let lease = session
         .begin_lease_holding(wallet_id, FlowKind::AppSign, &[grant], held)
@@ -620,11 +632,11 @@ pub(crate) async fn approve_with_net(
         })
     })?;
 
-    let signed_bytes = st.serialize_to_bytes().map_err(|e| {
-        PlatformError::Internal {
+    let signed_bytes = st
+        .serialize_to_bytes()
+        .map_err(|e| PlatformError::Internal {
             detail: format!("serialize signed transition: {e}"),
-        }
-    })?;
+        })?;
     let tx_id = st
         .transaction_id()
         .map(hex::encode)
@@ -642,6 +654,7 @@ pub(crate) async fn approve_with_net(
             key_id: key.id(),
             transaction_id: tx_id,
             signed_bytes,
+            may_have_landed: false,
         },
     )
     .await
@@ -654,9 +667,8 @@ pub(crate) async fn retry_broadcast_with_net(
     link: &SignUri,
 ) -> Result<SignDone, SignError> {
     check_network(session.network.clone(), link)?;
-    if let Some(now) = net.wallet_now_secs() {
-        check_freshness(link, now)?;
-    }
+    // Do NOT refuse a retry for `exp`: `exp` bounds signing, not resolving or
+    // re-broadcasting exact bytes the user already approved.
     let (_st, owner_id, transition_hash) =
         decode_unsigned_identity_transition(&link.transition_bytes)?;
     let pending = session
@@ -673,7 +685,7 @@ pub(crate) async fn retry_broadcast_with_net(
 async fn broadcast_or_park(
     net: &impl SignNet,
     session: &NetworkSession,
-    pending: PendingSign,
+    mut pending: PendingSign,
 ) -> Result<SignDone, SignError> {
     match net
         .broadcast_signed(pending.owner, &pending.signed_bytes)
@@ -691,6 +703,28 @@ async fn broadcast_or_park(
             })
         }
         Err(SignBroadcastError::Stale) => {
+            if pending.may_have_landed {
+                if net
+                    .wait_signed(pending.owner, &pending.signed_bytes)
+                    .await
+                    .is_ok()
+                {
+                    session
+                        .platform
+                        .app_sign
+                        .take(pending.wallet, pending.transition_hash);
+                    return Ok(SignDone {
+                        identity: b58(&pending.owner),
+                        key_id: pending.key_id,
+                        transaction_id: pending.transaction_id,
+                    });
+                }
+                session
+                    .platform
+                    .app_sign
+                    .take(pending.wallet, pending.transition_hash);
+                return Err(SignError::OutcomeUnknown);
+            }
             session
                 .platform
                 .app_sign
@@ -702,6 +736,28 @@ async fn broadcast_or_park(
             Err(SignError::Credits { needed, available })
         }
         Err(SignBroadcastError::Rejected) => {
+            if pending.may_have_landed {
+                if net
+                    .wait_signed(pending.owner, &pending.signed_bytes)
+                    .await
+                    .is_ok()
+                {
+                    session
+                        .platform
+                        .app_sign
+                        .take(pending.wallet, pending.transition_hash);
+                    return Ok(SignDone {
+                        identity: b58(&pending.owner),
+                        key_id: pending.key_id,
+                        transaction_id: pending.transaction_id,
+                    });
+                }
+                session
+                    .platform
+                    .app_sign
+                    .take(pending.wallet, pending.transition_hash);
+                return Err(SignError::OutcomeUnknown);
+            }
             session
                 .platform
                 .app_sign
@@ -709,6 +765,7 @@ async fn broadcast_or_park(
             Err(SignError::Rejected)
         }
         Err(SignBroadcastError::Retryable(_)) => {
+            pending.may_have_landed = true;
             session.platform.app_sign.put(pending);
             Err(SignError::BroadcastFailed)
         }
@@ -735,7 +792,14 @@ impl DashPay {
     ) -> Result<SignDone, SignError> {
         let wallet_id = self.wallet_id();
         self.on_wallet(move |session, manager, _| async move {
-            approve_with_net(&SdkSign(manager.sdk_arc()), &session, wallet_id, &link, grant).await
+            approve_with_net(
+                &SdkSign(manager.sdk_arc()),
+                &session,
+                wallet_id,
+                &link,
+                grant,
+            )
+            .await
         })
         .await
     }

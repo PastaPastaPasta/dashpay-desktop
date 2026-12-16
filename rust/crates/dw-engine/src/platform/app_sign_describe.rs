@@ -250,7 +250,10 @@ fn describe_key_in_creation(k: &IdentityPublicKeyInCreation) -> SignItem {
         Some("Adds a MASTER key with full control over this identity.".into())
     } else if k.contract_bounds().is_none()
         && k.purpose() == Purpose::AUTHENTICATION
-        && matches!(k.security_level(), SecurityLevel::CRITICAL | SecurityLevel::HIGH)
+        && matches!(
+            k.security_level(),
+            SecurityLevel::CRITICAL | SecurityLevel::HIGH
+        )
     {
         Some("Adds an unbounded key that can act across any contract on this identity.".into())
     } else if k.purpose() == Purpose::TRANSFER {
@@ -271,7 +274,11 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
     let mut warning = None;
     if let Some(k) = existing {
         fields.push(field("Purpose", purpose_name(k.purpose()), true));
-        fields.push(field("Security level", level_name(k.security_level()), true));
+        fields.push(field(
+            "Security level",
+            level_name(k.security_level()),
+            true,
+        ));
         fields.push(field("Key type", key_type_name(k.key_type()), true));
         fields.push(field("Bounds", format_bounds(k.contract_bounds()), true));
         if let Some(budget) = k.total_budget() {
@@ -284,7 +291,11 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
             warning = Some("Disables a MASTER key on this identity.".into());
         }
     } else {
-        fields.push(field("Status", "Not found on current identity snapshot", false));
+        fields.push(field(
+            "Status",
+            "Not found on current identity snapshot",
+            false,
+        ));
     }
     SignItem {
         heading: format!("Disable key #{key_id}"),
@@ -293,7 +304,7 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
     }
 }
 
-fn raw_json(st: &StateTransition) -> String {
+fn raw_json(st: &StateTransition) -> (String, bool) {
     // Format the decoded StateTransition into human-readable JSON (falling back
     // to structured Debug if JSON conversion is unavailable for any variant).
     let text = serde_json::to_string_pretty(st).unwrap_or_else(|_| format!("{st:#?}"));
@@ -303,9 +314,9 @@ fn raw_json(st: &StateTransition) -> String {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        format!("{}\n… (truncated)", &text[..end])
+        (format!("{}\n… (truncated)", &text[..end]), true)
     } else {
-        text
+        (text, false)
     }
 }
 
@@ -359,7 +370,11 @@ pub(crate) fn describe_transition(
                 .unwrap_or_else(|| "Registered payout address".into());
             fields.push(field("Destination address", &dest, true));
             fields.push(field("Amount", &amount, false));
-            fields.push(field("Core fee per byte", t.core_fee_per_byte().to_string(), true));
+            fields.push(field(
+                "Core fee per byte",
+                t.core_fee_per_byte().to_string(),
+                true,
+            ));
             fields.push(field("Pooling", format!("{:?}", t.pooling()), false));
             fields.push(field("Nonce", t.nonce().to_string(), true));
             (
@@ -384,7 +399,11 @@ pub(crate) fn describe_transition(
             }
             let total_fmt = format_credits(total);
             fields.push(field("Total amount", &total_fmt, false));
-            fields.push(field("Recipients", t.recipient_addresses().len().to_string(), false));
+            fields.push(field(
+                "Recipients",
+                t.recipient_addresses().len().to_string(),
+                false,
+            ));
             fields.push(field("Nonce", t.nonce().to_string(), true));
             (
                 "identity_credit_transfer_to_addresses".to_owned(),
@@ -455,7 +474,11 @@ pub(crate) fn describe_transition(
             let contract = t.data_contract();
             let contract_id = b58(&contract.id());
             fields.push(field("Contract ID", &contract_id, true));
-            fields.push(field("Identity nonce", t.identity_nonce().to_string(), true));
+            fields.push(field(
+                "Identity nonce",
+                t.identity_nonce().to_string(),
+                true,
+            ));
             (
                 "data_contract_create".to_owned(),
                 format!("Create data contract {contract_id}"),
@@ -467,10 +490,17 @@ pub(crate) fn describe_transition(
             let contract_id = b58(&contract.id());
             fields.push(field("Contract ID", &contract_id, true));
             fields.push(field("New version", contract.version().to_string(), true));
-            fields.push(field("Identity nonce", t.identity_contract_nonce().to_string(), true));
+            fields.push(field(
+                "Identity nonce",
+                t.identity_contract_nonce().to_string(),
+                true,
+            ));
             (
                 "data_contract_update".to_owned(),
-                format!("Update data contract {contract_id} to version {}", contract.version()),
+                format!(
+                    "Update data contract {contract_id} to version {}",
+                    contract.version()
+                ),
             )
         }
         StateTransition::Batch(batch) => {
@@ -487,7 +517,11 @@ pub(crate) fn describe_transition(
                             field("Contract ID", contract_id, true),
                             field("Document type", &doc_type, true),
                             field("Document ID", doc_id, true),
-                            field("Contract nonce", base.identity_contract_nonce().to_string(), true),
+                            field(
+                                "Contract nonce",
+                                base.identity_contract_nonce().to_string(),
+                                true,
+                            ),
                         ];
                         if let Some(payment) = base.token_payment_info_ref().as_ref() {
                             warnings.push(SignWarning::MovesFunds);
@@ -548,7 +582,11 @@ pub(crate) fn describe_transition(
                             field("Contract ID", b58(&contract_id), true),
                             field("Token ID", b58(&base.token_id()), true),
                             field("Token position", pos.to_string(), true),
-                            field("Contract nonce", base.identity_contract_nonce().to_string(), true),
+                            field(
+                                "Contract nonce",
+                                base.identity_contract_nonce().to_string(),
+                                true,
+                            ),
                         ];
                         if let Some(group) = base.using_group_info() {
                             description_complete = false;
@@ -557,11 +595,8 @@ pub(crate) fn describe_transition(
                         let action = match tok {
                             TokenTransition::Transfer(tr) => {
                                 warnings.push(SignWarning::MovesFunds);
-                                let amt = format_token_amount(
-                                    tr.amount(),
-                                    tok_name.as_deref(),
-                                    decimals,
-                                );
+                                let amt =
+                                    format_token_amount(tr.amount(), tok_name.as_deref(), decimals);
                                 let recip = b58(&tr.recipient_id());
                                 mfields.push(field("Amount", &amt, false));
                                 mfields.push(field("Recipient identity", &recip, true));
@@ -589,11 +624,8 @@ pub(crate) fn describe_transition(
                                 format!("Buy {amt} for {price}")
                             }
                             TokenTransition::Mint(m) => {
-                                let amt = format_token_amount(
-                                    m.amount(),
-                                    tok_name.as_deref(),
-                                    decimals,
-                                );
+                                let amt =
+                                    format_token_amount(m.amount(), tok_name.as_deref(), decimals);
                                 mfields.push(field("Amount", &amt, false));
                                 if let Some(recip) = m.issued_to_identity_id() {
                                     mfields.push(field("Recipient identity", b58(&recip), true));
@@ -696,7 +728,11 @@ pub(crate) fn describe_transition(
                 "Opaque (encrypted Orchard output)",
                 false,
             ));
-            fields.push(field("Orchard actions", t.actions().len().to_string(), false));
+            fields.push(field(
+                "Orchard actions",
+                t.actions().len().to_string(),
+                false,
+            ));
             fields.push(field("Nonce", t.nonce().to_string(), true));
             (
                 "shield_from_identity".to_owned(),
@@ -709,6 +745,10 @@ pub(crate) fn describe_transition(
         }
     };
 
+    let (raw_fields_json, raw_truncated) = raw_json(st);
+    if raw_truncated {
+        description_complete = false;
+    }
     if !description_complete {
         warnings.push(SignWarning::PartialDescription);
     }
@@ -721,7 +761,7 @@ pub(crate) fn describe_transition(
         warnings,
         fields,
         items,
-        raw_fields_json: raw_json(st),
+        raw_fields_json,
         description_complete,
         user_fee_increase,
     }

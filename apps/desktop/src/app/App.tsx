@@ -98,12 +98,28 @@ const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryB
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
-  const [next = null, ...rest] = ui.get().appConnectQueue;
-  ui.set({ appConnect: next, appConnectQueue: rest });
+  const { appConnectQueue, appSign, appSignQueue } = ui.get();
+  const [nextConnect = null, ...restConnect] = appConnectQueue;
+  if (nextConnect) {
+    ui.set({ appConnect: nextConnect, appConnectQueue: restConnect });
+  } else if (appSign === null && appSignQueue.length > 0) {
+    const [nextSign, ...restSign] = appSignQueue;
+    ui.set({ appConnect: null, appSign: nextSign, appSignQueue: restSign });
+  } else {
+    ui.set({ appConnect: null });
+  }
 };
 const closeSign = () => {
-  const [next = null, ...rest] = ui.get().appSignQueue;
-  ui.set({ appSign: next, appSignQueue: rest });
+  const { appSignQueue, appConnect, appConnectQueue } = ui.get();
+  const [nextSign = null, ...restSign] = appSignQueue;
+  if (nextSign) {
+    ui.set({ appSign: nextSign, appSignQueue: restSign });
+  } else if (appConnect === null && appConnectQueue.length > 0) {
+    const [nextConnect, ...restConnect] = appConnectQueue;
+    ui.set({ appSign: null, appConnect: nextConnect, appConnectQueue: restConnect });
+  } else {
+    ui.set({ appSign: null });
+  }
 };
 
 export { LaunchContext, useLaunch } from "./launch";

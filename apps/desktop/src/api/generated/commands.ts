@@ -7703,6 +7703,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "sign.answered",
   "sign.credits",
   "sign.broadcast_failed",
+  "sign.outcome_unknown",
   "sign.nothing_to_retry",
   "sign.rejected",
   "avatar.too_large",

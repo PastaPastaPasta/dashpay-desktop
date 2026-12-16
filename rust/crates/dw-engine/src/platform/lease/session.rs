@@ -160,11 +160,9 @@ pub(crate) fn issue(
             | GrantKind::AppDisconnect
             | GrantKind::AppSign,
             Some(keys),
-        ) => {
-            vault
-                .redeem_grant_holding_key(g, kind, &wallet.0, keys)?
-                .ok_or(VaultError::NoSecret)
-        }
+        ) => vault
+            .redeem_grant_holding_key(g, kind, &wallet.0, keys)?
+            .ok_or(VaultError::NoSecret),
         _ => vault.redeem_grant(g, kind, Some(&wallet.0)),
     };
     let mut tokens = order

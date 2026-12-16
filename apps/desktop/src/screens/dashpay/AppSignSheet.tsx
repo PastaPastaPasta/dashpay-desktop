@@ -13,7 +13,7 @@ import { CopyValue } from "../../components/detail";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { Sheet } from "../../components/sheet";
 import { shortId } from "../../contacts/model";
-import { formatSignExpiry, hasReturnAnswer, signErrorText, SignFlow, signWarningText } from "../../dashpay/sign";
+import { formatSignExpiry, hasReturnAnswer, signErrorText, SignFlow, signFlowFor, signWarningText } from "../../dashpay/sign";
 import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -397,11 +397,12 @@ export function AppSignSheet({
   const backend = useBackend();
   const client = useQueryClient();
   const lockGuard = useVaultLockGuard();
-  const [flow] = useState(() => new SignFlow(backend, walletId, linkId, returnsTo, onClose));
+  const [flow] = useState(() => signFlowFor(backend, walletId, linkId, returnsTo, onClose));
   useModel(flow);
   useEffect(() => {
-    void flow.load();
-  }, [flow]);
+    flow.rebind(backend, walletId, onClose);
+    flow.ensureLoaded();
+  }, [flow, backend, walletId, onClose]);
   const reloadBusy = useRef(false);
   const reloadWindow = () => {
     if (reloadBusy.current) return;

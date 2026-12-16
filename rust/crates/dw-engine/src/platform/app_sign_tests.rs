@@ -51,6 +51,7 @@ struct FakeSignNet {
     reads: Mutex<Vec<&'static str>>,
     broadcasts: Mutex<Vec<Vec<u8>>>,
     next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
+    next_wait: Mutex<Vec<Result<(), SignBroadcastError>>>,
 }
 
 impl FakeSignNet {
@@ -66,11 +67,16 @@ impl FakeSignNet {
             reads: Mutex::new(Vec::new()),
             broadcasts: Mutex::new(Vec::new()),
             next_broadcast: Mutex::new(Vec::new()),
+            next_wait: Mutex::new(Vec::new()),
         }
     }
 
     fn queue_broadcast(&self, result: Result<(), SignBroadcastError>) {
         self.next_broadcast.lock().unwrap().push(result);
+    }
+
+    fn queue_wait(&self, result: Result<(), SignBroadcastError>) {
+        self.next_wait.lock().unwrap().push(result);
     }
 
     fn broadcasts(&self) -> Vec<Vec<u8>> {
@@ -116,6 +122,19 @@ impl SignNet for FakeSignNet {
         let mut queue = self.next_broadcast.lock().unwrap();
         if queue.is_empty() {
             Ok(())
+        } else {
+            queue.remove(0)
+        }
+    }
+
+    async fn wait_signed(
+        &self,
+        _owner: Identifier,
+        _signed_bytes: &[u8],
+    ) -> Result<(), SignBroadcastError> {
+        let mut queue = self.next_wait.lock().unwrap();
+        if queue.is_empty() {
+            Err(SignBroadcastError::Retryable(PlatformError::Timeout))
         } else {
             queue.remove(0)
         }
@@ -305,15 +324,18 @@ fn credit_transfer_sheet_signs_with_transfer_key_and_verifies_signature() {
     assert!(!signed.signature().unwrap().is_empty());
 
     // Cryptographically verify the signature against the on-chain key #3.
-    let me = f.net.identities.lock().unwrap().get(&id(ME)).unwrap().clone();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
     let key3 = me.public_keys().get(&3).unwrap();
     let sig_bytes = signed.signature().unwrap().as_slice();
-    dashcore::signer::verify_data_signature(
-        &unsigned_signable,
-        sig_bytes,
-        key3.data().as_slice(),
-    )
-    .unwrap();
+    dashcore::signer::verify_data_signature(&unsigned_signable, sig_bytes, key3.data().as_slice())
+        .unwrap();
 }
 
 #[test]
@@ -377,7 +399,10 @@ fn wrong_network_refuses_before_any_network_read() {
     let err = f.sheet(&link).unwrap_err();
     assert_eq!(err, SignError::Network);
     assert_eq!(err.status(), Some(Status::Failed));
-    assert!(f.net.reads().is_empty(), "must not hit network on wrong network");
+    assert!(
+        f.net.reads().is_empty(),
+        "must not hit network on wrong network"
+    );
 }
 
 #[test]
@@ -399,7 +424,10 @@ fn stale_exp_is_refused_at_sheet_and_again_right_before_signing() {
     let sheet = f.sheet(&fresh).unwrap();
     let grant = f.grant_for(&sheet);
     *f.net.now_secs.lock().unwrap() = NOW_SECS + 61;
-    assert_eq!(f.approve(&fresh, grant.clone()).unwrap_err(), SignError::Stale);
+    assert_eq!(
+        f.approve(&fresh, grant.clone()).unwrap_err(),
+        SignError::Stale
+    );
     assert!(f.net.broadcasts().is_empty());
     // Grant remains unused because expiry failed before redemption.
     assert!(
@@ -440,29 +468,37 @@ fn key_selection_skips_disabled_bounded_and_limited_keys_and_prefers_lowest_leve
     // - key 5: AUTH/HIGH (disabled -> MUST be skipped!)
     // - key 6: AUTH/HIGH (unbound, unlimited -> MUST win over CRITICAL key 1!)
     // - key 7: AUTH/HIGH (unbound, unlimited -> higher id than 6, loses tie)
-    let mut base = f.net.identities.lock().unwrap().get(&id(ME)).unwrap().clone();
+    let mut base = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
     let pub_bytes = base.public_keys().get(&1).unwrap().data().clone();
     let keys_map = base.public_keys_mut();
     keys_map.clear();
 
-    let make_v0 = |kid: u32, level: SecurityLevel, bounds: Option<ContractBounds>, disabled: bool| {
-        let mut k = IdentityPublicKey::V0(
-            dpp::identity::identity_public_key::v0::IdentityPublicKeyV0 {
-                id: kid,
-                purpose: Purpose::AUTHENTICATION,
-                security_level: level,
-                contract_bounds: bounds,
-                key_type: KeyType::ECDSA_SECP256K1,
-                read_only: false,
-                data: pub_bytes.clone(),
-                disabled_at: disabled.then_some(100),
-            },
-        );
-        if disabled {
-            k.set_disabled_at(100);
-        }
-        k
-    };
+    let make_v0 =
+        |kid: u32, level: SecurityLevel, bounds: Option<ContractBounds>, disabled: bool| {
+            let mut k = IdentityPublicKey::V0(
+                dpp::identity::identity_public_key::v0::IdentityPublicKeyV0 {
+                    id: kid,
+                    purpose: Purpose::AUTHENTICATION,
+                    security_level: level,
+                    contract_bounds: bounds,
+                    key_type: KeyType::ECDSA_SECP256K1,
+                    read_only: false,
+                    data: pub_bytes.clone(),
+                    disabled_at: disabled.then_some(100),
+                },
+            );
+            if disabled {
+                k.set_disabled_at(100);
+            }
+            k
+        };
     keys_map.insert(1, make_v0(1, SecurityLevel::CRITICAL, None, false));
     keys_map.insert(
         2,
@@ -493,7 +529,11 @@ fn key_selection_skips_disabled_bounded_and_limited_keys_and_prefers_lowest_leve
     keys_map.insert(7, make_v0(7, SecurityLevel::HIGH, None, false));
 
     let chosen = select_signing_key(&st, &base, &BTreeMap::new()).unwrap();
-    assert_eq!(chosen.id(), 6, "must skip bounded/limited/disabled and prefer HIGH over CRITICAL, then lowest id");
+    assert_eq!(
+        chosen.id(),
+        6,
+        "must skip bounded/limited/disabled and prefer HIGH over CRITICAL, then lowest id"
+    );
 
     // If only bounded/limited/disabled keys remain -> NoEligibleKey.
     let keys_map = base.public_keys_mut();
@@ -546,7 +586,10 @@ fn retry_broadcast_resends_byte_identical_signed_transition_and_maps_stale_nonce
         .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
     f.net.queue_broadcast(Ok(()));
 
-    assert_eq!(f.approve(&link, grant).unwrap_err(), SignError::BroadcastFailed);
+    assert_eq!(
+        f.approve(&link, grant).unwrap_err(),
+        SignError::BroadcastFailed
+    );
     let done = f.retry(&link).unwrap();
     assert_eq!(done.key_id, 3);
 
@@ -603,7 +646,11 @@ fn wrong_wallet_names_holding_wallet_and_never_signs_silently() {
         .engine
         .block_on(sheet_with_net(&*f.net, &f.s, other_wallet, &link))
         .unwrap_err();
-    assert_eq!(err.status(), None, "wrong wallet must keep the request open");
+    assert_eq!(
+        err.status(),
+        None,
+        "wrong wallet must keep the request open"
+    );
     assert!(err.keeps_open());
     match err {
         SignError::WrongWallet {
@@ -622,4 +669,60 @@ fn wrong_wallet_names_holding_wallet_and_never_signs_silently() {
     // Switching to `f.wallet` succeeds cleanly on the exact same link.
     let sheet = f.sheet(&link).unwrap();
     assert_eq!(sheet.identity, b58(&id(ME)));
+}
+
+#[test]
+fn retry_after_ambiguous_broadcast_resolves_landed_transition_even_past_exp() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 250_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+    let grant = f.grant_for(&sheet);
+
+    // Initial broadcast ends unconfirmed (ambiguous: may have landed).
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, grant).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // Advance past `exp`: retry must still work for already-approved parked bytes.
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 1_200;
+    *f.net.block_time_ms.lock().unwrap() = (NOW_SECS + 1_200) * 1000;
+
+    // Retry hits a node that rejects with Stale, but wait_signed finds the
+    // committed proof on Platform -> resolves cleanly to Ok(SignDone).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.retry(&link).unwrap();
+    assert_eq!(done.key_id, 3);
+}
+
+#[test]
+fn retry_after_ambiguous_broadcast_never_returns_stale_or_rejected_when_unproved() {
+    let f = SignFixture::new();
+    for retry_err in [SignBroadcastError::Stale, SignBroadcastError::Rejected] {
+        let st = credit_transfer_st(id(ME), 123_000_000, 0);
+        let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+        let sheet = f.sheet(&link).unwrap();
+        let grant = f.grant_for(&sheet);
+
+        f.net
+            .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+        assert_eq!(
+            f.approve(&link, grant).unwrap_err(),
+            SignError::BroadcastFailed
+        );
+
+        // Retry returns Stale/Rejected and wait_signed cannot prove confirmation:
+        // must return OutcomeUnknown (never Stale or Rejected) with no ac= status.
+        f.net.queue_broadcast(Err(retry_err));
+        f.net
+            .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+        let err = f.retry(&link).unwrap_err();
+        assert_eq!(err, SignError::OutcomeUnknown);
+        assert_eq!(err.status(), None);
+        assert!(!err.keeps_open());
+    }
 }

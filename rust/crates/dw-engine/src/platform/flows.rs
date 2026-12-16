@@ -155,7 +155,11 @@ impl FlowKind {
 #[cfg(test)]
 #[test]
 fn app_approvals_and_disconnects_require_platform_funds() {
-    for flow in [FlowKind::AppConnect, FlowKind::AppDisconnect, FlowKind::AppSign] {
+    for flow in [
+        FlowKind::AppConnect,
+        FlowKind::AppDisconnect,
+        FlowKind::AppSign,
+    ] {
         assert!(flow.moves_funds());
         assert!(flow.needs_platform());
         assert!(flow.moves_platform_funds());

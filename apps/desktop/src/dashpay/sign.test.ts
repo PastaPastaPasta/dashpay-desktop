@@ -9,7 +9,7 @@ import { installFixture } from "../fixture/index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../fixture/scenarios";
 import { SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type SignOutcome } from "../fixture/sign";
 import { needsPassphrase, PIN_ONLY } from "../tools/grant";
-import { SignFlow, hasReturnAnswer, signErrorText, signWarningText } from "./sign";
+import { SignFlow, hasReturnAnswer, resetSignFlows, signErrorText, signFlowFor, signWarningText } from "./sign";
 import { identityShortfall } from "./topup";
 
 const err = (code: AppError["code"], data: AppError["data"] = null, message = "raw engine text"): AppError => ({ code, message, data });
@@ -23,6 +23,7 @@ describe("signErrorText", () => {
       "sign.no_eligible_key",
       "sign.answered",
       "sign.broadcast_failed",
+      "sign.outcome_unknown",
       "sign.nothing_to_retry",
       "sign.rejected",
       "platform.restored",
@@ -91,6 +92,7 @@ describe("SignFlow over fixture IPC", () => {
   });
 
   afterEach(() => {
+    resetSignFlows();
     clearMocks();
     vi.unstubAllGlobals();
   });
@@ -193,8 +195,48 @@ describe("SignFlow over fixture IPC", () => {
     for (const code of ["sign.network", "sign.unsupported", "sign.invalid", "sign.stale", "sign.unknown_identity", "sign.no_eligible_key", "sign.rejected"] as const) {
       expect(hasReturnAnswer(err(code))).toBe(true);
     }
-    for (const code of ["sign.answered", "sign.broadcast_failed", "sign.nothing_to_retry", "sign.credits", "platform.restored", "platform.unavailable", "platform.grant_invalid"] as const) {
+    for (const code of ["sign.answered", "sign.broadcast_failed", "sign.outcome_unknown", "sign.nothing_to_retry", "sign.credits", "platform.restored", "platform.unavailable", "platform.grant_invalid"] as const) {
       expect(hasReturnAnswer(err(code))).toBe(false);
     }
+  });
+
+  it("preserves done and broadcastFailed state across lock/unlock remounts via signFlowFor", async () => {
+    fixture.deliverLinks([{ kind: "appSign", linkId: SIGN_LINKS.broadcastFailed, returnsTo: SIGN_HOST }]);
+    await backend.takeLinks("testnet");
+    let closed = false;
+    const first = signFlowFor(backend, FIXTURE_WALLET_ID, SIGN_LINKS.broadcastFailed, SIGN_HOST, () => {
+      closed = true;
+    });
+    first.ensureLoaded();
+    await vi.waitFor(() => expect(first.phase).toBe("sheet"));
+
+    const approving = first.approve();
+    await new Promise((r) => setTimeout(r, 0));
+    await first.grants.submit(FIXTURE_PASSPHRASE);
+    await approving;
+    expect(first.phase).toBe("broadcastFailed");
+
+    // Simulate unmount (wallet lock) and remount (wallet unlock): signFlowFor
+    // returns the exact live flow and ensureLoaded does NOT re-call app_sign_sheet.
+    const resumed = signFlowFor(backend, FIXTURE_WALLET_ID, SIGN_LINKS.broadcastFailed, SIGN_HOST, () => {
+      closed = true;
+    });
+    resumed.ensureLoaded();
+    expect(resumed).toBe(first);
+    expect(resumed.phase).toBe("broadcastFailed");
+
+    await resumed.retryBroadcast();
+    expect(resumed.phase).toBe("done");
+    expect(resumed.done?.transactionId).toBe(SIGN_TX_ID);
+
+    // Remount again after done: Return to app and tx id stay intact until explicit close.
+    const afterDone = signFlowFor(backend, FIXTURE_WALLET_ID, SIGN_LINKS.broadcastFailed, SIGN_HOST, () => {
+      closed = true;
+    });
+    afterDone.ensureLoaded();
+    expect(afterDone.phase).toBe("done");
+
+    await afterDone.returnToApp();
+    expect(closed).toBe(true);
   });
 });

@@ -654,6 +654,8 @@ pub enum SignError {
     Credits { needed: u64, available: u64 },
     #[error("the signed transition could not be broadcast; retry sends the identical bytes")]
     BroadcastFailed,
+    #[error("signed transition outcome is unknown; it may already have been applied on Platform")]
+    OutcomeUnknown,
     #[error("nothing to retry broadcasting")]
     NothingToRetry,
     #[error("Platform rejected the transition")]
@@ -675,6 +677,7 @@ impl SignError {
             Self::Answered => "sign.answered",
             Self::Credits { .. } => "sign.credits",
             Self::BroadcastFailed => "sign.broadcast_failed",
+            Self::OutcomeUnknown => "sign.outcome_unknown",
             Self::NothingToRetry => "sign.nothing_to_retry",
             Self::Rejected => "sign.rejected",
             Self::Platform(e) => e.code(),
@@ -691,7 +694,11 @@ impl SignError {
     /// Whether the inbox reopens a started request (not answered, nothing
     /// parked for broadcast retry).
     pub fn keeps_open(&self) -> bool {
-        self.status().is_none() && !matches!(self, Self::BroadcastFailed | Self::Credits { .. })
+        self.status().is_none()
+            && !matches!(
+                self,
+                Self::BroadcastFailed | Self::Credits { .. } | Self::OutcomeUnknown
+            )
     }
 
     /// The `ac=<status>` answer for a return link (DIP "Status Codes").
@@ -703,13 +710,13 @@ impl SignError {
             Self::Unsupported => Status::Unsupported,
             Self::Invalid => Status::Invalid,
             Self::Stale => Status::Stale,
-            Self::Network
-            | Self::UnknownIdentity { .. }
-            | Self::NoEligibleKey
-            | Self::Rejected => Status::Failed,
+            Self::Network | Self::UnknownIdentity { .. } | Self::NoEligibleKey | Self::Rejected => {
+                Status::Failed
+            }
             Self::WrongWallet { .. }
             | Self::Credits { .. }
             | Self::BroadcastFailed
+            | Self::OutcomeUnknown
             | Self::NothingToRetry
             | Self::Answered
             | Self::Platform(_) => return None,

@@ -230,7 +230,10 @@ mod tests {
         );
         // Round-trip via encode -> parse
         let reencoded = parsed.encode();
-        assert_eq!(parse(&reencoded, MAX_SIGN_URI_BYTES_SCANNER).unwrap(), parsed);
+        assert_eq!(
+            parse(&reencoded, MAX_SIGN_URI_BYTES_SCANNER).unwrap(),
+            parsed
+        );
     }
 
     #[test]
@@ -278,7 +281,10 @@ mod tests {
             // Bad app id (not base58, wrong length, > 45 chars)
             format!("dashpay://sign?v=2&n=t&exp=100&st={st}&app=not0base58"),
             format!("dashpay://sign?v=2&n=t&exp=100&st={st}&app=1234"),
-            format!("dashpay://sign?v=2&n=t&exp=100&st={st}&app={}", "1".repeat(46)),
+            format!(
+                "dashpay://sign?v=2&n=t&exp=100&st={st}&app={}",
+                "1".repeat(46)
+            ),
             // Bad callback (http, IP, userinfo)
             format!("dashpay://sign?v=2&n=t&exp=100&st={st}&cb=http%3A%2F%2Fgov.dashhq.org"),
             format!("dashpay://sign?v=2&n=t&exp=100&st={st}&cb=https%3A%2F%2F127.0.0.1"),

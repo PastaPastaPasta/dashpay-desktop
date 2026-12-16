@@ -185,17 +185,17 @@ export function applyLink(route: LinkRoute) {
       const request = route.walletConnect
         ? { linkId: route.linkId, returnsTo: route.returnsTo, walletConnect: route.walletConnect }
         : { linkId: route.linkId, returnsTo: route.returnsTo };
-      const { appConnect, appConnectQueue } = ui.get();
+      const { appConnect, appConnectQueue, appSign } = ui.get();
       if (appConnect?.linkId === request.linkId || appConnectQueue.some((q) => q.linkId === request.linkId)) return;
-      if (appConnect === null) ui.set({ appConnect: request, detail: null });
+      if (appConnect === null && appSign === null) ui.set({ appConnect: request, detail: null });
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
       return;
     }
     case "appSign": {
       const request = { linkId: route.linkId, returnsTo: route.returnsTo };
-      const { appSign, appSignQueue } = ui.get();
+      const { appConnect, appSign, appSignQueue } = ui.get();
       if (appSign?.linkId === request.linkId || appSignQueue.some((q) => q.linkId === request.linkId)) return;
-      if (appSign === null) ui.set({ appSign: request, detail: null });
+      if (appSign === null && appConnect === null) ui.set({ appSign: request, detail: null });
       else ui.set({ appSignQueue: [...appSignQueue, request] });
       return;
     }

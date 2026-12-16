@@ -5428,7 +5428,7 @@ lastPassFailureReason?: string,
  */
 spendsAvailable: boolean, };
 
-export type SignCode = "sign.network" | "sign.unsupported" | "sign.invalid" | "sign.stale" | "sign.unknown_identity" | "sign.wrong_wallet" | "sign.no_eligible_key" | "sign.answered" | "sign.credits" | "sign.broadcast_failed" | "sign.nothing_to_retry" | "sign.rejected";
+export type SignCode = "sign.network" | "sign.unsupported" | "sign.invalid" | "sign.stale" | "sign.unknown_identity" | "sign.wrong_wallet" | "sign.no_eligible_key" | "sign.answered" | "sign.credits" | "sign.broadcast_failed" | "sign.outcome_unknown" | "sign.nothing_to_retry" | "sign.rejected";
 
 export type SignDone = { identity: string, keyId: number, transactionId: string, };
 
