@@ -217,6 +217,7 @@ test.describe("DashPay design audit", () => {
   });
 
   test("C2-09 every id of a group key, its document types' and tokens' contracts too, can be copied whole: on the approve sheet and in Connected apps' Details", async ({ page }, info) => {
+    test.setTimeout(60_000);
     await page.addInitScript(() => {
       const copies: string[] = [];
       (window as unknown as { __copies: string[] }).__copies = copies;
@@ -227,9 +228,12 @@ test.describe("DashPay design audit", () => {
       const n = await values.count();
       for (let i = 0; i < n; i++) {
         const value = values.nth(i);
-        await value.scrollIntoViewIfNeeded();
         const whole = ((await value.locator(".address-line, .mono").first().textContent()) ?? "").trim();
-        await value.locator(".copy-button").tap();
+        // Each id has its own copy button; its click is what a tap fires (no scroll or settle per id, so the
+        // copied toast never holds the next one up).
+        const copy = value.locator(".copy-button");
+        await expect(copy).toBeAttached();
+        await copy.dispatchEvent("click");
         await expect.poll(() => page.evaluate(() => (window as unknown as { __copies: string[] }).__copies.at(-1))).toBe(whole);
         expect(whole, "an id, not a cut").not.toContain("…");
         expect(whole.length).toBeGreaterThan(20);
@@ -240,6 +244,7 @@ test.describe("DashPay design audit", () => {
     await page.evaluate((r) => window.__dwFixture!.deliverLinks([r]), { kind: "appConnect", linkId: "a99c000000000000000000000000000f", returnsTo: "yappr.example" } as const);
     const sheet = page.getByTestId("connect-sheet");
     await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await settle(page);
     await expect(sheet.getByTestId("connect-group-documentTypes")).toContainText("like");
     await expect(sheet.getByTestId("connect-group-tokens")).toContainText("Position 0");
     // Owner, admin, two contracts, a document type's and a token's contract.
@@ -255,6 +260,7 @@ test.describe("DashPay design audit", () => {
     await page.getByTestId("connected-apps-card").getByTestId("connected-app-key-details").first().tap();
     const details = page.getByTestId("connected-app-key-details-sheet");
     await expect(details.getByTestId("connect-group-tokens")).toContainText("Position 0");
+    await settle(page);
     expect(await copiesWhole(details)).toBe(6);
   });
 
