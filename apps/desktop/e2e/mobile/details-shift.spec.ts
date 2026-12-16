@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openActivity, openPhone, settle } from "./phone";
 import { authorize } from "../helpers";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // Details on a phone open as their own sheet: the confirm's (exact fee and total, how the fee was
 // set) and a transaction's (id, raw transaction, inputs and outputs). Opening and closing them moves
@@ -47,6 +50,8 @@ test("a transaction's Details open over it; the amount, the notes and Details st
   const sheet = page.getByTestId("tx-detail-technical-sheet");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId("tx-detail-txid")).toBeVisible();
+  await expect(sheet.getByTestId("tx-detail-outputs").locator(".amount .glyph").first()).toBeVisible();
+  await expect(sheet.locator(".amount-unit")).toHaveCount(0);
   // The raw transaction on one line.
   const raw = sheet.getByTestId("tx-detail-raw").locator(".address-line");
   expect(new Set((await raw.evaluate((e) => [...e.getClientRects()].map((r) => Math.round(r.top))))).size).toBe(1);
