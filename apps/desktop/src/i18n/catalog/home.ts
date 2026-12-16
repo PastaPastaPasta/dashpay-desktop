@@ -188,8 +188,8 @@ export const home = {
   },
   backupReminder: {
     title: "Back up your wallet",
-    text: "Write down your recovery phrase so you can get your Dash back if this computer is lost.",
-    "text@mobile": "Write down your recovery phrase so you can get your Dash back if this device is lost.",
+    /** Shown once the phrase is backed up (or the wallet has none to back up): the action opens Settings ▸ Backups. */
+    text: "Save a backup file and keep it with your recovery phrase.",
     backup: "Back up now",
     later: "Remind me tomorrow",
     dismiss: "Dismiss",

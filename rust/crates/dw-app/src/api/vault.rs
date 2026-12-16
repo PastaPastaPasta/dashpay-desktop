@@ -468,6 +468,19 @@ pub enum GrantPurposeSpec {
         #[serde(default, with = "crate::dto::hex_array::option")]
         prior_conflict: Option<[u8; 16]>,
     },
+    /// Signing one external Platform state transition (`app_sign_approve`):
+    /// bound to the transition's owner `identity`, its canonical signable
+    /// digest (`transition_hash`), and the exact approved `key_id`. Needs the
+    /// passphrase every time.
+    AppSign {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        identity: [u8; 32],
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        transition_hash: [u8; 32],
+        key_id: u32,
+    },
 }
 
 impl From<GrantPurposeSpec> for GrantPurpose {
@@ -521,6 +534,15 @@ impl From<GrantPurposeSpec> for GrantPurpose {
                 confirmed_legacy_keys,
                 prior_conflict,
             },
+            S::AppSign {
+                identity,
+                transition_hash,
+                key_id,
+            } => GrantPurpose::AppSign {
+                identity,
+                transition_hash,
+                key_id,
+            },
         }
     }
 }
@@ -568,6 +590,15 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                 revision,
                 confirmed_legacy_keys,
                 prior_conflict,
+            },
+            P::AppSign {
+                identity,
+                transition_hash,
+                key_id,
+            } => Self::AppSign {
+                identity,
+                transition_hash,
+                key_id,
             },
             P::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination } => {
                 pro_tx_hash.reverse();
@@ -2896,6 +2927,11 @@ mod tests {
                 revision: 1,
                 confirmed_legacy_keys: false,
                 prior_conflict: None,
+            },
+            GrantPurpose::AppSign {
+                identity: [5; 32],
+                transition_hash: [6; 32],
+                key_id: 2,
             },
         ] {
             assert!(pin_only(&purpose), "{purpose:?}");
