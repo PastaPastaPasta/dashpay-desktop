@@ -32,6 +32,7 @@ import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { failureText, useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
+import { PhoneLock } from "./lock/PhoneLock";
 import { monotonicMs } from "../app/monotonic";
 
 const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
@@ -341,7 +342,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       return !PIN_REFUSALS.has(model.code ?? "");
     },
     disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
-    active: pinWallet && !covered,
+    active: pinWallet && !covered && !newPin,
     // A touch of the pad is the user moving on: a line that only said "try again" goes.
     onInput: fade,
   });
@@ -376,6 +377,40 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
+  if (compact && device.info.mobile) {
+    const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
+    return (
+      <PhoneLock
+        root={root} covered={covered} network={network} pending={unlockPending}
+        report={<LockReportNotice />} mixingContinues={mixingContinues} scanned={scanned}
+        quick={walletId && !gone && !newPin && <>
+          <QuickReceiveButton walletId={walletId} tile />
+          {scanToPay}
+        </>}
+        onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
+        line={line} faded={hidden}
+        pin={pinWallet ? {
+          entry: pinEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
+          disabled: model.working || disabled || pinWait !== null || rechecking,
+          biometric: biometric ? biometricKey : null,
+          reset: canSetNewPin ? () => setNewPin(true) : undefined,
+          setup: newPin && <NewPin testId="lock-new-pin" busy={newPinBusy} error={newPinError} onPin={setPinAgain} />,
+        } : undefined}
+        unlock={{
+          deviceLock, keyLost, biometric, fieldShown, blocked, working: model.working,
+          glyph: <MethodGlyph method={deviceLock ? unlockMethod(deviceUnlock) : biometricMethod()} />,
+          label: deviceLock ? unlockLabel : biometricLabel(t), promptUnlock, typePassphrase,
+          field, passphrase, setPassphrase, shown, setShown, submit,
+          mixing: (
+            <label className="check-row lock-check">
+              <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || (deviceLock ? keyLost : model.working)} onChange={(e) => setMixingOnly(e.target.checked)} />
+              {t("lock.mixingOnly")}
+            </label>
+          ),
+        }}
+      />
+    );
+  }
   // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
   if (device.info.mobile && unlockPending)
     return (
@@ -427,7 +462,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                       {t(scanned.key)}
                     </p>
                   ) : (
-                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} />
+                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} refusal={pinEntry.shake} />
                   )}
                   {canSetNewPin && (
                     <button type="button" className="pin-lock-link" data-testid="lock-set-new-pin" onClick={() => setNewPin(true)}>
@@ -762,11 +797,14 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       ) : (
         <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
-          {t("lock.quickReceive.done")}
-        </DashButton>
-      </div>
+      {/* A phone's sheet closes by its × and a drag: no second close. */}
+      {!compact && (
+        <div className="sheet-actions">
+          <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
+            {t("lock.quickReceive.done")}
+          </DashButton>
+        </div>
+      )}
     </Sheet>
   );
 }
