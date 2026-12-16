@@ -141,7 +141,7 @@ fn sign_into_round(
     session: &Arc<NetworkSession>,
     id: WalletId,
     coin: OutPoint,
-    ended_at: u64,
+    observed: std::time::Duration,
     stage: impl Fn(&str),
 ) -> Transaction {
     let (wallet, owner) = session.mixing_wallet_for_test(id);
@@ -202,7 +202,7 @@ fn sign_into_round(
     );
     round.input[0] = signed[0].clone();
     stage("dss");
-    session.hold_signed_for_test(id, owner, &[coin], ended_at);
+    session.hold_signed_for_test(id, owner, &[coin], observed);
     session.expire_held_for_test(id);
     stage("the session's end");
     round
@@ -273,7 +273,7 @@ fn pin_377_a_a_coin_signed_into_a_round_is_not_offered_while_the_wallet_stays_up
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |at| {
             assert_eq!(offered(&engine, &session, id, coin), NOWHERE, "at {at}");
         },
@@ -296,7 +296,7 @@ fn a_signed_rounds_coin_stays_held_past_the_observation_timeout() {
     let coin = denomination(&engine, &session, id);
     let timeout = crate::coinjoin::PENDING_OBSERVATION_FOR_TEST;
 
-    let ended = crate::coins::now_secs() - timeout;
+    let ended = std::time::Duration::from_secs(timeout);
     sign_into_round(&engine, &session, id, coin, ended, |_| {});
     session.expire_held_for_test(id);
     assert_eq!(
@@ -317,7 +317,7 @@ fn a_coin_signed_into_a_round_stays_held_after_restart() {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let session = reopen(&engine, session);
@@ -357,7 +357,7 @@ fn a_return_rejected_by_the_network_leaves_the_coin_held_until_the_round_is_mine
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let session = reopen(&engine, session);
@@ -460,7 +460,7 @@ fn returning_to_core_spends_only_the_held_coins_and_waits_for_confirmation() {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let another = denomination(&engine, &session, id);
@@ -700,7 +700,7 @@ fn held_from_mixing_counts_legacy_and_handoff_coins_and_clears_after_return() {
         &session,
         id,
         held_denom,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let mixed_state = read_status();
@@ -940,7 +940,7 @@ fn return_from_mixing_plan_refuses_while_restored() {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
 
@@ -1038,7 +1038,7 @@ fn psbt_sign_and_broadcast_refuse_coinjoin_handoff_input() {
         &session,
         id,
         coin_round,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let session = reopen(&engine, session);
@@ -1186,7 +1186,7 @@ fn a_locked_rounds_coin_counts_until_the_round_is_seen(seen_in_mempool: bool) {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     assert_eq!(shown(&engine, &session, id), before, "signed, not seen");
@@ -1250,7 +1250,7 @@ fn coinjoin_failed_rounds_coin_stays_where_it_was() {
     let before = shown(&engine, &session, id);
     assert_eq!(before.pool, DENOM);
 
-    let ended = crate::coins::now_secs() - crate::coinjoin::PENDING_OBSERVATION_FOR_TEST;
+    let ended = std::time::Duration::from_secs(crate::coinjoin::PENDING_OBSERVATION_FOR_TEST);
     sign_into_round(&engine, &session, id, coin, ended, |_| {});
     session.expire_held_for_test(id);
     assert_eq!(shown(&engine, &session, id), before, "timed out");
@@ -1307,7 +1307,7 @@ fn coinjoin_locked_round_coin_held_for_another_reason_does_not_count() {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     let before = shown(&engine, &session, id);
@@ -1337,7 +1337,7 @@ fn coinjoin_locked_round_coin_counts_across_a_restart() {
         &session,
         id,
         coin,
-        crate::coins::now_secs(),
+        std::time::Duration::ZERO,
         |_| {},
     );
     hear_lock(&session, &round);

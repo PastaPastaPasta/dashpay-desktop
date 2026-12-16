@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dashcore::blockdata::transaction::outpoint::OutPoint;
 use dashcore::sighash::SighashCache;
@@ -548,6 +548,41 @@ struct SessionSlot {
     stop: watch::Sender<bool>,
 }
 
+/// Monotonic synced-observation timer for a held signed-round input (#701).
+/// Only time spent while SPV is running, caught up with connected peers, and
+/// not replaying this wallet counts toward [`PENDING_OBSERVATION_SECS`].
+#[derive(Debug, Clone)]
+struct HeldInput {
+    observed: Duration,
+    synced_since: Option<Instant>,
+}
+
+impl HeldInput {
+    fn new(watching: bool, now: Instant) -> Self {
+        Self {
+            observed: Duration::ZERO,
+            synced_since: watching.then_some(now),
+        }
+    }
+
+    fn advance(&mut self, watching: bool, now: Instant) {
+        if watching {
+            if let Some(since) = self.synced_since {
+                self.observed = self
+                    .observed
+                    .saturating_add(now.saturating_duration_since(since));
+            }
+            self.synced_since = Some(now);
+        } else {
+            self.synced_since = None;
+        }
+    }
+
+    fn expired(&self) -> bool {
+        self.observed >= Duration::from_secs(PENDING_OBSERVATION_SECS)
+    }
+}
+
 /// Mixing state of one wallet.
 #[derive(Default)]
 struct Mixer {
@@ -563,9 +598,10 @@ struct Mixer {
     stop: Option<watch::Sender<bool>>,
     task: Option<JoinHandle<()>>,
     /// Inputs of successful sessions waiting for the final transaction, per
-    /// holding session (two sessions may have locked the same coin), with
-    /// the time they were added.
-    held: HashMap<(OutPoint, SpendOwner), u64>,
+    /// holding session (two sessions may have locked the same coin), timed on
+    /// a monotonic clock only while the wallet is synced and watching the
+    /// network (#701).
+    held: HashMap<(OutPoint, SpendOwner), HeldInput>,
     /// Collateral inputs locked for open sessions, with each session's owner.
     collateral_inputs: HashMap<u64, (SpendOwner, Vec<OutPoint>)>,
     /// A move of the account's coins runs ([`CoinJoinRuntime::claim_sweep`]):
@@ -845,7 +881,7 @@ impl CoinJoinRuntime {
     pub(crate) fn hold_for_test(&self, id: WalletId, input: OutPoint, owner: SpendOwner) {
         let mut mixers = self.mixers();
         let held = &mut mixers.entry(id).or_default().held;
-        held.insert((input, owner), now_secs());
+        held.insert((input, owner), HeldInput::new(false, Instant::now()));
     }
 
     fn any_mixing(&self) -> bool {
@@ -1179,8 +1215,23 @@ fn anonymizable_balance<'a>(
     anonymizable
 }
 
+/// Free anonymizable funds that funding can actually spend: confirmed or
+/// InstantSend-locked and spendable at `view.height` (#1197).
+fn free_anonymizable_final(view: &MixView, network: dashcore::Network) -> u64 {
+    anonymizable_balance(
+        view.coins
+            .iter()
+            .filter(|c| c.final_enough() && c.coin.utxo.is_spendable(view.height)),
+        network,
+        false,
+    )
+}
+
 /// Core's balances over `coins` (wallet/coinjoin.cpp:500-580). An
-/// excluded coin (`crate::withhold`) counts in none.
+/// excluded coin (`crate::withhold`) counts in none. Denominations held by a
+/// coordinator hand-off (`coinjoin_handoff.is_some()`) are reported in
+/// `held_from_mixing` and excluded from mixing progress so they do not stop
+/// free funds from mixing (#1197).
 fn compute_balances<'a>(
     coins: impl IntoIterator<Item = &'a MixViewCoin>,
     network: dashcore::Network,
@@ -1198,7 +1249,11 @@ fn compute_balances<'a>(
         average_rounds: 0.0,
     };
     let anonymizable = anonymizable_balance(&view.coins, network, true);
-    let denoms: Vec<&MixViewCoin> = view.coins.iter().filter(|c| c.denominated()).collect();
+    let denoms: Vec<&MixViewCoin> = view
+        .coins
+        .iter()
+        .filter(|c| c.denominated() && c.coin.coinjoin_handoff.is_none())
+        .collect();
     let denominated = denoms.iter().map(|c| c.value()).sum();
     let capped: Vec<(u64, i32)> = denoms
         .iter()
@@ -1228,7 +1283,7 @@ fn compute_balances<'a>(
     let pool_balance = pool_coins.iter().map(|c| c.value()).sum();
     let mixed_balance = pool_coins
         .iter()
-        .filter(|c| c.denominated() && c.fully_mixed)
+        .filter(|c| c.denominated() && c.fully_mixed && c.coin.coinjoin_handoff.is_none())
         .map(|c| c.value())
         .sum::<u64>();
     let mixable_unfinished = denoms
@@ -2672,10 +2727,14 @@ impl NetworkSession {
             return Ok(());
         }
         let value_min = planner::min_value_to_mix(view.has_collateral_inputs(true));
-        let free_anonymizable =
-            anonymizable_balance(&view.coins, self.network.core_network(), false);
+        let free_anonymizable = free_anonymizable_final(&view, self.network.core_network());
         if free_anonymizable < value_min && rebalances.is_empty() {
-            self.set_mix_status(wallet_id, StatusCode::NotEnoughFunds);
+            let status = if view.unconfirmed_denominated() > 0 {
+                StatusCode::UnconfirmedDenominated
+            } else {
+                StatusCode::NotEnoughFunds
+            };
+            self.set_mix_status(wallet_id, status);
             return Ok(());
         }
         let anonymizable_non_denom: u64 = view
@@ -3008,6 +3067,8 @@ impl NetworkSession {
                 .wallet_state(&wallet_id)
                 .map(|s| s.tip())
                 .unwrap_or(0);
+            let watching = this.watching_network(wallet_id);
+            let now = Instant::now();
             {
                 let mut mixers = this.coinjoin.mixers();
                 if let Some(m) = mixers.get_mut(&wallet_id) {
@@ -3015,9 +3076,8 @@ impl NetworkSession {
                     m.collateral_inputs.remove(&key);
                     match &outcome {
                         SessionOutcome::Success { inputs } => {
-                            let now = now_secs();
                             for i in inputs {
-                                m.held.insert((*i, owner), now);
+                                m.held.insert((*i, owner), HeldInput::new(watching, now));
                             }
                             m.last_success_height = height.max(1);
                             m.status = Some(StatusCode::Masternode(PoolMessage::Success));
@@ -3027,9 +3087,8 @@ impl NetworkSession {
                         // the mixing transaction or the observation timeout.
                         SessionOutcome::SignedUnknown { inputs, failure } => {
                             tracing::info!(%wallet_id, %failure, "CoinJoin session ended after signing");
-                            let now = now_secs();
                             for i in inputs {
-                                m.held.insert((*i, owner), now);
+                                m.held.insert((*i, owner), HeldInput::new(watching, now));
                             }
                             m.status = Some(StatusCode::Masternode(PoolMessage::Session));
                         }
@@ -3060,6 +3119,25 @@ impl NetworkSession {
         Ok(())
     }
 
+    /// Whether `wallet_id` is actively watching the network: SPV running,
+    /// caught up with at least one connected peer, and no replay running for
+    /// this wallet (#701).
+    fn watching_network(&self, wallet_id: WalletId) -> bool {
+        let spv_watching = {
+            let tracker = self.hub.tracker();
+            tracker.caught_up() && tracker.peer_count() > 0
+        };
+        if !spv_watching {
+            return false;
+        }
+        let replaying = (self.hub.rescan().as_ref()).is_some_and(|r| r.replaying(&wallet_id))
+            || self
+                .hub
+                .wallet_state(&wallet_id)
+                .is_some_and(|s| s.replay_cancelled.is_some() || s.replaying_at(s.synced_height));
+        !replaying
+    }
+
     /// [`Self::expire_held`] for every wallet with mixing state.
     pub(crate) fn expire_all_held(&self) {
         let wallets: Vec<WalletId> = self.coinjoin.mixers().keys().copied().collect();
@@ -3068,10 +3146,14 @@ impl NetworkSession {
         }
     }
 
-    /// Releases held inputs older than the observation timeout and drops
-    /// those the wallet saw spent.
+    /// Releases held inputs that have been watched while synced for the
+    /// observation timeout and drops those the wallet saw spent (#701).
     fn expire_held(&self, wallet_id: WalletId) {
-        let now = now_secs();
+        self.expire_held_at(wallet_id, Instant::now());
+    }
+
+    fn expire_held_at(&self, wallet_id: WalletId, now: Instant) {
+        let watching = self.watching_network(wallet_id);
         let reserved = self.spends.snapshot(&wallet_id);
         let expired: Vec<(OutPoint, SpendOwner)> = {
             let mut mixers = self.coinjoin.mixers();
@@ -3080,10 +3162,13 @@ impl NetworkSession {
             };
             // Gone from the reserved set: the wallet saw them spent.
             m.held.retain(|(o, _), _| reserved.contains(o));
+            for entry in m.held.values_mut() {
+                entry.advance(watching, now);
+            }
             let expired: Vec<(OutPoint, SpendOwner)> = m
                 .held
                 .iter()
-                .filter(|(_, at)| now.saturating_sub(**at) >= PENDING_OBSERVATION_SECS)
+                .filter(|(_, entry)| entry.expired())
                 .map(|(held, _)| *held)
                 .collect();
             for held in &expired {
@@ -4881,18 +4966,22 @@ impl NetworkSession {
     }
 
     /// `spawn_session`'s `Success` and `SignedUnknown` arms: `inputs` held
-    /// by `owner` since `at` (Unix seconds).
+    /// by `owner` with `observed` synced-observation time already elapsed.
     pub(crate) fn hold_signed_for_test(
         &self,
         wallet_id: WalletId,
         owner: SpendOwner,
         inputs: &[OutPoint],
-        at: u64,
+        observed: Duration,
     ) {
+        let watching = self.watching_network(wallet_id);
+        let now = Instant::now();
         let mut mixers = self.coinjoin.mixers();
         let m = mixers.entry(wallet_id).or_default();
         for i in inputs {
-            m.held.insert((*i, owner), at);
+            let mut entry = HeldInput::new(watching, now);
+            entry.observed = observed;
+            m.held.insert((*i, owner), entry);
         }
     }
 
@@ -4900,6 +4989,11 @@ impl NetworkSession {
     /// or seen spent, are released.
     pub(crate) fn expire_held_for_test(&self, wallet_id: WalletId) {
         self.expire_held(wallet_id);
+    }
+
+    /// Tests: run [`Self::expire_held`] at a chosen monotonic instant (#701).
+    pub(crate) fn expire_held_at_for_test(&self, wallet_id: WalletId, now: Instant) {
+        self.expire_held_at(wallet_id, now);
     }
 }
 
@@ -5822,6 +5916,117 @@ mod tests {
         held.coin.reserved = true;
         let (b, _) = compute_balances(&[held], dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.coinjoin_account, 0);
+    }
+
+    /// #1197 item 1: held legacy/handoff denominations do not count toward
+    /// mixing progress (`denominated`, `fully_mixed`, `normalized_anonymized`,
+    /// `mixable_unfinished`) and do not stop free funds from mixing; their
+    /// value is shown separately in `held_from_mixing`.
+    #[test]
+    fn held_legacy_denominations_do_not_count_toward_mixing_progress() {
+        let d = DENOMINATIONS[1]; // 1 DASH
+        let mut legacy_mixed = coin(1, d, true, 4, true, A);
+        legacy_mixed.coin.reserved = true;
+        legacy_mixed.coin.coinjoin_handoff = Some(CoinJoinHandoff::Legacy);
+        let free_plain = coin(2, 5 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, B);
+
+        let (b, _) = compute_balances(
+            &[legacy_mixed, free_plain],
+            dashcore::Network::Testnet,
+            4,
+            200,
+        );
+        assert_eq!(b.held_from_mixing, d);
+        assert_eq!(b.denominated, 0);
+        assert_eq!(b.fully_mixed, 0);
+        assert_eq!(b.normalized_anonymized, 0);
+        assert_eq!(b.mixable_unfinished, 0);
+        assert_eq!(b.mixed_balance, 0);
+
+        let target = d as i64;
+        let (needs, to_denominate) = mixing_amounts(b, target);
+        assert_eq!(needs, target);
+        assert_eq!(to_denominate, target);
+    }
+
+    /// #1197 item 7: `free_anonymizable_final` matches funding's eligibility
+    /// and excludes unconfirmed non-InstantSend change so the mixer reports
+    /// `NotEnoughFunds` instead of stalling with no status.
+    #[test]
+    fn free_anonymizable_final_excludes_unconfirmed_change() {
+        let mut unconfirmed_change =
+            coin(1, 5 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, B);
+        unconfirmed_change.coin.utxo.is_confirmed = false;
+        unconfirmed_change.coin.utxo.is_instantlocked = false;
+        unconfirmed_change.coin.utxo.is_trusted = true;
+
+        let mut islocked_change =
+            coin(2, 2 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, C);
+        islocked_change.coin.utxo.is_confirmed = false;
+        islocked_change.coin.utxo.is_instantlocked = true;
+
+        let view_unconfirmed_only = MixView {
+            height: 200,
+            coins: vec![unconfirmed_change.clone()],
+            balances: CoinJoinBalances::default(),
+            total: 0,
+            average_rounds: 0.0,
+        };
+        assert_eq!(
+            free_anonymizable_final(&view_unconfirmed_only, dashcore::Network::Testnet),
+            0
+        );
+
+        let view_with_islock = MixView {
+            height: 200,
+            coins: vec![unconfirmed_change, islocked_change],
+            balances: CoinJoinBalances::default(),
+            total: 0,
+            average_rounds: 0.0,
+        };
+        assert_eq!(
+            free_anonymizable_final(&view_with_islock, dashcore::Network::Testnet),
+            2 * DASH
+        );
+    }
+
+    /// #701: held input timer advances only on monotonic watched time and
+    /// pauses whenever SPV is not synced/connected or a replay is running.
+    #[test]
+    fn held_input_timer_counts_only_monotonic_watched_time() {
+        let t0 = Instant::now();
+        let mut entry = HeldInput::new(false, t0);
+        // Outage for 2 hours: stays paused and never expires.
+        entry.advance(
+            false,
+            t0 + Duration::from_secs(2 * PENDING_OBSERVATION_SECS),
+        );
+        assert!(!entry.expired());
+        assert_eq!(entry.observed, Duration::ZERO);
+
+        // Sync resumes at t1: starts counting from t1, not before.
+        let t1 = t0 + Duration::from_secs(2 * PENDING_OBSERVATION_SECS);
+        entry.advance(true, t1);
+        assert!(!entry.expired());
+        assert_eq!(entry.observed, Duration::ZERO);
+
+        // 30 minutes of synced watching.
+        let half = Duration::from_secs(PENDING_OBSERVATION_SECS / 2);
+        entry.advance(true, t1 + half);
+        assert!(!entry.expired());
+        assert_eq!(entry.observed, half);
+
+        // Outage/replay for another 2 hours: pauses cleanly without adding time.
+        let t2 = t1 + half + Duration::from_secs(2 * PENDING_OBSERVATION_SECS);
+        entry.advance(false, t2);
+        assert!(!entry.expired());
+        assert_eq!(entry.observed, half);
+
+        // Sync resumes at t2 and finishes the remaining 30 minutes -> expires.
+        entry.advance(true, t2);
+        assert!(!entry.expired());
+        entry.advance(true, t2 + half);
+        assert!(entry.expired());
     }
 
     /// Q4: the plan names how much of the move is fully mixed; the rest of
