@@ -334,3 +334,13 @@
     transition: none;
   }
 }
+
+/* The lock report's list in the centred column: one block as wide as its longest line, centred, its
+   lines starting at their own start edge with each bullet beside its text (a wrapped line starts
+   under the text, not under the bullet). The heading and the note above and below stay centred. */
+[data-layout="compact"] .phone-lock .lock-report-flows {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: start;
+}
