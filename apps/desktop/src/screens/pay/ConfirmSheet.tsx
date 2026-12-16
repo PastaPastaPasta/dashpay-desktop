@@ -19,7 +19,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -294,6 +294,164 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  // A short phone at a large text size: the review is taller than its sheet (#2436). While the pad shows, the
+  // review's facts stay on screen above it, the card stuck at the top of the sheet's body with what lies between
+  // it and the pad scrolling under it. Where the card (who is paid, the fee, Total) and the whole pad fit, the
+  // pad is scrolled whole into view at once, the headline amount (which Total states) scrolled away, and the
+  // edge things scroll under stops between two blocks or rows, never across one, the room that takes added
+  // under the pad. Where they do not (three people paid or more on a short phone), the review opens at its top
+  // as it would without the pad: every payee is read on the way down, and the fee and Total stay pinned while
+  // they scroll away, down to the whole pad. Which of the two is decided before the pad's first frame, and again
+  // only when the screen changes size. Fitted before the pad's first frame, again when what lies above the pad
+  // changes size (a note arriving), and while the sheet settles (the form's keypad going): checked each frame,
+  // and on a timer in case frames stall, until three quarters of a second pass with nothing changed. Nothing runs
+  // at rest.
+  const credential = useRef<HTMLDivElement>(null);
+  const padShown = compact && pinPad;
+  useLayoutEffect(() => {
+    const block = credential.current;
+    const body = block?.closest<HTMLElement>(".sheet-body");
+    const form = block?.parentElement;
+    if (!padShown || !block || !body || !form) return;
+    const facts = form.querySelector<HTMLElement>(':scope > [data-testid="pay-confirm-facts"]');
+    const sized = () => `${body.clientWidth} ${body.clientHeight} ${body.scrollHeight}`;
+    let fitted = "";
+    let whole: boolean | null = null;
+    // The scroll the fit left the pad at (none where the review opens at its top), held until the user scrolls.
+    let left = -1;
+    let userScrolls = false;
+    const fit = () => {
+      // Measured as laid out: no room added under the pad, the facts not stuck (a stuck card reports where it sticks).
+      block.style.paddingBottom = "";
+      form.removeAttribute("data-facts-pinned");
+      const style = getComputedStyle(body);
+      const edge = body.getBoundingClientRect();
+      const top = (el: Element) => el.getBoundingClientRect().top - edge.top + body.scrollTop - parseFloat(style.paddingTop);
+      const gap = parseFloat(getComputedStyle(form).rowGap) || 0;
+      const factsTop = facts ? top(facts) : 0;
+      if (facts) {
+        // Measured against the room the body has once the form's keypad is gone: from its top where it is laid out
+        // (not where the sheet's slide has it yet) to the screen's foot.
+        let laidOut = 0;
+        for (let el: HTMLElement | null = body; el; el = el.offsetParent as HTMLElement | null) laidOut += el.offsetTop;
+        const together = facts.offsetHeight + gap + block.offsetHeight + parseFloat(style.paddingBottom);
+        whole ??= together <= window.innerHeight - laidOut;
+        // Pinned whole only while the body has room for it and the pad now (the form's keypad may still be going).
+        form.toggleAttribute("data-facts-pinned", !whole || together <= body.clientHeight);
+        const fee = facts.querySelector<HTMLElement>('[data-testid="pay-confirm-fee"]');
+        form.style.setProperty("--facts-pinned-top", whole || !fee ? "0px" : `${-fee.offsetTop}px`);
+        if (!whole) {
+          left = -1;
+          fitted = sized();
+          return;
+        }
+      }
+      const pinned = facts !== null && form.hasAttribute("data-facts-pinned");
+      const need = body.scrollTop + block.getBoundingClientRect().bottom + parseFloat(style.paddingBottom) - edge.bottom;
+      if (need <= 0.5) {
+        body.scrollTop = 0;
+      } else {
+        const blocks = [...form.children].filter((el) => el !== block && el.getBoundingClientRect().height > 0);
+        const under = pinned && facts ? facts.offsetHeight + gap : 0;
+        const total = form.querySelector('[data-testid="pay-confirm-total"]');
+        const stops = pinned && facts
+          ? // Pinned: a block after the facts (or the pad) lands right under them; or the facts at the top.
+            [factsTop, ...[...blocks, block].filter((el) => facts.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).map((el) => top(el) - under)]
+          : // Not pinned: the top edge between two blocks or rows, Total still whole.
+            [...blocks, ...form.querySelectorAll(".detail-list > .detail-row")].map(top).filter((at) => total === null || at <= top(total));
+        const stop = stops.sort((x, y) => x - y).find((at) => at >= need);
+        const room = stop === undefined ? 0 : stop - need;
+        if (room > 0) block.style.paddingBottom = `${room}px`;
+        body.scrollTop = need + room;
+        // A sheet the room made taller rather than longer: the stop is out of reach (a scroll is whole pixels), so
+        // the pad alone is scrolled in.
+        if (body.scrollTop < need + room - 1) {
+          block.style.paddingBottom = "";
+          body.scrollTop = need;
+        }
+      }
+      left = body.scrollTop;
+      fitted = sized();
+    };
+    // While the sheet settles, something other than the user moving the body's scroll (a focus placed at the top of
+    // the sheet as it opens): the pad is fitted again. Never once the user touches, clicks, wheels or types in the
+    // body, and never where the review opens at its top.
+    const moved = () => !userScrolls && left >= 0 && Math.abs(body.scrollTop - left) > 0.5;
+    fit();
+    let frame = 0;
+    let timer = 0;
+    let calmSince = 0;
+    const check = () => {
+      if (sized() !== fitted || moved()) {
+        fit();
+        calmSince = performance.now();
+      }
+      if (performance.now() - calmSince > 750) {
+        cancelAnimationFrame(frame);
+        window.clearInterval(timer);
+        frame = 0;
+        timer = 0;
+      }
+    };
+    const loop = () => {
+      check();
+      if (frame !== 0) frame = requestAnimationFrame(loop);
+    };
+    const wake = () => {
+      calmSince = performance.now();
+      if (timer !== 0) return;
+      timer = window.setInterval(check, 100);
+      frame = requestAnimationFrame(loop);
+    };
+    wake();
+    // The screen changing size (a rotation, a split screen): whether the card and the pad fit is decided again,
+    // before the new size is painted (the scrim covers the screen, so it is resized with it and by nothing the fit
+    // does). Only then: the sheet settling and what lies above the pad changing size keep the decision.
+    let viewport = `${window.innerWidth} ${window.innerHeight}`;
+    const resized = () => {
+      const now = `${window.innerWidth} ${window.innerHeight}`;
+      if (now !== viewport) {
+        viewport = now;
+        whole = null;
+        fit();
+      }
+      wake();
+    };
+    window.addEventListener("resize", resized);
+    const userScroll = () => {
+      userScrolls = true;
+    };
+    const scrolled = () => {
+      if (timer === 0 || !moved()) return;
+      fit();
+      wake();
+    };
+    const intents = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+    for (const type of intents) body.addEventListener(type, userScroll, { passive: true });
+    body.addEventListener("scroll", scrolled, { passive: true });
+    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
+    const scrim = body.closest(".sheet-scrim");
+    if (scrim) screen?.observe(scrim);
+    // What lies above the pad changing size (a note arriving): fitted again, then watched while it settles. The
+    // fit writes only the body's scroll and the pad's own padding, never a size these report.
+    const above = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      fit();
+      wake();
+    });
+    for (const el of form.children) if (el !== block) above?.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearInterval(timer);
+      above?.disconnect();
+      screen?.disconnect();
+      window.removeEventListener("resize", resized);
+      for (const type of intents) body.removeEventListener(type, userScroll);
+      body.removeEventListener("scroll", scrolled);
+      block.style.paddingBottom = "";
+      form.removeAttribute("data-facts-pinned");
+      form.style.removeProperty("--facts-pinned-top");
+    };
+  }, [padShown]);
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
@@ -770,7 +928,7 @@ export function ConfirmSheet({
           </p>
         )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
-        <div className="confirm-credential" data-testid="pay-confirm-credential">
+        <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
         {pinPad && (
           <PinPadView

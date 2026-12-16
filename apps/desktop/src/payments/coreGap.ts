@@ -1,5 +1,5 @@
 // Wherever a balance offered for spending from the Dash wallet is lower than Home's Dash figure, the
-// difference is named under it in Home's own amounts ("0.20 confirming · 2.22 in CoinJoin"), so the two
+// difference is named under it in Home's own amounts ("0.20 pending · 2.22 in CoinJoin"), so the two
 // figures never disagree unexplained. Home's figure is drawn as Overview draws it.
 
 import type { NetworkInfo } from "../api/generated/types";
@@ -30,7 +30,7 @@ export function useCoreGap(walletId: string, network: NetworkInfo, offered: numb
   return parts.length > 0 ? parts : null;
 }
 
-/** The same, as one line ("0.20 confirming · 2.22 in CoinJoin"). */
+/** The same, as one line ("0.20 pending · 2.22 in CoinJoin"). */
 export function useCoreGapText(walletId: string, network: NetworkInfo, offered: number | null | undefined): string | null {
   const parts = useCoreGap(walletId, network, offered);
   return parts ? parts.map((p) => p.text).join(t("home.core.separator")) : null;
