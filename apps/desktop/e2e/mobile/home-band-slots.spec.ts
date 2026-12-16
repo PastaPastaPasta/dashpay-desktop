@@ -65,7 +65,7 @@ async function noLabelWithoutFigure(page: Page, pools: string[]) {
   const lines = await strip.locator(".breakdown-room[data-loading]").evaluateAll((els) =>
     els.map((el) => {
       const mid = (r: DOMRect) => r.top + r.height / 2;
-      const [label, figure] = [el.querySelector(".breakdown-title .breakdown-bar")!, el.querySelector(".breakdown-amount .breakdown-bar")!].map((b) => b.getBoundingClientRect());
+      const [label, figure] = [el.querySelector(".breakdown-title .breakdown-bar")!, el.querySelector(".breakdown-amount .breakdown-bar:not(.breakdown-bar-centred)")!].map((b) => b.getBoundingClientRect());
       return { slot: mid(el.getBoundingClientRect()), label: mid(label!), figure: mid(figure!), heights: [label!.height, figure!.height] };
     }),
   );
@@ -277,3 +277,54 @@ for (const c of [
     }
     expect(((await sheet.getByTestId("exact-total").locator(".exact-amount").textContent()) ?? "").replace(/[^\d.]/g, "")).toContain(total);
   });
+
+/** The strip a short screen draws (under 720 px tall): its height, the card under it, and each chip's
+ * box with the bars it shows. */
+function chips(page: Page) {
+  return page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>('[data-testid="hero-breakdown"]')!;
+    const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 });
+    return {
+      height: strip.getBoundingClientRect().height,
+      overflow: strip.scrollWidth - strip.clientWidth,
+      card: document.querySelector('[data-testid="shortcut-card"]')!.getBoundingClientRect().top,
+      chips: [...strip.querySelectorAll<HTMLElement>(".breakdown-cell")].map((c) => ({
+        id: c.dataset.testid ?? "held",
+        box: box(c.getBoundingClientRect()),
+        bars: [...c.querySelectorAll(".breakdown-bar")].filter((b) => getComputedStyle(b).visibility === "visible").map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map(box),
+      })),
+    };
+  });
+}
+
+for (const size of [{ name: "SE", width: 375, height: 667 }, { name: "360×640", width: 360, height: 640 }])
+  for (const scale of ["1", "1.3"])
+    for (const first of ["shielded_status", "platform_addresses"] as const)
+      test(`${size.name}, text ${scale}: the strip with both reading, then ${first === "shielded_status" ? "Shielded" : "Platform"} first, then every balance: the strip's height and the card as they were, nothing past its edge, each held chip one bar inside it on its centre line`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
+        const looks = [await chips(page)];
+        await release(page, first);
+        await expect(page.getByTestId(first === "shielded_status" ? "breakdown-shielded" : "breakdown-platform")).toBeVisible();
+        await settle(page);
+        looks.push(await chips(page));
+        await release(page, first === "shielded_status" ? "platform_addresses" : "shielded_status");
+        await expect(page.locator('[data-testid="hero-breakdown"] .breakdown-room')).toHaveCount(0);
+        await settle(page);
+        looks.push(await chips(page));
+        expect(looks[0].chips.map((c) => c.id)).toEqual(["breakdown-core", "held", "held"]);
+        expect(looks[1].chips.filter((c) => c.id === "held")).toHaveLength(1);
+        // At text 1 the strip is one line in every state; at 1.3 a read chip's caption may take two, so
+        // the strip with balances held is never the taller.
+        if (scale === "1") for (const [i, l] of looks.entries()) expect({ height: l.height, card: l.card }, `look ${i}`).toEqual({ height: 44, card: looks[2].card });
+        else expect(looks[0].height).toBeLessThanOrEqual(looks[2].height + 0.01);
+        for (const [i, l] of looks.entries()) {
+          expect(l.overflow, `look ${i}: nothing past the strip's edge`).toBe(0);
+          for (const c of l.chips.filter((x) => x.id === "held")) {
+            expect(c.bars, `look ${i}: one bar`).toHaveLength(1);
+            const [bar] = c.bars;
+            expect(bar.left >= c.box.left && bar.right <= c.box.right && bar.top >= c.box.top && bar.bottom <= c.box.bottom, `look ${i}: bar inside its chip`).toBe(true);
+            expect(Math.abs(bar.mid - c.box.mid), `look ${i}: bar on the chip's centre line`).toBeLessThanOrEqual(1);
+          }
+        }
+      });

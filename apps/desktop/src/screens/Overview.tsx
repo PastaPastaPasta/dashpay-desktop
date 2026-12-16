@@ -548,7 +548,10 @@ function RoomCell({ className, loading = false }: { className?: string; loading?
       <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
       <span className="breakdown-title">{fill}</span>
       <span className="breakdown-amounts">
-        <span className="breakdown-amount">{fill}</span>
+        <span className="breakdown-amount">
+          {loading && <span className="breakdown-bar breakdown-bar-centred" />}
+          {fill}
+        </span>
       </span>
       <span className="breakdown-subtitle">{"\u00a0"}</span>
     </div>

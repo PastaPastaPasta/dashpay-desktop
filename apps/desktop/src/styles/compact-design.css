@@ -2258,6 +2258,10 @@
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
 }
 
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-bar.breakdown-bar-centred {
+  display: none;
+}
+
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
   margin-top: 0;
 }
@@ -2427,6 +2431,39 @@
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-cell:first-child {
     border-start-start-radius: var(--ph-radius-card);
     border-end-start-radius: var(--ph-radius-card);
+  }
+
+  /* A held chip keeps the box a figure's bar on its line and the caption line under it give it; the
+     bar shows on the chip's centre line, where its label and figure would meet. */
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-title {
+    grid-row: 1;
+    align-self: auto;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-title .breakdown-bar {
+    display: none;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-subtitle {
+    display: block;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-amount .breakdown-bar:not(.breakdown-bar-centred) {
+    display: inline-block;
+    inline-size: 4.5em;
+    block-size: 0.9em;
+    vertical-align: middle;
+    visibility: hidden;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-amount .breakdown-bar.breakdown-bar-centred {
+    display: block;
+    position: absolute;
+    inset-block-start: 50%;
+    inline-size: 4.5em;
+    max-inline-size: 100%;
+    block-size: 0.9em;
+    translate: 0 -50%;
   }
 }
 
