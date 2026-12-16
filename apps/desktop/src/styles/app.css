@@ -10166,11 +10166,17 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.mg-row-wide .mg-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .mg-pane-title {
   margin: 0;
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);
   line-height: var(--dw-type-title3-line);
+  overflow-wrap: anywhere;
 }
 
 .mg-section-title {
@@ -10767,6 +10773,8 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-node-result {
   text-align: end;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* A username vote's present choice names its contender: "Alice (8ZtW…R97P)". */
@@ -11208,6 +11216,7 @@ details[open]:not(.row-menu) > summary::before,
   flex-direction: column;
   gap: var(--dw-space-xxxs);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Change keys or payout: the review card and a gap above each key's choices. */
