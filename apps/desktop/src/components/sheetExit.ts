@@ -1,6 +1,6 @@
 // A phone's sheet slides back down as it closes and its dimming fades, however it was closed (×, Done, the
 // scrim, back or Escape, the flow's own close). The sheet's nodes still go at once, so focus, taps and
-// assistive tech are back on the page in the same frame as before; an inert, unnamed copy plays the exit and
+// assistive tech are back on the page in the same frame as before; an inert, hidden copy plays the exit and
 // is removed when it ends. A sheet that opens meanwhile takes over at once: the copies give way.
 
 export const EXIT_MS = 200;
@@ -27,8 +27,10 @@ const SCRIM_STYLE = [
   "background-color",
 ] as const;
 
-/** Names and hooks that would let the copy be found as the sheet: by id, test id, role, label or opener. */
-const NAMES = ["id", "data-testid", "data-txid", "role", "aria-modal", "aria-label", "aria-labelledby", "aria-describedby", "aria-live", "for", "name", "tabindex", "data-autofocus", "data-result-action"];
+/** What would let the copy be taken for an open sheet or its opener: ids (a new sheet's own would
+ * repeat them), the modal mark, transaction names and form names. Test ids and roles stay: the
+ * stylesheets select by them. */
+const NAMES = ["id", "aria-modal", "data-txid", "name", "for", "data-autofocus"];
 
 const leaving = new Set<HTMLElement>();
 
@@ -46,14 +48,20 @@ export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
   for (const p of SCRIM_STYLE) copy.style.setProperty(p, shown.getPropertyValue(p));
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
+  // Below the keypad's place, which goes with the sheet: the copy slides that much further.
+  copy.style.setProperty("--sheet-leave-by", shown.getPropertyValue("bottom"));
   const sheet = copy.firstElementChild as HTMLElement;
   sheet.style.animation = "";
   sheet.style.transition = "";
+  // Closed while still sliding in (or dragged): it leaves from where it is.
+  const at = getComputedStyle(panel).transform;
+  sheet.style.transform = at === "none" ? "" : at;
   sheet.style.width = `${panel.offsetWidth}px`;
   sheet.style.height = `${panel.offsetHeight}px`;
   const from = [panel, ...panel.querySelectorAll("*")];
   const to = [sheet, ...sheet.querySelectorAll("*")];
   for (const el of [copy, ...to]) for (const name of NAMES) el.removeAttribute(name);
+  sheet.removeAttribute("role");
   parent.insertBefore(copy, scrim.nextSibling);
   // A copy taken out of nothing scrolled shows its top: put the scrolled parts back where they were.
   from.forEach((el, i) => {

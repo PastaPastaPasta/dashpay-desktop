@@ -32,15 +32,39 @@ export function nextStack(from: readonly StackKey[], key: StackKey): StackKey[] 
   return at >= 0 ? from.slice(0, at + 1) : [...from, key];
 }
 
+/** What moves as the page changes (compact.css). */
+const SLIDES = ".app-page > main, .app-page > main .action-bar";
+/** A frame this much later than the one before is the page's own work holding it up, not the slide. */
+const STALL_MS = 50;
+const FRAME_MS = 16;
+/** The mark stays at least this long (a page whose code arrives late slides in too), at most the other. */
+const NAV_MARK_MIN_MS = 400;
+const NAV_MARK_MAX_MS = 1500;
+
 /** How the page just changed, for the compact layout's transition: `<html data-nav>`, cleared once
- * the page has drawn in. */
-let navMark: ReturnType<typeof setTimeout> | undefined;
+ * the page has drawn in. A page drawn again as it shows (a kept tab root, on Back) can hold up its
+ * first frames for longer than the whole slide on a phone: time spent in such a stall does not move
+ * the slide on, and the mark stays until the slide has ended, so the slide is seen from its start. */
+let navMark = 0;
 function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   if (typeof document === "undefined") return;
   const kind = to.length === 1 && TAB_ROOTS.includes(to[0]) && from.length === 1 ? "tab" : to.length < from.length ? "pop" : "push";
-  document.documentElement.dataset.nav = kind;
-  clearTimeout(navMark);
-  navMark = setTimeout(() => delete document.documentElement.dataset.nav, 400);
+  const root = document.documentElement;
+  root.dataset.nav = kind;
+  const mark = ++navMark;
+  const start = performance.now();
+  let last = start;
+  const step = (now: number) => {
+    if (mark !== navMark) return;
+    const slides = [...document.querySelectorAll(SLIDES)].flatMap((el) => el.getAnimations());
+    if (now - start < NAV_MARK_MAX_MS && now - last > STALL_MS) {
+      for (const a of slides) a.currentTime = Math.max(0, Number(a.currentTime ?? 0) - (now - last) + FRAME_MS);
+    }
+    last = now;
+    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !slides.some((a) => a.playState === "running"))) return void delete root.dataset.nav;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 let last = stack[0];

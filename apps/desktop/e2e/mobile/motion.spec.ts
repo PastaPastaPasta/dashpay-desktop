@@ -16,7 +16,7 @@ function watchLeaving(page: Page) {
           const entry: Leaving = {
             inert: n.inert,
             hidden: n.getAttribute("aria-hidden"),
-            named: n.querySelectorAll("[id], [data-testid], [role], [aria-modal]").length,
+            named: n.querySelectorAll("[id], [aria-modal], [data-txid], [role=dialog]").length,
             scrimClass: document.querySelectorAll(".sheet-scrim").length,
             added: performance.now(),
             removed: null,
@@ -36,6 +36,9 @@ function watchLeaving(page: Page) {
 
 const leaving = (page: Page) => page.evaluate(() => (window as unknown as { __leaving: Leaving[] }).__leaving);
 
+/** The open transaction sheet, not a copy of it leaving. */
+const OPEN = '.sheet-scrim > [data-testid="tx-detail"]';
+
 /** Opens the first Activity row's sheet from the keyboard, so the row holds focus as it opens. */
 async function openRow(page: Page) {
   await openActivity(page);
@@ -51,8 +54,8 @@ test("a sheet slides back down as it closes, takes no tap meanwhile, and focus i
   await openRow(page);
   await watchLeaving(page);
   await page.keyboard.press("Escape");
-  // Gone for tests, taps and assistive tech in the same frame; focus back on the row that opened it.
-  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  // Gone for taps and assistive tech in the same frame; focus back on the row that opened it.
+  await expect(page.locator(OPEN)).toHaveCount(0);
   const at = await page.evaluate(() => {
     const copy = document.querySelector(".sheet-leaving > .sheet");
     const r = copy?.getBoundingClientRect();
@@ -75,20 +78,20 @@ test("a sheet opened while another leaves takes its place at once", async ({ pag
   await openRow(page);
   await watchLeaving(page);
   // Closed and opened again a frame later; whenever the new sheet is in the page, no copy is.
-  const both = await page.evaluate(async () => {
+  const both = await page.evaluate(async (open) => {
     let seen = false;
     const watch = new MutationObserver(() => {
-      if (document.querySelector(".sheet-leaving") && document.querySelector('[data-testid="tx-detail"]')) seen = true;
+      if (document.querySelector(".sheet-leaving") && document.querySelector(open)) seen = true;
     });
     watch.observe(document.body, { childList: true, subtree: true });
-    document.querySelector('[data-testid="tx-detail"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.querySelector(open)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await new Promise(requestAnimationFrame);
     document.querySelector<HTMLElement>("[data-txid]")!.click();
     await new Promise((r) => setTimeout(r, 400));
     watch.disconnect();
     return seen;
-  });
-  await expect(page.getByTestId("tx-detail")).toBeVisible();
+  }, OPEN);
+  await expect(page.locator(OPEN)).toBeVisible();
   expect(both).toBe(false);
   // The closed sheet's copy, gone as the new one came (a copy made and dropped in one step never shows).
   const shown = (await leaving(page)).filter((l) => l.removed! > l.added);
@@ -103,39 +106,76 @@ test("with reduced motion a sheet goes at once", async ({ page }) => {
   await openRow(page);
   await watchLeaving(page);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  await expect(page.locator(OPEN)).toHaveCount(0);
   await page.waitForTimeout(300);
   expect(await leaving(page)).toEqual([]);
 });
 
+type Frame = { at: number; nav: string | null; main: string[]; mainTime: number | null; bar: string[]; bottom: number | null; left: number | null };
+
+/** Records each frame of the page change the next tap starts, until 600 ms after `until` shows. With `stall`,
+ * the page's work holds up the frame after the first moved one that long, as a kept page drawn again does on a phone. */
+function recordFrames(page: Page, until: string, stall = 0) {
+  return page.evaluate(
+    ([until, stall]) => {
+      const w = window as unknown as { __frames: Frame[] };
+      w.__frames = [];
+      let stalled = false;
+      let seen: number | null = null;
+      const names = (el: Element | null | undefined) => (el ? el.getAnimations().map((a) => (a as CSSAnimation).animationName) : []);
+      const frame = (now: number) => {
+        const main = document.querySelector(".app-page > main");
+        const bar = main?.querySelector<HTMLElement>(".action-bar");
+        const anim = main?.getAnimations()[0];
+        const r = bar?.getBoundingClientRect();
+        w.__frames.push({ at: now, nav: document.documentElement.dataset.nav ?? null, main: names(main), mainTime: anim ? Number(anim.currentTime) : null, bar: names(bar), bottom: r ? r.bottom : null, left: r ? r.left : null });
+        if (stall && anim && !stalled) {
+          stalled = true;
+          setTimeout(() => {
+            const end = performance.now() + stall;
+            while (performance.now() < end);
+          });
+        }
+        if (seen === null && document.querySelector(until)) seen = now;
+        if (seen === null || now - seen < 600) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    },
+    [until, stall] as const,
+  );
+}
+
+const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+
 test("a page with an action bar slides in with its bar, and the bar keeps its place above the foot", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools");
-  await page.evaluate(() => {
-    const w = window as unknown as { __frames: { bottom: number; left: number; main: string[]; bar: string[] }[] };
-    w.__frames = [];
-    const end = performance.now() + 1_500;
-    const frame = () => {
-      const bar = document.querySelector<HTMLElement>(".app-page > main .action-bar");
-      const main = bar?.closest("main");
-      if (bar && main) {
-        const r = bar.getBoundingClientRect();
-        const names = (el: Element) => el.getAnimations().map((a) => (a as CSSAnimation).animationName);
-        w.__frames.push({ bottom: r.bottom, left: r.left, main: names(main), bar: names(bar) });
-      }
-      if (performance.now() < end) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  });
+  await settle(page);
+  await recordFrames(page, '[data-testid="coin-table"]');
   await page.getByTestId("more-tools-coinSelection").tap();
   await page.getByTestId("coin-table").waitFor();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames.length), { timeout: 3_000 }).toBeGreaterThan(20);
-  await page.waitForTimeout(1_600);
-  const frames = await page.evaluate(() => (window as unknown as { __frames: { bottom: number; left: number; main: string[]; bar: string[] }[] }).__frames);
-  const last = frames.at(-1)!;
-  expect(frames.some((f) => f.main.includes("compact-push-offset") && f.bar.includes("compact-push-bar"))).toBe(true);
-  expect(frames.some((f) => f.left > 10)).toBe(true);
+  await expect.poll(async () => (await frames(page)).filter((f) => f.bar.length === 0 && f.bottom !== null).length, { timeout: 5_000 }).toBeGreaterThan(10);
+  const all = (await frames(page)).filter((f) => f.bottom !== null);
+  const last = all.at(-1)!;
+  expect(all.some((f) => f.main.includes("compact-push-offset") && f.bar.includes("compact-push-bar"))).toBe(true);
+  expect(all.some((f) => f.left! > 10)).toBe(true);
   expect(last.left).toBe(0);
   // The bar never leaves its line above the tab bar or the home indicator while it slides.
-  for (const f of frames) expect(Math.abs(f.bottom - last.bottom)).toBeLessThanOrEqual(1);
+  for (const f of all) expect(Math.abs(f.bottom! - last.bottom!)).toBeLessThanOrEqual(1);
+});
+
+test("Back slides the page under it in, even when drawing that page holds up the frames after the first", async ({ page }) => {
+  await openPhone(page);
+  await page.getByTestId("shortcut-receive").tap();
+  await settle(page);
+  await recordFrames(page, '[data-testid="hero"]', 280);
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("hero").waitFor();
+  await expect.poll(async () => (await frames(page)).filter((f) => f.nav === null).length, { timeout: 5_000 }).toBeGreaterThan(3);
+  const moving = (await frames(page)).filter((f) => f.main.includes("compact-pop-offset"));
+  // The frame after the stall is still at the slide's start, and the slide then runs to its end.
+  const stall = moving.findIndex((f, i) => i > 0 && f.at - moving[i - 1].at > 200);
+  expect(stall).toBeGreaterThan(0);
+  expect(moving[stall].mainTime!).toBeLessThan(40);
+  expect(Math.max(...moving.map((f) => f.mainTime ?? 0))).toBeGreaterThan(150);
 });

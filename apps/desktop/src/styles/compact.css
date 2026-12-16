@@ -630,7 +630,7 @@
 
 @keyframes compact-sheet-out {
   to {
-    transform: translateY(100%);
+    transform: translateY(calc(100% + var(--sheet-leave-by, 0px)));
   }
 }
 
@@ -1167,26 +1167,18 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
+/* A page moves by its offset, not a transform: a transform would make the page the containing block of
+   its pinned action bar and lift the bar out of place for the slide. The bar slides beside it. */
 [data-layout="compact"][data-nav="push"] .app-page > main {
-  animation: compact-push 220ms var(--compact-ease);
+  animation: compact-push-offset 220ms var(--compact-ease);
 }
 
 [data-layout="compact"][data-nav="pop"] .app-page > main {
-  animation: compact-pop 220ms var(--compact-ease);
+  animation: compact-pop-offset 220ms var(--compact-ease);
 }
 
 [data-layout="compact"][data-nav="tab"] .app-page > main {
   animation: compact-fade 140ms ease-out;
-}
-
-/* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
-   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. */
-[data-layout="compact"][data-nav="push"] .app-page > main:has(.action-bar) {
-  animation-name: compact-push-offset;
-}
-
-[data-layout="compact"][data-nav="pop"] .app-page > main:has(.action-bar) {
-  animation-name: compact-pop-offset;
 }
 
 [data-layout="compact"][data-nav="push"] .app-page > main .action-bar {
@@ -1201,13 +1193,6 @@
   from {
     opacity: 0.6;
     transform: translateX(24%);
-  }
-}
-
-@keyframes compact-pop {
-  from {
-    opacity: 0.6;
-    transform: translateX(-16%);
   }
 }
 
