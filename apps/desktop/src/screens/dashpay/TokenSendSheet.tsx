@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ShieldedSpendQuote, TokenBalance, TokenInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
+import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { ChoiceOnPhone } from "../../components/adaptive";
 import { AddressLine } from "../../components/AddressLine";
@@ -164,6 +165,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             quote={quoted}
             error={error}
             busy={busy}
+            locked={grants.lock.working}
             show={show}
             onBack={() => {
               quoteRun.current++;
@@ -265,7 +267,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   );
 }
 
-export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, show, onBack, onConfirm }: {
+export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, locked = false, show, onBack, onConfirm }: {
   token: TokenInfo;
   source: SendSource;
   recipient: string;
@@ -274,11 +276,17 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
   quote: ShieldedSpendQuote | null;
   error: string | null;
   busy: boolean;
+  locked?: boolean;
   show: TokenShow;
   onBack: () => void;
   onConfirm: () => void;
 }) {
   const t = useT();
+  // On a phone, the header Back arrow and system Back return from Review to the filled form,
+  // matching the step's Back button instead of closing Send and discarding what was typed.
+  useBackHandler(true, () => {
+    if (!busy && !locked) onBack();
+  });
   const waiting = source === "shielded" && quote === null;
   return (
     <div className="token-review" data-testid="token-send-review-step">

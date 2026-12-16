@@ -61,6 +61,22 @@ async function register(page: Page, label = LABEL) {
   return draftOf(page);
 }
 
+test("the confirmation heading keeps keyboard focus while registration starts", async ({ page }) => {
+  await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await chooseName(page, LABEL);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("start_registration"));
+  const pay = page.getByTestId("registration-pay");
+  await expect(pay).toBeEnabled();
+  await authorize(page, async () => { await pay.press("Enter"); });
+  await expect(pay).toBeDisabled();
+  await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
+  await release.evaluate((resume) => resume());
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+});
+
 async function identityOnly(page: Page, source: "core" | "shielded" | "platform") {
   await toJoin(page);
   const create = page.getByTestId("join-identity-only");
