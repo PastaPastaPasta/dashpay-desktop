@@ -113,7 +113,7 @@ const watchPad = (safe: { top: number; bottom: number }) => {
 };
 
 /** The review's Total: whole between the sheet's header and its body's bottom edge, and nothing drawn over it. */
-const padFrames = (page: Page) =>
+const readFrames = (page: Page) =>
   page.evaluate(() => {
     const all = (window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; money: boolean; someKey: boolean; tail: boolean; cut: string[]; size: string; painted: boolean; at: number }[] }).__padFrames;
     const painted = all.filter((f) => f.painted);
@@ -123,6 +123,16 @@ const padFrames = (page: Page) =>
     const at = body ? Math.round(body.closest(".sheet")!.getBoundingClientRect().top) : NaN;
     return all.filter((f) => f.size === final && f.at === at);
   });
+
+/** The frames read so far; with no frame called back, once the timer has read the state the review settled in. */
+async function padFrames(page: Page) {
+  let frames = await readFrames(page);
+  for (let i = 0; frames.length === 0 && i < 40; i++) {
+    await page.waitForTimeout(50);
+    frames = await readFrames(page);
+  }
+  return frames;
+}
 
 /** Each of these whole between the sheet's header and its body's foot, and nothing drawn over its centre. */
 const seen = (page: Page, ids: string[]) =>
