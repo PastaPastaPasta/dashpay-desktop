@@ -1,6 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, phoneStatus, statusText } from "./TxDetailSheet";
+import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, phoneStatus, RawTransactionRow, statusText } from "./TxDetailSheet";
 import { summary, WALLET_A } from "../onboarding/testWorld";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -141,5 +143,30 @@ describe("a phone's status (A-55)", () => {
     expect(phoneStatus(s({ kind: "confirming" }))).toEqual({ text: "Confirmed", tone: "final" });
     expect(phoneStatus(s({ kind: "immature", maturesIn: 10 })).tone).toBe("progress");
     expect(phoneStatus(s({ kind: "conflicted" })).tone).toBe("problem");
+  });
+});
+
+describe("raw transaction hex viewer (#452)", () => {
+  const longHex = "0200000001" + "ab".repeat(60);
+  const shortHex = "0200000001abcdef";
+
+  it("shows a collapsed truncated preview by default and reveals the full rawHex when expanded", () => {
+    const collapsed = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: longHex }));
+    expect(collapsed).toContain(`${longHex.slice(0, 32)}…`);
+    expect(collapsed).toContain('data-testid="tx-detail-raw-toggle"');
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain('data-testid="tx-detail-raw-full"');
+    expect(collapsed).not.toContain(longHex);
+
+    const expanded = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: longHex, defaultExpanded: true }));
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('data-testid="tx-detail-raw-full"');
+    expect(expanded).toContain(longHex);
+  });
+
+  it("omits the toggle when rawHex fits within 32 characters", () => {
+    const html = renderToStaticMarkup(createElement(RawTransactionRow, { rawHex: shortHex }));
+    expect(html).toContain(shortHex);
+    expect(html).not.toContain('data-testid="tx-detail-raw-toggle"');
   });
 });
