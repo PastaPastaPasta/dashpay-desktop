@@ -10,7 +10,7 @@
 // `onValue` gets the new text, typed or keyed. Every other prop is the <input>'s own.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { placePageFocus } from "../app/currentPage";
 import { device } from "../app/device";
 import { clearKeypadInset, setKeypadInset, useCompact } from "../app/layout";
@@ -38,22 +38,33 @@ export const AMOUNT_SECOND_STEP_AT = 10;
 const STEPS = ["l", "s", "xs"] as const;
 type AmountSize = (typeof STEPS)[number];
 
-/** A size the text took because it did not fit at its count's, and past the smallest the digits' type in
- * px: kept for that text and unit only. */
-export type AmountFit = { text: string; unit: string | null; size: "s" | "xs"; px?: number };
+/** A size the text took because it did not fit, and past the smallest the digits' type in px (`passes`: how
+ * many times it was scaled). Taken in a box `room` px wide, where the text ran `over` px past its room: it
+ * holds for that text and unit while the box stays narrower than `room + over`, so a box that grows back by
+ * what the text lacked draws it as its count gives again, and one that grows by less keeps it (no flapping). */
+export type AmountFit = { text: string; unit: string | null; size: "s" | "xs"; px?: number; passes?: number; room: number; over: number };
 
 /** The smallest the digits' type goes, in px; a text that does not fit even so scrolls in its own clip. */
 export const AMOUNT_FIT_FLOOR = 11;
-/** The characters of the largest valid amount in any unit (21 million DASH less a duff: 20999999.99999999,
- * 20999999999.99999 mDASH, 2099999999999999 duffs), group separators aside: a longer text, which no form
- * accepts, keeps the field's own clip at the smallest size. */
-export const AMOUNT_LONGEST = 17;
-export const scalable = (text: string) => text.replace(/[\s\u00a0\u202f,']/g, "").length <= AMOUNT_LONGEST;
+/** The digits of the largest valid amount in any unit (21 million DASH less a duff: 20999999.99999999,
+ * 20999999999.99999 mDASH, 20999999999999.99 μDASH, 2099999999999999 duffs): a text with more, which no form
+ * accepts, keeps the field's own clip at the smallest size. Separators of any locale do not count. */
+export const AMOUNT_LONGEST = 16;
+export const scalable = (text: string) => text.replace(/\D/g, "").length <= AMOUNT_LONGEST;
+/** How many times the digits' type is scaled before it goes to the floor: the room's ratio, then corrections. */
+export const AMOUNT_SCALE_PASSES = 3;
 
-/** The size `text` is drawn at: its count's, or the smaller one it stepped to for this text and unit. */
-export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: string, unit: string | null): AmountSize {
-  return fit && fit.text === text && fit.unit === unit && STEPS.indexOf(fit.size) > STEPS.indexOf(counted) ? fit.size : counted;
+/** Whether `fit` is this text's and unit's, taken in a box no narrower than it is now by its overflow. */
+const holds = (fit: AmountFit | null, text: string, unit: string | null, room: number): fit is AmountFit =>
+  fit !== null && fit.text === text && fit.unit === unit && room < fit.room + fit.over;
+
+/** The size `text` is drawn at: its count's, or the smaller one it stepped to while `fit` holds. */
+export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: string, unit: string | null, room: number): AmountSize {
+  return holds(fit, text, unit, room) && STEPS.indexOf(fit.size) > STEPS.indexOf(counted) ? fit.size : counted;
 }
+
+/** How far the field's text, or the sizer's copy, runs past its room (0 or less: it fits). */
+export const overflowOf = (field: Widths, sizer: Widths) => Math.max(field.scrollWidth - field.clientWidth, sizer.scrollWidth - sizer.clientWidth);
 
 /** The next size for a text drawn at `size` that runs past its room: the field's own text, or the sizer's
  * copy of it (which reports a cut placeholder the field does not); `null` when it fits or is at the smallest. */
@@ -66,15 +77,17 @@ type Widths = { scrollWidth: number; clientWidth: number };
 const runsPast = (field: Widths, sizer: Widths) => field.scrollWidth > field.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5;
 
 /** Past the smallest size: the digits' type scaled to their room (to a quarter px, never above `px`), down to
- * the floor; `null` when the text fits, or the type is at the floor already. */
-export function scaleDown(px: number, field: Widths, sizer: Widths): number | null {
+ * the floor; after `passes` scalings it goes to the floor at once; `null` when the text fits, or the type is
+ * at the floor already. */
+export function scaleDown(px: number, field: Widths, sizer: Widths, passes = 0): number | null {
   if (!runsPast(field, sizer) || px <= AMOUNT_FIT_FLOOR) return null;
+  if (passes >= AMOUNT_SCALE_PASSES) return AMOUNT_FIT_FLOOR;
   const ratio = Math.min(field.clientWidth / field.scrollWidth, sizer.clientWidth / sizer.scrollWidth);
   return Math.max(AMOUNT_FIT_FLOOR, Math.min(Math.floor(px * ratio * 4) / 4, px - 0.25));
 }
 
 /** The digits' type `fit` scaled them to, for its own text and unit; `null` at the size's own type. */
-export const fittedPx = (fit: AmountFit | null, text: string, unit: string | null) => (fit && fit.text === text && fit.unit === unit ? (fit.px ?? null) : null);
+export const fittedPx = (fit: AmountFit | null, text: string, unit: string | null, room: number) => (holds(fit, text, unit, room) ? (fit.px ?? null) : null);
 
 export function amountSize(chars: number): "l" | "s" | "xs" {
   return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
@@ -159,19 +172,38 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   // one after, before a digit is ever cut.
   const unitName = typeof unit === "string" ? unit : null;
   const [fit, setFit] = useState<AmountFit | null>(null);
-  const size = fittedSize(amountSize(sized.length), fit, sized, unitName);
-  const px = fittedPx(fit, sized, unitName);
+  // The width of the box the amount is drawn in: a fit is measured again when it changes (a sheet settling,
+  // Max appearing beside the field, a font arriving), before the browser paints it.
+  const [room, setRoom] = useState(0);
+  const size = fittedSize(amountSize(sized.length), fit, sized, unitName, room);
+  const px = fittedPx(fit, sized, unitName, room);
+  useLayoutEffect(() => {
+    // The nearest box around the amount (a label drawn as its contents has none of its own).
+    let box = own.current?.closest(".amount-display")?.parentElement ?? null;
+    while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+    if (!keypad || !box) return;
+    const read = () => Math.round(box.getBoundingClientRect().width * 4) / 4;
+    setRoom(read());
+    if (typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(() => flushSync(() => setRoom(read())));
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, [keypad]);
   useLayoutEffect(() => {
     const el = own.current;
     const sizer = el?.parentElement;
-    if (!keypad || !el || !sizer) return;
+    if (!keypad || !el || !sizer || room === 0) return;
     // Set inside a layout effect: React draws the next size before the browser paints this one; past the
     // smallest size, the digits' type scales to their room (the unit keeps its size).
     const next = stepDown(size, el, sizer);
-    const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer) : null;
-    if (next) setFit({ text: sized, unit: unitName, size: next });
-    else if (scaled !== null) setFit({ text: sized, unit: unitName, size: "xs", px: scaled });
-  }, [keypad, sized, size, px, unitName]);
+    const held = holds(fit, sized, unitName, room) ? fit : null;
+    const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer, held?.passes ?? 0) : null;
+    if (next === null && scaled === null) return;
+    // A new fit records the box it was taken in and how far the text ran past it.
+    const taken = { room, over: Math.max(0.5, overflowOf(el, sizer)) };
+    if (next) setFit({ text: sized, unit: unitName, size: next, ...taken });
+    else setFit({ text: sized, unit: unitName, size: "xs", px: scaled!, passes: (held?.passes ?? 0) + 1, ...(held ? { room: held.room, over: held.over } : taken) });
+  }, [keypad, sized, size, px, unitName, room]);
   // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
   // digit just typed) and its start otherwise (the leading digits say what it is).
   useLayoutEffect(() => {
