@@ -193,6 +193,21 @@ describe("useCredential", () => {
       expect(calls.filter((c) => c === "deviceUnlockStatus").length).toBeGreaterThan(reads);
     });
 
+    it("a refusal saying the wallet unlocks with the phone's lock, read again as no PIN wallet: the press ends with nothing, and no PIN is asked again", async () => {
+      const run = await start();
+      authorizeAnswers.push(() => {
+        // The status read after this refusal says the wallet is no longer a PIN wallet.
+        pinWallet = false;
+        return Promise.reject({ code: "app.device_unlock_required", message: "this wallet unlocks with the device lock", data: null });
+      });
+      await answer(typed("123456").answer);
+      for (let i = 0; i < 5 && seen?.pin; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(seen?.pin).toBe(false);
+      expect(run.result()).toBeNull();
+      expect(seen?.stepOpen).toBe(false);
+      expect(authorizes()).toBe(1);
+    });
+
     it("left while a refused PIN is checked: the step does not open again, and the press ends with nothing", async () => {
       const run = await start();
       let refuse: () => void = () => {};

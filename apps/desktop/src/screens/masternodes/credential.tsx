@@ -130,6 +130,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const ownsStep = useCallback((field: StepField) => fields.current[0] === field, []);
   // Gone with the sheet: a press waiting on the step ends as Back would end it.
   useEffect(() => () => answerStep(null), [answerStep]);
+  // No longer a PIN wallet (a refusal said the wallet unlocks with the phone's lock, and its status read
+  // so): a press waiting on the step ends with nothing, and no PIN is asked again.
+  useEffect(() => {
+    if (!pin) answerStep(null);
+  }, [pin, answerStep]);
   useEffect(() => {
     if (retryAt === null) return;
     const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
