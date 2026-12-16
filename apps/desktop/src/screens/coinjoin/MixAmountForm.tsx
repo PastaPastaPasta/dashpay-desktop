@@ -17,7 +17,7 @@ import { FiatLine, useFiat } from "../../fiat/rates";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { MIX_AMOUNT_COPY, MIX_LINE_WIDEST, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, mixAmountCheck, mixLineWidest, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
 import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useOneMixButton } from "../../coinjoin/queries";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
@@ -123,8 +123,8 @@ export function MixAmountForm({
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const phoneLine = (p: { targetDash: number; maxCoreDuffs: number }) => MIX_AMOUNT_COPY.phoneLine(p, capText);
   // A phone's line sits over two sentences kept hidden in the same cell: the one for the most it can mix,
-  // and the same sentence at the widest figures a wallet is taken to reach (MIX_LINE_WIDEST), there from
-  // the first frame before anything is read. The cell is as tall as the tallest at any text size, so a
+  // and the same sentence at the widest figures that keep an ordinary wallet's line count (mixLineWidest),
+  // there from the first frame before anything is read. The cell is as tall as the tallest at any text size, so a
   // first read, a key or a refusal moves nothing. A wallet past that bound sees the cell grow by a line
   // once its balance is read.
   const restCheck = compact && most !== null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
@@ -245,7 +245,7 @@ export function MixAmountForm({
       {compact ? (
         <div className="mix-amount-slot">
           <p className="field-hint mix-amount-sizer" aria-hidden="true">
-            {MIX_AMOUNT_COPY.phoneLine(MIX_LINE_WIDEST, capText)}
+            {MIX_AMOUNT_COPY.phoneLine(mixLineWidest(shown.unit), capText)}
           </p>
           <p className="field-hint mix-amount-sizer" aria-hidden="true">
             {rest}
