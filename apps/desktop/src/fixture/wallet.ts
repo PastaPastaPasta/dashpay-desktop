@@ -431,6 +431,15 @@ function decodeCursor(cursor: string, tag: bigint): CursorKey {
   };
 }
 
+/** Rust `TxPurpose::own_move`, which the engine sends with every purpose: the money stayed the
+ * wallet's own, except an invitation, a Shielded payment and a top-up bound to no identity of the wallet. */
+function withOwnMove(r: TxRow): TxRow {
+  if (!r.purpose || r.ownMove !== undefined) return r;
+  const kind = r.purpose.kind;
+  const own = !(kind === "invitation" || kind === "shieldPayment" || (kind === "identityTopUp" && r.purpose.identityIndex === null));
+  return { ...r, ownMove: own };
+}
+
 /** `history_page` over `rows`: the engine's validation, filters, order and keyset cursors.
  * Throws the engine's `invalid_query` / `stale_cursor` AppErrors. */
 export function historyPage(rows: TxRow[], request: HistoryRequest): HistoryRows {
@@ -457,7 +466,7 @@ export function historyPage(rows: TxRow[], request: HistoryRequest): HistoryRows
   const page = hits.slice(start, start + limit);
   const more = hits.length - start > limit;
   return {
-    rows: page.map((h) => h.row),
+    rows: page.map((h) => withOwnMove(h.row)),
     nextCursor: more ? encodeCursor(tag, page[page.length - 1].key) : null,
     totalMatching: hits.length,
   };
@@ -493,7 +502,7 @@ export function txDetails(row: TxRow): TxDetails {
   const change = incoming ? 0 : Math.floor(rand() * COIN);
   const details = {
     txid,
-    rows: [row],
+    rows: [withOwnMove(row)],
     status: row.status,
     timestamp: row.timestamp,
     blockHeight: row.blockHeight,

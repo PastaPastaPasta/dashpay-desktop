@@ -162,6 +162,9 @@ export class MixAmountFlow extends Model {
   started = false;
   /** The text Max last filled: discreet mode masks it while the field still holds it. */
   maxText: string | null = null;
+  /** The text the form's check last accepted (it has a plan), `null` while it refuses or has not checked: Transfer's
+   * To says what arrives only for it. */
+  accepted: string | null = null;
   /** Bumped by `reset`: a start still running when the form was left says nothing there. */
   private generation = 0;
 
@@ -180,11 +183,19 @@ export class MixAmountFlow extends Model {
     this.changed();
   }
 
+  /** The form's check accepts `text` (or, `null`, no text). */
+  accept(text: string | null) {
+    if (this.accepted === text) return;
+    this.accepted = text;
+    this.changed();
+  }
+
   /** A fresh form: the amount, its line and the last start's result are gone. */
   reset() {
     this.generation += 1;
     this.text = "";
     this.maxText = null;
+    this.accepted = null;
     this.problem = null;
     this.started = false;
     this.changed();
