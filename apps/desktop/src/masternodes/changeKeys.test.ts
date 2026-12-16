@@ -58,6 +58,7 @@ describe("Change keys or payout", () => {
       votingChanges: false,
       payoutChanges: null,
       poseBans: true,
+      p2shPayoutWarning: false,
     };
     const lines = reviewLines(p);
     expect(lines.map((l) => [l.id, l.changes])).toEqual([

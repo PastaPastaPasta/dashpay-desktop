@@ -195,6 +195,8 @@ pub struct MnRegistrationPreview {
     /// in the wallet.
     pub total_debit: u64,
     pub collateral_amount: u64,
+    /// True when registering an evonode with a P2SH payout address.
+    pub p2sh_payout_warning: bool,
 }
 
 impl From<engine::RegistrationPreview> for MnRegistrationPreview {
@@ -204,12 +206,14 @@ impl From<engine::RegistrationPreview> for MnRegistrationPreview {
             fee,
             total_debit,
             collateral_amount,
+            p2sh_payout_warning,
         } = x;
         Self {
             terms: terms.into(),
             fee,
             total_debit,
             collateral_amount,
+            p2sh_payout_warning,
         }
     }
 }

@@ -35,9 +35,10 @@ pub(crate) use aggregate::{registration_collaterals, registrations_by_collateral
 pub use errors::MasternodesError;
 pub use protx_records::{
     CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice,
-    OwnerKeySource, PayoutChoice, PlatformFacts, PlatformNodeChoice, ProTxKeys, ProTxOperation,
-    ProTxOperationKind, ProTxOperationState, ProTxTerms, RegistrationPreview, RegistrationRequest,
-    SignRequest, UpdateRegistrarPreview, UpdateRegistrarRequest, VotingChoice,
+    OwnerKeySource, P2SH_PAYOUT_WARNING, PayoutChoice, PlatformFacts, PlatformNodeChoice,
+    ProTxKeys, ProTxOperation, ProTxOperationKind, ProTxOperationState, ProTxTerms,
+    RegistrationPreview, RegistrationRequest, SignRequest, UpdateRegistrarPreview,
+    UpdateRegistrarRequest, VotingChoice,
 };
 pub use records::{
     AttachedKey, AttachedKeyRole, CollateralCoin, CollateralState, EvonodeCredits, HeldShares,

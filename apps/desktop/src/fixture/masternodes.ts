@@ -429,6 +429,7 @@ function planUpdate(world: World, walletId: string, request: UpdateRegistrarRequ
     votingChanges: votingAddress !== listed.facts.votingAddress,
     payoutChanges: r.payoutAddress === null ? null : request.payout.kind === "new_address" || request.payout.address !== r.payoutAddress,
     poseBans: operatorChanges,
+    p2shPayoutWarning: listed.facts.kind === "evonode" && /^[789]/.test(payoutAddress),
   };
 }
 
@@ -770,7 +771,13 @@ function protxHandlers(wallet: (w: World, walletId: string) => FixtureWallet, us
       checkCollateral(m, request);
       m.previewReads += 1;
       const fee = fund(world, request);
-      const preview: MnRegistrationPreview = { terms: t, fee, totalDebit: fee, collateralAmount: collateralOf(request.kind) };
+      const preview: MnRegistrationPreview = {
+        terms: t,
+        fee,
+        totalDebit: fee,
+        collateralAmount: collateralOf(request.kind),
+        p2shPayoutWarning: request.kind === "evonode" && /^[789]/.test(t.payoutAddress),
+      };
       return preview;
     },
     mn_register: ({ walletId, request, grant }, ctx) => {

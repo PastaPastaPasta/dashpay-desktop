@@ -650,7 +650,11 @@ impl Scene {
             alarms: Mutex::default(),
             work: Arc::default(),
             pause: Arc::default(),
-            changes: Mutex::default(),
+            changes: Mutex::new(vec![PayoutChange {
+                script: Some(payout_script().as_bytes().to_vec()),
+                height: Some(1),
+                registration: true,
+            }]),
         }
     }
 
@@ -1719,6 +1723,58 @@ async fn an_owner_key_record_is_not_sent_again_until_platform_pays_the_changed_p
     let again = f.row(&row.signed.id);
     assert_eq!(again.signed.nonce, row.signed.nonce);
     assert_eq!(again.signed.signed_bytes, stored);
+}
+
+/// #2027: an owner-key resend is also held when the payout cannot be
+/// confirmed from the wallet's history (`owner_payout_unknown`: empty history
+/// or Drive's window moved to another P2PKH outside this wallet). A payout-key
+/// record is still resent because it names its own destination.
+#[tokio::test]
+async fn an_owner_key_record_is_not_sent_again_when_the_payout_is_unknown() {
+    let f = fx();
+    f.plat.answer(Answer::Unknown("lost".into()), false);
+    let row = f.withdraw(Owner, AMOUNT).await.unwrap();
+    let stored = row.signed.signed_bytes.clone();
+
+    // Case 1: no registration or payout history (e.g. pre-#2017 record or tracked MN).
+    f.scene.changes.lock().unwrap().clear();
+    let sent = f.plat.sent().len();
+    assert_eq!(f.recheck(3).await, Outcome::Pending);
+    assert_eq!(f.plat.sent().len(), sent, "held while history is empty");
+    assert!(f.row(&row.signed.id).state.is_open());
+
+    // Case 2: payout moved elsewhere after signing, so history's P2PKH no longer
+    // matches Drive's window.
+    *f.scene.changes.lock().unwrap() = vec![PayoutChange {
+        script: Some(CoreScript::new_p2pkh([0x44; 20]).as_bytes().to_vec()),
+        height: Some(1),
+        registration: true,
+    }];
+    assert_eq!(f.recheck(3).await, Outcome::Pending);
+    assert_eq!(
+        f.plat.sent().len(),
+        sent,
+        "held while Drive's window differs from wallet history"
+    );
+
+    // Once wallet history matches Drive's P2PKH window, resend proceeds.
+    *f.scene.changes.lock().unwrap() = vec![PayoutChange {
+        script: Some(payout_script().as_bytes().to_vec()),
+        height: Some(1),
+        registration: true,
+    }];
+    assert_eq!(f.recheck(3).await, Outcome::Pending);
+    assert_eq!(f.plat.sent().len(), sent + 1);
+    assert_eq!(f.plat.sent().last().unwrap(), &stored);
+
+    // Payout-key record with unknown history is not held.
+    let f = fx();
+    f.plat.answer(Answer::Unknown("lost".into()), false);
+    f.withdraw(Payout, AMOUNT).await.unwrap();
+    f.scene.changes.lock().unwrap().clear();
+    let sent = f.plat.sent().len();
+    assert_eq!(f.recheck(3).await, Outcome::Pending);
+    assert_eq!(f.plat.sent().len(), sent + 1);
 }
 
 /// A payout-key record names its own script: a P2SH payout doesn't hold

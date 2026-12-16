@@ -597,11 +597,13 @@ pub struct UpdateRegistrarPreview {
     /// A new operator key bans the masternode until the operator's service
     /// update.
     pub pose_bans: bool,
+    /// True when changing an evonode's payout to a P2SH address.
+    pub p2sh_payout_warning: bool,
 }
 
 mirror_struct!(engine::UpdateRegistrarPreview => UpdateRegistrarPreview {
     terms: into, version, fee, total_debit, owner_key: into, operator_changes, voting_changes,
-    payout_changes, pose_bans,
+    payout_changes, pose_bans, p2sh_payout_warning,
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

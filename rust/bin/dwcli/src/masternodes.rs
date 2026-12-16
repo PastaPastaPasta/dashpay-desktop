@@ -974,6 +974,13 @@ fn withdraw(
         )
         .into());
     }
+    if how.key == WithdrawalKeyChoice::Payout && how.payout_not_p2sh {
+        return Err(EngineError::InvalidArgument(
+            "--payout-not-p2sh takes an owner key; a payout-key withdrawal names its own destination"
+                .into(),
+        )
+        .into());
+    }
     // Try again names one of this masternode's records, resolved before
     // any quote or grant. The facade has no read by id, so a record of
     // another masternode reads as none here.
@@ -1067,12 +1074,19 @@ fn fixed_withdrawal_address(shown: Option<&WithdrawalDestinationCheck>) -> Resul
 }
 
 /// An owner-key withdrawal to a payout the wallet can't see goes only
-/// with `--payout-not-p2sh`.
+/// with `--payout-not-p2sh`; a payout-key withdrawal rejects the flag (#2027).
 fn unknown_payout_acknowledged(
     key: WithdrawalKeyChoice,
     owner_payout_unknown: bool,
     acknowledged: bool,
 ) -> Result<(), Failure> {
+    if key == WithdrawalKeyChoice::Payout && acknowledged {
+        return Err(EngineError::InvalidArgument(
+            "--payout-not-p2sh takes an owner key; a payout-key withdrawal names its own destination"
+                .into(),
+        )
+        .into());
+    }
     if key == WithdrawalKeyChoice::Owner && owner_payout_unknown && !acknowledged {
         return Err(EngineError::InvalidArgument(
             "the wallet can't tell whether this evonode's payout is a P2SH address, which an \
@@ -1310,7 +1324,11 @@ fn command(
             let w = wallet(session, a.wallet.clone())?;
             let request = a.request();
             if a.preview {
-                return value(engine.block_on(mn.preview_registration(w, request))?);
+                let preview = engine.block_on(mn.preview_registration(w, request))?;
+                if preview.p2sh_payout_warning {
+                    eprintln!("Warning: {}", dw_engine::masternodes::P2SH_PAYOUT_WARNING);
+                }
+                return value(preview);
             }
             if a.external_address.is_some() {
                 return value(engine.block_on(mn.prepare_external_registration(w, request))?);
@@ -1341,6 +1359,9 @@ fn command(
             let request = a.request();
             let preview = engine.block_on(mn.preview_update_registrar(w, request.clone()))?;
             if a.preview {
+                if preview.p2sh_payout_warning {
+                    eprintln!("Warning: {}", dw_engine::masternodes::P2SH_PAYOUT_WARNING);
+                }
                 return value(preview);
             }
             let grant = masternode_grant(session, passphrase, w, preview.total_debit)?;
@@ -2203,6 +2224,11 @@ mod tests {
     fn an_owner_key_withdrawal_to_an_unknown_payout_needs_payout_not_p2sh() {
         let Err(f) = unknown_payout_acknowledged(WithdrawalKeyChoice::Owner, true, false) else {
             panic!("an unknown payout went without --payout-not-p2sh");
+        };
+        assert_eq!(f.code, "invalid_argument");
+        assert!(f.message.contains("--payout-not-p2sh"), "{}", f.message);
+        let Err(f) = unknown_payout_acknowledged(WithdrawalKeyChoice::Payout, false, true) else {
+            panic!("--payout-not-p2sh with --key payout must be refused");
         };
         assert_eq!(f.code, "invalid_argument");
         assert!(f.message.contains("--payout-not-p2sh"), "{}", f.message);

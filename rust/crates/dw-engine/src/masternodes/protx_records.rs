@@ -147,6 +147,10 @@ pub struct ProTxTerms {
     pub platform_node_index: Option<u32>,
 }
 
+/// Warning shown whenever an evonode registration or payout change sets a P2SH
+/// payout address (dashpay/platform#5840, #373).
+pub const P2SH_PAYOUT_WARNING: &str = "Owner-key credit withdrawals won't work with a P2SH payout address: Platform would send them to an address nobody can spend. Use a regular address if you want to withdraw credits with the owner key.";
+
 /// A registration's plan before anything is locked or signed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationPreview {
@@ -156,6 +160,8 @@ pub struct RegistrationPreview {
     /// cover (MG-05 §2). The collateral of `FundNew` stays in the wallet.
     pub total_debit: u64,
     pub collateral_amount: u64,
+    /// True when registering an evonode with a P2SH payout address (#373).
+    pub p2sh_payout_warning: bool,
 }
 
 /// Keep the masternode's current value, or set another (D10).
@@ -205,6 +211,8 @@ pub struct UpdateRegistrarPreview {
     /// A new operator key bans the masternode until the operator's service
     /// update (Core resets its state).
     pub pose_bans: bool,
+    /// True when changing an evonode's payout to a P2SH address (#373).
+    pub p2sh_payout_warning: bool,
 }
 
 /// The keychain keys a registration would use by default (D13): public
