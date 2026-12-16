@@ -23,6 +23,7 @@ import { ui } from "./ui";
 import { device } from "./device";
 import { watchAppPresence } from "./appPresence";
 import { lockedBy, promptMayStart } from "./lockPromptWait";
+import { appLeft } from "../components/sheetExit";
 
 export interface VaultLockGuard {
   /** Locks the vault if encrypted and unlocked; returns whether the vault is confirmed locked (or no lock was needed). */
@@ -291,7 +292,11 @@ export function startVaultLockGuard(
   const unlistenShell = backend.onShellEvent((event) => {
     if (disposed) return;
     // A phone app's shell says when the user left it (the page's own `onLeave` never comes there).
-    if (event.kind === "presence" && event.state === "away") promptMayStart();
+    if (event.kind === "presence" && event.state === "away") {
+      promptMayStart();
+      // What is leaving on screen goes now too, as when the page itself is hidden (components/sheetExit.ts).
+      appLeft();
+    }
     if (event.kind === "command" && event.command.kind === "lock" && !ui.get().switching) {
       void lockNow("manual");
     }

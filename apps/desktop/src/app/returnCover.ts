@@ -10,7 +10,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Backend } from "../api/backend";
 import { lockUnconfirmed, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
-import { appLeft } from "../components/sheetExit";
 
 /** `unconfirmed`: the gate is closed only provisionally, for a lost event queue (`lockUnconfirmed`). */
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void; unconfirmed?(): boolean };
@@ -65,7 +64,6 @@ export function watchReturnCover(
     waiting = event.state === "front";
     lockFirst = null;
     // Any other presence: not back. A `front` from before it that lands late must not read as drawn.
-    if (event.state === "away") appLeft();
     if (!waiting) {
       mark("away");
       return;
