@@ -286,12 +286,12 @@ function Requests({
   const titleId = useId();
   const { locale } = useBackend();
   return (
-    <section className={requests ? "bell-section card-l1" : "bell-section"} aria-labelledby={titleId} data-testid={testId}>
-      <h3 className="bell-section-title" id={titleId}>
+    <section className={requests ? "bell-section card-l1 ph-section" : "bell-section ph-section"} aria-labelledby={titleId} data-testid={testId}>
+      <h3 className="bell-section-title ph-group-title" id={titleId}>
         {t("notifications.section.requests")}
         {requests && <span className="inbox-count">{contacts.length.toLocaleString(locale)}</span>}
       </h3>
-      <ul className="bell-rows">
+      <ul className="bell-rows ph-group">
         {contacts.map((c, i) => {
           const sub = subtitle(c);
           const request = requests?.get(c.contact);
@@ -380,11 +380,11 @@ function Events({
   const { locale } = backend;
   const now = backend.now();
   return (
-    <section className="bell-section" aria-labelledby={titleId} data-testid={testId}>
-      <h3 className="bell-section-title" id={titleId}>
+    <section className="bell-section ph-section" aria-labelledby={titleId} data-testid={testId}>
+      <h3 className="bell-section-title ph-group-title" id={titleId}>
         {title}
       </h3>
-      <ul className="bell-rows">
+      <ul className="bell-rows ph-group">
         {events.map((e) => {
           const body = (
             <>

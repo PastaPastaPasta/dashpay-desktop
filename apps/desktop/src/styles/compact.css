@@ -613,6 +613,38 @@
   }
 }
 
+/* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
+   What is inside it stays as it was: nothing in it starts its own animation again. */
+[data-layout="compact"] .sheet-leaving {
+  animation: compact-scrim-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet {
+  animation: compact-sheet-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet *,
+[data-layout="compact"] .sheet-leaving > .sheet ::before,
+[data-layout="compact"] .sheet-leaving > .sheet ::after {
+  animation: none !important;
+}
+
+[data-layout="compact"] :is(.sheet-leaving, .sheet-leaving *) {
+  pointer-events: none !important;
+}
+
+@keyframes compact-sheet-out {
+  to {
+    transform: translateY(calc(100% + var(--sheet-leave-by, 0px)));
+  }
+}
+
+@keyframes compact-scrim-out {
+  to {
+    background-color: transparent;
+  }
+}
+
 /* A sheet with another opened over it keeps its edge in view under the dimming but loses its
    grabber: only the sheet on top offers one. (No scale-back: a sheet opened from inside another is
    drawn inside it, and would shrink and move with it.) */
@@ -1140,16 +1172,43 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-[data-layout="compact"][data-nav="push"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="push"] .app-page > main {
   animation: compact-push 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="pop"] .app-page > main {
   animation: compact-pop 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="tab"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="tab"] .app-page > main {
   animation: compact-fade 140ms ease-out;
+}
+
+/* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
+   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. Which
+   way is fixed once, as the page first draws (`data-nav-bar`, app/navigation.ts): one slide a page change. */
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main {
+  animation-name: compact-push-offset;
+}
+
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main {
+  animation-name: compact-pop-offset;
+}
+
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main .action-bar {
+  animation: compact-push-bar 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main .action-bar {
+  animation: compact-pop-bar 220ms var(--compact-ease);
+}
+
+/* A bar that comes after its page began to slide by a transform would be placed against the moving page:
+   it shows once the slide has run, as it did before such pages slid. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-layout="compact"]:is([data-nav="push"], [data-nav="pop"]):not([data-nav-bar], [dir="rtl"]) .app-page > main .action-bar {
+    visibility: hidden;
+  }
 }
 
 @keyframes compact-push {
@@ -1166,12 +1225,67 @@
   }
 }
 
+@keyframes compact-push-offset {
+  from {
+    opacity: 0.6;
+    left: 24%;
+  }
+
+  /* An end of its own: `left: auto`, the page's resting value, cannot be reached by degrees. */
+  to {
+    left: 0;
+  }
+}
+
+@keyframes compact-pop-offset {
+  from {
+    opacity: 0.6;
+    left: -16%;
+  }
+
+  to {
+    left: 0;
+  }
+}
+
+/* The bar moves by its insets, as its page moves by its offset: both on the page's own clock, so they start
+   in the same frame (a transform waits for the compositor). Both insets move, so its width holds. */
+@keyframes compact-push-bar {
+  from {
+    left: 24%;
+    right: -24%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
+  }
+}
+
+@keyframes compact-pop-bar {
+  from {
+    left: -16%;
+    right: 16%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
+  }
+}
+
 [data-layout="compact"][dir="rtl"][data-nav] .app-page > main {
   animation-name: compact-fade;
 }
 
+[data-layout="compact"][dir="rtl"][data-nav] .app-page > main .action-bar {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"][data-nav] .app-page > main {
+  [data-layout="compact"][data-nav] .app-page > main,
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main,
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main .action-bar {
     animation: none;
   }
 }
@@ -1356,7 +1470,8 @@
 }
 
 [data-layout="compact"] .choice-option-check {
-  stroke: var(--dw-role-accent);
+  /* The selected ink: the accent in light, the lighter link blue on dark cards (C2-12). */
+  stroke: var(--ph-choice-check);
   stroke-width: 2.4;
   visibility: hidden;
 }

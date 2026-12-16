@@ -12,6 +12,7 @@ import { resetAppConnectQueries } from "../../app/retryQueries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
+import { CopyValue } from "../../components/detail";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { SelectMenu } from "../../components/SelectMenu";
 import { useCompact } from "../../app/layout";
@@ -103,34 +104,49 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
 
 export function GroupDetails({ group }: { group: ConnectGroup }) {
   const t = useT();
-  const rows: [string, string, string[]][] = [
-    ["owner", t("dashpay.connect.group.owner"), [group.owner]],
-    ["admins", t("dashpay.connect.group.admins"), group.admins],
-    ["contracts", t("dashpay.connect.group.contracts"), group.contracts],
-    ["documentTypes", t("dashpay.connect.group.documentTypes"), group.documentTypes.map((d) => `${d.documentType} · ${d.contract}`)],
-    ["tokens", t("dashpay.connect.group.tokens"), group.tokens.map((k) => `${k.contract} · ${k.position}`)],
+  // Ids, each on one line (a phone elides its middle) with its copy, so every one can be read and copied whole;
+  // a document type or a token names itself over its contract's id. A kind with none has no row.
+  const copyContract = t("dashpay.connect.group.copyContract");
+  const rows: [string, string, string, { id: string; name?: string }[]][] = [
+    ["owner", t("dashpay.connect.group.owner"), t("dashpay.connect.group.copyOwner"), [{ id: group.owner }]],
+    ["admins", t("dashpay.connect.group.admins"), t("dashpay.connect.group.copyAdmin"), group.admins.map((id) => ({ id }))],
+    ["contracts", t("dashpay.connect.group.contracts"), copyContract, group.contracts.map((id) => ({ id }))],
+    ["documentTypes", t("dashpay.connect.group.documentTypes"), copyContract, group.documentTypes.map((d) => ({ id: d.contract, name: d.documentType }))],
+    ["tokens", t("dashpay.connect.group.tokens"), copyContract, group.tokens.map((k) => ({ id: k.contract, name: t("dashpay.connect.group.position", { position: String(k.position) }) }))],
   ];
   return (
     <dl className="connect-group" data-testid="connect-group">
-      {rows.map(([key, label, ids]) => (
-        <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
-          <dt className="field-hint">{label}</dt>
-          {ids.length === 0 ? (
-            <dd data-testid="connect-group-none">{t("dashpay.connect.group.none")}</dd>
-          ) : (
-            ids.map((id) => (
-              <dd key={id} className="mono">
-                <bdi dir="ltr">{id}</bdi>
-              </dd>
-            ))
-          )}
-        </div>
-      ))}
+      {rows
+        .filter(([, , , items]) => items.length > 0)
+        .map(([key, label, copy, items]) => (
+          <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
+            <dt className="field-hint">{label}</dt>
+            {items.map(({ id, name }) => (
+              <GroupId key={`${name ?? ""}${id}`} id={id} name={name} copy={copy} />
+            ))}
+          </div>
+        ))}
     </dl>
   );
 }
 
+/** One id of a group with its copy, described by what it copies: several alike copies share a row. */
+function GroupId({ id, name, copy }: { id: string; name?: string; copy: string }) {
+  const nameId = useId();
+  return (
+    <dd className="connect-group-id">
+      {name !== undefined && (
+        <span className="connect-group-name" id={nameId}>
+          {name}
+        </span>
+      )}
+      <CopyValue value={id} action={copy} mono line ltr describe describedBy={name !== undefined ? nameId : undefined} />
+    </dd>
+  );
+}
+
 function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBinding }) {
+  const t = useT();
   const { scope } = binding;
   const critical = criticalText(binding);
   const tokenCost = tokenCostText(binding);
@@ -148,8 +164,8 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
         <span>{bindingText(binding)}</span>
       </label>
       {contract !== null && (
-        <span className="connect-binding-detail mono">
-          <bdi dir="ltr">{contract}</bdi>
+        <span className="connect-binding-detail">
+          <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr describe />
         </span>
       )}
       {scope.kind === "group" && <GroupDetails group={scope.group} />}

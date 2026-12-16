@@ -12,6 +12,7 @@ import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { shieldedSpendsKnownOn } from "../../shielded/spends";
 import { unreadText } from "../../dashpay/registration";
+import { ChoiceOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
@@ -327,26 +328,18 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
   };
   return (
     <div className="repair-choices" data-testid="repair-rescan-choices">
-      <fieldset className="filter-sheet-group">
-        <legend className="filter-sheet-legend">{t("tools.repair.phone.startFrom")}</legend>
-        <div className="filter-sheet-options">
-          {RESCAN_FROM.map((id) => (
-            <label key={id} className="filter-sheet-option">
-              <input
-                type="radio"
-                name="repair-rescan-from"
-                checked={from === id}
-                data-testid={`repair-from-${id}`}
-                onChange={() => {
-                  device.haptic("selection");
-                  setFrom(id);
-                }}
-              />
-              <span>{t(`tools.repair.phone.from.${id}`)}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {/* "Start from" is a setting-like choice: one row with its value, opening the choice sheet (audit C-51). */}
+      <div className="ph-group">
+        <ChoiceOnPhone
+          title={t("tools.repair.phone.startFrom")}
+          choices={RESCAN_FROM.map((id) => ({ value: id, label: t(`tools.repair.phone.from.${id}`), testId: `repair-from-${id}` }))}
+          current={from}
+          onPick={setFrom}
+          testId="repair-from"
+        >
+          {null}
+        </ChoiceOnPhone>
+      </div>
       {from === "date" && (
         <div className="form-field">
           <span className="form-label" id={`${dateId}-rescan`}>{t("tools.repair.phone.day")}</span>
@@ -456,7 +449,7 @@ function BirthChoice({ model, wallet, network, tip, onSaved }: { model: RepairMo
       <p className="placeholder-note" data-testid="repair-birth-start">
         {chosen !== null ? t("tools.repair.phone.startsAt", { block: blockLine(chosen) }) : "\u00a0"}
       </p>
-      <DashButton variant="tintedBlue" size="large" data-testid="repair-birth-save" disabled={model.busy || chosen === null} onClick={save}>
+      <DashButton variant="filledBlue" size="large" data-testid="repair-birth-save" disabled={model.busy || chosen === null} onClick={save}>
         {t("common.save")}
       </DashButton>
     </div>

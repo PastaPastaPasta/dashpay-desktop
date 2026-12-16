@@ -387,22 +387,26 @@ for (const scale of ["1", "1.3"])
     expect(errors).toEqual([]);
   });
 
-// A phone-sized window with no app keypad (a narrow desktop window): the amount is the ordinary field.
-test("in a compact window without the app's keypad the amount field shows what is typed", async ({ page }) => {
-  const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("dashpay-tokens", "light"));
-  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
-  await fromMore(page, "profile");
-  await page.getByTestId("profile-tokens-row").click();
-  await row(page, TOKEN.gem).click();
-  await page.getByTestId("token-send").click();
-  const amount = page.getByTestId("token-send-amount");
-  await amount.fill("100");
-  await expect(amount).toHaveValue("100");
-  const box = (await amount.boundingBox())!;
-  expect(box.height).toBeGreaterThanOrEqual(30);
-  expect(box.width).toBeGreaterThanOrEqual(60);
-  expect(await amount.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).color !== "rgba(0, 0, 0, 0)" && getComputedStyle(el).fontSize !== "0px")).toBe(true);
-  await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
-  expect(errors).toEqual([]);
+// A phone-sized window with no app keypad (a narrow desktop window): the amount is the ordinary field. The
+// phone projects' user agent would make it a phone, keypad and all: this one is a desktop browser's.
+test.describe("a narrow desktop window", () => {
+  test.use({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" });
+  test("in a compact window without the app's keypad the amount field shows what is typed", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-tokens", "light"));
+    await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-tokens-row").click();
+    await row(page, TOKEN.gem).click();
+    await page.getByTestId("token-send").click();
+    const amount = page.getByTestId("token-send-amount");
+    await amount.fill("100");
+    await expect(amount).toHaveValue("100");
+    const box = (await amount.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(30);
+    expect(box.width).toBeGreaterThanOrEqual(60);
+    expect(await amount.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).color !== "rgba(0, 0, 0, 0)" && getComputedStyle(el).fontSize !== "0px")).toBe(true);
+    await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 });
