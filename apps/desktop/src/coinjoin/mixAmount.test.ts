@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, WalletSummary } from "../api/generated/types";
-import { MIX_AMOUNT_COPY, MixAmountFlow, mixableCore, mixAmountCheck, mixAmountMax, mixCore, type MixAmountApi } from "./mixAmount";
+import { MIX_AMOUNT_COPY, MIX_LINE_WIDEST, MixAmountFlow, mixableCore, mixAmountCheck, mixAmountMax, mixCore, type MixAmountApi } from "./mixAmount";
 import { appError } from "../onboarding/testWorld";
 import { actionFailureText, CoinJoinText } from "./model";
+import { display } from "../format/display";
 
 const COIN = 100_000_000;
 const fmt = (duffs: number) => `${(duffs / COIN).toFixed(8)} tDASH`;
@@ -179,6 +180,22 @@ describe("mix an amount: what the phone's line states", () => {
     expect(line).toBe("Mixes until 10.00000000 tDASH is mixed. Moves up to 13.00050000 tDASH into CoinJoin, plus fees.");
     expect(line).not.toContain("3.00000000 tDASH is mixed");
   });
+});
+
+describe("mix an amount: the widest line a phone sizes for before anything is read", () => {
+  // Seven integer digits of Dash in every unit: a wallet above it sees the line grow once read.
+  const net = { kind: "testnet", dirName: "testnet" } as any;
+  for (const [unit, target, cap] of [
+    ["dash", "8 888 888.00 tDASH", "8 888 888.88888888 tDASH"],
+    ["milliDash", "8 888 888 000.00 mtDASH", "8 888 888 888.88888 mtDASH"],
+    ["microDash", "8 888 888 000 000.00 μtDASH", "8 888 888 888 888.88 μtDASH"],
+    ["duffs", "888 888 800 000 000 tduffs", "888 888 888 888 888 tduffs"],
+  ] as const)
+    it(`in ${unit}`, () => {
+      const shown = display({ unit, decimalDigits: 2 }, net, true);
+      const line = MIX_AMOUNT_COPY.phoneLine(MIX_LINE_WIDEST, (duffs) => `${shown.exact(duffs)} ${shown.name}`).replace(/[\u2009\u202f\u00a0]/g, " ");
+      expect(line).toBe(`Mixes until ${target} is mixed. Moves up to ${cap} into CoinJoin, plus fees.`);
+    });
 });
 
 describe("mix an amount: the move", () => {
