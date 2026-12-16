@@ -131,3 +131,19 @@ for (const hidden of [false, true])
     spots.ys.forEach((y, i) => expect(alike(drawn[i], blue[i]), `the scroller's background at y ${y}: ${drawn[i]} against ${blue[i]}`).toBe(true));
   });
 
+test("L14: Request an amount's Create waits for an amount", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  await page.getByTestId("request-fold").tap();
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  const create = page.getByTestId("request-create");
+  await expect(create).toBeDisabled();
+  await page.getByTestId("amount-key-0").tap();
+  await expect(create).toBeDisabled();
+  await page.getByTestId("amount-key-point").tap();
+  await page.getByTestId("amount-key-5").tap();
+  await expect(create).toBeEnabled();
+  for (let i = 0; i < 3; i++) await page.getByTestId("amount-key-delete").tap();
+  await expect(create).toBeDisabled();
+});
