@@ -190,6 +190,11 @@ export class CameraScanModel extends Model {
     return this.#start(this.#device, true);
   }
 
+  /** Try Again from paused or a failed state: a paused sheet reopens the camera the user picked. */
+  retry(): Promise<void> {
+    return this.state.kind === "paused" ? this.resume() : this.start();
+  }
+
   /** The live preview never showed a frame (showStream): the camera stops and counts as not starting. */
   stalled() {
     if (this.state.kind !== "live") return;

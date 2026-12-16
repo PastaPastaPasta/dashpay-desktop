@@ -63,6 +63,9 @@ export function QrSources(props: QrSourcesProps) {
 function PhoneScan({ testIds, primary = false, disabled = false, onCodes, onCameraOpen }: QrSourcesProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   return (
     <div className="qr-sources is-phone" role="group" aria-label={t("components.qrSources.group")}>
       <DashButton type="button" variant={primary ? "filledBlue" : "tintedBlue"} size="medium" data-testid={testIds.camera} disabled={disabled} onClick={() => {
@@ -72,12 +75,12 @@ function PhoneScan({ testIds, primary = false, disabled = false, onCodes, onCame
         <CameraIcon />
         <span className="qr-source-label">{t("components.scanner.title")}</span>
       </DashButton>
-      {open && (
+      {open && !disabled && (
         <ScanScreen
           testId={`${testIds.camera}-screen`}
           onClose={() => setOpen(false)}
           onCodes={(texts) => {
-            onCodes(texts);
+            if (!disabled) onCodes(texts);
             return null;
           }}
         />
@@ -91,6 +94,9 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
   const native = device.info.capabilities.nativeScan;
   const supported = native || cameraSupported();
   const [camera, setCamera] = useState(false);
+  useEffect(() => {
+    if (disabled) setCamera(false);
+  }, [disabled]);
   const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
   const present = useCameraPresent(primary && supported);
   const screen = device.info.capabilities.screenCapture ? offered : null;
@@ -124,7 +130,7 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
           ? source(testIds.screenCancel, compact ? <CancelIcon /> : <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)
           : source(testIds.screen, <ScreenIcon />, t("components.qrSources.screen"), screen.onScan))}
       {source(testIds.image, <ImageIcon />, t("components.qrSources.image"), onImage)}
-      {camera && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={onCodes} />}
+      {camera && !disabled && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={(texts) => { if (!disabled) onCodes(texts); }} />}
     </div>
   );
 }

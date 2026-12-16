@@ -291,36 +291,51 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
 
 type QrSource = "file" | "screen" | "camera";
 
+/** Reads QR texts and stashes the first valid invitation while `isLatest()` stays true (#1947). */
+export async function readInvitationQr(
+  get: () => Promise<string[] | null>,
+  stash: (text: string) => Promise<string>,
+  isLatest: () => boolean,
+): Promise<{ kind: "cancelled" } | { kind: "saved"; linkId: string } | { kind: "invalid" } | { kind: "unreadable" }> {
+  let texts: string[] | null;
+  try {
+    texts = await get();
+  } catch {
+    return isLatest() ? { kind: "unreadable" } : { kind: "cancelled" };
+  }
+  if (texts === null || !isLatest()) return { kind: "cancelled" };
+  for (const text of texts) {
+    if (!isLatest()) return { kind: "cancelled" };
+    if (!text.trim()) continue;
+    try {
+      const linkId = await stash(text.trim());
+      return isLatest() ? { kind: "saved", linkId } : { kind: "cancelled" };
+    } catch {
+      // Try the next decoded QR value. The sheet reports one refusal only after all values fail.
+    }
+  }
+  return isLatest() ? { kind: "invalid" } : { kind: "cancelled" };
+}
+
 function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
   const tr = useT();
   const b = useBackend();
   const scanMode = useScreenScanMode();
   const [busy, setBusy] = useState<QrSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // Bumped by each read and by Cancel: a read that is no longer the latest changes nothing.
+  // Bumped by each read, Cancel, Back, and unmount: a read that is no longer the latest changes nothing.
   const latest = useRef(0);
   const read = async (source: QrSource, get: () => Promise<string[] | null>) => {
     const mine = ++latest.current;
+    const isLatest = () => mine === latest.current;
     setBusy(source);
     setProblem(null);
-    try {
-      const texts = await get();
-      if (texts === null || mine !== latest.current) return;
-      for (const text of texts) {
-        if (!text.trim()) continue;
-        try {
-          const linkId = await b.stashInvitation(text.trim());
-          onInvitation(linkId);
-          return;
-        } catch {
-          // Try the next decoded QR value. The sheet reports one refusal only after all values fail.
-        }
-      }
-      setProblem(tr("dashpay.claim.paste.qr.invalid"));
-    } catch {
-      if (mine === latest.current) setProblem(tr("dashpay.claim.paste.qr.unreadable"));
-    } finally {
-      if (mine === latest.current) setBusy(null);
+    const outcome = await readInvitationQr(get, (t) => b.stashInvitation(t), isLatest);
+    if (isLatest()) {
+      setBusy(null);
+      if (outcome.kind === "saved") onInvitation(outcome.linkId);
+      else if (outcome.kind === "invalid") setProblem(tr("dashpay.claim.paste.qr.invalid"));
+      else if (outcome.kind === "unreadable") setProblem(tr("dashpay.claim.paste.qr.unreadable"));
     }
   };
   const cancelScreen = () => {
@@ -328,6 +343,7 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
     setBusy(null);
     void b.cancelScreenScan().catch(() => undefined);
   };
+  useEffect(() => () => { latest.current++; }, []);
   useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
   const picker = scanMode.data === "picker";
   const camera = cameraSupported();
@@ -351,7 +367,17 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
       {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
       <div className="sheet-actions claim-qr-footer">
-        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-back" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
+        <DashButton
+          variant="tintedGray"
+          size="large"
+          data-testid="claim-qr-back"
+          onClick={() => {
+            latest.current++;
+            onClose();
+          }}
+        >
+          {tr("dashpay.claim.paste.qr.back")}
+        </DashButton>
       </div>
     </div>
   );
