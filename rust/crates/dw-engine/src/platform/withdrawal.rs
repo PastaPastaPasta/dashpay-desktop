@@ -280,26 +280,12 @@ fn settled(result: Result<StateTransitionProofResult, dash_sdk::Error>) -> Resul
 }
 
 /// What the session knows of its identities' nonces past Platform's proved
-/// state (D24, #994), one entry per identity it withdrew or transferred from
-/// (the one record of both, C6-6). Persisted per `(wallet, identity)` in
-/// `app.sqlite`'s local scope so restarts preserve both the consumed floor
-/// and unresolved signed writes.
+/// state (D24), one entry per identity it withdrew or transferred from (the
+/// one record of both, C6-6). Not kept across a restart.
 #[derive(Default)]
 pub(crate) struct WithdrawalNonces {
     nonces: Mutex<HashMap<Identifier, Nonces>>,
     spent_disconnect_nonces: Mutex<HashSet<(Identifier, u64)>>,
-}
-
-const IDENTITY_NONCES_PREFIX: &str = "identity.nonces/";
-
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
-struct PersistedNonces {
-    #[serde(default)]
-    floor: u64,
-}
-
-fn nonces_setting_key(id: Identifier) -> String {
-    format!("{IDENTITY_NONCES_PREFIX}{}", id.to_string(Encoding::Base58))
 }
 
 #[derive(Debug, Default, Clone)]
@@ -408,86 +394,6 @@ impl WithdrawalNonces {
     /// write seen executed or proven spent).
     pub(crate) fn floor(&self, id: Identifier) -> u64 {
         self.get(id).floor
-    }
-
-    /// Loads any persisted nonce floor and unresolved signed writes for
-    /// `(wallet_id, id)` from `app.sqlite` and merges them into memory (#994).
-    pub(crate) async fn hydrate_for(
-        &self,
-        session: &NetworkSession,
-        wallet_id: WalletId,
-        id: Identifier,
-    ) -> Result<(), PlatformError> {
-        let scope = dw_appdb::local_scope(&wallet_id.to_string());
-        let key = nonces_setting_key(id);
-        let raw = session
-            .appdb_op(move |db| db.setting(&scope, &key))
-            .await
-            .map_err(PlatformError::from)?;
-        let Some(raw) = raw else {
-            return Ok(());
-        };
-        let persisted: PersistedNonces = match serde_json::from_str(&raw) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::warn!(%id, error = %e, "unreadable persisted identity nonces");
-                return Ok(());
-            }
-        };
-        self.update(id, |n| {
-            n.floor = n.floor.max(persisted.floor);
-        });
-        Ok(())
-    }
-
-    /// Persists the current in-memory nonce floor for `(wallet_id, id)` durably
-    /// in `app.sqlite` (#994).
-    pub(crate) async fn persist_for(
-        &self,
-        session: &NetworkSession,
-        wallet_id: WalletId,
-        id: Identifier,
-    ) -> Result<(), PlatformError> {
-        let state = self.get(id);
-        let persisted = PersistedNonces { floor: state.floor };
-        let value = serde_json::to_string(&persisted).map_err(|e| PlatformError::Internal {
-            detail: format!("serialize identity nonces: {e}"),
-        })?;
-        let scope = dw_appdb::local_scope(&wallet_id.to_string());
-        let key = nonces_setting_key(id);
-        session
-            .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
-            .await
-            .map_err(PlatformError::from)
-    }
-
-    /// Advances `id`'s floor past `nonce` in memory and persists it durably
-    /// (#994, #1068). Best-effort on storage failure (logged).
-    pub(crate) async fn advance_floor_durable(
-        &self,
-        session: &NetworkSession,
-        wallet_id: WalletId,
-        id: Identifier,
-        nonce: u64,
-    ) {
-        self.advance_floor(id, nonce);
-        if let Err(e) = self.persist_for(session, wallet_id, id).await {
-            tracing::warn!(%id, error = %e, "could not persist identity nonce floor");
-        }
-    }
-
-    /// Records `id`'s write at `nonce` executed and persists the raised floor.
-    pub(super) async fn executed_durable(
-        &self,
-        session: &NetworkSession,
-        wallet_id: WalletId,
-        id: Identifier,
-        nonce: u64,
-    ) {
-        self.executed(id, nonce);
-        if let Err(e) = self.persist_for(session, wallet_id, id).await {
-            tracing::warn!(%id, error = %e, "could not persist executed identity nonce");
-        }
     }
 
     /// The nonce `id`'s next withdrawal signs at, given its proved nonce
@@ -695,7 +601,6 @@ pub(super) async fn nonce_for(
     transfer: bool,
 ) -> Result<(u64, u64), CreditsError> {
     let nonces = &session.withdrawal_nonces;
-    nonces.hydrate_for(session, wallet_id, id).await?;
     let (state, height) = net.nonce_state(id).await?;
     let tip = state & IDENTITY_NONCE_VALUE_FILTER;
     let mut had_spent_disconnect = false;
@@ -735,12 +640,12 @@ pub(super) async fn nonce_for(
     if let Some((k, signed)) = nonces.unconfirmed(id) {
         match executed(net, &signed, (id, k), (state, height)).await? {
             Decided::Landed(s) => {
-                nonces.executed_durable(session, wallet_id, id, k).await;
+                nonces.executed(id, k);
                 return Err(landed_error(s));
             }
             // Nothing signed at `k` can execute any more: the next write
             // signs past it.
-            Decided::Spent => nonces.executed_durable(session, wallet_id, id, k).await,
+            Decided::Spent => nonces.executed(id, k),
             Decided::Open => {
                 if transfer
                     && let Some(Signed::Transfer { st_hash, .. }) =
@@ -1157,7 +1062,6 @@ pub(crate) async fn withdraw(
         )
         .await?;
         nonces.signed(id, nonce, this);
-        nonces.persist_for(session, wallet_id, id).await?;
         Ok::<_, PlatformError>(net.broadcast(signed).await)
     })
     .await;
@@ -1184,7 +1088,7 @@ pub(crate) async fn withdraw(
         (broadcast.as_ref().ok().copied()).filter(|b| b.saturating_add(credits) <= before);
     let failure = match broadcast {
         Ok(balance) if dropped.is_some() && rivals.len() == 1 => {
-            nonces.executed_durable(session, wallet_id, id, nonce).await;
+            nonces.executed(id, nonce);
             return Ok(done(Some(balance)));
         }
         Ok(_) if dropped.is_some() => {
@@ -1202,7 +1106,7 @@ pub(crate) async fn withdraw(
     tracing::info!(identity = %identity, "a withdrawal's broadcast failed: {e}");
     match landed(net, &rivals, 0).await {
         Ok(Some(s)) => {
-            nonces.executed_durable(session, wallet_id, id, nonce).await;
+            nonces.executed(id, nonce);
             if s == this {
                 Ok(done(dropped))
             } else {

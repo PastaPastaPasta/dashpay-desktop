@@ -361,14 +361,6 @@ impl NetworkSession {
             }
             _ => {}
         }
-        // #576: a grant bound to a quoted `platform_send` can only authorize
-        // that send, never `begin_flow` (e.g. `ContactPayFromBalance`).
-        if grants
-            .iter()
-            .any(|g| self.platform.send_ops.is_bound(wallet_id, g))
-        {
-            return Err(PlatformError::GrantInvalid);
-        }
         let lease = match (flow, source) {
             (FlowKind::ContactPayFromBalance, Some(PaymentSource::Shielded)) => {
                 (self.begin_payout_lease(wallet_id, PaymentSource::Shielded, &grants)).await?

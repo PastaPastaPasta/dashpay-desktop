@@ -172,7 +172,7 @@ impl Poll {
 
     /// Whether a contender `contenders` lacks may be on a later page: an
     /// open poll's full page.
-    pub(crate) fn truncated(&self) -> bool {
+    fn truncated(&self) -> bool {
         self.winner.is_none() && self.contenders.len() >= usize::from(POLL_PAGE)
     }
 }
@@ -299,15 +299,6 @@ pub(crate) trait ContestNet: Send + Sync {
         normalized: &str,
         limit: u16,
     ) -> impl Future<Output = Result<Poll, PlatformError>> + Send;
-    /// A subsequent contender page strictly after `start_after` (#1188).
-    fn page_after(
-        &self,
-        _normalized: &str,
-        _start_after: Identifier,
-        _limit: u16,
-    ) -> impl Future<Output = Result<Poll, PlatformError>> + Send {
-        async { Ok(Poll::default()) }
-    }
     /// One end-date request: the end (UNIX s) of at most `limit` polls,
     /// the soonest ending from `from` (UNIX s) on, by normalized label.
     fn end_page(
@@ -374,18 +365,14 @@ fn dpns_poll(normalized: &str) -> ContestedDocumentResourceVotePoll {
     }
 }
 
-impl SdkContests {
-    async fn page_from(
-        &self,
-        normalized: &str,
-        start_at: Option<([u8; 32], bool)>,
-        limit: u16,
-    ) -> Result<Poll, PlatformError> {
+// One request each: the SDK's `get_current_dpns_contests` pages on its own.
+impl ContestNet for SdkContests {
+    async fn page(&self, normalized: &str, limit: u16) -> Result<Poll, PlatformError> {
         let query = ContestedDocumentVotePollDriveQuery {
             vote_poll: dpns_poll(normalized),
             result_type: ContestedDocumentVotePollDriveQueryResultType::DocumentsAndVoteTally,
             allow_include_locked_and_abstaining_vote_tally: true,
-            start_at,
+            start_at: None,
             limit: Some(limit),
             offset: None,
         };
@@ -397,23 +384,6 @@ impl SdkContests {
             self.0.version(),
             tally.verified(),
         ))
-    }
-}
-
-// One request each: the SDK's `get_current_dpns_contests` pages on its own.
-impl ContestNet for SdkContests {
-    async fn page(&self, normalized: &str, limit: u16) -> Result<Poll, PlatformError> {
-        self.page_from(normalized, None, limit).await
-    }
-
-    async fn page_after(
-        &self,
-        normalized: &str,
-        start_after: Identifier,
-        limit: u16,
-    ) -> Result<Poll, PlatformError> {
-        self.page_from(normalized, Some((start_after.to_buffer(), false)), limit)
-            .await
     }
 
     async fn end_page(
@@ -526,21 +496,13 @@ pub(crate) struct ContestOwnership {
 }
 
 impl ContestOwnership {
-    pub(crate) fn has_identities(&self) -> bool {
-        !self.identities.is_empty()
-    }
-
-    pub(crate) fn lists_own_verified(&self, poll: &Poll) -> bool {
-        poll.verified
-            && self
+    pub(crate) fn owns(&self, label: &str, poll: &Poll) -> bool {
+        if poll.verified {
+            if self
                 .identities
                 .values()
                 .any(|identity| poll.lists(&identity.id))
-    }
-
-    pub(crate) fn owns(&self, label: &str, poll: &Poll) -> bool {
-        if poll.verified {
-            if self.lists_own_verified(poll) {
+            {
                 return true;
             }
             if !poll.truncated() {
@@ -577,22 +539,9 @@ impl NetworkSession {
         let wallet = super::names::platform_wallet(&manager, id).await?;
         let identities = identities_of(&wallet).await?;
         let wallet_id = id.to_string();
-        // #1188: a DB read error on local registrations must not hide the
-        // entire username-voting list; degrade gracefully without local marks.
-        let rows = match self
+        let rows = self
             .appdb_op(move |db| db.registration_rows(&wallet_id))
-            .await
-        {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::warn!(
-                    wallet_id = %id,
-                    error = %e,
-                    "could not read registrations for contest ownership; showing list without local ownership marks"
-                );
-                Vec::new()
-            }
-        };
+            .await?;
         let requested = rows
             .into_iter()
             .filter_map(|row| {
@@ -1055,19 +1004,6 @@ impl ContestNet for SdkOrFake {
             Self::Sdk(net) => net.page(normalized, limit).await,
             #[cfg(test)]
             Self::Fake(net) => net.page(normalized, limit).await,
-        }
-    }
-
-    async fn page_after(
-        &self,
-        normalized: &str,
-        start_after: Identifier,
-        limit: u16,
-    ) -> Result<Poll, PlatformError> {
-        match self {
-            Self::Sdk(net) => net.page_after(normalized, start_after, limit).await,
-            #[cfg(test)]
-            Self::Fake(net) => net.page_after(normalized, start_after, limit).await,
         }
     }
 

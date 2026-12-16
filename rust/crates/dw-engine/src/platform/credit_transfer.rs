@@ -48,7 +48,7 @@ use super::money_gate::Subject;
 use super::platform_addresses::RecipientProblem;
 use super::platform_moves::{
     IDENTITY_TO_PLATFORM_ADDRESSES, address_sends_open, bech32m, next_receive_address,
-    off_on_mainnet, parse, recipient, sends_active,
+    off_on_mainnet, parse, pool, recipient, sends_active,
 };
 use super::registration_flow::parse_identity;
 use super::requests::{flow_signer, leased, write_lease, write_permit};
@@ -138,7 +138,7 @@ async fn destination(
     network: Network,
     to: &str,
 ) -> Result<PlatformAddress, PlatformError> {
-    let pool = super::platform_moves::candidate_pool(wallet).await?;
+    let pool = pool(wallet).await?;
     match (recipient(network, to, &pool), parse(to.trim())) {
         (Err(RecipientProblem::Own), Some(address)) => Ok(address),
         _ => Err(PlatformError::InvalidArgument {
@@ -290,7 +290,6 @@ pub(crate) async fn transfer(
         let signed = transition(&me, (address, credits, nonce), &key, &signer, version).await?;
         let st_hash = signed.transaction_id().map_err(internal)?;
         nonces.signed(id, nonce, Signed::Transfer { st_hash, effect });
-        nonces.persist_for(session, wallet_id, id).await?;
         Ok::<_, PlatformError>((st_hash, net.broadcast(signed).await))
     })
     .await;
@@ -303,7 +302,7 @@ pub(crate) async fn transfer(
         .map_or_else(|| vec![this], |(_, all)| all);
     match decide(net, &rivals, (id, nonce), height).await {
         Ok(Decided::Landed(s)) if s == this => {
-            nonces.executed_durable(session, wallet_id, id, nonce).await;
+            nonces.executed(id, nonce);
             Ok(WithdrawToPlatformOutcome {
                 credits,
                 to: bech32m(&address, network),
@@ -312,13 +311,13 @@ pub(crate) async fn transfer(
             })
         }
         Ok(Decided::Landed(s)) => {
-            nonces.executed_durable(session, wallet_id, id, nonce).await;
+            nonces.executed(id, nonce);
             Err(landed_error(s))
         }
         // The nonce is used and no effect of this transfer shows: it can
         // never execute from now on, and whether it did is unknown (#994).
         Ok(Decided::Spent) => {
-            nonces.executed_durable(session, wallet_id, id, nonce).await;
+            nonces.executed(id, nonce);
             Err(PlatformError::BroadcastUnknown {
                 artifact: transition,
             }

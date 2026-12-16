@@ -1290,29 +1290,3 @@ fn a_poll_read_through_the_trusted_fallback_names_no_one() {
         fallback
     );
 }
-
-/// #1188: a DB read failure on `dp_registration` degrades gracefully rather
-/// than making the entire username-voting list unavailable.
-#[test]
-fn contest_ownership_degrades_gracefully_when_registration_table_is_unreadable() {
-    let f = Fixture::new(true);
-    f.give_me();
-    rusqlite::Connection::open(f.s.data_dir().join(dw_appdb::APP_DB_FILE))
-        .unwrap()
-        .execute("DROP TABLE dp_registration", [])
-        .unwrap();
-    let ownership = f
-        .engine
-        .block_on(f.s.contest_ownership(f.wallet))
-        .expect("unreadable registration table must not fail contest_ownership");
-    let verified = Poll {
-        verified: true,
-        ..poll(None, 0, &[ME])
-    };
-    assert!(ownership.owns("a11ce", &verified));
-    let unverified = Poll {
-        verified: false,
-        ..poll(None, 0, &[ME])
-    };
-    assert!(!ownership.owns("a11ce", &unverified));
-}

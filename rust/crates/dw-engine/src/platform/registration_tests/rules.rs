@@ -1412,71 +1412,41 @@ fn every_adoption_path_follows_the_one_ownership_rule() {
     assert_eq!(l.index_owner(&a, 0), IndexOwner::Lock(mine));
 }
 
-/// #413: when the wallet closes while an unfunded draft is being discarded
-/// (second `identities()` returns `WalletNotFound`), `discard` returns
-/// `wallet_not_found`, leaves the draft unclaimed, and does not restart its run.
 #[test]
 fn a_discard_after_wallet_close_does_not_restart_the_run() {
     let f = fixture(false);
     let fake = f.fake();
-    // Hold the run in a sync wait so it stays active between calls.
     fake.ready.store(false, Ordering::SeqCst);
     let draft = f.insert(prepared_row(1));
+    let running = f.claim(draft);
     let lib = Arc::new(Hooked::new(&fake));
-    // Start a live run waiting on sync using `fake` directly so the background
-    // run never consumes the scripted `lib.identities_results` queue below.
-    f.engine
-        .block_on(registration::resume(
-            &f.session,
-            f.wallet,
-            Arc::clone(&fake),
-            &draft.to_string(),
-            None,
-        ))
-        .unwrap();
-    // Wait briefly until the spawned run claims the draft.
-    for _ in 0..50 {
-        if f.session
-            .platform
-            .registrations
-            .get((f.wallet, draft))
-            .running()
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(
-        f.session
-            .platform
-            .registrations
-            .get((f.wallet, draft))
-            .running(),
-        "run should be active before discard"
-    );
-    // First identities() call in discard succeeds; second returns WalletNotFound.
-    {
-        let mut q = lib.identities_results.lock().unwrap();
-        q.push_back(None);
-        q.push_back(Some(PlatformError::WalletNotFound));
-    }
+    lib.identities_results
+        .lock()
+        .unwrap()
+        .extend([None, Some(PlatformError::WalletNotFound)]);
+
     let err = f
         .engine
         .block_on(registration::discard(
             &f.session,
             f.wallet,
-            Arc::clone(&lib),
+            lib,
             &draft.to_string(),
         ))
         .unwrap_err();
+
     assert_eq!(err.code(), "wallet_not_found");
+    assert_eq!(
+        f.row(draft).owner,
+        running.owner() + 1,
+        "discard must be the last claim"
+    );
     assert!(
         !f.session
             .platform
             .registrations
             .get((f.wallet, draft))
-            .running(),
-        "discard after wallet close must leave draft unclaimed with no run restarted"
+            .running()
     );
 }
 

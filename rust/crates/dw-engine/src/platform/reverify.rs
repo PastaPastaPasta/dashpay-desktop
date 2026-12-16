@@ -35,10 +35,8 @@ use super::recovery::owned_names;
 use super::trust::{self, BoxFuture};
 use crate::{EngineError, NetworkSession, WalletId};
 
-/// The most `contactRequest` documents read per page for one sender and recipient.
+/// The most `contactRequest` documents read for one sender and recipient.
 const CONTACT_REQUESTS_PER_PAIR: u32 = 100;
-/// Maximum number of pages fetched for one sender and recipient pair (#294).
-const MAX_CONTACT_REQUEST_PAGES: usize = 20;
 /// How often the task looks again after a run.
 const RETRY_EVERY: Duration = Duration::from_secs(600);
 /// platform-wallet drops an avatar URL it would not fetch (`profile.rs`,
@@ -629,70 +627,30 @@ impl Refetcher for SdkRefetcher {
     }
 }
 
-/// Pages through `contactRequest` documents for a sender/recipient pair using
-/// `Start::StartAfter`, bounded by [`MAX_CONTACT_REQUEST_PAGES`] (#294).
-async fn pair_documents_paged<F, Fut>(mut fetch_page: F) -> Result<Vec<Document>, PlatformError>
-where
-    F: FnMut(Option<Identifier>) -> Fut,
-    Fut: std::future::Future<Output = Result<Vec<(Identifier, Option<Document>)>, PlatformError>>,
-{
-    let mut all = Vec::new();
-    let mut start: Option<Identifier> = None;
-    for _ in 0..MAX_CONTACT_REQUEST_PAGES {
-        let page = fetch_page(start).await?;
-        let len = page.len();
-        let last = page.last().map(|(id, _)| *id);
-        all.extend(page.into_iter().filter_map(|(_, d)| d));
-        match last {
-            Some(id) if len >= CONTACT_REQUESTS_PER_PAIR as usize && Some(id) != start => {
-                start = Some(id);
-            }
-            _ => break,
-        }
-    }
-    Ok(all)
-}
-
 impl SdkRefetcher {
     /// The `contactRequest` documents from `sender` to `recipient`
-    /// (`ownerIdUserId` index; a pair holds one per account reference),
-    /// paged past Drive's 100-document per-query cap (#294).
+    /// (`ownerIdUserId` index; a pair holds one per account reference).
     async fn pair_documents(
         &self,
         sender: Identifier,
         recipient: Identifier,
     ) -> Result<Vec<Document>, PlatformError> {
-        let contract = Arc::new(
-            load_system_data_contract(SystemDataContract::Dashpay, self.0.version()).map_err(
-                |e| PlatformError::Internal {
-                    detail: format!("DashPay contract: {e}"),
-                },
-            )?,
-        );
+        let contract = load_system_data_contract(SystemDataContract::Dashpay, self.0.version())
+            .map_err(|e| PlatformError::Internal {
+                detail: format!("DashPay contract: {e}"),
+            })?;
         let equal = |field: &str, id: Identifier| dash_sdk::drive::query::WhereClause {
             field: field.to_string(),
             operator: dash_sdk::drive::query::WhereOperator::Equal,
             value: Value::Identifier(id.to_buffer()),
         };
-        pair_documents_paged(|start| {
-            let contract = Arc::clone(&contract);
-            let sdk = Arc::clone(&self.0);
-            async move {
-                let mut query = DocumentQuery::new(contract, "contactRequest")
-                    .map_err(|e| PlatformError::from(dash_sdk::Error::from(e)))?
-                    .with_where(equal("$ownerId", sender))
-                    .with_where(equal("toUserId", recipient));
-                query.limit = CONTACT_REQUESTS_PER_PAIR;
-                query.start = start.map(|id| {
-                    dash_sdk::dapi_grpc::platform::v0::get_documents_request::get_documents_request_v0::Start::StartAfter(
-                        id.to_buffer().to_vec(),
-                    )
-                });
-                let docs = Document::fetch_many(&sdk, query).await?;
-                Ok(docs.into_iter().collect())
-            }
-        })
-        .await
+        let mut query = DocumentQuery::new(Arc::new(contract), "contactRequest")
+            .map_err(|e| PlatformError::from(dash_sdk::Error::from(e)))?
+            .with_where(equal("$ownerId", sender))
+            .with_where(equal("toUserId", recipient));
+        query.limit = CONTACT_REQUESTS_PER_PAIR;
+        let docs = Document::fetch_many(&self.0, query).await?;
+        Ok(docs.into_values().flatten().collect())
     }
 }
 
@@ -971,62 +929,6 @@ mod tests {
             ShownProfile::from_document(&doc(&[("avatarFingerprint", Value::Bytes(vec![1; 7]))])),
             None,
             "a fingerprint of the wrong length is not set"
-        );
-    }
-
-    /// #294: a sender/recipient pair with more than 100 contactRequest
-    /// documents verifies a stored request located past the first page.
-    #[tokio::test]
-    async fn contact_request_reverify_pages_past_100_documents() {
-        let (sender, recipient) = (Identifier::new([7; 32]), Identifier::new([8; 32]));
-        let make_doc = |i: u16| {
-            let mut id_bytes = [0u8; 32];
-            id_bytes[30..32].copy_from_slice(&i.to_be_bytes());
-            let doc_id = Identifier::new(id_bytes);
-            let mut d = doc(&[
-                ("toUserId", Value::Identifier(recipient.to_buffer())),
-                ("senderKeyIndex", Value::U32(1)),
-                ("recipientKeyIndex", Value::U32(2)),
-                ("accountReference", Value::U32(u32::from(i))),
-                ("encryptedPublicKey", Value::Bytes(vec![4; 96])),
-            ]);
-            let Document::V0(v0) = &mut d;
-            v0.id = doc_id;
-            v0.owner_id = sender;
-            v0.created_at = Some(1_700_000_000_000 + u64::from(i));
-            v0.created_at_core_block_height = Some(900);
-            (doc_id, d)
-        };
-        let all: BTreeMap<Identifier, Document> = (1u16..=150).map(make_doc).collect();
-        let target_doc = all.values().nth(124).unwrap().clone();
-        let target_req = request_from_document(&target_doc).unwrap();
-        let pages_fetched = std::sync::atomic::AtomicUsize::new(0);
-        let fetched = pair_documents_paged(|start| {
-            let all = all.clone();
-            let count = &pages_fetched;
-            async move {
-                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let slice: Vec<(Identifier, Option<Document>)> = all
-                    .into_iter()
-                    .filter(|(id, _)| start.is_none_or(|after| *id > after))
-                    .take(CONTACT_REQUESTS_PER_PAIR as usize)
-                    .map(|(id, d)| (id, Some(d)))
-                    .collect();
-                Ok(slice)
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(pages_fetched.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert_eq!(fetched.len(), 150);
-        let matched: Vec<ContactRequest> = fetched
-            .iter()
-            .filter(|d| d.created_at() == Some(target_req.created_at))
-            .filter_map(request_from_document)
-            .collect();
-        assert!(
-            matched.contains(&target_req),
-            "stored request on page 2 must be found by paged re-fetch"
         );
     }
 }

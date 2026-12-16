@@ -875,14 +875,12 @@ fn an_exit_on_a_read_behind_its_landed_top_up_is_answered_changed() {
     assert_eq!(w.sent(), 1, "nothing signed");
     assert_eq!(w.moves().len(), 1, "nothing recorded");
 
-    // #643: quote() also checks `behind` so a fresh quote refuses earlier on
-    // the lagging read, and an unnamed move still refuses with nothing signed.
+    let again = w.quote(WithdrawAmount::All).unwrap();
+    assert_eq!(again.exit_of, None);
     assert_eq!(
-        w.quote(WithdrawAmount::All).unwrap_err().code(),
-        "platform.unavailable"
-    );
-    assert_eq!(
-        w.move_all(&w.f.grant(q.credits)).unwrap_err().code(),
+        w.exit(&again, &w.f.grant(again.credits))
+            .unwrap_err()
+            .code(),
         "platform.unavailable"
     );
     assert_eq!(w.sent(), 1, "nothing signed on the lagging read");
