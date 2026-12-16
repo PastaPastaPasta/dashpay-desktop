@@ -330,9 +330,7 @@ test("restore into a vault that has no wallet yet: no passphrase step", async ({
   await emptyPools(page);
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  const hint = page.getByTestId("restore-bip39-hint");
-  await expect(hint).toBeVisible();
-  await expect(hint).toHaveText("If your wallet uses a BIP39 passphrase, enter it under Advanced options.");
+  await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
   await expect(page.getByTestId("restore-bip39")).toHaveCount(0);
   await page.getByRole("button", { name: "Restore wallet", exact: true }).click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();

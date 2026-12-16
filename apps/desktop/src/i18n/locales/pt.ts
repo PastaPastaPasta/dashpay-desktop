@@ -10,8 +10,6 @@ export const pt: Record<string, Message> = {
   "app.file.dialog": "Não foi possível mostrar a caixa de diálogo de ficheiros.", "app.file.read": "Não foi possível ler o ficheiro.", "app.file.write": "Não foi possível guardar o ficheiro.",
   "app.errorBoundary.checkActivity": "Ver Atividade", "app.errorBoundary.transferMessage": "Ocorreu um erro ao mostrar esta transferência. Verifique em Atividade se foi enviada.", "app.errorBoundary.lockFailed": "Não foi possível bloquear a carteira. Tente bloquear novamente antes de continuar.",
   "onboarding.error.walletOpening": "Uma carteira ainda está sendo aberta. Tente novamente quando ela abrir.",
-  "onboarding.restore.bip39Hint": "Se sua carteira usa uma frase secreta BIP39, insira-a nas opções avançadas abaixo.",
-  "onboarding.restore.bip39Hint@mobile": "Se você adicionou uma palavra de recuperação extra, insira-a nas opções avançadas abaixo.",
   "onboarding.phrase.wordCount": "As frases de recuperação têm 12, 15, 18, 21 ou 24 palavras.", "onboarding.forgot.title": "Repor palavra-passe", "onboarding.unfinished.title": "Transferências inacabadas",
   "pay.coins.fee": "Taxa de transação", "pay.coins.recommended": "Recomendada", "pay.coins.custom": "Personalizada", "pay.coins.targetLabel": "Objetivo de tempo de confirmação",
   "transfer.outcome.sentToWallet": "Enviado para a carteira Dash",
