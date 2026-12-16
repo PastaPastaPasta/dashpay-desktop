@@ -275,7 +275,7 @@ async function lateChunk(page: Page, chunkMs: number, coinsMs: number | null) {
     document.addEventListener("animationstart", (e) => {
       if ((e.target as Element).matches(".app-page > main")) w.__slid.push(e.animationName);
     });
-    const end = performance.now() + 2_500;
+    const end = performance.now() + 4_000;
     const frame = () => {
       const main = document.querySelector(".app-page > main");
       const bar = main?.querySelector(".action-bar");
@@ -301,7 +301,9 @@ async function lateChunk(page: Page, chunkMs: number, coinsMs: number | null) {
   await page.waitForTimeout(chunkMs);
   release();
   await page.getByTestId("coin-table").waitFor();
-  await page.waitForTimeout(2_600);
+  // The change over, its mark gone: the bar is there and shown.
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.nav ?? null), { timeout: 5_000 }).toBeNull();
+  await expect(page.locator(".app-page > main .action-bar")).toBeVisible();
   expect(asked.length, "the page's code was held").toBeGreaterThan(0);
   expect(await page.evaluate(() => (window as unknown as { __slid: string[] }).__slid), "the page slid").toEqual([expect.stringMatching(/^compact-push/)]);
   return page.evaluate(() => (window as unknown as { __frames: { page: boolean; moving: boolean; bar: boolean; shown: boolean; navBar: boolean }[] }).__frames);
@@ -311,14 +313,12 @@ test("a page whose code comes after the change began slides with its bar, or hol
   // The coins come with the page: its bar is there as the page first draws, so the two slide together.
   const frames = await lateChunk(page, 50, null);
   expect(frames.filter((f) => f.moving && f.bar && f.shown && !f.navBar)).toEqual([]);
-  expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
 });
 
 test("a page whose code and then whose bar come after the change began never shows the bar while it moves", async ({ page }) => {
   // The coins come 50 ms after the page's loading state: its bar arrives while the page still slides.
   const frames = await lateChunk(page, 60, 50);
   expect(frames.filter((f) => f.moving && f.bar && f.shown && !f.navBar)).toEqual([]);
-  expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
 });
 
 test("Back slides the page under it in to the end, even when drawing that page holds up its first frame", async ({ page }) => {
