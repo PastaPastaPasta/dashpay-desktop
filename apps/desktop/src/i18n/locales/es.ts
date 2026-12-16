@@ -102,4 +102,5 @@ export const es: Record<string, Message> = {
   "pay.route.refused.changed": "Las comisiones cambiaron. Revisa los importes y vuelve a empezar.",
   "pay.route.refused.cancelled": "Este pago se canceló.",
   "pay.recipient.myself": "A mí mismo",
+  "lock.device.unsupported": "Este teléfono no puede desbloquear esta billetera ahora mismo. Restáurala con tu frase de recuperación.",
 };

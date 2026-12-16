@@ -1022,9 +1022,9 @@ for (const theme of THEMES) {
   });
 }
 
-// U-06: the CoinJoin Home card in each state it shows, the page (off, mixing, paused, locked) and
+// U-06: the CoinJoin Home card in each state it shows, the page (disabled, off, mixing, paused, locked) and
 // Settings ▸ CoinJoin.
-const COINJOIN_PAGES = ["off", "mixing", "paused", "locked"] as const;
+const COINJOIN_PAGES = ["disabled", "off", "mixing", "paused", "locked"] as const;
 
 /** The CoinJoin page's move card, where it shows, knows whether Shielded is offered. */
 const moveCardSettled = (page: Page) => page.waitForFunction(() => document.querySelector("[data-testid=coinjoin-move][data-shielded=loading]") === null);
@@ -1051,7 +1051,7 @@ for (const theme of THEMES) {
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
       await page.locator(`[data-testid=coinjoin-status][data-state=${state}]`).waitFor();
-      await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();
+      if (state !== "disabled") await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();
       await moveCardSettled(page);
       // Below the status bar otherwise: the move card's buttons in view.
       if (state === "mixing" || state === "paused") await page.getByTestId("coinjoin-move").scrollIntoViewIfNeeded();
