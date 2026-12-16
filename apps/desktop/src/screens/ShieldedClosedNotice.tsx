@@ -17,7 +17,11 @@ import { OpenFailureActions } from "./StoreRefusal";
 export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
   const tr = useT();
   const compact = useCompact();
+  const backend = useBackend();
   const [open, setOpen] = useState(false);
+  // The notice's, not its sheet's: a Report that fails after the sheet closed still names its link when it opens again.
+  const [actions] = useState(() => new OpenFailureActions(backend));
+  useModel(actions);
   const reason = shieldedClosedReason(useShieldedStatus(walletId).error);
   if (reason === null) return null;
   const title = tr("transfer.shielded.closed.title");
@@ -30,12 +34,12 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
         title={title}
         titleTestId="shielded-closed-title"
         openTestId="shielded-closed-open"
-        details={{ title, testId: "shielded-closed-sheet", body: () => <ClosedSheetBody reason={reason} /> }}
+        details={{ title, testId: "shielded-closed-sheet", body: () => <ClosedSheetBody reason={reason} actions={actions} /> }}
       />
     );
   // In use by another copy: closing it and restarting is the fix, and a window has the room to say so,
   // as it always has.
-  if (reason === "in_use") return <InUseNotice />;
+  if (reason === "in_use") return <InUseNotice actions={actions} />;
   return (
     <section className="protocol-advisory-banner card-l1" data-testid="shielded-closed-notice" data-reason={reason} aria-label={title}>
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -54,7 +58,7 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
       </div>
       {open && (
         <Sheet title={title} width="small" testId="shielded-closed-sheet" onClose={() => setOpen(false)}>
-          <ClosedSheetBody reason={reason} />
+          <ClosedSheetBody reason={reason} actions={actions} />
         </Sheet>
       )}
     </section>
@@ -62,11 +66,8 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
 }
 
 /** A window's notice while another copy holds Shielded: its title, the fix and Restart, drawn as before. */
-function InUseNotice() {
+function InUseNotice({ actions }: { actions: OpenFailureActions }) {
   const tr = useT();
-  const backend = useBackend();
-  const [actions] = useState(() => new OpenFailureActions(backend));
-  useModel(actions);
   const titleId = useId();
   return (
     <section className="protocol-advisory-banner history-gap-notice card-l1" data-testid="shielded-closed-notice" data-reason="in_use" aria-labelledby={titleId}>
@@ -97,10 +98,8 @@ function InUseNotice() {
 }
 
 /** Why Shielded is closed and what may open it: Restart, Report a problem and the warning under it. */
-function ClosedSheetBody({ reason }: { reason: ShieldedClosedReason }) {
+function ClosedSheetBody({ reason, actions }: { reason: ShieldedClosedReason; actions: OpenFailureActions }) {
   const tr = useT();
-  const backend = useBackend();
-  const [actions] = useState(() => new OpenFailureActions(backend));
   useModel(actions);
   const restart = reason === "in_use" || reason === "failed";
   const report = reason !== "in_use";

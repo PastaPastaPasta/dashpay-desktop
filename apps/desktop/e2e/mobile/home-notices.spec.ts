@@ -58,6 +58,22 @@ test("A2-04: Shielded couldn't open is one notice row on Home; why, Restart and 
   await expect(sheet.getByTestId("shielded-closed-issues-hint")).toBeVisible();
 });
 
+test("A2-04: a Report that fails after the sheet closed still names the issues page when it opens again", async ({ page }) => {
+  await home(page, "shielded-closed-damaged", "&hold=open_project_link");
+  await page.evaluate(() => (window.__dwFixture!.world.linkOpenFails = true));
+  await page.getByTestId("shielded-closed-open").tap();
+  const sheet = page.getByTestId("shielded-closed-sheet");
+  await sheet.getByTestId("shielded-closed-report").tap();
+  await expect(sheet.getByTestId("shielded-closed-report")).toBeDisabled();
+  await sheet.locator(".sheet-close").tap();
+  await expect(sheet).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.release("open_project_link"));
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.linksOpened)).toEqual(["issues"]);
+  await page.getByTestId("shielded-closed-open").tap();
+  await expect(sheet.getByTestId("shielded-closed-link")).toBeVisible();
+  await expect(sheet.getByTestId("shielded-closed-report")).toBeEnabled();
+});
+
 for (const scenario of ["restored-waiting-core", "restored-waiting-history"])
   test(`A2-01: a restored wallet waiting to sync says so once on Home; the wait and its actions are in the notice's sheet (${scenario})`, async ({ page }) => {
     await home(page, scenario);

@@ -105,6 +105,22 @@ test("Report a problem opens the issues page", async ({ page }) => {
   await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
 });
 
+test("a Report that fails after its sheet closed still names the issues page when the sheet opens again", async ({ page }) => {
+  await page.goto(`${fixtureUrl("shielded-closed-damaged", "light")}&hold=open_project_link`);
+  await page.getByTestId("hero").waitFor();
+  await page.evaluate(() => (window.__dwFixture!.world.linkOpenFails = true));
+  await details(page);
+  await page.getByTestId("shielded-closed-report").click();
+  await expect(page.getByTestId("shielded-closed-report")).toBeDisabled();
+  await page.getByTestId("shielded-closed-sheet").locator(".sheet-close").click();
+  await expect(page.getByTestId("shielded-closed-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.release("open_project_link"));
+  await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
+  await details(page);
+  await expect(page.getByTestId("shielded-closed-link")).toBeVisible();
+  await expect(page.getByTestId("shielded-closed-report")).toBeEnabled();
+});
+
 test("an open Shielded shows no notice", async ({ page }) => {
   await open(page, "funded", "light");
   await expect(page.getByTestId("breakdown-shielded")).toBeVisible();
