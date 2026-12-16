@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { SIGN_LINKS } from "../../src/fixture/sign";
 import { TOKEN } from "../../src/fixture/tokens";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { deliverConnect, quoted } from "../connect";
@@ -1201,6 +1202,17 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     await row.getByTestId("route-finish").tap();
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
     await expect(summary(page)).toContainText(`Send ${amount}`);
+  });
+
+  test("an app's signing request: the step names what the review says it signs", async ({ page }) => {
+    await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate((id) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: id, returnsTo: null }]), SIGN_LINKS.ok);
+    await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+    const said = (await page.getByTestId("sign-summary").textContent())!.trim();
+    await page.getByTestId("sign-approve").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page).locator(".pin-step-summary-head")).toHaveText(said);
   });
 
   test("App Connect: the step names the app as its review does, quoted", async ({ page }) => {

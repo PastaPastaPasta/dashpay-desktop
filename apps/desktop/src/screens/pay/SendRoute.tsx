@@ -24,7 +24,7 @@ import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 import { type WalletPayee } from "./wallet";
-import { ReviewedWalletPayee } from "./WalletPayeeView";
+import { ReviewedWalletPayee, walletPayeeSub } from "./WalletPayeeView";
 
 function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
   return (
@@ -269,7 +269,15 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   return (
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
       <div className="form-stack">
-        <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: pay.duffs(quote.amountDuffs) }), t("components.pinStep.tail.send", { who: quote.recipient }))}>
+        <dl
+          className="detail-list card-l1 topup-quote"
+          data-testid="pay-route-confirm"
+          {...summaryMark(
+            t("components.pinStep.action.send", { amount: pay.duffs(quote.amountDuffs) }),
+            // Another of this app's wallets: named as the review names it, with what tells two of one name apart.
+            wallet ? t("components.pinStep.tail.sendContact", { name: wallet.name, sub: walletPayeeSub(wallet, quote.recipient) }) : t("components.pinStep.tail.send", { who: quote.recipient }),
+          )}
+        >
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
             {wallet ? (
               <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
