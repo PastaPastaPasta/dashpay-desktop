@@ -404,12 +404,21 @@ impl SessionHub {
             .map(|o| (o, ExclusionReason::PendingUnproven))
             .collect();
         out.extend(
+            kept.unrecorded
+                .iter()
+                .map(|o| (*o, ExclusionReason::ForkKeptLock)),
+        );
+        out.extend(
             kept.restored
                 .iter()
                 .map(|o| (*o, ExclusionReason::RestoredForkInput)),
         );
+        out.extend(
+            kept.other
+                .iter()
+                .map(|o| (*o, ExclusionReason::ForkKeptLock)),
+        );
         out.extend((rescan.into_iter()).map(|o| (o, ExclusionReason::RescanHold)));
-        out.extend(kept.non_restored().map(|o| (o, ExclusionReason::ForkKeptLock)));
         out.extend(defeated.into_iter().map(|o| (o, ExclusionReason::Defeated)));
         if unknown.is_some() {
             out.extend(
@@ -767,13 +776,13 @@ fn fork_kept_inputs(
             .chain(buffered(true))
             .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
             .chain(h.uncertain_fork_spends.values().flatten().copied())
-            .chain(h.fork_restores.held())
             .filter(unspent)
             .collect(),
         restored: h
             .restored_fork_inputs
             .iter()
             .copied()
+            .chain(h.fork_restores.held())
             .filter(unspent)
             .collect(),
         unrecorded: locked_unrecorded
@@ -804,10 +813,6 @@ impl LockHolds {
         self.other.extend(more.other);
         self.restored.extend(more.restored);
         self.unrecorded.extend(more.unrecorded);
-    }
-
-    fn non_restored(&self) -> impl Iterator<Item = OutPoint> + '_ {
-        self.other.union(&self.unrecorded).copied()
     }
 
     /// The coins held only by a lock of an unseen transaction.
@@ -856,6 +861,7 @@ fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> LockHo
     };
     LockHolds {
         other: held(true),
+        restored: BTreeSet::new(),
         unrecorded: held(false),
     }
 }

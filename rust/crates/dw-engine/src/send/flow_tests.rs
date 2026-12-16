@@ -8250,7 +8250,11 @@ fn issue_380_sign_psbt_with_lock_holds_inputs_and_allows_broadcast() {
         .engine
         .block_on(f.session.appdb_op(move |db| db.locks(&wallet_str)))
         .unwrap();
-    assert!(persisted.iter().any(|r| r.is_locked() && r.vout == coin.vout));
+    assert!(
+        persisted
+            .iter()
+            .any(|r| r.is_locked() && r.vout == coin.vout)
+    );
 
     // Broadcasting the same PSBT still passes every check.
     assert_eq!(

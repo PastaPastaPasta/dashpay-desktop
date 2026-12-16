@@ -500,7 +500,10 @@ impl Index {
     fn has_unfinished_recovery(&self, vault_id: &str) -> bool {
         self.vault_id.is_none()
             && (self.replaces.as_deref() == Some(vault_id)
-                || self.previous.as_ref().is_some_and(|p| p.vault_id == vault_id))
+                || self
+                    .previous
+                    .as_ref()
+                    .is_some_and(|p| p.vault_id == vault_id))
     }
 
     fn labels(&self) -> impl Iterator<Item = &str> {

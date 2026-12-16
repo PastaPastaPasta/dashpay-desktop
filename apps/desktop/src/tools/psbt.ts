@@ -172,7 +172,7 @@ export class PsbtModel extends Model {
   /** dash-qt's result line after sign, broadcast, copy or save. */
   message: string | null = null;
   error: string | null = null;
-  /** Lock signed inputs after signing so other payments don't spend them (#380). Defaults off (as Core's `lockUnspents`). */
+  /** Lock signed inputs after signing so other payments don't spend them (issue 380). Defaults off (as Core's `lockUnspents`). */
   lockCoins = false;
   constructor(
     private readonly api: Api,

@@ -998,7 +998,10 @@ fn coin_control_reconciles_a_silent_fork_before_listing_coins() {
         .find(|r| r.outpoint == s.a)
         .expect("restored fork input shown as held in coin control (#1171)");
     assert!(!row.spendable);
-    assert_eq!(row.excluded, Some(crate::ExclusionReason::RestoredForkInput));
+    assert_eq!(
+        row.excluded,
+        Some(crate::ExclusionReason::RestoredForkInput)
+    );
     assert!(s.session.hub.truncations() > count);
 }
 

@@ -5483,6 +5483,12 @@ fn issue_109_restored_platform_incoming_uses_funding_lock_timestamp() {
     ];
     let txid = dashcore::Txid::from_byte_array([0x11; 32]);
     date_restored_incoming(&mut rows, &[(txid, locked, funded_at)], min_fee);
-    assert_eq!(rows[0].at, funded_at, "matched Platform top-up row uses funding lock time");
-    assert_eq!(rows[1].at, restore_at, "unmatched incoming row is untouched");
+    assert_eq!(
+        rows[0].at, funded_at,
+        "matched Platform top-up row uses funding lock time"
+    );
+    assert_eq!(
+        rows[1].at, restore_at,
+        "unmatched incoming row is untouched"
+    );
 }

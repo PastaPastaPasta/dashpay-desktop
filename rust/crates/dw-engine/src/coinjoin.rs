@@ -6058,17 +6058,25 @@ mod tests {
     fn held_fully_mixed_splits_fully_mixed_from_collaterals_and_unfinished() {
         let denom = DENOMINATIONS[2];
         let mut mixed_held = coin(1, denom, true, 4, true, C);
-        mixed_held.coin.coinjoin_handoff = Some(crate::coins::CoinJoinHandoff::FinalInputs);
+        mixed_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::FinalInputs);
         let mut unfinished_held = coin(2, denom, true, 1, false, C);
-        unfinished_held.coin.coinjoin_handoff = Some(crate::coins::CoinJoinHandoff::FinalInputs);
-        let mut collateral_held = coin(3, dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT, true, -2, false, C);
-        collateral_held.coin.coinjoin_handoff = Some(crate::coins::CoinJoinHandoff::Collateral);
+        unfinished_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::FinalInputs);
+        let mut collateral_held = coin(
+            3,
+            dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT,
+            true,
+            -2,
+            false,
+            C,
+        );
+        collateral_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::Legacy);
         let free_mixed = coin(4, denom, true, 4, true, C);
-        let view = view_of(vec![mixed_held, unfinished_held, collateral_held, free_mixed]);
+        let coins = vec![mixed_held, unfinished_held, collateral_held, free_mixed];
+        let (balances, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!(
-            view.balances.held_from_mixing,
+            balances.held_from_mixing,
             denom * 2 + dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT
         );
-        assert_eq!(view.balances.held_fully_mixed, denom);
+        assert_eq!(balances.held_fully_mixed, denom);
     }
 }

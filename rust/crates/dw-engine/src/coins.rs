@@ -1493,10 +1493,9 @@ impl NetworkSession {
                 }
                 // Release any PSBT-signing locks whose transaction the wallet has now seen
                 // (mempool, mined or abandoned, #380).
-                for (key, value) in db.settings_with_prefix(
-                    &sweep_scope,
-                    crate::send::psbt::PSBT_LOCK_PREFIX,
-                )? {
+                for (key, value) in
+                    db.settings_with_prefix(&sweep_scope, crate::send::psbt::PSBT_LOCK_PREFIX)?
+                {
                     let seen = key
                         .strip_prefix(crate::send::psbt::PSBT_LOCK_PREFIX)
                         .and_then(|s| s.parse::<Txid>().ok())

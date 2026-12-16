@@ -565,7 +565,7 @@ export type CloseRefusalReason = "walletOpening" | "shieldedSpendUnresolved" | "
 /**
  * Why a coin is kept out of spending and every balance.
  */
-export type CoinExclusion = "pendingUnproven" | "rescanHold" | "forkKeptLock" | "defeated";
+export type CoinExclusion = "pendingUnproven" | "restoredForkInput" | "rescanHold" | "forkKeptLock" | "defeated";
 
 /**
  * "Amount and Rounds".
@@ -631,6 +631,10 @@ coinjoinAccount: number,
  * can recover.
  */
 heldFromMixing: number,
+/**
+ * The fully mixed subset of `held_from_mixing` (#2091).
+ */
+heldFullyMixed: number,
 /**
  * What mixing could still use of the confirmed, unlocked plain coins:
  * the most a target raise can take from the Dash wallet. Dust,
@@ -5534,7 +5538,7 @@ hint: StoreHint | null, };
  * Why Repair refused a stuck funding step (E0-04 §6.5; the engine's
  * `StuckFundingRefusal`). Txids are display hex.
  */
-export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
+export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" } | { "kind": "onlyMixedCoins" };
 
 /**
  * A move into Shielded (a shield or a move of mixed coins) whose payment

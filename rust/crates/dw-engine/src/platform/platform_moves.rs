@@ -1251,12 +1251,9 @@ pub(crate) async fn arm_fund(
         }
         Some(_) => return Ok(Arming::Unchanged),
         None => {
-            let lock_at = session
-                .hub
-                .history
-                .read(&wallet, |txs| {
-                    txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
-                });
+            let lock_at = session.hub.history.read(&wallet, |txs| {
+                txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
+            });
             let mut r = FundRecord {
                 armed: true,
                 restored: true,
@@ -1350,12 +1347,9 @@ pub(crate) async fn fund_applied(
         Some(r) if r.state == PlatformActivityState::Done => return Ok(()),
         Some(r) => r,
         None => {
-            let lock_at = session
-                .hub
-                .history
-                .read(&wallet, |txs| {
-                    txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
-                });
+            let lock_at = session.hub.history.read(&wallet, |txs| {
+                txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
+            });
             let mut r = FundRecord {
                 armed: true,
                 ..FundRecord::pending(lock, address, credited)
@@ -3566,10 +3560,9 @@ pub(crate) fn date_restored_incoming(
         .enumerate()
         .filter(|(_, r)| r.kind == PlatformActivityKind::Incoming)
         .filter(|(_, r)| {
-            locks
-                .iter()
-                .enumerate()
-                .any(|(i, &(_, locked, _))| !used[i] && locked >= r.credits && locked - r.credits <= max_fee)
+            locks.iter().enumerate().any(|(i, &(_, locked, _))| {
+                !used[i] && locked >= r.credits && locked - r.credits <= max_fee
+            })
         })
         .map(|(idx, _)| idx)
         .collect();
@@ -3862,7 +3855,15 @@ pub(crate) async fn activity(
             let exits = exits(session, net, &moves, &seen).await;
             let docs = documents(session, net, &moves, &seen).await;
             let records = (&mut moves[..], &mut funds[..], &mut shielded[..]);
-            observe(session, wallet_id, &store, records, held, (&seen, &exits, &docs)).await?
+            observe(
+                session,
+                wallet_id,
+                &store,
+                records,
+                held,
+                (&seen, &exits, &docs),
+            )
+            .await?
         }
         Err(e) => {
             // Nothing is known: what is stored stands.
@@ -4990,7 +4991,16 @@ pub(crate) async fn run(
     let evidence = exits(session, net, &moves, &seen).await;
     let docs = documents(session, net, &moves, &seen).await;
     let records = (&mut moves[..], &mut funds[..], &mut shielded[..]);
-    if observe(session, wallet_id, &store, records, held, (&seen, &evidence, &docs)).await? {
+    if observe(
+        session,
+        wallet_id,
+        &store,
+        records,
+        held,
+        (&seen, &evidence, &docs),
+    )
+    .await?
+    {
         session
             .hub
             .pump
