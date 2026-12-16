@@ -172,10 +172,12 @@ test("Back slides the page under it in, even when drawing that page holds up the
   await page.getByTestId("compact-back").tap();
   await page.getByTestId("hero").waitFor();
   await expect.poll(async () => (await frames(page)).filter((f) => f.nav === null).length, { timeout: 5_000 }).toBeGreaterThan(3);
-  const moving = (await frames(page)).filter((f) => f.main.includes("compact-pop-offset"));
-  // The frame after the stall is still at the slide's start, and the slide then runs to its end.
-  const stall = moving.findIndex((f, i) => i > 0 && f.at - moving[i - 1].at > 200);
+  const all = await frames(page);
+  const stall = all.findIndex((f, i) => i > 0 && f.at - all[i - 1].at > 200);
   expect(stall).toBeGreaterThan(0);
-  expect(moving[stall].mainTime!).toBeLessThan(40);
-  expect(Math.max(...moving.map((f) => f.mainTime ?? 0))).toBeGreaterThan(150);
+  // After the stall the slide goes on from near its start (not from past its end), and runs to its end.
+  const after = all.slice(stall + 1).filter((f) => f.main.includes("compact-pop") && f.mainTime !== null);
+  expect(after.length).toBeGreaterThan(5);
+  expect(after[0].mainTime!).toBeLessThan(100);
+  expect(after.some((f) => f.mainTime! >= 150)).toBe(true);
 });

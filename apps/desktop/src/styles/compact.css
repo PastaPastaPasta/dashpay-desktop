@@ -1167,32 +1167,48 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-/* A page moves by its offset, not a transform: a transform would make the page the containing block of
-   its pinned action bar and lift the bar out of place for the slide. The bar slides beside it. */
+/* Each move holds its end until `data-nav` goes (app/navigation.ts keeps it through a stalled frame). */
 [data-layout="compact"][data-nav="push"] .app-page > main {
-  animation: compact-push-offset 220ms var(--compact-ease);
+  animation: compact-push 220ms var(--compact-ease) both;
 }
 
 [data-layout="compact"][data-nav="pop"] .app-page > main {
-  animation: compact-pop-offset 220ms var(--compact-ease);
+  animation: compact-pop 220ms var(--compact-ease) both;
 }
 
 [data-layout="compact"][data-nav="tab"] .app-page > main {
-  animation: compact-fade 140ms ease-out;
+  animation: compact-fade 140ms ease-out both;
+}
+
+/* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
+   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. */
+[data-layout="compact"][data-nav="push"] .app-page > main:has(.action-bar) {
+  animation-name: compact-push-offset;
+}
+
+[data-layout="compact"][data-nav="pop"] .app-page > main:has(.action-bar) {
+  animation-name: compact-pop-offset;
 }
 
 [data-layout="compact"][data-nav="push"] .app-page > main .action-bar {
-  animation: compact-push-bar 220ms var(--compact-ease);
+  animation: compact-push-bar 220ms var(--compact-ease) both;
 }
 
 [data-layout="compact"][data-nav="pop"] .app-page > main .action-bar {
-  animation: compact-pop-bar 220ms var(--compact-ease);
+  animation: compact-pop-bar 220ms var(--compact-ease) both;
 }
 
 @keyframes compact-push {
   from {
     opacity: 0.6;
     transform: translateX(24%);
+  }
+}
+
+@keyframes compact-pop {
+  from {
+    opacity: 0.6;
+    transform: translateX(-16%);
   }
 }
 
@@ -1232,6 +1248,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"][data-nav] .app-page > main,
+  [data-layout="compact"][data-nav] .app-page > main:has(.action-bar),
   [data-layout="compact"][data-nav] .app-page > main .action-bar {
     animation: none;
   }
