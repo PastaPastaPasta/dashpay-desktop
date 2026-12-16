@@ -572,17 +572,20 @@ export function Pay({
     setReopen({ spec: specKey, at: Date.now(), from: openedBy.current });
     void estimate.refetch();
   };
-  // What Max filled for: the source, how the payment is built, and the balance then. Max reads as on only while
-  // these are unchanged; the amount it filled is never changed when they are.
-  const maxFor = `${source}|${JSON.stringify(advanced)}`;
-  const maxFilledFor = useRef<{ key: string; available: number | undefined } | null>(null);
-  const maxOn = amountOrigin.current === "coreMax" && maxFilledFor.current?.key === maxFor && maxFilledFor.current.available === available;
+  // What Max filled for: everything its fill depends on (the source, how the payment is built, the balance and
+  // the plain coins' cap then, Subtract fee, which Max turns on, and the other recipients). Max reads as on only
+  // while these are unchanged, so it is on only while the field holds the current maximum; the amount it filled
+  // is never changed when they are.
+  const others = multi ? more.map((r) => [r.id, r.amount, r.recipient !== null, r.subtractFee]) : [];
+  const maxFor = (fee: boolean) => JSON.stringify([source, advanced, available, plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? null, fee, others]);
+  const maxFilledFor = useRef<string | null>(null);
+  const maxOn = amountOrigin.current === "coreMax" && maxFilledFor.current === maxFor(subtractFee);
   const max = useMax(
     walletId,
     advanced,
     shown,
     (text) => {
-      maxFilledFor.current = { key: maxFor, available };
+      maxFilledFor.current = maxFor(true);
       setAmountFrom("coreMax", text);
       setSubtractFee(true);
     },

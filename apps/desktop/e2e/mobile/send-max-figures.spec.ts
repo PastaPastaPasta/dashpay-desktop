@@ -173,3 +173,34 @@ test("Max from mixed coins, then any coins: Max again fills the new source's max
   expect(await pressed(page)).toBe("true");
   await expectOneNumber(page, "dash", again);
 });
+
+// Max is pressed only while the field holds the current maximum: anything its fill depends on, changed, turns it
+// off, and the field keeps its figure.
+test("Max, then Subtract fee turned off: Max is off and the field keeps its figure", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "", os(info.project.name));
+  await openSend(page);
+  const field = await max(page);
+  expect(await pressed(page)).toBe("true");
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-options-fold-sheet").getByTestId("pay-options-subtract-fee").uncheck();
+  await page.goBack();
+  await expect(page.getByTestId("pay-options-fold-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount")).toHaveValue(field);
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Max, then a second recipient added: Max is off and the field keeps its figure", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "", os(info.project.name));
+  await openSend(page);
+  const field = await max(page);
+  expect(await pressed(page)).toBe("true");
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-add-recipient").tap();
+  await page.getByTestId("pay-more-2-address").fill("yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd");
+  await page.getByTestId("pay-more-2-amount").tap();
+  for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("compact-title").tap();
+  await settle(page);
+  await expect(page.getByTestId("pay-amount")).toHaveValue(field);
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
+});
