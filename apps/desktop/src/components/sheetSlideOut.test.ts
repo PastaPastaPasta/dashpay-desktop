@@ -32,10 +32,15 @@ function files(dir: string): string[] {
   });
 }
 
-/** Every `<Sheet …>` opening tag in `text` that opts in, with the test id it names. */
+/** Every `<Sheet …>` opening tag in `text` that opts in, with the test id it names. A tag that spreads
+ * props (`{...props}`) could opt in unseen: it counts as one, named "spread". */
 function optIns(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/<Sheet\b((?:[^>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)>/g)) {
+    if (/\{\s*\.\.\./.test(m[1])) {
+      out.push("spread");
+      continue;
+    }
     if (!/\sslideOut(?=[\s=>])/.test(m[1])) continue;
     const id = /testId=(?:"([^"]+)"|\{([^}]+)\})/.exec(m[1]);
     out.push(id ? (id[1] ?? `{${id[2]}}`) : "?");
@@ -44,7 +49,7 @@ function optIns(text: string): string[] {
 }
 
 describe("sheets that slide out on a phone", () => {
-  const found = files(SRC).flatMap((path) => optIns(readFileSync(path, "utf8")).map((id) => [relative(SRC, path), id] as const));
+  const found = files(SRC).flatMap((path) => optIns(readFileSync(path, "utf8")).map((id) => [relative(SRC, path).replace(/\\/g, "/"), id] as const));
 
   it("are exactly the listed ones", () => {
     expect(Object.fromEntries(found)).toEqual(OPTED_IN);
@@ -61,6 +66,7 @@ describe("sheets that slide out on a phone", () => {
   it("finds an opt-in and a forbidden field when a file has them", () => {
     expect(optIns('<Sheet title="x" testId="a" slideOut onClose={() => f({ a: 1 })}>')).toEqual(["a"]);
     expect(optIns('<Sheet title="x" testId={testId} onClose={close}>')).toEqual([]);
+    expect(optIns("<Sheet {...rest} title=\"x\" testId=\"b\" onClose={close}>")).toEqual(["spread"]);
     expect(NEVER.some((n) => n.test('<textarea value={link} />'))).toBe(true);
   });
 });

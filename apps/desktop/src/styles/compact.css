@@ -1199,9 +1199,9 @@
 }
 
 /* A bar that comes after its page began to slide by a transform would be placed against the moving page:
-   it shows once the slide has run, as it did before such pages slid. */
+   it shows as soon as the slide has run (`data-nav-sliding`), as it did before such pages slid. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-layout="compact"]:is([data-nav="push"], [data-nav="pop"]):not([data-nav-bar], [dir="rtl"]) .app-page > main .action-bar {
+  [data-layout="compact"]:is([data-nav="push"], [data-nav="pop"])[data-nav-sliding]:not([data-nav-bar], [dir="rtl"]) .app-page > main .action-bar {
     visibility: hidden;
   }
 }

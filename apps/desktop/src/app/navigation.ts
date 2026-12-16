@@ -42,29 +42,35 @@ const NAV_MARK_MAX_MS = 1500;
  * the slides have run. A page drawn again as it shows (a kept tab root, on Back) can hold up its first
  * frame on a phone until a fixed time would cut the slide it starts. Whether the page slides with its
  * pinned action bar (`data-nav-bar`) is read once, as it first draws: a bar that comes later changes no
- * slide, so a page change plays one. */
+ * slide, so a page change plays one, and the bar waits only while the page still moves (`data-nav-sliding`). */
 let navMark = 0;
 function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   if (typeof document === "undefined") return;
   const kind = to.length === 1 && TAB_ROOTS.includes(to[0]) && from.length === 1 ? "tab" : to.length < from.length ? "pop" : "push";
   const root = document.documentElement;
   root.dataset.nav = kind;
+  root.dataset.navSliding = "";
   delete root.dataset.navBar;
   const mark = ++navMark;
   const start = performance.now();
   let first = true;
+  const clear = () => {
+    delete root.dataset.nav;
+    delete root.dataset.navBar;
+    delete root.dataset.navSliding;
+  };
   const step = (now: number) => {
     if (mark !== navMark) return;
+    // A window widened out of the phone layout mid-change has no slide to wait for.
+    if (layoutClass() !== "compact") return void clear();
     if (first) {
       first = false;
       if (document.querySelector(".app-page > main .action-bar")) root.dataset.navBar = "";
     }
     const running = [...document.querySelectorAll(SLIDES)].some((el) => el.getAnimations().some((a) => a.playState === "running"));
-    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) {
-      delete root.dataset.nav;
-      delete root.dataset.navBar;
-      return;
-    }
+    // The page is still: a bar held back from the slide shows now, not when the mark goes.
+    if (!running) delete root.dataset.navSliding;
+    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) return void clear();
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

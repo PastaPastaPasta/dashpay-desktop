@@ -144,13 +144,26 @@ test("a page with an action bar slides in with its bar, by degrees, and the bar 
     type Sample = { t: number; main: number; bar: number; bottom: number };
     const w = window as unknown as { __slide: { main: string[]; bar: string[]; samples: Sample[] } | null };
     w.__slide = null;
-    const watch = new MutationObserver(() => {
+    // Tried at each change to the page and, while the slides are not there yet, again on the next frames.
+    let frames = 0;
+    let retrying = false;
+    const sample = () => {
       const main = document.querySelector(".app-page > main");
       const bar = main?.querySelector(".action-bar");
       // Once the way it slides is fixed for this page change (`data-nav-bar`, as it first draws).
       if (w.__slide || !main || !bar || !main.querySelector('[data-testid="coin-table"]') || document.documentElement.dataset.navBar === undefined) return;
       const slides = [...main.getAnimations(), ...bar.getAnimations()];
-      if (slides.length === 0) return;
+      if (slides.length === 0) {
+        if (!retrying && frames < 10) {
+          retrying = true;
+          requestAnimationFrame(() => {
+            retrying = false;
+            frames++;
+            sample();
+          });
+        }
+        return;
+      }
       watch.disconnect();
       for (const a of slides) a.pause();
       const samples = [0, 20, 40, 70, 100, 140, 180, 220].map((t) => {
@@ -164,7 +177,8 @@ test("a page with an action bar slides in with its bar, by degrees, and the bar 
       }
       const names = (el: Element) => el.getAnimations().map((a) => (a as CSSAnimation).animationName);
       w.__slide = { main: names(main), bar: names(bar), samples };
-    });
+    };
+    const watch = new MutationObserver(sample);
     watch.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-nav-bar"] });
   });
   await page.getByTestId("more-tools-coinSelection").tap();
@@ -191,21 +205,47 @@ test("a page whose bar comes after its slide began slides once", async ({ page }
   await fromMore(page, "tools");
   await settle(page);
   await page.evaluate(() => {
-    const w = window as unknown as { __starts: string[] };
+    type Frame = { nav: boolean; moving: boolean; bar: boolean; shown: boolean };
+    const w = window as unknown as { __starts: string[]; __barFrames: Frame[] };
     w.__starts = [];
+    w.__barFrames = [];
     document.addEventListener("animationstart", (e) => {
       if ((e.target as Element).matches(".app-page > main, .app-page > main .action-bar")) w.__starts.push(e.animationName);
     });
+    // Each frame from the tap: whether the page still moves, and whether its bar is there and shown.
+    const end = performance.now() + 3_000;
+    const frame = () => {
+      const main = document.querySelector(".app-page > main");
+      const bar = main?.querySelector(".action-bar");
+      w.__barFrames.push({
+        nav: document.documentElement.dataset.nav !== undefined,
+        moving: !!main?.getAnimations().some((a) => a.playState === "running"),
+        bar: !!bar,
+        shown: !!bar && getComputedStyle(bar).visibility === "visible",
+      });
+      if (performance.now() < end) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    // Drawn without its bar first (two frames, so the way it slides is fixed), then the coins are read: in the
+    // page, so the bar surely comes while the page still slides.
+    const loading = new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="coins-loading"]')) return;
+      loading.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => window.__dwFixture!.release("utxos")));
+    });
+    loading.observe(document.body, { childList: true, subtree: true });
   });
   await page.getByTestId("more-tools-coinSelection").tap();
-  // Drawn without its bar first (two frames, so the way it slides is fixed), then the coins are read.
-  await page.getByTestId("coins-loading").waitFor();
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await page.evaluate(() => window.__dwFixture!.release("utxos"));
   await page.getByTestId("coin-table").waitFor();
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.nav ?? null), { timeout: 5_000 }).toBeNull();
   // One slide: the bar coming in the middle starts no second one.
   expect(await page.evaluate(() => (window as unknown as { __starts: string[] }).__starts)).toEqual(["compact-push"]);
+  // The bar shows as soon as the page is still, not only when the page-change mark goes later.
+  const barFrames = await page.evaluate(() => (window as unknown as { __barFrames: { nav: boolean; moving: boolean; bar: boolean; shown: boolean }[] }).__barFrames);
+  // (The first still frame is read before the app's own frame step lets the bar show in that frame. A slow
+  // engine whose first frame came late may end the slide as the mark goes: then there is no such frame.)
+  const still = barFrames.filter((f) => f.nav && f.bar && !f.moving).slice(1);
+  expect(still.filter((f) => !f.shown)).toEqual([]);
 });
 
 test("Back slides the page under it in to the end, even when drawing that page holds up its first frame", async ({ page }) => {
@@ -387,4 +427,31 @@ test("the money sheet slides out too", async ({ page }) => {
   await watchLeaving(page);
   await page.locator('.sheet-scrim > [data-testid="money-sheet"] .sheet-close').tap();
   await expect.poll(async () => (await leaving(page)).length).toBe(1);
+});
+
+test("a sheet leaving as the wallet locks goes with it", async ({ page }) => {
+  await openPhone(page, "empty-syncing");
+  await page.getByTestId("hero-sync").tap();
+  await page.locator('.sheet-scrim > [data-testid="sync-sheet"]').waitFor();
+  await settle(page);
+  // The copy held in its exit (its slide paused, its own end put off), so it is surely there when the lock comes.
+  await page.evaluate(() => {
+    const w = window as unknown as { __both: boolean; __restore: () => void };
+    const timeout = window.setTimeout;
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
+    w.__restore = () => void (window.setTimeout = timeout);
+    w.__both = false;
+    new MutationObserver(() => {
+      for (const copy of document.querySelectorAll(".sheet-leaving")) for (const a of copy.getAnimations({ subtree: true })) a.pause();
+      if (document.querySelector(".sheet-leaving") && document.querySelector('[data-testid="lock-screen"]')) w.__both = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator('.sheet-scrim > [data-testid="sync-sheet"] .sheet-close').tap();
+  await expect(page.locator(".sheet-leaving")).toHaveCount(1);
+  await page.evaluate(() => (window as unknown as { __restore: () => void }).__restore());
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  const atLock = await page.evaluate(() => new Promise<number>((r) => requestAnimationFrame(() => r(document.querySelectorAll(".sheet-leaving").length))));
+  expect(atLock).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __both: boolean }).__both)).toBe(false);
 });
