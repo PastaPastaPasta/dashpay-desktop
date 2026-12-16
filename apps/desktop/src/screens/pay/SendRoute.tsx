@@ -262,7 +262,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
       <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!compact}>
-            {compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
+            {compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
             <bdi dir="ltr" data-headline="">{pay.duffs(quote.amountDuffs)}</bdi>
