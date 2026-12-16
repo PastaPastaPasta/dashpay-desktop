@@ -50,6 +50,26 @@ export function parseRecipientInput(value: string): RecipientInput {
   return { kind: "name", text };
 }
 
+/** Whether `raw` looks like a partial Dash address being typed (Bech32m `dash1`/`tdash1`/`evo1`/`tevo1`
+ * or Base58 Core `X`/`7`/`y`/`8`/`9` prefix with mixed-case or length+digits), so mid-typing an
+ * address is not leaked to remote Platform username search while keeping ordinary names intact (#1198). */
+export function looksLikeAddressPrefix(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || s.startsWith("@")) return false;
+  if (/^(?:t?dash1|t?evo1)[0-9a-z]*$/i.test(s)) return true;
+  if (/^[Xy789][1-9A-HJ-NP-Za-km-z]{5,}$/.test(s)) {
+    const tail = s.slice(1);
+    if (/[A-Z]/.test(tail) && /[a-z0-9]/.test(tail)) return true;
+    if (/[0-9]/.test(tail) && /[A-Za-z]/.test(tail) && s.length >= 10) return true;
+  }
+  return false;
+}
+
+/** Confirms a stored contact selection still belongs to the wallet's current main DashPay identity (#1198). */
+export function matchedContactSelection<T extends { identity: string }>(selection: T | null, owner: ContactsOwner): T | null {
+  return selection && owner.kind === "identity" && owner.identity === selection.identity ? selection : null;
+}
+
 export const directRecipient = ({ kind }: RecipientInput) => kind !== "empty" && kind !== "name";
 
 // A DashPay identity ID has a bare Solana key's shape, so only a wallet known to have no identity reads one as Solana.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContactList, ContactSummaryInfo, UserHit } from "../../api/generated/types";
-import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type RecipientApi } from "./recipient";
+import { bareSolanaAllowed, editRecipient, looksLikeAddressPrefix, matchedContactSelection, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type RecipientApi } from "./recipient";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const hit: UserHit = { identity: "bob", username: "bob", displayName: "Bob Builder", relation: "contact", unverified: true, avatarUrl: null };
@@ -140,5 +140,33 @@ describe("Pay to, a saved address's label", () => {
   it("offers at most three", () => {
     const many = ["a1", "a2", "a3", "a4"].map((l) => entry(l, `y${l}`));
     expect(savedMatches(many, "a")).toHaveLength(3);
+  });
+});
+
+describe("Pay to follow-ups (#1198)", () => {
+  it("withholds partial Dash address prefixes from remote username search while keeping ordinary names intact", () => {
+    expect(looksLikeAddressPrefix("yXdjeVZqmWp4")).toBe(true);
+    expect(looksLikeAddressPrefix("X4kM9p2Q")).toBe(true);
+    expect(looksLikeAddressPrefix("7aBcDeF")).toBe(true);
+    expect(looksLikeAddressPrefix("dash1zrlpvqc")).toBe(true);
+    expect(looksLikeAddressPrefix("tdash1q8w9")).toBe(true);
+    expect(looksLikeAddressPrefix("evo1abc")).toBe(true);
+    expect(looksLikeAddressPrefix("tevo1xyz")).toBe(true);
+
+    expect(looksLikeAddressPrefix("Xavier")).toBe(false);
+    expect(looksLikeAddressPrefix("Yolanda")).toBe(false);
+    expect(looksLikeAddressPrefix("yellow123")).toBe(false);
+    expect(looksLikeAddressPrefix("alice")).toBe(false);
+    expect(looksLikeAddressPrefix("@yXdjeVZ")).toBe(false);
+    expect(looksLikeAddressPrefix("verylongdashpayusername12345")).toBe(false);
+  });
+
+  it("rechecks that a stored payContact matches the wallet's current main DashPay identity", () => {
+    const sel = { walletId: "w1", identity: "id-main", contact: "id-bob" };
+    expect(matchedContactSelection(sel, { kind: "identity", identity: "id-main" })).toBe(sel);
+    expect(matchedContactSelection(sel, { kind: "identity", identity: "id-other" })).toBeNull();
+    expect(matchedContactSelection(sel, { kind: "starting" })).toBeNull();
+    expect(matchedContactSelection(sel, { kind: "join", reason: null })).toBeNull();
+    expect(matchedContactSelection(null, { kind: "identity", identity: "id-main" })).toBeNull();
   });
 });
