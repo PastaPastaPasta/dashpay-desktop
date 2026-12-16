@@ -2,7 +2,8 @@
 // Tools ▸ Coin Selection render these, over the same `txid:vout` selection. Coin Selection adds
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useCompact } from "../app/layout";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
@@ -39,6 +40,14 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+/** The length of the longest of `coins`' figures as `full` writes them (a wallet's whole list:
+ * counted one by one, never spread into one call). */
+export function longestFigure(coins: readonly Utxo[], full: (duffs: number) => string): number {
+  let longest = 0;
+  for (const u of coins) longest = Math.max(longest, full(u.amount).length);
+  return longest;
+}
+
 /** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
  * `formatToParts`) put the separator before the time: the day with the separator's own characters,
  * the space the line may break at, and the time with its day period. Joined, they are `text`.
@@ -159,7 +168,8 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
   // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
-  const figure = { "--coin-figure": `${Math.max(0, ...coins.map((u) => shown.full(u.amount).length))}ch` } as CSSProperties;
+  const compact = useCompact();
+  const figure = useMemo(() => (compact ? ({ "--coin-figure": `${longestFigure(coins, shown.full)}ch` } as CSSProperties) : undefined), [compact, coins, shown]);
   const phoneAmount = (u: Utxo) => (
     <span className="coin-figure" style={figure}>
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
