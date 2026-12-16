@@ -12,6 +12,7 @@ import { FIXTURE_NOW, secs } from "../fixture/wallet";
 import {
   choiceOptions,
   choiceText,
+  compactContenderText,
   contenderText,
   contestRow,
   defaultVoters,
@@ -236,6 +237,20 @@ describe("contenders by their own spelling (F1)", () => {
       expect(tallyView(c).lead).toBe(`${name} (8ZtW…R97P) leads with 9 of 14 votes`);
       expect(voteButtonText(towards(ID_1), c)).toBe(`Vote for ${name} (8ZtW…R97P)`);
     }
+  });
+
+  it("truncates 63-character contender spellings in list You: summaries so the identity stays visible (issue 597)", () => {
+    const longSpelling = "a".repeat(63);
+    const c = { ...lookAlike(), contenders: [{ identity: ID_1, votes: 9, name: longSpelling }] };
+    const compact = compactContenderText(ID_1, longSpelling);
+    expect(compact).toContain("(8ZtW…R97P)");
+    expect(compact.length).toBeLessThan(40);
+    const n = names();
+    const voter = { ...n.voters[0], current: [{ label: c.label, choice: towards(ID_1), votesUsed: 1 }] };
+    const summary = youText([voter], c);
+    expect(summary).toContain("(8ZtW…R97P)");
+    expect(summary).toContain("…");
+    expect(summary!.length).toBeLessThan(45);
   });
 });
 
