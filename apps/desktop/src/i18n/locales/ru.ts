@@ -175,6 +175,7 @@ export const ru: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "Не хватает на комиссию {fee}",
   "pay.amountLine.onlyMixed": "Перемешано только {available}",
   "pay.amountLine.noDash": "Нет Dash для отправки",
+  "pay.amountLine.maxRefused": "Максимум отправить нельзя",
   "pay.amountLine.enterInCurrency": "Введите сумму в {currency}",
   "pay.amountLine.enterInUnit": "Введите сумму в {unit}",
   "pay.amountLine.tooLargeToConvert": "Слишком большая сумма для пересчёта",

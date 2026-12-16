@@ -175,6 +175,7 @@ export const tr: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "{fee} ücret karşılanamıyor",
   "pay.amountLine.onlyMixed": "Yalnızca {available} karıştırıldı",
   "pay.amountLine.noDash": "Gönderilecek Dash yok",
+  "pay.amountLine.maxRefused": "En fazla tutar gönderilemiyor",
   "pay.amountLine.enterInCurrency": "{currency} cinsinden bir tutar girin",
   "pay.amountLine.enterInUnit": "{unit} cinsinden bir tutar girin",
   "pay.amountLine.tooLargeToConvert": "Dönüştürmek için çok büyük",

@@ -25,7 +25,7 @@ import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, PhoneAmountRow, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
-import { contactsUpdatingNotice } from "./model";
+import { contactsUpdatingNotice, type AmountLine } from "./model";
 import { platformHoldText } from "../../api/platformHold";
 import { nextMoveText } from "./sendMatrix";
 
@@ -168,19 +168,22 @@ function FromValue({ row, id }: { row: FromRow; id: string }) {
 
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
-export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
+export function BalanceAmount({ shown, amount, inputRef, max, error = null, line = null, noticeId }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
   /** `why`: the tooltip while it waits (the footer says why too). */
   max?: { run: () => void; disabled: boolean; busy: boolean; why: string | null };
   error?: string | null;
+  /** A phone's short line for the refusal (`amountLineOf`), its hint under Options (`noticeId`). */
+  line?: AmountLine | null;
+  noticeId?: string;
 }) {
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
   // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
-  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={fiat.error ?? amount.error ?? error} max={max} />;
+  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} />;
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (

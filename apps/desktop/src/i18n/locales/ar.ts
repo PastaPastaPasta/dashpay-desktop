@@ -175,6 +175,7 @@ export const ar: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "المتبقي لا يكفي لرسم {fee}",
   "pay.amountLine.onlyMixed": "{available} فقط مخلوطة",
   "pay.amountLine.noDash": "لا يوجد Dash للإرسال",
+  "pay.amountLine.maxRefused": "تعذّر إرسال الحد الأقصى",
   "pay.amountLine.enterInCurrency": "أدخل مبلغًا بـ {currency}",
   "pay.amountLine.enterInUnit": "أدخل مبلغًا بـ {unit}",
   "pay.amountLine.tooLargeToConvert": "أكبر من أن يُحوَّل",

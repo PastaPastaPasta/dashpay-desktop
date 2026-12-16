@@ -175,6 +175,7 @@ export const ko: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "{fee} 수수료가 부족합니다",
   "pay.amountLine.onlyMixed": "믹싱된 금액은 {available}뿐입니다",
   "pay.amountLine.noDash": "보낼 Dash가 없습니다",
+  "pay.amountLine.maxRefused": "최대 금액을 보낼 수 없습니다",
   "pay.amountLine.enterInCurrency": "{currency} 금액을 입력하세요",
   "pay.amountLine.enterInUnit": "{unit} 금액을 입력하세요",
   "pay.amountLine.tooLargeToConvert": "너무 커서 환산할 수 없습니다",

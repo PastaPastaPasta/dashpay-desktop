@@ -175,6 +175,7 @@ export const ja: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "{fee} の手数料が足りません",
   "pay.amountLine.onlyMixed": "ミキシング済みは {available} のみ",
   "pay.amountLine.noDash": "送金できるDashがありません",
+  "pay.amountLine.maxRefused": "最大額を送金できません",
   "pay.amountLine.enterInCurrency": "{currency}で金額を入力",
   "pay.amountLine.enterInUnit": "{unit}で金額を入力",
   "pay.amountLine.tooLargeToConvert": "金額が大きすぎて換算できません",

@@ -43,6 +43,8 @@ export const pay = {
     notEnoughForFeeAmount: "Not enough left for the {fee} fee",
     onlyMixed: "Only {available} mixed",
     noDash: "No Dash to send",
+    /** Max from a balance the engine would not quote; why goes under Options. */
+    maxRefused: "Max can't be sent",
     enterInCurrency: "Enter an amount in {currency}",
     enterInUnit: "Enter an amount in {unit}",
     tooLargeToConvert: "Too large to convert",

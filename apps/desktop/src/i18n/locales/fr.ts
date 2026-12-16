@@ -175,6 +175,7 @@ export const fr: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "Frais de {fee} non couverts",
   "pay.amountLine.onlyMixed": "Seulement {available} mélangés",
   "pay.amountLine.noDash": "Aucun Dash à envoyer",
+  "pay.amountLine.maxRefused": "Impossible d’envoyer le maximum",
   "pay.amountLine.enterInCurrency": "Saisissez un montant en {currency}",
   "pay.amountLine.enterInUnit": "Saisissez un montant en {unit}",
   "pay.amountLine.tooLargeToConvert": "Trop grand pour être converti",

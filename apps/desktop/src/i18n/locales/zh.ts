@@ -174,6 +174,7 @@ export const zh: Record<string, Message> = {
   "pay.amountLine.notEnoughForFeeAmount": "不足以支付 {fee} 手续费",
   "pay.amountLine.onlyMixed": "仅 {available} 已混币",
   "pay.amountLine.noDash": "没有可发送的 Dash",
+  "pay.amountLine.maxRefused": "无法发送最大金额",
   "pay.amountLine.enterInCurrency": "请输入以 {currency} 计的金额",
   "pay.amountLine.enterInUnit": "请输入以 {unit} 计的金额",
   "pay.amountLine.tooLargeToConvert": "金额太大，无法换算",

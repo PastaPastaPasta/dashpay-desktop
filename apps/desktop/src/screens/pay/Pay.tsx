@@ -592,8 +592,13 @@ export function Pay({
     () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
     (most) => plainOffer(most, advanced.coins, core?.core, coinjoin?.state) ?? most,
   );
-  // A phone's amount row says a refusal of the amount in one line; its hint goes under Options.
-  const amountLine = shown.phone ? amountLineOf(shown, amount, fieldLine(), max) : null;
+  // A phone's amount row says a refusal of the amount in one line; its hint goes under Options. From a balance
+  // (Shielded, Platform, a route) the same short lines; a refused Shielded Max says so, and why under Options.
+  const amountLine = !shown.phone
+    ? null
+    : coreForm
+      ? amountLineOf(shown, amount, fieldLine(), max)
+      : amountLineOf(shown, amount, null, { error: shieldedActive ? shielded.maxError : null, line: shieldedActive && shielded.maxError ? { line: t("pay.amountLine.maxRefused"), hint: shielded.maxError } : null });
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
     if (!spec || !multi || more.length === 0) return false;
@@ -753,8 +758,8 @@ export function Pay({
       ) : (
         <section className="pay-section pay-amount-main">
           {shieldedActive ? (
-            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
+          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
             <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
@@ -1040,7 +1045,7 @@ export function Pay({
               </div>
             )}
             {/* A phone's refused amount: the row says it in one line; what else there is to say, here. */}
-            {coreForm && compact && (
+            {compact && (
               <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!amountLine?.hint}>
                 {amountLine?.hint}
               </p>
