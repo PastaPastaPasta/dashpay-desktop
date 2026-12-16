@@ -4,7 +4,7 @@
 // would contradict (D38).
 
 import { useCallback, useId, useState, type ReactNode } from "react";
-import type { NetworkInfo } from "../../api/generated/types";
+import type { AddressPurposeName, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
@@ -25,6 +25,11 @@ function Field({ label, children }: { label: string; children: (id: string) => R
   );
 }
 
+export type PickTarget = "sign" | "verify";
+
+/** Sign picks from this wallet's receiving addresses; Verify picks from sending addresses (QT-097). */
+export const pickerPurpose = (target: PickTarget): AddressPurposeName => (target === "sign" ? "receive" : "send");
+
 export function SignVerifyTab({ grants, walletId, network }: { grants: GrantModel; walletId: string; network: NetworkInfo }) {
   const t = useT();
   const b = useBackend();
@@ -37,12 +42,20 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
   const [verifyAddress, setVerifyAddress] = useState("");
   const [verifyMessage, setVerifyMessage] = useState("");
   const [signature, setSignature] = useState("");
-  const [picking, setPicking] = useState(false);
-  const chosen = useCallback(
+  const [picking, setPicking] = useState<PickTarget | null>(null);
+  const chosenSign = useCallback(
     (address: string) => {
       setSignAddress(address);
       model.clearSign();
-      setPicking(false);
+      setPicking(null);
+    },
+    [model],
+  );
+  const chosenVerify = useCallback(
+    (address: string) => {
+      setVerifyAddress(address);
+      model.clearVerify();
+      setPicking(null);
     },
     [model],
   );
@@ -75,7 +88,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
                     model.clearSign();
                   }}
                 />
-                <DashButton variant="tintedGray" size="small" data-testid="sign-choose" onClick={() => setPicking(true)}>
+                <DashButton variant="tintedGray" size="small" data-testid="sign-choose" onClick={() => setPicking("sign")}>
                   {t("tools.signVerify.choose")}
                 </DashButton>
               </span>
@@ -140,19 +153,24 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
         >
           <Field label={t("tools.signVerify.address")}>
             {(id) => (
-              <input
-                id={id}
-                className="tool-field mono"
-                data-testid="verify-address"
-                value={verifyAddress}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={t("tools.signVerify.verifyAddressPlaceholder")}
-                onChange={(e) => {
-                  setVerifyAddress(e.target.value);
-                  model.clearVerify();
-                }}
-              />
+              <span className="sign-address-row">
+                <input
+                  id={id}
+                  className="tool-field mono"
+                  data-testid="verify-address"
+                  value={verifyAddress}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={t("tools.signVerify.verifyAddressPlaceholder")}
+                  onChange={(e) => {
+                    setVerifyAddress(e.target.value);
+                    model.clearVerify();
+                  }}
+                />
+                <DashButton variant="tintedGray" size="small" data-testid="verify-choose" onClick={() => setPicking("verify")}>
+                  {t("tools.signVerify.choose")}
+                </DashButton>
+              </span>
             )}
           </Field>
           <Field label={t("tools.signVerify.message")}>
@@ -207,7 +225,15 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
           <Outcome ok={!verified || model.verified} text={verified?.text ?? null} testId="verify-result" polite reserved />
         </form>
       </ToolCard>
-      {picking && <AddressBookPicker walletId={walletId} network={network} purpose="receive" onChoose={chosen} onClose={() => setPicking(false)} />}
+      {picking && (
+        <AddressBookPicker
+          walletId={walletId}
+          network={network}
+          purpose={pickerPurpose(picking)}
+          onChoose={picking === "sign" ? chosenSign : chosenVerify}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </div>
   );
 }
