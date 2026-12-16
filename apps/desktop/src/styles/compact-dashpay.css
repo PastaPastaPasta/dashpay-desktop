@@ -1609,16 +1609,24 @@
   margin: 0;
 }
 
-[data-layout="compact"] .tokens-transfer.ph-item {
+[data-layout="compact"] .tokens-transfers.ph-group > .tokens-transfer.ph-item {
   align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-main {
-  flex: 1 1 auto;
+[data-layout="compact"] .tokens-transfers.ph-group > .tokens-transfer.ph-item > .tokens-transfer-main {
+  flex: 1 1 calc(11 * var(--dw-type-subhead-size));
 }
 
-[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-side {
-  flex: none;
+[data-layout="compact"] .tokens-transfers.ph-group > .tokens-transfer.ph-item > .tokens-transfer-side {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+
+[data-layout="compact"] .tokens-transfers.ph-group > .tokens-transfer.ph-item .tokens-transfer-amount {
+  overflow-wrap: anywhere;
 }
 
 [data-layout="compact"] .tokens-transfer-main > .profile-credits-line:has(> .address-line) {
@@ -2398,9 +2406,10 @@
   border-top: 0;
 }
 
+/* Each heading stands on its card's edge, as History's day headings do. */
 [data-layout="compact"] .page-notifications .notifications .bell-section-title {
   margin: 0;
-  padding: 0 var(--ph-row-inset);
+  padding: 0;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);

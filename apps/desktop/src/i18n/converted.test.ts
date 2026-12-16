@@ -17,7 +17,7 @@ const AREAS: Record<string, string[]> = {
 
   lock: ["screens/LockScreen.tsx"],
 
-  settings: ["screens/settings/About.tsx", "screens/settings/CoinJoin.tsx", "screens/settings/ConnectedApps.tsx", "screens/settings/General.tsx", "screens/settings/Identities.tsx", "screens/settings/LocalCurrency.tsx", "screens/settings/Privacy.tsx", "screens/settings/Security.tsx", "screens/settings/SettingsPage.tsx", "screens/settings/Updates.tsx", "screens/settings/Wallets.tsx", "screens/settings/parts.tsx"],
+  settings: ["screens/settings/About.tsx", "screens/settings/Backups.tsx", "screens/settings/CoinJoin.tsx", "screens/settings/ConnectedApps.tsx", "screens/settings/General.tsx", "screens/settings/Identities.tsx", "screens/settings/LocalCurrency.tsx", "screens/settings/Privacy.tsx", "screens/settings/Security.tsx", "screens/settings/SettingsPage.tsx", "screens/settings/Updates.tsx", "screens/settings/Wallets.tsx", "screens/settings/parts.tsx"],
 
   components: ["components/basics.tsx", "components/button.tsx", "components/coins.tsx", "components/copy.tsx", "components/detail.tsx", "components/ReviewSummary.tsx", "components/TransferOutcome.tsx", "components/emptyArt.tsx", "components/history.tsx", "components/passphrase.tsx", "components/phrase.tsx", "components/qr.tsx", "components/sheet.tsx", "components/toast.tsx"],
 
@@ -27,7 +27,7 @@ const AREAS: Record<string, string[]> = {
 
   home: ["screens/Overview.tsx", "screens/UnfinishedTransfersCard.tsx", "screens/ProtocolAdvisoryBanner.tsx", "screens/RestoredBanner.tsx", "screens/DroppedNoticeBanner.tsx", "screens/RestoredStatePanel.tsx"],
 
-  activity: ["screens/SourceDetailSheet.tsx", "screens/ActivityFilters.tsx"],
+  activity: ["screens/Transactions.tsx", "screens/SourceDetailSheet.tsx", "screens/ActivityFilters.tsx"],
 
   receive: ["screens/Receive.tsx"],
 

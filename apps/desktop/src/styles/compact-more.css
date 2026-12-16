@@ -11,6 +11,14 @@
   box-shadow: none;
 }
 
+[data-layout="compact"] .verify-address-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout="compact"] .verify-address-row > .dash-button {
+  justify-self: end;
+}
+
 /* ------------------------------------------------------------------ Tools ▸ Coin Selection */
 
 [data-layout="compact"] .coin-group-header {

@@ -68,11 +68,12 @@ export function coreGap(
 
 export type CoreGapPart = { kind: keyof CoreGap; text: string };
 
-/** The gap's parts in the fewest words, each with what it is: "0.20 confirming", "2.22 in CoinJoin". */
+/** The gap's parts in the fewest words, each with what it is: "0.20 pending", "2.22 in CoinJoin". */
 export function coreGapParts(gap: CoreGap | null, format: (duffs: number) => string): CoreGapPart[] {
   if (!gap) return [];
   const words: Record<keyof CoreGap, (amount: string) => string> = {
-    confirming: (amount) => t("home.core.gap.confirming", { amount }),
+    // Home's word for it: what is still confirming is pending, on every screen.
+    confirming: (amount) => t("home.core.pending", { amount }),
     coinjoin: inCoinJoinText,
     reserved: (amount) => t("home.core.gap.reserved", { amount }),
     locked: (amount) => t("home.core.gap.locked", { amount }),
@@ -86,7 +87,7 @@ export function coreGapParts(gap: CoreGap | null, format: (duffs: number) => str
     .map(([kind, s]) => ({ kind, text: words[kind](s) }));
 }
 
-/** The gap as one line: "0.20 confirming · 2.22 in CoinJoin". */
+/** The gap as one line: "0.20 pending · 2.22 in CoinJoin". */
 export function coreGapText(gap: CoreGap | null, format: (duffs: number) => string): string | null {
   const parts = coreGapParts(gap, format);
   return parts.length > 0 ? parts.map((p) => p.text).join(t("home.core.separator")) : null;

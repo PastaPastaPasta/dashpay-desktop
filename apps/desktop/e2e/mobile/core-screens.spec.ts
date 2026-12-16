@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // First run and the daily screens as a phone draws them: Activity's filter sheet and chips, the
 // transaction details, the lock screen (with and without a biometric unlock), onboarding, Home's
@@ -25,6 +28,15 @@ test("Activity: one search line; the filters live in a sheet and show as chips t
   await expect(page.getByTestId("tx-filter-sheet")).toBeVisible();
   await page.getByTestId("tx-filter-type-received").check();
   await page.getByTestId("tx-filter-date-thisYear").check();
+  const slips = await page.getByTestId("tx-filter-sheet").evaluate((sheet) =>
+    [...sheet.querySelectorAll<HTMLElement>(".filter-sheet-legend")].map((legend) => {
+      const words = document.createRange();
+      words.selectNodeContents(legend);
+      const under = legend.parentElement!.querySelector<HTMLElement>(".filter-sheet-options > *, .filter-sheet-amount-field")!;
+      return `${legend.textContent}: ${Math.round(words.getBoundingClientRect().left - under.getBoundingClientRect().left)}`;
+    }),
+  );
+  expect(slips).toEqual(["Type: 0", "Date: 0", "Tax category: 0", "Minimum amount: 0"]);
   await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^Done$/);
   await page.getByTestId("tx-filter-done").tap();
   await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
@@ -303,4 +315,56 @@ test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Sec
     const text = await page.locator("main").first().innerText();
     expect(text).not.toMatch(/this computer|this window|DashPay Desktop|Click to/i);
   }
+});
+
+test("Activity: Export sits in the bar beside the bell, the title row holds the title alone, and no other page shows it", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  const centre = async (id: string) => {
+    const b = (await page.getByTestId(id).boundingBox())!;
+    return Math.round(b.y + b.height / 2);
+  };
+  await expect(page.getByTestId("compact-topbar").getByTestId("tx-export-open")).toBeVisible();
+  expect(await centre("tx-export-open")).toBe(await centre("compact-bell"));
+  const titleRow = page.getByTestId("page-activity").getByTestId("page-header");
+  await expect(titleRow.locator("button:visible")).toHaveCount(0);
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+});
+
+test("a pushed page's action and Activity's Export never share the bar's slot: My profile pushed over Activity and back", async ({ page }) => {
+  await openPhone(page, "fiat-contacts");
+  await openActivity(page);
+  const bar = page.getByTestId("compact-topbar");
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await page.getByTestId("compact-profile").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("My profile");
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
+  expect(await bar.locator(".compact-topbar-end > *").count()).toBeLessThanOrEqual(1);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("compact-back")).toHaveCount(0);
+  await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
+  await expect(page.getByTestId("tx-export-open")).toHaveCount(1);
+});
+
+test("dark: Move money's sheet is raised over the page, in every sheet's fill, not the page's colour", async ({ page }) => {
+  await openPhone(page, "funded", "dark");
+  await page.getByTestId("tab-money").tap();
+  const sheet = page.getByTestId("money-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  const fills = await sheet.evaluate((el) => {
+    const probe = (v: string) => {
+      const p = document.createElement("span");
+      p.style.color = `var(${v})`;
+      document.body.append(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    };
+    return { sheet: getComputedStyle(el).backgroundColor, card: probe("--dw-role-card"), canvas: probe("--dw-role-canvas") };
+  });
+  expect(fills.sheet).toBe(fills.card);
+  expect(fills.sheet).not.toBe(fills.canvas);
 });
