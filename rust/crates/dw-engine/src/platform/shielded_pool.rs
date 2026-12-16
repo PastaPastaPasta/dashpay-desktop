@@ -7648,6 +7648,116 @@ const BIND_PASS_WAIT: Duration = Duration::from_secs(5);
 /// earlier move's own pass, which the spend waits out.
 const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 
+/// Per-session preemption state for background shielded sync passes parked in
+/// a quorum wait (#2295). Stored on [`PlatformRuntime::shielded_pass_preempt`].
+#[derive(Default)]
+pub(crate) struct PassPreempt {
+    /// Active read-only pass bounds. A `Vec` (typically 0–1 entries) so two
+    /// overlapping passes before `sync_now`'s slot CAS cannot overwrite each
+    /// other's bound.
+    active: Vec<Arc<super::trust::WaitBound>>,
+    /// Number of spends currently waiting in [`hold_passes`] for
+    /// `shielded_spends.write()`. Closes the race where a spend arrives while
+    /// a pass already holds `shielded_spends.read()` but has not yet entered
+    /// [`PassBoundGuard::enter`].
+    waiting_spends: usize,
+    /// Fairness (#2295): when the previous read-only pass was cancelled by a
+    /// send, the next read-only pass runs uncancelled so a stream of sends
+    /// cannot starve shielded sync.
+    last_cancelled: bool,
+}
+
+/// Registers a spend waiting in [`hold_passes`] and cancels every active
+/// read-only pass's quorum-wait bound so the spend does not block behind a
+/// 120 s quorum lookup (#2295). Passes with pending redrives register no bound
+/// and are never cancelled.
+struct SpendWaitGuard<'a>(&'a NetworkSession);
+
+impl<'a> SpendWaitGuard<'a> {
+    fn enter(session: &'a NetworkSession) -> Self {
+        let active: Vec<Arc<super::trust::WaitBound>> = {
+            let mut state = (session.platform.shielded_pass_preempt.lock())
+                .unwrap_or_else(PoisonError::into_inner);
+            state.waiting_spends += 1;
+            state.active.clone()
+        };
+        for bound in active {
+            bound.cancel();
+        }
+        Self(session)
+    }
+}
+
+impl Drop for SpendWaitGuard<'_> {
+    fn drop(&mut self) {
+        let mut state =
+            (self.0.platform.shielded_pass_preempt.lock()).unwrap_or_else(PoisonError::into_inner);
+        state.waiting_spends = state.waiting_spends.saturating_sub(1);
+    }
+}
+
+/// Registers a read-only pass's cancellable quorum-wait bound for the duration
+/// of its read phases (#2295), and records fairness state on drop.
+struct PassBoundGuard<'a> {
+    session: &'a NetworkSession,
+    bound: Option<Arc<super::trust::WaitBound>>,
+}
+
+impl<'a> PassBoundGuard<'a> {
+    fn enter(session: &'a NetworkSession, has_redrives: bool) -> Self {
+        let (bound, cancel_now) = {
+            let mut state = (session.platform.shielded_pass_preempt.lock())
+                .unwrap_or_else(PoisonError::into_inner);
+            if has_redrives || std::mem::take(&mut state.last_cancelled) {
+                (None, false)
+            } else {
+                let bound = super::trust::WaitBound::new(super::trust::UNKNOWN_QUORUM_WAIT);
+                let cancel_now = state.waiting_spends > 0;
+                state.active.push(Arc::clone(&bound));
+                (Some(bound), cancel_now)
+            }
+        };
+        if cancel_now && let Some(bound) = &bound {
+            bound.cancel();
+        }
+        Self { session, bound }
+    }
+
+    async fn scope<F: Future>(&self, fut: F) -> F::Output {
+        match &self.bound {
+            Some(bound) => super::trust::WaitBound::scope(Arc::clone(bound), fut).await,
+            None => fut.await,
+        }
+    }
+}
+
+impl Drop for PassBoundGuard<'_> {
+    fn drop(&mut self) {
+        let Some(bound) = &self.bound else {
+            return;
+        };
+        let mut state = (self.session.platform.shielded_pass_preempt.lock())
+            .unwrap_or_else(PoisonError::into_inner);
+        state.active.retain(|cur| !Arc::ptr_eq(cur, bound));
+        if bound.cut() == Some(super::trust::Cut::Cancel) {
+            state.last_cancelled = true;
+        }
+    }
+}
+
+/// Runs a pass's read-only work under a cancellable quorum-wait bound when the
+/// pass has no pending redrives to broadcast and was not preceded by a
+/// cancelled pass (#2295).
+#[cfg(test)]
+pub(super) async fn with_pass_wait_bound<F: Future>(
+    session: &NetworkSession,
+    has_redrives: bool,
+    fut: F,
+) -> F::Output {
+    let guard = PassBoundGuard::enter(session, has_redrives);
+    guard.scope(fut).await
+}
+
 /// Holds the shielded passes off, from a spend's library call until the
 /// library's call has returned and its outcome is read; `platform.unavailable`
 /// (retry) when a pass in flight does not end within [`SPEND_PASS_WAIT`], or
@@ -7655,6 +7765,9 @@ const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 pub(super) async fn hold_passes(
     session: &NetworkSession,
 ) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, ShieldedError> {
+    // #2295: wake any read-only pass parked in a quorum wait so the send does
+    // not block for 60-300 s behind it.
+    let _waiting = SpendWaitGuard::enter(session);
     let spends = session.platform.shielded_spends.write();
     tokio::pin!(spends);
     if let Ok(held) = tokio::time::timeout(SPEND_PASS_WAIT, &mut spends).await {
@@ -8026,14 +8139,23 @@ async fn pass(
         return PassRun::HeldImports;
     }
     phases.keep_rows_ms = lap.next();
+    // #2295: under `_spends` read lock no spend can start, so if there are no
+    // pending redrives now, this pass performs only read phases and may be
+    // preempted when a send arrives; passes with pending redrives are never
+    // preempted so a broadcast result is never cut.
+    let has_redrives = !no_pending_redrives(&*coordinator.store().read().await, &wallets);
+    let pass_bound = PassBoundGuard::enter(session, has_redrives);
     let orphaned = orphaned_dispatches(session, &coordinator, &wallets).await;
     let heightless = orphaned
         .iter()
         .filter(|c| c.recorded_at.is_none())
         .map(|c| (c.wallet, c.st_hash, c.anchor))
         .collect();
-    if let Err(e) =
-        super::shielded_release::remember_orphan_anchors(session, manager, heightless).await
+    if let Err(e) = pass_bound
+        .scope(super::shielded_release::remember_orphan_anchors(
+            session, manager, heightless,
+        ))
+        .await
     {
         tracing::warn!(error = %e, "the orphaned dispatch anchors could not be recorded");
     }
@@ -8060,7 +8182,10 @@ async fn pass(
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let force = !matches!(trigger, PassTrigger::Periodic(_));
-    let summary = manager.shielded_sync().sync_now(force).await;
+    let summary = pass_bound
+        .scope(manager.shielded_sync().sync_now(force))
+        .await;
+    drop(pass_bound);
     end_unreported_scan(session, manager);
     phases.library_sync_ms = lap.next();
     if summary.error_count() > 0 {

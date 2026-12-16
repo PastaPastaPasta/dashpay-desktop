@@ -8361,3 +8361,236 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         s.platform.shielded_refreshes.end(ask);
     });
 }
+
+/// #2295: a read-only background shielded pass parked in a real
+/// `TrustProvider` 120 s quorum wait is preempted within 1 s when a spend
+/// calls `hold_passes`, refuses with the non-retriable `Config` error without
+/// trusting the quorum, and lets the next read-only pass run uncancelled
+/// (fairness) so sync completes once SPV verifies the quorum.
+#[test]
+fn hold_passes_preempts_read_only_pass_parked_in_trust_quorum_wait() {
+    use crate::DashNetwork;
+    use dash_sdk::error::ContextProviderError;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use super::provenance::Provenance;
+    use super::trust::{
+        BoxFuture, SpvAnswer, SpvQuorums, TrustMode, TrustProvider, TrustedQuorums,
+    };
+
+    struct QuietSink;
+    impl crate::EventSink for QuietSink {
+        fn emit(&self, _: crate::EngineEvent) {}
+    }
+
+    struct UnusedTrusted;
+    impl TrustedQuorums for UnusedTrusted {
+        fn quorum_key(
+            &self,
+            _: u32,
+            _: [u8; 32],
+            _: u32,
+        ) -> Result<[u8; 48], ContextProviderError> {
+            Err(ContextProviderError::Generic("unused in test".into()))
+        }
+    }
+
+    struct ToggleSpv {
+        verified: AtomicBool,
+        calls: AtomicUsize,
+        parked: tokio::sync::Notify,
+    }
+    impl SpvQuorums for ToggleSpv {
+        fn lookup(&self, _: u32, _: [u8; 32], _: u32) -> BoxFuture<SpvAnswer> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if n >= 1 {
+                self.parked.notify_waiters();
+            }
+            let verified = self.verified.load(Ordering::SeqCst);
+            Box::pin(async move {
+                if verified {
+                    SpvAnswer::Verified([0xAB; 48])
+                } else {
+                    SpvAnswer::Unanswered
+                }
+            })
+        }
+    }
+
+    let fx = Fixture::new(0);
+    let s = Arc::clone(&fx.s);
+    let spv = Arc::new(ToggleSpv {
+        verified: AtomicBool::new(false),
+        calls: AtomicUsize::new(0),
+        parked: tokio::sync::Notify::new(),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let appdb = Arc::new(dw_appdb::AppDb::open(&dir.path().join("app.sqlite")).unwrap());
+    let provenance = Arc::new(Provenance::open(appdb));
+    let trust = Arc::new(TrustProvider::new(
+        TrustMode::Enforcing,
+        Arc::new(UnusedTrusted),
+        Arc::new(QuietSink),
+        DashNetwork::Regtest,
+    ));
+    trust.attach(Arc::clone(&spv) as _, &provenance);
+    trust.note_spv_running(true);
+
+    // LLMQ_TEST_PLATFORM: regtest's Platform quorum type.
+    const REGTEST_PLATFORM_QUORUM: u32 = 106;
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        let s_pass = Arc::clone(&s);
+        let trust_pass = Arc::clone(&trust);
+        let pass = tokio::spawn(async move {
+            let _read = s_pass.platform.shielded_spends.read().await;
+            pool::with_pass_wait_bound(&s_pass, false, async move {
+                trust_pass.quorum_public_key(REGTEST_PLATFORM_QUORUM, [0x42; 32], 1000)
+            })
+            .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while spv.calls.load(Ordering::SeqCst) == 0 {
+                spv.parked.notified().await;
+            }
+        })
+        .await
+        .expect("pass must enter SPV quorum lookup");
+        let started = std::time::Instant::now();
+        let held = tokio::time::timeout(Duration::from_secs(1), pool::hold_passes(&s))
+            .await
+            .expect("send must preempt quorum-parked read-only pass within 1 s")
+            .expect("hold_passes must succeed");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let lookup_result = pass.await.unwrap();
+        assert!(
+            matches!(lookup_result, Err(ContextProviderError::Config(_))),
+            "cancelled pass must refuse with non-retriable Config error, got: {lookup_result:?}"
+        );
+        drop(held);
+
+        // Fairness: immediately after a cancelled pass, the next read-only pass
+        // runs uncancelled (no WaitBound) and succeeds once SPV verifies.
+        spv.verified.store(true, Ordering::SeqCst);
+        let (has_bound, key) = pool::with_pass_wait_bound(&s, false, async {
+            (
+                super::trust::WaitBound::current().is_some(),
+                trust
+                    .quorum_public_key(REGTEST_PLATFORM_QUORUM, [0x42; 32], 1000)
+                    .unwrap(),
+            )
+        })
+        .await;
+        assert!(
+            !has_bound,
+            "fairness must run the pass after a cancel uncancelled"
+        );
+        assert_eq!(key, [0xAB; 48]);
+
+        // After the uncancelled fairness pass finishes, the following read-only
+        // pass is preemptible again.
+        let has_bound_again = pool::with_pass_wait_bound(&s, false, async {
+            super::trust::WaitBound::current().is_some()
+        })
+        .await;
+        assert!(has_bound_again);
+    });
+}
+
+/// #2295: redrive passes are never preempted; a send that enters `hold_passes`
+/// before a read-only pass registers its bound still cancels it promptly; and
+/// two overlapping read-only passes cannot overwrite each other's bound.
+#[test]
+fn hold_passes_respects_redrives_pre_entry_race_and_overlapping_passes() {
+    let fx = Fixture::new(0);
+    let s = Arc::clone(&fx.s);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        // 1. A pass with pending redrives registers no bound so a redrive's
+        //    broadcast result is never cut.
+        let has_bound_redrive = pool::with_pass_wait_bound(&s, true, async {
+            super::trust::WaitBound::current().is_some()
+        })
+        .await;
+        assert!(
+            !has_bound_redrive,
+            "pass with pending redrives must never be preemptible"
+        );
+
+        // 2. Pre-entry race: pass already holds `shielded_spends.read()`, send
+        //    enters `hold_passes` before the pass calls `with_pass_wait_bound`.
+        let (read_held_tx, read_held_rx) = tokio::sync::oneshot::channel();
+        let (enter_bound_tx, enter_bound_rx) = tokio::sync::oneshot::channel();
+        let s_pass = Arc::clone(&s);
+        let pass = tokio::spawn(async move {
+            let _read = s_pass.platform.shielded_spends.read().await;
+            let _ = read_held_tx.send(());
+            let _ = enter_bound_rx.await;
+            pool::with_pass_wait_bound(&s_pass, false, async {
+                let bound = super::trust::WaitBound::current().expect("bound attached");
+                bound.ended().await
+            })
+            .await
+        });
+        read_held_rx.await.unwrap();
+        let s_send = Arc::clone(&s);
+        let send = tokio::spawn(async move { pool::hold_passes(&s_send).await.map(drop) });
+        // Wait until `hold_passes` has registered its `waiting_spends` waiter.
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let _ = enter_bound_tx.send(());
+        let cut = tokio::time::timeout(Duration::from_secs(1), pass)
+            .await
+            .expect("pre-entry waiting spend must cancel newly registered bound immediately")
+            .unwrap();
+        assert_eq!(cut, super::trust::Cut::Cancel);
+        tokio::time::timeout(Duration::from_secs(1), send)
+            .await
+            .expect("hold_passes must acquire lock within 1 s")
+            .unwrap()
+            .unwrap();
+
+        // Drain the fairness pass so the next pass is preemptible again.
+        let fairness_has_bound = pool::with_pass_wait_bound(&s, false, async {
+            super::trust::WaitBound::current().is_some()
+        })
+        .await;
+        assert!(!fairness_has_bound);
+
+        // 3. Overlapping read-only passes: Pass B enters and exits early
+        //    without losing Pass A's active bound.
+        let (a_in_tx, a_in_rx) = tokio::sync::oneshot::channel();
+        let s_a = Arc::clone(&s);
+        let pass_a = tokio::spawn(async move {
+            let _read = s_a.platform.shielded_spends.read().await;
+            pool::with_pass_wait_bound(&s_a, false, async move {
+                let bound = super::trust::WaitBound::current().expect("pass A bound");
+                let _ = a_in_tx.send(());
+                bound.ended().await
+            })
+            .await
+        });
+        a_in_rx.await.unwrap();
+        // Overlapping Pass B enters and exits before `hold_passes`.
+        let b_has_bound = pool::with_pass_wait_bound(&s, false, async {
+            super::trust::WaitBound::current().is_some()
+        })
+        .await;
+        assert!(b_has_bound);
+        let held = tokio::time::timeout(Duration::from_secs(1), pool::hold_passes(&s))
+            .await
+            .expect("Pass A's bound must still be cancelled after Pass B exits")
+            .expect("hold_passes must succeed");
+        assert_eq!(pass_a.await.unwrap(), super::trust::Cut::Cancel);
+        drop(held);
+    });
+}
