@@ -1167,17 +1167,16 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-/* Each move holds its end until `data-nav` goes (app/navigation.ts keeps it through a stalled frame). */
 [data-layout="compact"][data-nav="push"] .app-page > main {
-  animation: compact-push 220ms var(--compact-ease) both;
+  animation: compact-push 220ms var(--compact-ease);
 }
 
 [data-layout="compact"][data-nav="pop"] .app-page > main {
-  animation: compact-pop 220ms var(--compact-ease) both;
+  animation: compact-pop 220ms var(--compact-ease);
 }
 
 [data-layout="compact"][data-nav="tab"] .app-page > main {
-  animation: compact-fade 140ms ease-out both;
+  animation: compact-fade 140ms ease-out;
 }
 
 /* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
@@ -1191,11 +1190,11 @@
 }
 
 [data-layout="compact"][data-nav="push"] .app-page > main .action-bar {
-  animation: compact-push-bar 220ms var(--compact-ease) both;
+  animation: compact-push-bar 220ms var(--compact-ease);
 }
 
 [data-layout="compact"][data-nav="pop"] .app-page > main .action-bar {
-  animation: compact-pop-bar 220ms var(--compact-ease) both;
+  animation: compact-pop-bar 220ms var(--compact-ease);
 }
 
 @keyframes compact-push {

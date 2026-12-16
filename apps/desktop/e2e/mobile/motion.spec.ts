@@ -113,14 +113,12 @@ test("with reduced motion a sheet goes at once", async ({ page }) => {
 
 type Frame = { at: number; nav: string | null; main: string[]; mainTime: number | null; bar: string[]; bottom: number | null; left: number | null };
 
-/** Records each frame of the page change the next tap starts, until 600 ms after `until` shows. With `stall`,
- * the page's work holds up the frame after the first moved one that long, as a kept page drawn again does on a phone. */
-function recordFrames(page: Page, until: string, stall = 0) {
+/** Records each frame of the page change the next tap starts, until 600 ms after `until` shows. */
+function recordFrames(page: Page, until: string) {
   return page.evaluate(
-    ([until, stall]) => {
+    (until) => {
       const w = window as unknown as { __frames: Frame[] };
       w.__frames = [];
-      let stalled = false;
       let seen: number | null = null;
       const names = (el: Element | null | undefined) => (el ? el.getAnimations().map((a) => (a as CSSAnimation).animationName) : []);
       const frame = (now: number) => {
@@ -129,19 +127,12 @@ function recordFrames(page: Page, until: string, stall = 0) {
         const anim = main?.getAnimations()[0];
         const r = bar?.getBoundingClientRect();
         w.__frames.push({ at: now, nav: document.documentElement.dataset.nav ?? null, main: names(main), mainTime: anim ? Number(anim.currentTime) : null, bar: names(bar), bottom: r ? r.bottom : null, left: r ? r.left : null });
-        if (stall && anim && !stalled) {
-          stalled = true;
-          setTimeout(() => {
-            const end = performance.now() + stall;
-            while (performance.now() < end);
-          });
-        }
         if (seen === null && document.querySelector(until)) seen = now;
         if (seen === null || now - seen < 600) requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
     },
-    [until, stall] as const,
+    until,
   );
 }
 
@@ -164,20 +155,25 @@ test("a page with an action bar slides in with its bar, and the bar keeps its pl
   for (const f of all) expect(Math.abs(f.bottom! - last.bottom!)).toBeLessThanOrEqual(1);
 });
 
-test("Back slides the page under it in, even when drawing that page holds up the frames after the first", async ({ page }) => {
+test("Back slides the page under it in to the end, even when drawing that page holds up its first frame", async ({ page }) => {
   await openPhone(page);
   await page.getByTestId("shortcut-receive").tap();
   await settle(page);
-  await recordFrames(page, '[data-testid="hero"]', 280);
+  // As on a phone, drawing Home again holds the page up before its first frame.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (document.documentElement.dataset.nav !== "pop") return;
+      watch.disconnect();
+      const end = performance.now() + 280;
+      while (performance.now() < end);
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-nav"] });
+  });
+  await recordFrames(page, '[data-testid="hero"]');
   await page.getByTestId("compact-back").tap();
   await page.getByTestId("hero").waitFor();
   await expect.poll(async () => (await frames(page)).filter((f) => f.nav === null).length, { timeout: 5_000 }).toBeGreaterThan(3);
-  const all = await frames(page);
-  const stall = all.findIndex((f, i) => i > 0 && f.at - all[i - 1].at > 200);
-  expect(stall).toBeGreaterThan(0);
-  // After the stall the slide goes on from near its start (not from past its end), and runs to its end.
-  const after = all.slice(stall + 1).filter((f) => f.main.includes("compact-pop") && f.mainTime !== null);
-  expect(after.length).toBeGreaterThan(5);
-  expect(after[0].mainTime!).toBeLessThan(100);
-  expect(after.some((f) => f.mainTime! >= 150)).toBe(true);
+  // The mark that runs the slide stays until it has run, not a fixed time after the tap.
+  const late = (await frames(page)).filter((f) => f.nav === "pop" && f.main.includes("compact-pop") && f.mainTime! >= 150 && f.mainTime! < 220);
+  expect(late.length).toBeGreaterThan(0);
 });
