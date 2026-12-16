@@ -339,7 +339,7 @@ test("a pushed page's action and Activity's Export never share the bar's slot: M
   const bar = page.getByTestId("compact-topbar");
   await expect(bar.getByTestId("tx-export-open")).toHaveCount(1);
   await page.getByTestId("compact-profile").tap();
-  await expect(page.getByTestId("compact-title")).toHaveText("My Profile");
+  await expect(page.getByTestId("compact-title")).toHaveText("My profile");
   await expect(page.getByTestId("tx-export-open")).toHaveCount(0);
   expect(await bar.locator(".compact-topbar-end > *").count()).toBeLessThanOrEqual(1);
   await page.getByTestId("compact-back").tap();
