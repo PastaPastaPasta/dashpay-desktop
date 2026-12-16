@@ -107,6 +107,26 @@ test("Delete held repeats as the OS keyboard's does: the amount empties, and sto
   await expect(field).toHaveValue("7");
 });
 
+/** The room between the amount's last digit and the Dash mark at each size, as the row draws it at 390 wide
+ * (text size 1.3; the narrowest engine's): a digit is never nearer the mark than this, less half a px. */
+const MARK_GAP = { l: 8.44, s: 4.2, xs: 3.69 } as const;
+
+/** What the amount field draws: its size, how far its text or the sizer's copy runs past its room, and the
+ * room left between the last digit and the mark. */
+const drawn = (page: Page) =>
+  page.getByTestId("pay-amount").evaluate((input: HTMLInputElement) => {
+    const display = input.closest(".amount-display")!;
+    const sizer = input.parentElement!;
+    const style = getComputedStyle(input);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const text = ctx.measureText(input.value || input.placeholder).width;
+    const r = input.getBoundingClientRect();
+    const right = r.left + (input.clientWidth + Math.min(text, input.clientWidth)) / 2;
+    const mark = display.querySelector(".amount-unit")!.getBoundingClientRect().left;
+    return { size: display.getAttribute("data-size") as keyof typeof MARK_GAP, over: Math.max(input.scrollWidth - input.clientWidth, sizer.scrollWidth - sizer.clientWidth), gap: mark - right };
+  });
+
 test("Send's amount takes the same two steps on one box, and the longest amount stays whole", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await openPhone(page, "funded", "light", "&textScale=1.3", os(test.info().project.name));
@@ -123,19 +143,82 @@ test("Send's amount takes the same two steps on one box, and the longest amount 
     });
   await settle(page);
   const empty = await measure();
-  // The shared row's rule: six characters take the large size, or the second when six wide digits do not
-  // fit the track (as Transfer's, above).
-  for (const [amount, sizes] of [["123456", ["l", "s"]], ["0.12345678", ["s"]], ["12345678.12345678", ["xs"]]] as const) {
+  // At 360 wide six digits do not fit beside the mark at the large size: they take the next one down.
+  for (const [amount, size] of [["123456", "s"], ["0.12345678", "s"], ["12345678.12345678", "xs"]] as const) {
     await clearAmount(page, "pay-amount");
     await key(page, amount);
     await settle(page);
     const m = await measure();
-    expect(sizes, `${amount}: ${m.size}`).toContain(m.size);
+    expect(m.size, amount).toBe(size);
+    const d = await drawn(page);
+    expect(d.gap, `${amount}: its last digit clear of the mark`).toBeGreaterThanOrEqual(MARK_GAP[d.size] - 0.5);
     expect(Math.abs(m.top - empty.top), `${amount}: the box stays put`).toBeLessThanOrEqual(0.5);
     expect(Math.abs(m.height - empty.height), `${amount}: the box keeps its height`).toBeLessThanOrEqual(0.5);
-    if (m.size !== "l") expect(m.scrollWidth, `${amount}: whole`).toBeLessThanOrEqual(m.clientWidth + 1);
+    expect(m.scrollWidth, `${amount}: whole`).toBeLessThanOrEqual(m.clientWidth + 1);
     expect(m.scrollLeft).toBe(0);
   }
+});
+
+test("an amount resting in the field fits again when its room narrows and grows back, in every painted frame", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await openPhone(page, "funded", "light", "&textScale=1.3", os(test.info().project.name));
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  await page.getByTestId("amount-keypad").waitFor();
+  await key(page, "123456");
+  await settle(page);
+  expect((await drawn(page)).size, "at 390 the large size").toBe("l");
+  // Each painted frame: the size, the overflow and the room to the mark, read at the start of the next frame
+  // (what the last one painted), and only while the box has the width the last frame's resize observers saw:
+  // a width the page has not been through a frame with yet was never painted.
+  await page.evaluate((gaps) => {
+    const w = window as unknown as { __painted: { size: string; over: number; gap: number }[]; __watch: boolean };
+    w.__painted = [];
+    w.__watch = true;
+    // The field's box: the nearest around it that is drawn (a label drawn as its contents has none).
+    let box = document.querySelector('[data-testid="pay-amount"]')!.closest(".amount-display")!.parentElement!;
+    while (getComputedStyle(box).display === "contents") box = box.parentElement!;
+    let seen = box.getBoundingClientRect().width;
+    const read = () => {
+      if (box.getBoundingClientRect().width !== seen) return;
+      const input = document.querySelector<HTMLInputElement>('[data-testid="pay-amount"]')!;
+      const display = input.closest(".amount-display")!;
+      const sizer = input.parentElement!;
+      const style = getComputedStyle(input);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const text = ctx.measureText(input.value).width;
+      const r = input.getBoundingClientRect();
+      const right = r.left + (input.clientWidth + Math.min(text, input.clientWidth)) / 2;
+      const size = display.getAttribute("data-size")!;
+      w.__painted.push({ size, over: Math.max(input.scrollWidth - input.clientWidth, sizer.scrollWidth - sizer.clientWidth), gap: display.querySelector(".amount-unit")!.getBoundingClientRect().left - right - (gaps[size] ?? 0) });
+    };
+    new ResizeObserver(() => {
+      seen = box.getBoundingClientRect().width;
+    }).observe(box);
+    const tick = () => {
+      read();
+      if (w.__watch) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, MARK_GAP as Record<string, number>);
+  // Narrower: the six digits take the next size; wider again: the large size comes back.
+  await page.setViewportSize({ width: 360, height: 760 });
+  await expect.poll(async () => (await drawn(page)).size).toBe("s");
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect.poll(async () => (await drawn(page)).size).toBe("l");
+  await page.waitForTimeout(300);
+  const painted = await page.evaluate(() => {
+    const w = window as unknown as { __painted: { size: string; over: number; gap: number }[]; __watch: boolean };
+    w.__watch = false;
+    return w.__painted;
+  });
+  expect(painted.length).toBeGreaterThan(10);
+  expect(new Set(painted.map((p) => p.size)), "both sizes painted").toEqual(new Set(["l", "s"]));
+  expect(painted.filter((p) => p.over > 0.5 || p.gap < -0.5), "no frame with a digit cut or on the mark").toEqual([]);
 });
 
 test("Max shows that it is on, and goes off when the amount is edited", async ({ page }) => {
