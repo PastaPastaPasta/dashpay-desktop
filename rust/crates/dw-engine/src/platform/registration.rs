@@ -1904,10 +1904,13 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
     .map_err(RegistrationError::from)
     .and_then(|judged| judged.map_err(invalid));
     if let Err(e) = decided {
-        // Refused (funded since the first look), or the decision failed:
-        // the run it took goes on.
         drop(claim);
-        if preempted.ran {
+        if preempted.ran
+            && !matches!(
+                e,
+                RegistrationError::Platform(PlatformError::WalletNotFound)
+            )
+        {
             flow::start_run(session, wallet, lib, row.id, preempted.lease).await?;
         }
         return Err(e);
