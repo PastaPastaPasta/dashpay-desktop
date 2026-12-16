@@ -44,7 +44,7 @@ const PROBLEM_COPY = {
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
 
-export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
+export function TokenSendSheet({ walletId, identity, row, token, show, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
@@ -113,16 +113,20 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    onSendActive?.(true);
+    let keepMounted = false;
     try {
       const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
         b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
+        keepMounted = true;
         setOutcome(result.value.state);
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
       }
     } catch (e) {
+      keepMounted = true;
       if (sendMayHaveGone(e)) {
         setOutcome("pending");
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
@@ -133,6 +137,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     } finally {
       inFlight.current = false;
       setBusy(false);
+      if (!keepMounted) onSendActive?.(false);
     }
   };
 
@@ -170,6 +175,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               setQuote(null);
               setError(null);
               setReview(null);
+              onSendActive?.(false);
             }}
             onConfirm={() => void submit()}
           />
