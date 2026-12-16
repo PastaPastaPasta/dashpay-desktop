@@ -262,8 +262,8 @@ function signature(address: string, message: string): string {
 
 function verify(world: World, address: string, sig: string, message: string): VerifyMessageResult {
   const kind = classifyAddress(world.launch.network.dirName, address);
-  if (kind.kind !== "core") return { outcome: "invalidAddress", text: "Invalid address: check it and try again." };
-  if (kind.scriptHash) return { outcome: "addressNoKey", text: "That address is a script, not a key: check it and try again." };
+  if (kind.kind !== "core") return { outcome: "invalidAddress", text: "fixture: address not valid" };
+  if (kind.scriptHash) return { outcome: "addressNoKey", text: "fixture: script address has no key" };
   if (!/^[A-Za-z0-9+/]{86,88}={0,2}$/.test(sig))
     return { outcome: "malformedSignature", text: "Malformed signature: check it and try again." };
   if (sig !== signature(address, message)) return { outcome: "notSigned", text: "Signature did not verify." };
@@ -374,7 +374,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       case "verifymessage": {
         arity(3, 3);
         const r = verify(world, args[0], args[1], args[2]);
-        if (r.outcome === "invalidAddress") throw rpc(-5, "Invalid address");
+        if (r.outcome === "invalidAddress") throw rpc(-5, "Invalid Dash address");
         if (r.outcome === "addressNoKey") throw rpc(-3, "Address does not refer to key");
         if (r.outcome === "malformedSignature") throw rpc(-5, "Malformed base64 encoding");
         return plain(String(r.outcome === "verified"));

@@ -809,7 +809,14 @@ export function useWalletCatchUp(walletId: string) {
     scanFailed: scan.isError,
     scanHeight: scan.data,
   });
-  const settled = sync.data?.caughtUp === true;
+  const settled =
+    catchUpArrival({
+      status: sync.data,
+      failed: sync.isError,
+      scanPending: scan.isPending,
+      scanFailed: scan.isError,
+      scanHeight: scan.data,
+    }) === "settled";
   const recheck = () => {
     if (sync.isError) void sync.refetch();
     if (scan.isError) void scan.refetch();

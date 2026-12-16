@@ -436,6 +436,8 @@ export const tools = {
     verifyButton: "Verify Message",
     invalidAddress: "The entered address is invalid. Please check the address and try again.",
     addressNoKey: "The entered address does not refer to a key. Please check the address and try again.",
+    verifyInvalidAddress: "Invalid address: check it and try again.",
+    verifyAddressNoKey: "That address is a script, not a key: check it and try again.",
     privateKeyUnavailable: "Private key for the entered address is not available.",
     signingFailed: "Message signing failed.",
     signed: "Message signed.",

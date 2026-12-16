@@ -5726,10 +5726,11 @@ select.verbatim,
   pointer-events: none;
 }
 
-/* While an alert is up, pin it at a fixed offset above the toast row and take the toast row out of
-   its flex flow so a toast that wraps to multiple lines never moves the alert (#1194). */
+/* While an alert is up, pin it at a fixed offset above a bounded multiline toast slot and take the
+   toast host out of flex flow so wrapping toasts never move or overlap the alert (issue 1194). */
 .toast-stack.has-alert {
-  padding-block-end: calc(var(--dw-type-subhead-line) + 2 * var(--dw-space-sm));
+  --toast-reserved: calc(2 * var(--dw-type-subhead-line) + 2 * var(--dw-space-sm));
+  padding-block-end: var(--toast-reserved);
 }
 
 .toast-stack.has-alert .toast-host {
@@ -5738,6 +5739,14 @@ select.verbatim,
   inset-inline: 0;
   display: flex;
   justify-content: center;
+  max-block-size: var(--toast-reserved);
+}
+
+.toast-stack.has-alert .toast {
+  box-sizing: border-box;
+  max-block-size: var(--toast-reserved);
+  overflow-y: auto;
+  pointer-events: auto;
 }
 
 /* A sheet opened after the alert keeps its controls clear: the alert waits until it closes. */

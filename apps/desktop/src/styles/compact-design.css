@@ -475,6 +475,10 @@
   display: none;
 }
 
+[data-layout="compact"] .toast-stack.has-alert {
+  --toast-reserved: calc(2 * var(--ph-subhead-line) + 2 * var(--dw-space-sm));
+}
+
 [data-layout="compact"]:has(.sheet-scrim) .toast-stack.has-alert {
   padding-block-end: 0;
 }
@@ -482,6 +486,11 @@
 [data-layout="compact"]:has(.sheet-scrim) .toast-stack.has-alert .toast-host {
   position: static;
   min-block-size: 0;
+  max-block-size: none;
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack.has-alert .toast {
+  max-block-size: none;
 }
 
 [data-layout="compact"] :is(.toast, .toast-alert) {

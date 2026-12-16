@@ -43,6 +43,10 @@ describe("capture protection on secret inputs (#165)", () => {
 
     const on = renderPaste("on", 1);
     expect(on).toContain('data-testid="claim-paste-field"');
+
+    const unavailable = renderPaste("unavailable", 1);
+    expect(unavailable).toContain('data-testid="claim-paste-field"');
+    expect(unavailable).not.toContain('data-testid="protection-pending"');
   });
 
   it("isInvitationLink matches invitation URIs and excludes non-invitation links", () => {

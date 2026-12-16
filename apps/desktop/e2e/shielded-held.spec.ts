@@ -40,7 +40,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
     test(`Home, Pay from Shielded and Activity explain one hold (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-held", theme);
       const row = page.getByTestId("breakdown-shielded");
-      await expect(row.locator(".breakdown-subtitle")).toBeEmpty();
+      await expect(row.locator(".breakdown-subtitle")).toContainText("held");
       await expect(row).toHaveAttribute("tabindex", "0");
       await row.focus();
       await expect(row.getByRole("tooltip")).toContainText("held for a payment");

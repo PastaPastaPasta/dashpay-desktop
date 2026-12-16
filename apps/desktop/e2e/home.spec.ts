@@ -331,7 +331,7 @@ test("Shielded pending history and held notes keep their exact amounts through s
   const row = page.getByTestId("breakdown-shielded");
   const subtitle = row.locator(".breakdown-subtitle");
   const strip = page.getByTestId("hero-breakdown");
-  await expect(subtitle).toBeEmpty();
+  await expect(subtitle).toHaveText("0.30 held");
   await expect(row).toHaveAttribute("tabindex", "0");
   await row.focus();
   const tooltip = row.getByRole("tooltip");
@@ -344,7 +344,7 @@ test("Shielded pending history and held notes keep their exact amounts through s
     s.activity.unshift({ ...s.activity[0], id: "outgoing-pending", credits: "150", status: "pending" });
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
   });
-  await expect(subtitle).toBeEmpty();
+  await expect(subtitle).toHaveText("0.30 held");
   await expect(tooltip).toHaveText("Pending history (in + out): 0.00 tDASH · 0.30 tDASH held for a payment");
   await expect(row.locator(".amount-number")).toHaveText("1.25");
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");

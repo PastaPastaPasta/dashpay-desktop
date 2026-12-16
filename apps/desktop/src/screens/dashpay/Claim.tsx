@@ -252,7 +252,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title={CLAIM_COPY.paste.title} width="small" testId="claim-paste" onClose={onClose}>
-      {protection !== "on" ? (
+      {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} onCancel={onClose} failedText={tr("dashpay.claim.paste.protectionFailed")} />
       ) : scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
       <form

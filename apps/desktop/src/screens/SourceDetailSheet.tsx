@@ -50,8 +50,8 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
   useModel(flow);
   const outcomeId = useId();
   const display = useDisplay(network);
-  const discreet = useUi((s) => s.discreet);
-  const credits = (c: string) => (discreet ? display.masked() : display.withUnit(creditsToDuffs(c)));
+  // Active cancellation confirmation always shows the real quoted amount and fee before authorization.
+  const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
   const { step, quote } = flow;
   const refusal = (e: unknown) => {

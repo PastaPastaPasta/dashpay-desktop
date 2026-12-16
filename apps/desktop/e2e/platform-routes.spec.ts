@@ -172,7 +172,7 @@ test.describe("Pay from Platform", () => {
     const platform = page.getByTestId("breakdown-platform");
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Outgoing pending · cached balance");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH syncing");
     // Transfer from Platform waits, says why, and links to Activity.
     expect(await platformMoveWhy(page)).toBeTruthy();
     await openTransfer(page, "platformToCore");

@@ -85,9 +85,6 @@ export function Pay({
   const { owner, retry: retryOwner } = useContactsOwner(walletId);
   const rawSelection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
   const selection = matchedContactSelection(rawSelection, owner);
-  useEffect(() => {
-    if (rawSelection && owner.kind !== "starting" && selection === null) ui.set({ payContact: null });
-  }, [rawSelection, owner.kind, selection]);
   const contact = selection?.contact ?? null;
   const identity = selection?.identity ?? null;
   const [shownAs, setShownAs] = useState<PickedPayee | null>(null);
@@ -308,6 +305,12 @@ export function Pay({
     else clearAddressForm();
   }, contact === null ? "link" : null);
   const { phase } = sheets;
+  const mismatchingContact = rawSelection !== null && owner.kind !== "starting" && selection === null;
+  useEffect(() => {
+    if (!mismatchingContact) return;
+    if (phase.kind === "confirm") sheets.cancel();
+    ui.set({ payContact: null });
+  }, [mismatchingContact, phase.kind, sheets]);
   const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
   useEffect(() => {
     if (sentInBackground) sheets.done(false);
