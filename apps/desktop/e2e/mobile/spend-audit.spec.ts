@@ -151,6 +151,12 @@ for (const name of ["Midtown Dental Studio", "Barnes & Noble Booksellers", "Dave
           };
           return { bar: whole(document.querySelector('[data-testid="compact-title"]')), card: whole(document.querySelector('[data-testid="gift-purchase-pane"] .gift-detail-title-group > h2')) };
         });
+        // The decision agrees with what the bar draws: the card shows the name exactly when the bar cuts it.
+        const agrees = await page.evaluate(() => {
+          const bar = document.querySelector<HTMLElement>('[data-testid="compact-title"]')!;
+          return { drawnCut: bar.scrollWidth > bar.clientWidth, marked: document.querySelector(".explore-buying.is-name-cut") !== null };
+        });
+        expect(agrees.marked, `the card shows the name exactly when the bar cuts it: ${JSON.stringify(agrees)}`).toBe(agrees.drawnCut);
         const named = [shown.bar, shown.card].filter((n) => n?.text === name && n.whole);
         expect(named.length, `a whole "${name}": ${JSON.stringify(shown)}`).toBeGreaterThan(0);
         if (shown.bar?.whole) expect(shown.card, "the top bar names it whole: the card does not again").toBeNull();
