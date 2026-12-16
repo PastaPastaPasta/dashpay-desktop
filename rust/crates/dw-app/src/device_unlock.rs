@@ -494,6 +494,10 @@ impl Index {
         }
     }
 
+    fn has_unfinished_recovery(&self, vault_id: &str) -> bool {
+        self.vault_id.is_none() && self.replaces.as_deref() == Some(vault_id)
+    }
+
     fn labels(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&*self.slot).chain(self.previous.as_ref().map(|p| &*p.slot))
     }
@@ -952,6 +956,26 @@ impl DeviceUnlock {
             return Err(AppError::app(
                 AppCode::DeviceUnlockRestart,
                 "an earlier vault write may have finished: restart the app",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn require_recovery_finished(
+        &self,
+        session: &NetworkSession,
+        kind: SlotKind,
+    ) -> Result<(), AppError> {
+        let Some(vault_id) = session.vault().vault_id() else {
+            return Ok(());
+        };
+        let id = hex::encode(vault_id);
+        let dir = session.data_dir().to_owned();
+        let index = blocking(move || read_index(&dir, kind)).await?;
+        if index.is_some_and(|index| index.has_unfinished_recovery(&id)) {
+            return Err(AppError::app(
+                AppCode::DeviceUnlockRecoveryUnfinished,
+                "finish restoring this wallet before changing its unlock method",
             ));
         }
         Ok(())
@@ -2690,14 +2714,22 @@ mod tests {
                 slot: label(1),
                 vault_id: "aa".into(),
             }),
-            replaces: None,
+            replaces: Some("aa".into()),
             superseding: false,
             from_device: false,
         };
         // The recovery did not commit: the old vault keeps its slot.
         assert_eq!(recovering.slot_of("aa"), Some(&*label(1)));
+        assert!(recovering.has_unfinished_recovery("aa"));
         // It committed, then the process stopped before the id was written.
         assert_eq!(recovering.slot_of("cc"), Some(&*label(2)));
+        assert!(!recovering.has_unfinished_recovery("cc"));
+
+        let changing_pin = Index {
+            replaces: None,
+            ..recovering
+        };
+        assert!(!changing_pin.has_unfinished_recovery("aa"));
 
         // A recovery from a passphrase vault that has not written its vault: the passphrase vault
         // is not device-protected.

@@ -108,7 +108,7 @@ test("To shows its own balance, then what arrives, then its balance again, witho
 
   const balance = /^1\.25\d* tDASH$/;
   await expect(received).toHaveText(balance);
-  await expect(to).toHaveAccessibleName(/^To: Shielded, 1\.25\d* tDASH\. Transfer to$/);
+  await expect(to).toHaveAccessibleName(/^To Shielded 1\.25\d* tDASH$/);
   const initial = await boxes();
   expect(initial[0]?.height).toBeGreaterThan(0);
 

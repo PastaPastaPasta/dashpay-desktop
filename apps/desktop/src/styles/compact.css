@@ -199,7 +199,7 @@
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
-[data-layout="compact"] .compact-icon-button .toolbar-badge {
+[data-layout="compact"] .toolbar-bell .toolbar-badge {
   top: var(--dw-space-xs);
   inset-inline-end: var(--dw-space-xxs);
 }
