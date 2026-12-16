@@ -316,6 +316,7 @@ pub struct PendingShield {
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
     pub tip: bool,
+    pub progress_id: Option<u32>,
 }
 
 /// What a spend of `credits` from the pool costs: a shielded send or an
@@ -895,7 +896,8 @@ impl DashPay {
         options: ShieldedSendOptions,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
-        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+        let progress_id = options.progress_id;
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             pool::send(
                 &session,
                 wallet,
@@ -906,6 +908,9 @@ impl DashPay {
                 options,
             )
             .await
+        });
+        move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
+            move_progress::spend_outcome(outcome.state)
         })
         .await
     }

@@ -106,7 +106,7 @@ const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "
 
 function moveStages(kind: ShieldedKind): readonly MoveStage[] {
   if (kind === "add") return SHIELD_STAGES;
-  if (kind === "out" || kind === "toPlatform") return SPEND_STAGES;
+  if (kind === "out" || kind === "toPlatform" || kind === "send") return SPEND_STAGES;
   return [];
 }
 
@@ -977,7 +977,7 @@ export class ShieldedFlow extends Model {
       case "resume":
         return { kind: "shield", outcome: await this.api.resumeShield(this.walletId, r.txid, grant) };
       case "send":
-        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, !!r.tip) };
+        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, !!r.tip, this.progressId) };
       case "out":
         // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
         if (r.to) return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to, grant, confirmUnrecorded, this.progressId) };

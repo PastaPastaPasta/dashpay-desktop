@@ -220,7 +220,7 @@ function oneOf<T extends string>(p: URLSearchParams, name: string, allowed: read
 
 /** Where `relaunch` leaves the world for the next page load (one tab's session). */
 const RELAUNCH_KEY = "dw-fixture-relaunch";
-const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield_to_platform", "platform_fund", "resume_platform_fund", "platform_move_to_core", "shielded_move", "shielded_move_finish"]);
+const MOVE_COMMANDS = new Set(["shield_from_core", "shielded_send", "unshield_to_core", "unshield_to_platform", "platform_fund", "resume_platform_fund", "platform_move_to_core", "shielded_move", "shielded_move_finish"]);
 
 type FixtureAnswer = { result: unknown } | { error: unknown };
 
