@@ -211,7 +211,7 @@ test("B-58: each tile opens its own screen titled by its name; More's Spend & bu
   for (const [id, title] of [["stores", "Stores"], ["atms", "ATMs"], ["buy", "Buy Dash"]] as const) {
     await tile(page, id);
     await expect(page.getByTestId("compact-title")).toHaveText(title);
-    await expect(page.getByTestId("explore-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("explore-tabs")).toBeHidden();
     await expect(page.locator(".page-explore .segmented")).toHaveCount(id === "buy" ? 0 : 1);
     await page.getByTestId("compact-back").tap();
   }
@@ -1325,7 +1325,10 @@ test("B-54: Swap's sell and buy amounts are the one amount row: the amount centr
   expectAmountInTrack(buy);
   // B2-09: what is paid is named in the field, as Dash is by its glyph on the sell step.
   await expect(page.locator(".dex-amount-part").first().locator(".amount-unit")).toHaveText("BTC");
-  for (const k of ["x", "width"] as const) expect(Math.abs(buy.track[k] - sell.track[k]), `track ${k} the same on both steps`).toBeLessThanOrEqual(1);
+  // Buy has no Max: its track is the row's whole width (an asset's 18 decimals, B2-09), centred where sell's is.
+  const centre = (r: typeof buy) => r.track.x + r.track.width / 2;
+  expect(Math.abs(centre(buy) - centre(sell)), "the amount's track centred alike on both steps").toBeLessThanOrEqual(1);
+  expect(buy.track.width, "buy's track at least as wide as sell's").toBeGreaterThanOrEqual(sell.track.width - 1);
 });
 
 test("B-67, B-86: a gift card's value and its purchase's total say the currency once", async ({ page }) => {

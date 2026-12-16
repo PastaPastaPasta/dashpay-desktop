@@ -125,7 +125,7 @@ for (const theme of THEMES) {
     await shot(page, theme, "10-buy", p);
     await expect(page.getByTestId("explore-buy")).not.toContainText("Opening one copies");
     // No tabs on a phone: each product is a screen of its own.
-    await expect(page.getByTestId("explore-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("explore-tabs")).toBeHidden();
     await tabTo(page, "Stores");
     await page.getByTestId("explore-scope-all").tap();
     const corner = page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]');

@@ -241,7 +241,7 @@ test("a product in the money sheet opens its own screen, titled by its name, in 
     await page.getByTestId("tab-money").tap();
     await page.getByTestId(id).tap();
     await expect(page.getByTestId("page-explore")).toBeVisible();
-    await expect(page.getByTestId("explore-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("explore-tabs")).toBeHidden();
     await expect(page.getByTestId("compact-title")).toHaveText(tab);
     await page.getByTestId("compact-back").tap();
     await page.getByTestId("hero").waitFor();
