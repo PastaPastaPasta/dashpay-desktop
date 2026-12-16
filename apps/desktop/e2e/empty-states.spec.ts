@@ -798,3 +798,30 @@ test("removing a wallet and restoring the same phrase forgets its cached scan he
   await expectUnsettled(page, "The wallet is still starting", "The wallet is still starting");
   expect(errors).toEqual([]);
 });
+
+test("each failed read of the next page of Activity is announced: two failures in a row are two alerts, and a read that answers clears it", async ({ page }) => {
+  const errors = await open(page, "large", "light");
+  await page.getByTestId("sidebar-activity").click();
+  await page.locator('[data-testid="page-activity"] .tx-row').first().waitFor();
+  await page.evaluate(() => {
+    const w = window as unknown as { __alerts?: number };
+    w.__alerts = 0;
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n instanceof HTMLElement && n.matches('.tx-more-error[role="alert"]')) w.__alerts! += 1;
+    }).observe(document.body, { childList: true, subtree: true });
+    window.__dwFixture!.fail("history_page", "rpc");
+  });
+  const alerts = () => page.evaluate(() => (window as unknown as { __alerts?: number }).__alerts ?? 0);
+  const failed = page.locator(".tx-more-error");
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(failed).toHaveText(/Could not load more transactions/);
+  await expect.poll(alerts).toBe(1);
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(alerts).toBe(2);
+  await expect(failed).toHaveCount(1);
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('[data-testid="page-activity"] .tx-row').nth(200)).toBeAttached();
+  expect(errors).toEqual([]);
+});

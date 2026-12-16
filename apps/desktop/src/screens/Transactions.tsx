@@ -457,8 +457,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       <RouteSheet walletId={walletId} network={network} />
       <div ref={sentinel} className="tx-sentinel">
         {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
-        {isFetchNextPageError && (
-          <p className="tx-more-error" role="alert">
+        {isFetchNextPageError && !isFetchingNextPage && (
+          <p key={history.errorUpdateCount} className="tx-more-error" role="alert">
             Could not load more transactions.{" "}
             <DashButton variant="tintedBlue" size="small" onClick={() => void fetchNextPage()}>
               Try again
