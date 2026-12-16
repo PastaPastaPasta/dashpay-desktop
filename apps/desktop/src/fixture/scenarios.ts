@@ -2907,6 +2907,8 @@ const SCENARIOS = {
   "fiat-contacts": (t): World => withPrices(buildWorld("dashpay-registered", t)),
   /** `dashpay-registered` on Testnet with Mainnet's price: the phone's money flows with fiat. */
   "fiat-testnet-dashpay": (t): World => withTestnetPrices(buildWorld("dashpay-registered", t)),
+  /** `dashpay-no-identity` on Testnet with Mainnet's price: joining's cost with its value. */
+  "fiat-testnet-joining": (t): World => withTestnetPrices(buildWorld("dashpay-no-identity", t)),
   /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
    * phone's Home shows one balance. */
   "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),

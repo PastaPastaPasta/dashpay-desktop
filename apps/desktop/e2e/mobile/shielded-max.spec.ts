@@ -76,7 +76,9 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
-    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^7\.50\u00a0tDASH still in Shielded$/);
+    // Its amount as the balances write it: the Dash mark, its unit's name for screen readers only.
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^7\.50 tDASH still in Shielded$/);
+    await expect(page.getByTestId("shielded-move-needsUser-text").locator(".amount .glyph")).toHaveCount(1);
     await settle(page);
     await shot(page, info, `${theme}-tip-home`);
   });
@@ -455,7 +457,7 @@ for (const scale of ["1", "1.3"])
   });
 
 for (const scale of ["1", "1.3"])
-  test(`Home's row for a move left to finish keeps its text where it is while a × runs: the chevron's room stays (text scale ${scale})`, async ({ page }, info) => {
+  test(`Home's row for a move left to finish keeps its text where it is while a × runs: Finish stays in its place, off (text scale ${scale})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}&hold=shielded_move_dismiss`);
     await page.getByTestId("transfer-max").tap();
     await page.getByTestId("transfer-continue").tap();
@@ -464,15 +466,13 @@ for (const scale of ["1", "1.3"])
     const row = page.getByTestId("shielded-move-needsUser");
     await expect(page.getByTestId("shielded-move-needsUser-action")).toBeVisible();
     await settle(page);
-    const text = row.locator(".home-notice-text");
-    const idle = await text.boundingBox();
+    const parts = () => Promise.all([row.locator(".home-join-title"), row.locator(".home-notice-caption"), page.getByTestId("shielded-move-needsUser-action")].map((l) => l.boundingBox()));
+    const idle = await parts();
     await page.getByTestId("shielded-move-needsUser-dismiss").tap();
-    // While the × runs, Finish is off: no button, the chevron hidden in its own room.
-    await expect(page.getByTestId("shielded-move-needsUser-action")).toHaveCount(0);
-    await expect(row.locator(".home-join-chevron")).toBeHidden();
+    // While the × runs, Finish is off, in its own place: nothing on the row moves.
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toBeDisabled();
     await settle(page);
-    const busy = await text.boundingBox();
-    expect(busy).toEqual(idle);
+    expect(await parts()).toEqual(idle);
     await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
     await expect(row).toHaveCount(0);
   });
@@ -486,16 +486,13 @@ for (const scale of ["1", "1.3"])
     await authorize(page, page.getByTestId("shielded-go"));
     const row = page.getByTestId("shielded-move-needsUser");
     await expect(row).toBeVisible();
-    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^1\.50\u00a0tDASH still in Shielded$/);
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^1\.50 tDASH still in Shielded$/);
     const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
     await settle(page);
     const title = await page.getByTestId("shielded-move-needsUser-text").evaluate((el) => {
-      const text = el.firstChild!;
-      const range = document.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, text.textContent!.indexOf("tDASH") + "tDASH".length);
-      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
-      return { whole: el.scrollHeight <= el.clientHeight + 0.5, amountLines: tops.size };
+      // The amount with its mark: its figure and the mark on one line.
+      const amount = el.querySelector(".amount")!;
+      return { whole: el.scrollHeight <= el.clientHeight + 0.5, amountLines: amount.getClientRects().length };
     });
     expect(title).toEqual({ whole: true, amountLines: 1 });
     const to = page.getByTestId("shielded-move-needsUser-to");
