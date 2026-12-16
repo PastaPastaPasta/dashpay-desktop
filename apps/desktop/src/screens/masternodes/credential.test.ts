@@ -182,6 +182,17 @@ describe("useCredential", () => {
       expect(second).toBe("pending");
     });
 
+    it("a refusal saying the wallet unlocks with the phone's lock reads the device status again", async () => {
+      const run = await start();
+      const reads = calls.filter((c) => c === "deviceUnlockStatus").length;
+      authorizeAnswers.push(() => Promise.reject({ code: "app.device_unlock_required", message: "this wallet unlocks with the device lock", data: null }));
+      await answer(typed("123456").answer);
+      await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(authorizes()).toBe(1);
+      expect(run.result()).toBe("pending");
+      expect(calls.filter((c) => c === "deviceUnlockStatus").length).toBeGreaterThan(reads);
+    });
+
     it("left while a refused PIN is checked: the step does not open again, and the press ends with nothing", async () => {
       const run = await start();
       let refuse: () => void = () => {};
