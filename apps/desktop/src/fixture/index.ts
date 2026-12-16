@@ -62,6 +62,8 @@ export interface FixtureOptions {
   coinjoin?: "on" | "off";
   /** `spendUnconfirmed=off`: Settings ▸ Spend unconfirmed funds starts off. */
   spendUnconfirmedOff?: boolean;
+  /** `unit=milliDash|microDash|duffs`: Settings ▸ Unit starts there. */
+  unit?: "milliDash" | "microDash" | "duffs";
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
@@ -321,6 +323,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.phone) applyPhone(world, opts.phone);
   if (!carried && opts.phone) applyPhoneCoinJoin(world, opts.coinjoin);
   if (!carried && opts.spendUnconfirmedOff) world.settings.spendUnconfirmedChange = false;
+  if (!carried && opts.unit) world.settings.ui = { ...world.settings.ui, unit: opts.unit };
   if (world.phone && opts.phone?.promptMs !== undefined) world.phone.promptMs = opts.phone.promptMs;
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
@@ -635,6 +638,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     phone,
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
     spendUnconfirmedOff: p.get("spendUnconfirmed") === "off" || undefined,
+    unit: oneOf(p, "unit", ["milliDash", "microDash", "duffs"] as const),
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
   };

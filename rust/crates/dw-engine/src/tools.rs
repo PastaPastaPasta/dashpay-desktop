@@ -409,11 +409,12 @@ impl NetworkSession {
         let tip = self.hub.tracker().tip_height();
         let target = tip.map_or(target, |tip| target.min(tip)).max(live);
         let floor = || {
+            let height_or_birth = |height| if height == 0 { birth } else { height };
             let contacts = (info.identity_manager.managed_identities())
                 .flat_map(|m| m.dashpay().established_contacts().values())
                 .map(|c| {
-                    (c.outgoing_request.core_height_created_at)
-                        .min(c.incoming_request.core_height_created_at)
+                    height_or_birth(c.outgoing_request.core_height_created_at)
+                        .min(height_or_birth(c.incoming_request.core_height_created_at))
                 })
                 .min();
             match contacts {

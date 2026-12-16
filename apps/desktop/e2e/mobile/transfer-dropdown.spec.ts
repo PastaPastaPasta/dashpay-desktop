@@ -78,3 +78,40 @@ test("the swap is a round button centred on the line between From and To", async
   expect(Math.abs(swap.x + swap.width / 2 - (ends.x + ends.width / 2))).toBeLessThanOrEqual(1);
   expect(Math.abs(swap.y + swap.height / 2 - to.y)).toBeLessThanOrEqual(1.5);
 });
+
+// B2-23: an open menu shows nothing of the sheet past its edge (Max's "x" did), its check at each choice's end after
+// the icon and the words, and no choice shorter than its name and balance (Mixing was: it has its balance now).
+test("an open menu: nothing of the sheet beside it, the check at each choice's end, no short choice", async ({ page }, info) => {
+  const os = info.project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "funded", "light", "", os);
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await settle(page);
+  await expect(page.getByTestId("transfer-max")).toBeVisible();
+  for (const end of ["from", "to"] as const) {
+    await page.getByTestId(`transfer-${end}`).tap();
+    const menu = page.getByTestId("transfer-picker");
+    await expect(menu).toBeVisible();
+    await settle(page);
+    await expect(page.getByTestId("transfer-max")).toBeHidden();
+    const rows = await menu.locator(".dropdown-option").evaluateAll((options) =>
+      options.map((o) => {
+        const r = (e: Element | null) => e?.getBoundingClientRect() ?? null;
+        const check = r(o.querySelector(".dropdown-check"))!;
+        const icon = r(o.querySelector(".dropdown-option-icon"))!;
+        const body = r(o.querySelector(".dropdown-option-body"))!;
+        return { height: o.getBoundingClientRect().height, checkAfter: check.left >= body.right - 0.5 && check.left >= icon.right - 0.5 };
+      }),
+    );
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) expect(row.checkAfter, "the check after the icon and the words").toBe(true);
+    // To's choices are one height; From's Dash may say what of Home's Dash it leaves out on a third line.
+    const heights = rows.map((r) => r.height);
+    // (The hairline between choices is half a pixel, a whole one in Chromium.)
+    if (end === "to") expect(Math.max(...heights) - Math.min(...heights), "every choice one height").toBeLessThanOrEqual(1);
+    else expect(Math.min(...heights), "no choice shorter than a name and its balance").toBeGreaterThanOrEqual(heights.at(-1)! - 0.5);
+    await page.getByTestId(`transfer-${end}`).tap();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByTestId("transfer-max")).toBeVisible();
+  }
+});

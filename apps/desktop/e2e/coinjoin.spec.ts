@@ -563,6 +563,19 @@ test("with auto lock on, the page warns of it whether the wallet is fully unlock
   expect(errors).toEqual([]);
 });
 
+test("when CoinJoin is turned off, How CoinJoin works can still be opened (#2315)", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  await expect(status(page)).toHaveAttribute("data-state", "disabled");
+  const openExplainer = page.getByTestId("coinjoin-explainer-open");
+  await expect(openExplainer).toBeVisible();
+  await openExplainer.click();
+  await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
+  await page.getByTestId("coinjoin-explainer-close").click();
+  await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
+  await expect(openExplainer).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test("while mixing, Stop stays beside the amount's Start once an amount is typed", async ({ page }) => {
   const errors = await openPage(page, "coinjoin-mixing");
   await expect(status(page)).toHaveAttribute("data-state", "mixing");

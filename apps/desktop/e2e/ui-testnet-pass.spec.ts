@@ -58,7 +58,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByTestId("transfer-fee")).not.toHaveClass(/form-problem/);
     await expect(page.getByTestId("transfer-pause-mixing")).toBeVisible();
     await page.getByTestId("transfer-amount").fill("1000");
-    await expect(page.getByTestId("transfer-fee")).toHaveText(/Not enough spendable Dash/);
+    await expect(page.getByTestId("transfer-fee")).toHaveText(/More than your Dash balance/);
     await page.getByTestId("transfer-pause-mixing").click();
     await expect(page.getByTestId("transfer-pause-mixing")).toHaveCount(0);
   });

@@ -208,13 +208,13 @@ export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">)
 /** dash-qt's date filter, without Range (U-03 D12). */
 export type DateChoice = "all" | "today" | "thisWeek" | "thisMonth" | "lastMonth" | "thisYear";
 
-export const DATE_CHOICES: { id: DateChoice; title: string }[] = [
-  { id: "all", title: "All" },
-  { id: "today", title: "Today" },
-  { id: "thisWeek", title: "This week" },
-  { id: "thisMonth", title: "This month" },
-  { id: "lastMonth", title: "Last month" },
-  { id: "thisYear", title: "This year" },
+export const DATE_CHOICES: { id: DateChoice; readonly title: string }[] = [
+  { id: "all", get title() { return t("activity.list.dateChoices.all"); } },
+  { id: "today", get title() { return t("activity.list.dateChoices.today"); } },
+  { id: "thisWeek", get title() { return t("activity.list.dateChoices.thisWeek"); } },
+  { id: "thisMonth", get title() { return t("activity.list.dateChoices.thisMonth"); } },
+  { id: "lastMonth", get title() { return t("activity.list.dateChoices.lastMonth"); } },
+  { id: "thisYear", get title() { return t("activity.list.dateChoices.thisYear"); } },
 ];
 
 /** The UNIX-second bounds of a date choice in local time (weeks start on Monday, as dash-qt's);
@@ -299,11 +299,33 @@ export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
 }
 
+/** A Core asset lock that moves the wallet's own money between its balances: a Shield; a Top Up the
+ * engine says stays the wallet's own (`ownMove`: never one bound to no identity of the wallet, which may
+ * fund someone else's); or a lock with no purpose that pays one of this wallet's Platform fund records
+ * (Add to Platform). Any other lock is a payment, and keeps its sign. */
+export function isOwnLock(row: Pick<TxRow, "txType" | "purpose" | "ownMove"> & { platformFund?: unknown }): boolean {
+  if (row.txType !== "assetLock") return false;
+  const kind = row.purpose?.kind;
+  if (kind === "shield") return true;
+  if (kind === "platformTopUp" || kind === "identityTopUp") return row.ownMove === true;
+  return !row.purpose && row.platformFund !== undefined;
+}
+
 /** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
- * record names is money that arrived (it may be someone else's payment), so it reads as received. A Shielded
- * or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
-export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
-  return row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":") ? "recvWithAddress" : row.txType;
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. An own
+ * lock (`isOwnLock`) is a move between the wallet's own balances, as Unshield and Withdraw are: one rule for
+ * every own move. A Shielded or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose" | "ownMove"> & { platformFund?: unknown }): TxTypeName {
+  if (row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":")) return "recvWithAddress";
+  if (isOwnLock(row)) return "platformTransfer";
+  return row.txType;
+}
+
+/** What an own lock moved into the balance it went to: what arrived there where it is known (`arrived`: the
+ * Shielded add or the Platform credit), else what was locked, the amount less the lock's fee. The fee is
+ * under Details. */
+export function lockArrived(row: Pick<TxRow, "amount" | "fee"> & { arrived?: number }): number {
+  return row.arrived ?? Math.abs(row.amount) - (row.fee ?? 0);
 }
 
 /** A payment to yourself or an internal move (the icon and chip). */

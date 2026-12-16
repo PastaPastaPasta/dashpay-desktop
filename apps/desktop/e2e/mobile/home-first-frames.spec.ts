@@ -26,7 +26,7 @@ async function recordFrames(page: Page) {
           head: round(sub.getBoundingClientRect().bottom - band.getBoundingClientRect().top),
           card: card ? round(card.getBoundingClientRect().top) : -1,
           cardShown: !!card && getComputedStyle(card).visibility === "visible",
-          pending: document.querySelectorAll(".page-overview .breakdown-cell[data-pending]").length,
+          pending: document.querySelectorAll(".page-overview .breakdown-room").length,
           room: document.querySelectorAll('[data-testid="hero-room"]').length,
         });
       requestAnimationFrame(tick);
@@ -185,6 +185,7 @@ test("a kept-figures read that never answers hides no held-back line past that w
   await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
   await expect(page.getByTestId("hero-held")).toBeVisible();
   await expect(page.getByTestId("hero-held-text")).toContainText("0.50");
+  await expect(page.getByTestId("hero-held-text").locator(".glyph")).toHaveCount(1);
 });
 
 const unavailable = (page: Page) => page.locator('[data-testid="hero-amount"].hero-unknown');
