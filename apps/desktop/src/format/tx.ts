@@ -2,42 +2,85 @@
 // Sources/WalletFeatures/Common/Presentation.swift so both stacks title, chip and group
 // transactions the same way.
 
+import { createElement, type ReactNode } from "react";
 import type { TxCategoryName, TxCounterparty, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
 import { initials } from "../contacts/model";
 import { t } from "../i18n";
 
 export const TxTitle = {
-  received: "Received",
-  sent: "Sent",
-  sentToYourself: "Sent to yourself",
+  get received() {
+    return t("activity.tx.received");
+  },
+  get sent() {
+    return t("activity.tx.sent");
+  },
+  get sentToYourself() {
+    return t("activity.tx.sentToYourself");
+  },
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
   get mixing() {
     return t("components.history.coinjoin");
   },
-  coinJoinSend: "CoinJoin Send",
-  masternodeReward: "Masternode reward",
-  mined: "Mined",
-  providerTransaction: "Provider transaction (ProTx)",
+  get coinJoinSend() {
+    return t("activity.tx.coinJoinSend");
+  },
+  get masternodeReward() {
+    return t("activity.tx.masternodeReward");
+  },
+  get mined() {
+    return t("activity.tx.mined");
+  },
+  get providerTransaction() {
+    return t("activity.tx.providerTransaction");
+  },
   /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
-  shield: "Shield",
+  get shield() {
+    return t("activity.tx.shield");
+  },
   /** Shielded out to the wallet's Dash or Platform balance. */
-  unshield: "Unshield",
+  get unshield() {
+    return t("activity.tx.unshield");
+  },
   /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
-  topUp: "Top Up",
+  get topUp() {
+    return t("activity.tx.topUp");
+  },
   /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
    * someone else's payment from Platform or Shielded arrives as one too. */
-  withdraw: "Withdraw",
-  identityRegistration: "Identity created",
-  invitation: "Invitation",
-  chipPending: "Pending",
-  chipInstantSend: "InstantSend",
-  chipConflicted: "Conflicted",
-  chipAbandoned: "Abandoned",
-  chipNotAccepted: "Not accepted",
-  locked: "Locked",
-  today: "Today",
-  yesterday: "Yesterday",
-} as const;
+  get withdraw() {
+    return t("activity.tx.withdraw");
+  },
+  get identityRegistration() {
+    return t("activity.tx.identityRegistration");
+  },
+  get invitation() {
+    return t("activity.tx.invitation");
+  },
+  get chipPending() {
+    return t("activity.tx.chipPending");
+  },
+  get chipInstantSend() {
+    return t("activity.tx.chipInstantSend");
+  },
+  get chipConflicted() {
+    return t("activity.tx.chipConflicted");
+  },
+  get chipAbandoned() {
+    return t("activity.tx.chipAbandoned");
+  },
+  get chipNotAccepted() {
+    return t("activity.tx.chipNotAccepted");
+  },
+  get locked() {
+    return t("activity.tx.locked");
+  },
+  get today() {
+    return t("activity.tx.today");
+  },
+  get yesterday() {
+    return t("activity.tx.yesterday");
+  },
+};
 
 export type MixingGroup = { kind: "mixingGroup"; rows: TxRow[] };
 
@@ -77,12 +120,14 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
   }
 }
 
+const usernameHandle = (username: string) => `@${username.replace(/^@/, "")}`;
+
 /** What a Platform funding paid for, when the engine's registration or shield records say. */
 export function purposeTitle(purpose: TxPurpose | undefined): string | null {
   if (!purpose) return null;
   switch (purpose.kind) {
     case "usernameRegistration":
-      return `Username @${purpose.username.replace(/^@/, "")}`;
+      return t("activity.tx.usernameRegistration", { username: usernameHandle(purpose.username) });
     case "shield":
       return TxTitle.shield;
     case "shieldPayment":
@@ -101,6 +146,18 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
     default:
       return null;
   }
+}
+
+/** Rich form of `purposeTitle`: keeps a `@username` handle in a bidi-isolated LTR run so RTL
+ * layouts never move `@` after the name. */
+export function purposeTitleNode(purpose: TxPurpose | undefined): ReactNode | null {
+  if (!purpose) return null;
+  if (purpose.kind === "usernameRegistration") {
+    return t.rich("activity.tx.usernameRegistration", {
+      username: createElement("bdi", { dir: "ltr" }, usernameHandle(purpose.username)),
+    });
+  }
+  return purposeTitle(purpose);
 }
 
 /** How a DashPay counterparty (DP3-02) is named: its display name (trimmed; the contact chose
@@ -127,6 +184,13 @@ export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "lab
   return (contactFirst && contact) || row.label || contact || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
 }
 
+/** Rich form of `txTitle` for rendered titles, isolating `@username` handles as LTR runs. */
+export function txTitleNode(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">, contactFirst = false): ReactNode {
+  const contact = contactName(row.counterparty);
+  const contactNode = contact && contact.startsWith("@") ? createElement("bdi", { dir: "ltr" }, contact) : contact;
+  return (contactFirst && contactNode) || row.label || contactNode || purposeTitleNode(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+}
+
 export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string | null {
   const note = row.label?.trim() || null;
   return note !== null && contactName(row.counterparty) !== null ? note : null;
@@ -145,62 +209,75 @@ export function detailWhat(row: Pick<TxRow, "txType" | "category" | "amount" | "
   return purposeTitle(row.purpose) ?? typeTitle(row.txType, row.category, row.amount);
 }
 
+/** Rich form of `detailWhat` for rendered detail headings, isolating `@username` handles as LTR runs. */
+export function detailWhatNode(row: Pick<TxRow, "txType" | "category" | "amount" | "purpose">): ReactNode {
+  return purposeTitleNode(row.purpose) ?? typeTitle(row.txType, row.category, row.amount);
+}
+
 /** What a row says aloud about its contact when the title is something else, a label
  * (DP3-07 D13): the avatar is decoration, so "from Bob Builder" / "to Bob Builder"; `null` when the
  * title already names the contact or the row has no named contact. */
 export function contactAside(row: Pick<TxRow, "amount" | "counterparty">, title: string): string | null {
   const name = contactName(row.counterparty);
   if (name === null || title === name) return null;
-  return `${row.amount < 0 ? "to" : "from"} ${name}`;
+  return t(row.amount < 0 ? "activity.tx.contactTo" : "activity.tx.contactFrom", { name });
+}
+
+/** Rich form of `contactAside`, isolating `@username` handles as LTR runs. */
+export function contactAsideNode(row: Pick<TxRow, "amount" | "counterparty">, title: string): ReactNode | null {
+  const name = contactName(row.counterparty);
+  if (name === null || title === name) return null;
+  const key = row.amount < 0 ? "activity.tx.contactTo" : "activity.tx.contactFrom";
+  return name.startsWith("@") ? t.rich(key, { name: createElement("bdi", { dir: "ltr" }, name) }) : t(key, { name });
 }
 
 /** dash-qt `TransactionTableModel::formatTxType`: the Type column of table mode. */
 export function tableTypeTitle(type: TxTypeName): string {
   switch (type) {
     case "recvWithAddress":
-      return "Received with";
+      return t("activity.tx.table.recvWithAddress");
     case "recvFromOther":
-      return "Received from";
+      return t("activity.tx.table.recvFromOther");
     case "recvWithCoinJoin":
-      return "Received via CoinJoin";
+      return t("activity.tx.table.recvWithCoinJoin");
     case "sendToAddress":
     case "sendToOther":
-      return "Sent to";
+      return t("activity.tx.table.sendToAddress");
     case "sendToSelf":
-      return "Payment to yourself";
+      return t("activity.tx.table.sendToSelf");
     case "generated":
-      return "Mined";
+      return t("activity.tx.table.generated");
     case "coinJoinMixing":
-      return "CoinJoin Mixing";
+      return t("activity.tx.table.coinJoinMixing");
     case "coinJoinCollateralPayment":
-      return "CoinJoin Collateral Payment";
+      return t("activity.tx.table.coinJoinCollateralPayment");
     case "coinJoinMakeCollaterals":
-      return "CoinJoin Make Collateral Inputs";
+      return t("activity.tx.table.coinJoinMakeCollaterals");
     case "coinJoinCreateDenominations":
-      return "CoinJoin Create Denominations";
+      return t("activity.tx.table.coinJoinCreateDenominations");
     case "coinJoinSend":
-      return "CoinJoin Send";
+      return t("activity.tx.table.coinJoinSend");
     case "platformTransfer":
-      return "Platform Transfer";
+      return t("activity.tx.table.platformTransfer");
     case "dustReceive":
-      return "Dust Receive";
+      return t("activity.tx.table.dustReceive");
     case "dataTransaction":
-      return "Data";
+      return t("activity.tx.table.dataTransaction");
     case "masternodeRegistration":
-      return "Masternode Registration";
+      return t("activity.tx.table.masternodeRegistration");
     case "masternodeUpdate":
-      return "Masternode Update";
+      return t("activity.tx.table.masternodeUpdate");
     case "assetLock":
-      return "Asset Lock";
+      return t("activity.tx.table.assetLock");
     case "other":
-      return "Other";
+      return t("activity.tx.table.otherType");
   }
 }
 
 /** Table mode's Address / Label column (dash-qt): the label, else the DashPay contact's name
  * (DP3-02, U-03 D14), else the address, else "(n/a)". */
 export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">): string {
-  return row.label || contactName(row.counterparty) || row.address || "(n/a)";
+  return row.label || contactName(row.counterparty) || row.address || t("activity.tx.notAvailable");
 }
 
 // ---------------------------------------------------------------- filters
@@ -208,13 +285,13 @@ export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">)
 /** dash-qt's date filter, without Range (U-03 D12). */
 export type DateChoice = "all" | "today" | "thisWeek" | "thisMonth" | "lastMonth" | "thisYear";
 
-export const DATE_CHOICES: { id: DateChoice; title: string }[] = [
-  { id: "all", title: "All" },
-  { id: "today", title: "Today" },
-  { id: "thisWeek", title: "This week" },
-  { id: "thisMonth", title: "This month" },
-  { id: "lastMonth", title: "Last month" },
-  { id: "thisYear", title: "This year" },
+export const DATE_CHOICES: { id: DateChoice; readonly title: string }[] = [
+  { id: "all", get title() { return t("activity.list.dateChoices.all"); } },
+  { id: "today", get title() { return t("activity.list.dateChoices.today"); } },
+  { id: "thisWeek", get title() { return t("activity.list.dateChoices.thisWeek"); } },
+  { id: "thisMonth", get title() { return t("activity.list.dateChoices.thisMonth"); } },
+  { id: "lastMonth", get title() { return t("activity.list.dateChoices.lastMonth"); } },
+  { id: "thisYear", get title() { return t("activity.list.dateChoices.thisYear"); } },
 ];
 
 /** The UNIX-second bounds of a date choice in local time (weeks start on Monday, as dash-qt's);

@@ -13,13 +13,14 @@ import { flatten } from "../i18n/core";
 import { en } from "../i18n/en";
 import { LANGUAGES, type Language } from "../i18n";
 import { NetworkText } from "../network/choice";
-import { detailDate } from "../format/tx";
+import { detailDate, detailWhatNode } from "../format/tx";
 import type { Utxo } from "../api/generated/types";
 import { display } from "../format/display";
 import { groupCoins } from "../tools/coins";
 import { CoinTable } from "./coins";
 import { CopyValue } from "./detail";
 import { EMPTY } from "./emptyStates";
+import { TxGroups, type RowContext } from "./history";
 import { PassphrasePrompt } from "./passphrase";
 import { QuestionSheet } from "./sheet";
 
@@ -189,5 +190,110 @@ describe("Coin Selection's Tree mode rows", () => {
       expect(name).toMatch(/^⟦.+⟧$/);
       expect(count).toMatch(/^⟦.+⟧$/);
     }
+  });
+});
+
+describe("RTL username isolation in History rows", () => {
+  const ctx: RowContext = {
+    display: display({ unit: "dash", decimalDigits: 2 }, { kind: "testnet", dirName: "testnet", unitName: "tDASH" }),
+    locale: "ar",
+    now: new Date(2026, 9, 6, 12, 0),
+    fiat: { shown: false, stale: false, staleTitle: undefined, view: undefined, zero: undefined, text: () => null },
+    discreet: true,
+  };
+
+  it("renders a username registration handle starting with @ inside a bdi dir=ltr isolate in ar", () => {
+    choose("ar");
+    const html = renderToStaticMarkup(
+      createElement(TxGroups, {
+        rows: [
+          {
+            txid: "aa".repeat(32),
+            recordIndex: 0,
+            txType: "assetLock",
+            category: "platform",
+            status: { kind: "confirmed", confirmations: 150, instantLocked: false, chainLocked: true, maturesIn: null },
+            timestamp: Math.floor(new Date(2026, 9, 6, 11, 5).getTime() / 1000),
+            blockHeight: 100,
+            amount: -100_000_000,
+            fee: 226,
+            address: null,
+            label: null,
+            countsTowardBalance: true,
+            involvesWatchOnly: false,
+            purpose: { kind: "usernameRegistration", username: "dwdemo2611" },
+          },
+        ],
+        ctx,
+        onOpen: () => {},
+        testIdPrefix: "test",
+      }),
+    );
+    const titleHtml = /<span class="tx-row-title[^"]*">([\s\S]*?)<\/span>/.exec(html)?.[1] ?? "";
+    const isolatedHandle = /<bdi[^>]*\bdir="ltr"[^>]*>([^<]*)<\/bdi>/.exec(titleHtml)?.[1];
+    expect(isolatedHandle).toBe("@dwdemo2611");
+    expect(isolatedHandle?.startsWith("@")).toBe(true);
+    expect(titleHtml.replace(/<bdi[^>]*\bdir="ltr"[^>]*>[^<]*<\/bdi>/g, "")).not.toContain("@");
+
+    const detailHtml = renderToStaticMarkup(
+      createElement(
+        "h3",
+        null,
+        detailWhatNode({
+          txType: "assetLock",
+          category: "platform",
+          amount: -100_000_000,
+          purpose: { kind: "usernameRegistration", username: "dwdemo2611" },
+        }),
+      ),
+    );
+    const detailHandle = /<bdi[^>]*\bdir="ltr"[^>]*>([^<]*)<\/bdi>/.exec(detailHtml)?.[1];
+    expect(detailHandle).toBe("@dwdemo2611");
+    expect(detailHtml.replace(/<bdi[^>]*\bdir="ltr"[^>]*>[^<]*<\/bdi>/g, "")).not.toContain("@");
+  });
+
+  it("isolates a @username counterparty in both title and contact aside in ar", () => {
+    choose("ar");
+    const render = (label: string | null) =>
+      renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(
+            BackendContext.Provider,
+            { value: { kind: "fixture" } as unknown as Backend },
+            createElement(TxGroups, {
+              rows: [
+                {
+                  txid: "bb".repeat(32),
+                  recordIndex: 0,
+                  txType: "sendToAddress",
+                  category: "sent",
+                  status: { kind: "confirmed", confirmations: 10, instantLocked: false, chainLocked: true, maturesIn: null },
+                  timestamp: Math.floor(new Date(2026, 9, 6, 11, 5).getTime() / 1000),
+                  blockHeight: 100,
+                  amount: -10_000_000,
+                  fee: 226,
+                  address: null,
+                  label,
+                  countsTowardBalance: true,
+                  involvesWatchOnly: false,
+                  counterparty: { identity: "8GopL", username: "bob", displayName: null, avatarUrl: null },
+                },
+              ],
+              ctx,
+              onOpen: () => {},
+              testIdPrefix: "test",
+            }),
+          ),
+        ),
+      );
+    const asideHtml = render("Lunch");
+    const asideHandle = /<span class="sr-only">[\s\S]*?<bdi[^>]*\bdir="ltr"[^>]*>([^<]*)<\/bdi>[\s\S]*?<\/span>/.exec(asideHtml)?.[1];
+    expect(asideHandle).toBe("@bob");
+
+    const titleOnlyHtml = render(null);
+    const titleHandle = /<span class="tx-row-title[^"]*">[\s\S]*?<bdi[^>]*\bdir="ltr"[^>]*>([^<]*)<\/bdi>[\s\S]*?<\/span>/.exec(titleOnlyHtml)?.[1];
+    expect(titleHandle).toBe("@bob");
   });
 });
