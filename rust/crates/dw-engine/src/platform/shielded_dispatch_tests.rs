@@ -4310,3 +4310,62 @@ fn a_tip_accounts_hold_and_rows_read_as_account_0s() {
     });
     assert_eq!(read(), (false, true, false, false), "released");
 }
+
+/// #2361: a spend from a DashPay tip account stages its dated Activity row in
+/// `shielded_kept` so an executed tip-account spend retains its date, amount,
+/// fee, and counterparty across a restart.
+#[test]
+fn a_tip_account_spend_stages_its_kept_row_across_restart() {
+    let mut h = Hooked::new();
+    h.account = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    h.lease();
+    let payload = h.staged_as(1, &[1], ShieldedDispatchKind::Withdraw);
+    let expected_row = {
+        let store = h.f.engine.block_on(h.coordinator.store().read());
+        store
+            .get_activity_by_entry_id(h.subwallet(), &payload.activity_id)
+            .unwrap()
+            .expect("staged pending row")
+    };
+    assert_eq!(h.dispatch(payload.clone()), Ok(()));
+
+    // Verify `shielded_kept` persisted the tip account's dated row in app.sqlite.
+    let wallet = h.f.wallet;
+    let kept = h
+        .f
+        .engine
+        .block_on(h.f.session.appdb_op(move |db| super::super::shielded_kept::read(db, wallet)))
+        .unwrap();
+    let staged = kept
+        .iter()
+        .find(|row| row.id == payload.activity_id)
+        .expect("tip account spend row must be staged in shielded_kept (#2361)");
+    assert_eq!(staged.amount, expected_row.amount);
+    assert_eq!(staged.fee, expected_row.fee);
+    assert_eq!(staged.created_at_ms, expected_row.created_at_ms);
+
+    // After restart, the library no longer has the in-memory row and only shows
+    // an undated scan row for the spent nullifier; merging kept + executed
+    // artifacts restores the dated row.
+    let executed = HashSet::from([payload.activity_id]);
+    let scan_row = ShieldedActivityEntry {
+        id: [0x99; 32],
+        kind: ShieldedActivityKind::ShieldedSpend,
+        direction: ShieldedDirection::Out,
+        amount: expected_row.amount,
+        fee: None,
+        counterparty: None,
+        memo: None,
+        block_height: None,
+        status: ShieldedActivityStatus::Confirmed,
+        created_at_ms: 0,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: expected_row.spent_nullifiers.clone(),
+    };
+    let merged = super::super::shielded_kept::merge(vec![scan_row], kept, &executed);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].id, payload.activity_id);
+    assert_eq!(merged[0].status, ShieldedActivityStatus::Confirmed);
+    assert_eq!(merged[0].created_at_ms, expected_row.created_at_ms);
+}

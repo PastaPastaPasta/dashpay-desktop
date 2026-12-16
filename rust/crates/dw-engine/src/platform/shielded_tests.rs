@@ -604,6 +604,10 @@ pub(crate) struct FakeShielded {
     /// The wallet's Platform payment account; its pool read fails when
     /// `None`.
     platform: Mutex<Option<pool::PlatformPool>>,
+    /// How many times `platform_receive_address` was called (#553).
+    platform_receive_calls: AtomicU32,
+    /// Activity ids of `FromShieldedRecord` unshields (#637).
+    from_shielded_ids: Mutex<HashSet<[u8; 32]>>,
     network: Network,
     /// The next spend's failure, after the keys are out.
     fails: Mutex<Option<PlatformWalletError>>,
@@ -860,6 +864,8 @@ impl Default for FakeShielded {
                 receive: own_platform(0),
                 addresses: (0..3).map(own_platform).collect(),
             })),
+            platform_receive_calls: AtomicU32::new(0),
+            from_shielded_ids: Mutex::default(),
             network: Network::Regtest,
             fails: Mutex::new(None),
             spent: Mutex::new(Vec::new()),
@@ -1499,6 +1505,30 @@ impl ShieldedLib for FakeShielded {
         Ok(pool.addresses.contains(address))
     }
 
+    async fn platform_account_readable(&self) -> Result<(), PlatformError> {
+        self.platform
+            .lock()
+            .unwrap()
+            .as_ref()
+            .ok_or(PlatformError::Storage {
+                detail: "the payment account could not be read".into(),
+            })?;
+        Ok(())
+    }
+
+    async fn platform_receive_address(&self) -> Result<PlatformAddress, PlatformError> {
+        self.platform_receive_calls.fetch_add(1, Ordering::SeqCst);
+        let pool = self.platform.lock().unwrap().clone();
+        let pool = pool.ok_or(PlatformError::Storage {
+            detail: "the payment account could not be read".into(),
+        })?;
+        Ok(pool.receive)
+    }
+
+    async fn from_shielded_activities(&self) -> HashSet<[u8; 32]> {
+        self.from_shielded_ids.lock().unwrap().clone()
+    }
+
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
         let rows = self.rows.lock().unwrap().clone();
         Ok((rows.iter().chain(&self.activity)).map(|r| r.id).collect())
@@ -1547,12 +1577,6 @@ impl ShieldedLib for FakeShielded {
 
     async fn pool_notes(&self) -> Option<u64> {
         *self.pool_notes.lock().unwrap()
-    }
-
-    async fn platform_pool(&self) -> Result<pool::PlatformPool, PlatformError> {
-        (self.platform.lock().unwrap().clone()).ok_or(PlatformError::Storage {
-            detail: "the payment account could not be read".into(),
-        })
     }
 
     async fn shield_locks(&self) -> Vec<LockInfo> {

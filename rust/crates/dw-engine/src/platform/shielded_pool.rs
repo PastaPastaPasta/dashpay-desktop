@@ -440,12 +440,26 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn activity_ids(&self)
     -> impl Future<Output = Result<HashSet<[u8; 32]>, PlatformError>> + Send;
     /// Whether `address` is one the wallet's Platform payment account
-    /// derives: a pure read, unlike [`Self::platform_pool`], which hands its
-    /// receive address out.
+    /// derives: a pure read, unlike [`Self::platform_receive_address`], which
+    /// hands its receive address out (#553).
     fn owns_platform_address(
         &self,
         address: &PlatformAddress,
     ) -> impl Future<Output = Result<bool, PlatformError>> + Send;
+    /// Whether the wallet's Platform payment account can be read, without
+    /// deriving a receive address (#552, #553).
+    fn platform_account_readable(
+        &self,
+    ) -> impl Future<Output = Result<(), PlatformError>> + Send;
+    /// The wallet's next Platform receive address, derived only when an
+    /// unshield or move pays the default destination (`to: None`, #553).
+    fn platform_receive_address(
+        &self,
+    ) -> impl Future<Output = Result<PlatformAddress, PlatformError>> + Send;
+    /// Activity ids of this wallet's `FromShieldedRecord` unshields (#637).
+    fn from_shielded_activities(&self) -> impl Future<Output = HashSet<[u8; 32]>> + Send {
+        async { HashSet::new() }
+    }
     /// The protocol fee of a transition of `notes` notes of `kind` at
     /// `version`, as a move reads it before each transition.
     fn transition_fee(
@@ -480,8 +494,6 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// old; `None` when it cannot be read in time (C-funding F16: an
     /// unknown count does not hold a registration back).
     fn pool_notes(&self) -> impl Future<Output = Option<u64>> + Send;
-    /// The wallet's Platform payment account, as an unshield to it reads it.
-    fn platform_pool(&self) -> impl Future<Output = Result<PlatformPool, PlatformError>> + Send;
 
     /// The wallet's tracked `AssetLockShieldedAddressTopUp` locks.
     fn shield_locks(&self) -> impl Future<Output = Vec<LockInfo>> + Send;
@@ -657,7 +669,8 @@ pub(crate) trait ShieldedLib: Send + Sync {
     ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
 }
 
-/// The wallet's Platform payment account (C-routes C1-1).
+/// The wallet's Platform payment account (C-routes C1-1), used by test fakes.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PlatformPool {
     /// Its lowest unused address, which an unshield pays when given no `to`.
@@ -1252,6 +1265,10 @@ pub(crate) async fn history(
     if sends {
         mark_sends_to_self(&mut entries, lib.address().await, notes.as_deref());
     }
+    if entries.iter().any(|e| e.kind == Kind::Unshield) {
+        let own_unshields = lib.from_shielded_activities().await;
+        mark_unshields_to_self(&mut entries, &own_unshields);
+    }
     let recorded: HashSet<[u8; 32]> = (entries.iter())
         .filter(|e| !scanned(e))
         .flat_map(|e| {
@@ -1331,6 +1348,23 @@ pub(super) fn mark_sends_to_self(
         let to_default = address.is_some_and(|a| e.counterparty.as_deref() == Some(&a[..]));
         let all_own = !e.note_cmxs.is_empty() && e.note_cmxs.iter().all(|c| own.contains(c));
         if to_default || all_own {
+            e.direction = Direction::SelfTransfer;
+        }
+    }
+}
+
+/// Marks each unshield to the wallet's own Platform address (those with a
+/// `FromShieldedRecord`, #637) a self-transfer so Activity reads "Moved to
+/// Platform" rather than "Sent to Platform". External unshields keep `Out`.
+pub(super) fn mark_unshields_to_self(
+    entries: &mut [ShieldedActivityEntry],
+    own_unshields: &HashSet<[u8; 32]>,
+) {
+    if own_unshields.is_empty() {
+        return;
+    }
+    for e in entries.iter_mut().filter(|e| e.kind == Kind::Unshield) {
+        if own_unshields.contains(&e.id) {
             e.direction = Direction::SelfTransfer;
         }
     }
@@ -1545,7 +1579,7 @@ pub(super) enum To {
     Platform(PlatformAddress),
 }
 
-/// `to` as a Platform address of `network`.
+/// `to` as a Platform address of `network` (DIP-18 Bech32m only, #554).
 pub(super) fn platform_address(
     network: Network,
     to: &str,
@@ -1559,25 +1593,57 @@ pub(super) fn platform_address(
     if prefix.as_deref() != Some(hrp) {
         return Err(invalid("not a Platform address of this network"));
     }
-    PlatformAddress::from_bech32m_string(to).map_err(|_| invalid("not a Platform address"))
+    match dw_uri::keyio::decode_platform_destination(to, network) {
+        Ok(dw_uri::keyio::PlatformDestination::PubKeyHash(hash)) => {
+            Ok(PlatformAddress::P2pkh(hash))
+        }
+        Ok(dw_uri::keyio::PlatformDestination::ScriptHash(hash)) => {
+            Ok(PlatformAddress::P2sh(hash))
+        }
+        Err(_) => Err(invalid("not a Platform address")),
+    }
 }
 
 /// C-routes C1-1: an unshield pays only the wallet's own Platform payment
-/// account: `to`, or its receive address when `None`.
+/// account: `to` (pure membership check, #553), or its receive address when
+/// `None`.
 pub(super) async fn own_platform_address(
     lib: &impl ShieldedLib,
     to: Option<&str>,
 ) -> Result<PlatformAddress, ShieldedError> {
-    let to = to
-        .map(|to| platform_address(lib.network(), to))
-        .transpose()?;
-    let pool = lib.platform_pool().await?;
     match to {
-        None => Ok(pool.receive),
-        Some(to) if pool.addresses.contains(&to) => Ok(to),
-        Some(_) => Err(ShieldedError::InvalidAddress {
-            detail: "not this wallet's Platform address".into(),
-        }),
+        None => Ok(lib.platform_receive_address().await?),
+        Some(to) => {
+            let addr = platform_address(lib.network(), to)?;
+            if lib.owns_platform_address(&addr).await? {
+                Ok(addr)
+            } else {
+                Err(ShieldedError::InvalidAddress {
+                    detail: "not this wallet's Platform address".into(),
+                })
+            }
+        }
+    }
+}
+
+/// Unified destination preflight for `unshield_to_platform_quote` and
+/// `unshield_to_platform_fee` (#552, #553): activation gate first, then
+/// membership check for an explicit `Some(to)` (never deriving a receive
+/// address), or for `None` a payment-account readability check in quotes and
+/// `platform_receive_address` in spends.
+async fn unshield_to_platform_destination(
+    lib: &impl ShieldedLib,
+    to: Option<&str>,
+    resolve_receive: bool,
+) -> Result<Option<PlatformAddress>, ShieldedError> {
+    gate(lib).await?;
+    match to {
+        Some(to) => Ok(Some(own_platform_address(lib, Some(to)).await?)),
+        None if resolve_receive => Ok(Some(lib.platform_receive_address().await?)),
+        None => {
+            lib.platform_account_readable().await?;
+            Ok(None)
+        }
     }
 }
 
@@ -1802,10 +1868,7 @@ pub(crate) async fn unshield_to_platform_quote(
     to: Option<&str>,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
     keyset_closed(lib)?;
-    if let Some(to) = to {
-        gate(lib).await?;
-        own_platform_address(lib, Some(to)).await?;
-    }
+    unshield_to_platform_destination(lib, to, false).await?;
     Ok(unshield_to_platform_plan(lib, credits, None).await?.1)
 }
 
@@ -2628,7 +2691,9 @@ pub(crate) async fn unshield_to_platform_fee(
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, confirmed).await?;
-    let address = own_platform_address(lib, to).await?;
+    let address = unshield_to_platform_destination(lib, to, true)
+        .await?
+        .expect("resolve_receive always returns an address");
     unshield_to_platform_plan(lib, credits, None).await?;
     let to = To::Platform(address);
     let spent = spend(session, wallet, lib, credits, grant, &to, [0; MEMO_BYTES]).await?;
@@ -4770,9 +4835,9 @@ impl EngineDispatch {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend was not marked started");
             return None;
         }
-        if payload.account_index == SHIELDED_ACCOUNT
-            && let Some(row) = row.clone()
-        {
+        // Stage for every spend source account (account 0 and tip accounts, #2361)
+        // so executed tip-account spends keep their dated History rows after a restart.
+        if let Some(row) = row.clone() {
             let kept = session
                 .appdb_op(move |db| super::shielded_kept::stage(db, wallet, row))
                 .await;
@@ -5350,6 +5415,52 @@ fn store_error(e: impl std::fmt::Display) -> PlatformError {
     }
 }
 
+/// Extracts Core shield asset-lock legs (filtered by `is_shield_script`,
+/// #1845) and Core asset-unlock legs from a wallet's transaction history.
+pub(super) fn extract_core_legs<'a>(
+    txs: impl IntoIterator<Item = (&'a Txid, &'a crate::history::TxEntry)>,
+    is_shield_script: impl Fn(&dashcore::ScriptBuf) -> bool,
+) -> CoreLegs {
+    use dashcore::blockdata::transaction::special_transaction::{
+        TransactionPayload, TransactionType,
+    };
+    let mut shields = Vec::new();
+    let mut unlocks = Vec::new();
+    for (&txid, e) in txs {
+        let Some(at) = crate::history::timestamp_of(e) else {
+            continue;
+        };
+        if let Some(TransactionPayload::AssetLockPayloadType(p)) = &e.tx.special_transaction_payload
+            && p.credit_outputs
+                .iter()
+                .any(|o| is_shield_script(&o.script_pubkey))
+        {
+            shields.push(CoreLeg {
+                txid,
+                credits: (p.credit_outputs.iter())
+                    .map(|o| o.value)
+                    .sum::<u64>()
+                    .saturating_mul(CREDITS_PER_DUFF),
+                at,
+                script: Vec::new(),
+            });
+        }
+        if matches!(e.tx.tx_type(), TransactionType::AssetUnlock) {
+            for o in &e.tx.output {
+                unlocks.push(CoreLeg {
+                    txid,
+                    credits: o.value.saturating_mul(CREDITS_PER_DUFF),
+                    at,
+                    script: o.script_pubkey.to_bytes(),
+                });
+            }
+        }
+    }
+    shields.sort_by_key(|l| l.txid);
+    unlocks.sort_by(|a, b| (a.txid, &a.script).cmp(&(b.txid, &b.script)));
+    CoreLegs { shields, unlocks }
+}
+
 impl ShieldedLib for PwShielded {
     fn network(&self) -> Network {
         self.pw.session.vault.network()
@@ -5586,47 +5697,31 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn core_legs(&self) -> CoreLegs {
-        use dashcore::blockdata::transaction::special_transaction::{
-            TransactionPayload, TransactionType,
-        };
-        // Every lock the wallet funded, not only the tracked ones: the
-        // library stops tracking a lock its shield consumed.
-        let mut legs = (self.pw.session.hub.history).read(&self.pw.wallet_id, |txs| {
-            let timed = || {
-                (txs.iter())
-                    .filter_map(|(txid, e)| Some((*txid, e, crate::history::timestamp_of(e)?)))
-            };
-            let shields = timed()
-                .filter_map(|(txid, e, at)| match &e.tx.special_transaction_payload {
-                    Some(TransactionPayload::AssetLockPayloadType(p)) => Some(CoreLeg {
-                        txid,
-                        credits: (p.credit_outputs.iter())
-                            .map(|o| o.value)
-                            .sum::<u64>()
-                            .saturating_mul(CREDITS_PER_DUFF),
-                        at,
-                        script: Vec::new(),
-                    }),
-                    _ => None,
-                })
-                .collect();
-            let unlocks = timed()
-                .filter(|(_, e, _)| matches!(e.tx.tx_type(), TransactionType::AssetUnlock))
-                .flat_map(|(txid, e, at)| {
-                    (e.tx.output.iter()).map(move |o| CoreLeg {
-                        txid,
-                        credits: o.value.saturating_mul(CREDITS_PER_DUFF),
-                        at,
-                        script: o.script_pubkey.to_bytes(),
+        // Only match asset locks paying the wallet's `AssetLockShieldedAddressTopUp`
+        // account so identity top-ups or Platform-address locks never collide with
+        // same-amount shielded receipts after a restore (#1845).
+        let shield_scripts: HashSet<dashcore::ScriptBuf> = crate::wallet_read::info_of(&self.pw.wallet)
+            .await
+            .ok()
+            .and_then(|info| info.core_wallet.accounts.asset_lock_shielded_address_topup)
+            .into_iter()
+            .flat_map(|account| {
+                account
+                    .managed_account_type()
+                    .address_pools()
+                    .into_iter()
+                    .flat_map(|pool| {
+                        pool.addresses()
+                            .values()
+                            .map(|addr| addr.address.script_pubkey())
+                            .collect::<Vec<_>>()
                     })
-                })
-                .collect();
-            CoreLegs { shields, unlocks }
-        });
-        legs.shields.sort_by_key(|l| l.txid);
-        legs.unlocks
-            .sort_by(|a, b| (a.txid, &a.script).cmp(&(b.txid, &b.script)));
-        legs
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        (self.pw.session.hub.history).read(&self.pw.wallet_id, |txs| {
+            extract_core_legs(txs, |script| shield_scripts.contains(script))
+        })
     }
 
     async fn sync_now(&self) -> PassOutcome {
@@ -5811,6 +5906,28 @@ impl ShieldedLib for PwShielded {
             .contains_key(address))
     }
 
+    async fn platform_account_readable(&self) -> Result<(), PlatformError> {
+        super::platform_moves::pool(&self.pw.wallet).await?;
+        Ok(())
+    }
+
+    async fn platform_receive_address(&self) -> Result<PlatformAddress, PlatformError> {
+        let (receive, _) =
+            super::platform_moves::next_receive(&self.pw.session, &self.pw.wallet).await?;
+        Ok(receive)
+    }
+
+    async fn from_shielded_activities(&self) -> HashSet<[u8; 32]> {
+        super::platform_moves::from_shielded_records(&self.pw.session, self.pw.wallet_id)
+            .await
+            .into_iter()
+            .filter_map(|r| {
+                let bytes = hex::decode(&r.activity).ok()?;
+                <[u8; 32]>::try_from(bytes).ok()
+            })
+            .collect()
+    }
+
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
         let accounts = self.wallet_accounts().await;
         let store = self.coordinator.store().read().await;
@@ -5907,16 +6024,6 @@ impl ShieldedLib for PwShielded {
             .ok()?
             .ok()??;
         Some(keep_pool_count(&self.pw.session, (notes, at)).0)
-    }
-
-    async fn platform_pool(&self) -> Result<PlatformPool, PlatformError> {
-        let wallet = &self.pw.wallet;
-        let (receive, _) = super::platform_moves::next_receive(&self.pw.session, wallet).await?;
-        let addresses = super::platform_moves::pool(wallet)
-            .await?
-            .into_keys()
-            .collect();
-        Ok(PlatformPool { receive, addresses })
     }
 
     fn own_locks(&self) -> Option<HashSet<Txid>> {
