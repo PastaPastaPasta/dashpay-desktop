@@ -276,8 +276,10 @@ export function MixAmountForm({
           </DashButton>
         )}
         {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
+        {/* On a phone the line under the amount says why it is off, once: the button shows no line of its
+            own (it came and went between keys and moved the screen) and is described by that line. */}
         {showStart && (
-          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem || compact ? `${id}-line` : undefined}>
             {startLabel}
           </DashButton>
         )}
