@@ -11,6 +11,14 @@
   box-shadow: none;
 }
 
+[data-layout="compact"] .verify-address-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout="compact"] .verify-address-row > .dash-button {
+  justify-self: end;
+}
+
 /* ------------------------------------------------------------------ Tools ▸ Coin Selection */
 
 [data-layout="compact"] .coin-group-header {
@@ -650,6 +658,34 @@
   align-items: stretch;
 }
 
+/* The vote's head: the proposal's full name where the title cuts it, then the ask and its standing,
+   on one line where both fit. */
+[data-layout="compact"] .mg-vote-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .mg-vote-name {
+  flex: 1 0 100%;
+  margin: 0;
+  font-weight: var(--ph-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* While a PIN pad shows under the form, Cancel and Vote share one row of 44 pt buttons, as at main:
+   the keys keep the room a second, taller row would take. */
+[data-layout="compact"] .mg-sheet-body:has(.mg-vote-credential .pin-pad) .mg-actions.ph-footer {
+  flex-direction: row;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .mg-sheet-body:has(.mg-vote-credential .pin-pad) .mg-actions.ph-footer > .dash-button {
+  order: 0;
+  min-height: var(--compact-tap);
+}
+
 [data-layout="compact"] .mg-form {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -719,7 +755,8 @@
   gap: var(--dw-space-m);
   width: 100%;
   min-height: 76px;
-  padding: var(--dw-space-m) var(--dw-space-m) var(--dw-space-m) var(--dw-space-l);
+  /* Its chevron on the list rows' line (C2-28). */
+  padding: var(--dw-space-m) var(--dw-space-l);
   border: 0;
   background: transparent;
   color: var(--dw-role-text-primary);

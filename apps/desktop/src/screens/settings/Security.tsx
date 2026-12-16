@@ -6,7 +6,9 @@
 import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { DeviceUnlockStatus, LockStatus } from "../../api/generated/types";
+import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/generated/types";
+import type { Chain } from "../../format/amount";
+import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
 import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
@@ -21,7 +23,7 @@ import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
-import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
+import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -113,6 +115,9 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   };
   // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
   const title = pin ? biometricTitle(t) : biometricLabel(t);
+  const credentialProblem = lock.message && lock.code === "app.device_unlock_unsupported"
+    ? t("settings.security.biometric.failed")
+    : lock.message ?? problem;
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
   return (
@@ -140,7 +145,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           <PassphrasePrompt
             testId="settings-biometric-passphrase"
             pinOnly
-            error={lock.message ?? problem}
+            error={credentialProblem}
             busy={busy || lock.working}
             disabled={lock.blocked}
             submitLabel={t("settings.security.biometric.turnOn")}
@@ -179,7 +184,7 @@ let wipeAcrossLock: WipeModel | null = null;
 /** What a refused PIN answers: the pad shakes for these only. */
 const PIN_REFUSALS = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
-export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
+export function SecurityTab({ walletId = null, network }: { walletId?: string | null; network: NetworkInfo }) {
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
@@ -319,7 +324,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
         {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
         <Problem text={problem} testId="settings-security-not-saved" />
       </SettingsCard>
-      <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} pinWallet={pinWallet} />
+      <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} pinWallet={pinWallet} chain={chainOf(network)} />
       <SettingsCard title={t("settings.security.privacy")} testId="settings-privacy">
         <SwitchRow
           icon="eyeOff"
@@ -453,8 +458,9 @@ function DeviceUnlock({ status }: { status?: LockStatus }) {
   );
 }
 
-function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypted: boolean; known: boolean; deviceLock: boolean; pinWallet: boolean }) {
+function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet, chain }: { encrypted: boolean; known: boolean; deviceLock: boolean; pinWallet: boolean; chain: Chain }) {
   const t = useT();
+  const limits = spendLimits(chain);
   // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
   const method = useUnlockMethodName();
   const requireLabel = pinWallet ? t("settings.security.pin.confirmEvery") : deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
@@ -500,9 +506,9 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       <ChoiceOnPhone
         title={limitLabel}
         icon="coins"
-        choices={SPEND_LIMITS.map((c) => ({ value: c.duffs, label: c.label, testId: `settings-spend-limit-${c.duffs}` }))}
+        choices={limits.map((c) => ({ value: c.duffs, label: c.label, testId: `settings-spend-limit-${c.duffs}` }))}
         current={limit.unreadable ? null : limit.limit}
-        value={limit.unreadable || limit.limit === null ? "" : (SPEND_LIMITS.find((c) => c.duffs === limit.limit)?.label ?? spendLimitLabel(limit.limit))}
+        value={limit.unreadable || limit.limit === null ? "" : spendLimitLabel(limit.limit, chain)}
         onPick={(duffs) => duffs !== null && limit.ask(duffs)}
         disabled={!known || !encrypted || limit.limit === null || limit.busy}
         testId="settings-spend-limit"
@@ -524,8 +530,8 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         >
           {/* An unreadable limit shows none as current: the one in force is 0 until it is set again. */}
           {limit.unreadable && <option value="" disabled />}
-          {limit.limit !== null && !limit.unreadable && !SPEND_LIMITS.some((c) => c.duffs === limit.limit) && <option value={String(limit.limit)}>{limit.limit}</option>}
-          {SPEND_LIMITS.map((c) => (
+          {limit.limit !== null && !limit.unreadable && !limits.some((c) => c.duffs === limit.limit) && <option value={String(limit.limit)}>{spendLimitLabel(limit.limit, chain)}</option>}
+          {limits.map((c) => (
             <option key={c.duffs} value={String(c.duffs)}>
               {c.label}
             </option>
@@ -584,7 +590,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       {limit.pending !== null && (
         <Sheet title={limitLabel} width="small" testId="settings-spend-limit-sheet" closable={!limit.busy} onClose={() => limit.cancel()}>
           <p className="sheet-text" data-testid="settings-spend-limit-pending">
-            {t("settings.security.spendLimitChange", { from: spendLimitLabel(limit.limit ?? 0), to: spendLimitLabel(limit.pending) })}
+            {t("settings.security.spendLimitChange", { from: spendLimitLabel(limit.limit ?? 0, chain), to: spendLimitLabel(limit.pending, chain) })}
           </p>
           <PassphrasePrompt
             testId="settings-spend-limit-passphrase"

@@ -78,7 +78,7 @@ describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
 });
 
 describe("IOS-050 the picker (D4)", () => {
-  it("lists My Contacts then Contact Requests in the engine's order, with why a row cannot be paid", () => {
+  it("lists My contacts then Contact requests in the engine's order, with why a row cannot be paid", () => {
     const groups = pickerGroups({
       updating: false,
       sections: [
@@ -90,13 +90,13 @@ describe("IOS-050 the picker (D4)", () => {
     expect(groups.map((g) => [g.id, g.title, g.rows.map((r) => [r.name, r.reason])])).toEqual([
       [
         "contacts",
-        "My Contacts",
+        "My contacts",
         [
           ["Bob Builder", null],
           ["dave", "Payments cannot be sent right now"],
         ],
       ],
-      ["requests", "Contact Requests", [["Grace", "Accept and pay"]]],
+      ["requests", "Contact requests", [["Grace", "Accept and pay"]]],
     ]);
     expect(pickerGroups({ updating: true, sections: [] })).toEqual([]);
     expect(pickerGroups(undefined)).toEqual([]);
@@ -125,10 +125,8 @@ describe("IOS-050 the banner (D6)", () => {
     expect(payBanner(input({ watchOnly: true, detail: locked }))).toMatchObject({ kind: "watchOnly" });
   });
 
-  it("only notes a channel still being set up, or a request Accept and pay answers", () => {
-    const setup = payBanner(input({ detail: detail({ channel: "setupPending" }) }));
-    expect(setup).toMatchObject({ kind: "note" });
-    expect(blocks(setup)).toBe(false);
+  it("only notes a channel not set up, or a request Accept and pay answers; one still being set up says nothing", () => {
+    expect(payBanner(input({ detail: detail({ channel: "setupPending" }) }))).toBeNull();
     expect(payBanner(input({ detail: detail({ channel: "notEstablished" }) }))).toMatchObject({ kind: "note", text: expect.stringContaining("aren't set up yet") });
     const request = payBanner(input({ detail: detail({ relation: "pendingIncoming", channel: "notEstablished" }) }));
     expect(request).toMatchObject({ kind: "note", text: expect.stringContaining("Accept and pay") });

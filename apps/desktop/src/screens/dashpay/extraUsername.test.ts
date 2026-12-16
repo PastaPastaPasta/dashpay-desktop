@@ -35,7 +35,7 @@ const details = (main: IdentitySummary, contest: string | null = null) =>
     createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileDetails, { walletId: "w", main, contest })),
   );
 
-describe("Add extra username and primary-name chooser on My Profile", () => {
+describe("Add extra username and primary-name chooser on My profile", () => {
   beforeEach(() => {
     resetWizards();
     ui.set({ route: "profile" });

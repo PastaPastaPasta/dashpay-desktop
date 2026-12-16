@@ -31,7 +31,8 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(rows.nth(1)).toContainText("A key that can edit your DashPay profile");
   await expect(rows.nth(2)).toContainText("It also works for contracts the app or its admins add later");
   await expect(rows.nth(2).getByTestId("connect-group-owner")).toBeVisible();
-  await expect(rows.nth(2).getByTestId("connect-group-tokens")).toContainText("None");
+  // A kind with no ids has no row.
+  await expect(rows.nth(2).getByTestId("connect-group-tokens")).toHaveCount(0);
   await expect(rows.nth(0).getByTestId("connect-critical")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("connect-critical")).toHaveText("This key has critical access: within what it covers, it can do anything your identity can.");
   await expect(rows.nth(2).getByTestId("connect-critical")).toContainText("The funding limit doesn't cap tokens.");

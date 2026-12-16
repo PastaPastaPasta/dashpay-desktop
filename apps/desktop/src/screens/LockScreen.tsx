@@ -407,7 +407,10 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} before={scanBefore} tile={compact} /> : null;
 
   // A cancelled prompt says nothing: the lock screen still showing is the answer.
-  const message = model.code === CANCELLED ? null : model.message;
+  let message = model.code === CANCELLED ? null : model.message;
+  if (model.code === "app.device_unlock_unsupported") {
+    message = promptCredential === DEVICE_CREDENTIAL ? t("lock.device.unsupported") : null;
+  }
   // A faded line: hidden, its room kept.
   const hidden = faded !== null && (message === null || message === faded);
   const line = hidden ? faded : message;
