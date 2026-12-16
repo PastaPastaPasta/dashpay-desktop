@@ -196,7 +196,7 @@ export class LockModel extends Model {
         this.#wait(retryAfterSecs(e));
         this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
       } else if (hasCode(e, "app.pin_wrong")) {
-        // The dots shake; the line says the tries left from the first wrong one (docs/design/MOBILE-UNLOCK.md "App PIN").
+        // The dots shake; the line says Wrong PIN, and for the last three what the last try does (docs/design/MOBILE-UNLOCK.md "App PIN").
         const left = pinAttemptsLeft(e);
         this.message = left === null ? null : wrongPinText(t, left);
         this.#pinLine = this.message;
