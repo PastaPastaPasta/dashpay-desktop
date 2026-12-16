@@ -7,6 +7,7 @@ import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { useBackHandler } from "../app/navigation";
 import { useSheetDrag } from "./sheetDrag";
+import { useClosing } from "./sheetExit";
 import { useCompact } from "../app/layout";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
@@ -356,6 +357,8 @@ export function WalletSwitcher({
     setOpen(true);
   }, []);
 
+  // A phone's menu slides back down as it closes, inert from its first closing frame.
+  const exit = useClosing(open, compact);
   // System back (compact layout) folds the menu first.
   useBackHandler(open, () => close({ refocus: false }));
   // A phone's menu is a sheet: its grabber drags it down and away, as every sheet's does.
@@ -465,13 +468,16 @@ export function WalletSwitcher({
         <ChevronIcon open={open} />
       </button>
       {/* A phone draws the menu as a bottom sheet over this scrim; a tap on it closes the menu. */}
-      {open && <div className="compact-only wallet-menu-scrim" aria-hidden="true" onClick={() => close({ refocus: false })} />}
-      {open && (
+      {exit.shown && <div className="compact-only wallet-menu-scrim" aria-hidden="true" data-closing={exit.closing || undefined} onClick={() => close({ refocus: false })} />}
+      {exit.shown && (
         <div
           ref={menuRef}
           id={menuId}
           role="menu"
           className="wallet-menu"
+          data-closing={exit.closing || undefined}
+          inert={exit.closing}
+          onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
           data-testid="toolbar-wallet-menu"
           aria-label={t("shell.toolbar.wallet")}
           onKeyDown={onMenuKeyDown}
