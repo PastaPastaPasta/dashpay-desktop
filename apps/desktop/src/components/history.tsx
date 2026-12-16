@@ -103,7 +103,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const title = decor?.title ?? txTitle(row, compact);
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
-  const trailing = trailingStatus(row.status);
+  const status = trailingStatus(row.status);
+  const trailing = compact ? null : status;
   const date = rowDate(row);
   const type = figureType(row);
   const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
@@ -142,6 +143,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
               {chip}
             </Chip>
           )}
+          {compact && status && <Chip tone="warning">{status}</Chip>}
         </span>
       </span>
       <span className="tx-row-trailing">

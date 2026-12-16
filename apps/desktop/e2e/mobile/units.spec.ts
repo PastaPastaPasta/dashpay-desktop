@@ -252,3 +252,31 @@ for (const unit of ["milliDash", "microDash"] as const)
     });
     expect(cut).toEqual([]);
   });
+
+for (const unit of ["dash", "milliDash"] as const)
+  for (const [width, scale] of [[390, "1"], [360, "1.3"]] as const)
+    test(`${unit} at ${width} wide and text ${scale}: the Mined row is its list's height, its Locked chip beside the time`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      if (unit === "dash") {
+        await openPhone(page, "funded", "light", scale === "1" ? "" : `&textScale=${scale}`);
+        await page.getByTestId("hero-amount").waitFor();
+      } else await inUnit(page, unit, scale === "1" ? "" : `&textScale=${scale}`);
+      await openActivity(page);
+      await page.locator("button.tx-row").first().waitFor();
+      const look = await page.locator(".page-activity button.tx-row").evaluateAll((els) => {
+        const heights = els.filter((el) => el.querySelector(".tx-row-title")!.getClientRects().length === 1).map((el) => Math.round(el.getBoundingClientRect().height * 10) / 10);
+        const count = new Map<number, number>();
+        for (const h of heights) count.set(h, (count.get(h) ?? 0) + 1);
+        const usual = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        const mined = els.find((el) => el.querySelector(".tx-row-title")!.textContent === "Mined")!;
+        const time = mined.querySelector(".tx-row-time")!.getBoundingClientRect();
+        const chip = [...mined.querySelectorAll(".tx-row-subtitle .chip")].find((c) => c.textContent === "Locked")?.getBoundingClientRect();
+        return {
+          height: Math.round(mined.getBoundingClientRect().height * 10) / 10,
+          usual,
+          trailingLines: mined.querySelector(".tx-row-status") !== null,
+          beside: !!chip && chip.left >= time.right && Math.abs(chip.top + chip.height / 2 - (time.top + time.height / 2)) <= 2,
+        };
+      });
+      expect({ height: look.height, trailingLines: look.trailingLines, beside: look.beside }).toEqual({ height: look.usual, trailingLines: false, beside: true });
+    });
