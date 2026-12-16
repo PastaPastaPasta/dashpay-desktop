@@ -282,7 +282,7 @@ export function ChoiceSheet<T>({
   const listed = searchable ? [...chosen, ...choices.filter((c) => !Object.is(c.value, current))] : choices;
   const shown = q ? listed.filter((c) => c.label.toLocaleLowerCase().includes(q) || (typeof c.value === "string" && c.value.toLocaleLowerCase().includes(q))) : listed;
   return (
-    <Sheet title={title} width="small" testId={testId} onClose={onClose}>
+    <Sheet title={title} width="small" testId={testId} slideOut onClose={onClose}>
       {searchable && <SheetSearch value={query} onChange={setQuery} testId={`${testId}-search`} />}
       {searchable && (
         <p className="choice-empty" role="status">
