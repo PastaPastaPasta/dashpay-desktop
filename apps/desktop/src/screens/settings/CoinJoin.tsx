@@ -2,9 +2,10 @@
 // boxes apply as they change, the numbers with one Save (checked against `coinjoin_limits`
 // first), Restore defaults (after a confirmation in a window). The ranges and defaults are the engine's.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
-import { useBackend, useWallets } from "../../api/queries";
+import type { CoinJoinLimits, CoinJoinRecoveryReport, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
+import { keys, useBackend, useWallets } from "../../api/queries";
 import { useCompact } from "../../app/layout";
 import { useUi } from "../../app/ui";
 import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
@@ -15,8 +16,8 @@ import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
 import { RETURN_COPY, returnToCoreFor } from "../../coinjoin/move";
 import { useCoinJoinAmount, useCoinJoinLimits, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
-import { useT } from "../../i18n";
-import { useModel } from "../../onboarding/model";
+import { t as tr, useT } from "../../i18n";
+import { failureText, useModel } from "../../onboarding/model";
 import { ReturnToCoreSheet } from "../coinjoin/ReturnToCoreSheet";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 
@@ -63,7 +64,69 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
           mixing on there: this page keeps the knobs (screen-level phone branch). */}
       {!oneMix && <HeldCoinsCard network={network} />}
       <CoinJoinForm current={settings.data} limits={limits.data} onOff={!oneMix} />
+      <RecoveryScanCard network={network} />
     </>
+  );
+}
+
+/** Formats the result of `coinjoin_recovery_scan` for Settings ▸ CoinJoin (#1441). */
+export function recoveryScanSummary(report: CoinJoinRecoveryReport, formatAmount: (duffs: number) => string): string {
+  const addresses = (report.coinjoinAddressesScanned + report.bip44AddressesScanned).toLocaleString();
+  const balance = formatAmount(report.fullyMixed);
+  if (report.newTransactions > 0) {
+    return tr("settings.coinjoin.recovery.found", { addresses, count: report.newTransactions, balance });
+  }
+  return tr("settings.coinjoin.recovery.none", { addresses, balance });
+}
+
+/** CoinJoin mixed-coin recovery scan card on Settings ▸ CoinJoin (IOS-057, #1441). */
+function RecoveryScanCard({ network }: { network: NetworkInfo }) {
+  const walletId = useUi((s) => s.walletId);
+  const wallets = useWallets();
+  const wallet = wallets.data?.find((w) => w.walletId === walletId) ?? wallets.data?.[0];
+  if (!wallet || wallet.watchOnly) return null;
+  return <RecoveryScanWalletCard key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+}
+
+function RecoveryScanWalletCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const plain = useCoinJoinAmount(network);
+  const masked = useMaskedAmount(network);
+  const shownAmount = (duffs: number) => masked ?? plain(duffs);
+  const [scanning, setScanning] = useState(false);
+  const [report, setReport] = useState<CoinJoinRecoveryReport | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const runScan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    setProblem(null);
+    try {
+      const result = await b.coinjoinRecoveryScan(walletId);
+      setReport(result);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.coinjoinStatus(walletId) }),
+        client.invalidateQueries({ queryKey: keys.balance(walletId) }),
+        client.invalidateQueries({ queryKey: keys.historyAll(walletId) }),
+      ]);
+    } catch (e) {
+      setProblem(failureText(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+  return (
+    <SettingsCard title={t("settings.coinjoin.recovery.title")} testId="settings-coinjoin-recovery">
+      <Hint>{t("settings.coinjoin.recovery.hint")}</Hint>
+      <Problem text={problem} testId="settings-coinjoin-recovery-error" />
+      <Done text={report ? recoveryScanSummary(report, shownAmount) : null} testId="settings-coinjoin-recovery-done" />
+      <div className="card-actions">
+        <DashButton variant="tintedBlue" data-testid="settings-coinjoin-recovery-scan" disabled={scanning} onClick={() => void runScan()}>
+          {t(scanning ? "settings.coinjoin.recovery.scanning" : "settings.coinjoin.recovery.scan")}
+        </DashButton>
+      </div>
+    </SettingsCard>
   );
 }
 

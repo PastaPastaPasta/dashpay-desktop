@@ -350,6 +350,16 @@ export function coinjoinHandlers({ wallet, grant, useGrant }: CoinJoinDeps): Han
       return { destination: "wallet", total, chunks: chunks.map((c) => c.chunk), fullyMixed, notFullyMixed: total - fullyMixed, unconfirmed, quoteId };
     },
     return_from_mixing: ({ walletId, quoteId, grantId }, ctx): MixedCoinsSweepResult => sweep(ctx, walletId, "return", quoteId, grantId),
+    coinjoin_recovery_scan: ({ walletId }, { world }) => {
+      const w = wallet(world, walletId);
+      const st = coinjoinStatusOf(world, w);
+      return {
+        coinjoinAddressesScanned: 20,
+        bip44AddressesScanned: 1000,
+        fullyMixed: st.balances.fullyMixed,
+        newTransactions: 0,
+      };
+    },
     // The engine sends a recorded chunk's bytes again; the fixture's network never answers.
     resend_mixed_coins: ({ walletId, txid }, { world }): MixedCoinsResend[] => {
       wallet(world, walletId);

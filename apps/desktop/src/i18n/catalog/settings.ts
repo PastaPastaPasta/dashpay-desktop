@@ -178,6 +178,17 @@ export const settings = {
     /** The card of the mixing numbers: rounds, target balance, sessions, inputs. */
     mixing: "Mixing",
     restore: "Restore",
+    recovery: {
+      title: "Mixed-coin recovery",
+      hint: "Scan CoinJoin and BIP44 addresses to recover mixed funds after a restore or from Dash Core.",
+      scan: "Scan for mixed coins",
+      scanning: "Scanning…",
+      found: {
+        one: "Checked {addresses} addresses. Found {count} new transaction; fully mixed balance is {balance}.",
+        other: "Checked {addresses} addresses. Found {count} new transactions; fully mixed balance is {balance}.",
+      },
+      none: "Checked {addresses} addresses. No new transactions found; fully mixed balance is {balance}.",
+    },
   },
   wallets: {
     title: "Wallet",
