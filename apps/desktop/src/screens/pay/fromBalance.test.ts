@@ -138,6 +138,21 @@ describe("the From step (C-funding P16)", () => {
     expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
   });
 
+  it("shows a reason on the Dash wallet row when spendable balance is read as 0, and none while unread (#621)", () => {
+    expect(fromRows({ ...base, coreDuffs: 0 }).find((r) => r.source === "core")).toMatchObject({
+      balance: "0 tDASH",
+      reason: "No balance to send from.",
+    });
+    expect(fromRows({ ...base, coreDuffs: undefined }).find((r) => r.source === "core")).toMatchObject({
+      balance: null,
+      reason: null,
+    });
+    expect(fromRows({ ...base, coreDuffs: 5e8 }).find((r) => r.source === "core")).toMatchObject({
+      balance: "5 tDASH",
+      reason: null,
+    });
+  });
+
   it("shows no balance in discreet mode or while unread", () => {
     expect(fromRows({ ...base, discreet: true }).map((r) => r.balance)).toEqual([null, null, null, null]);
     expect(fromRows({ ...base, platform: "loading" }).find((r) => r.source === "platform")).toMatchObject({ balance: null, reason: null });
