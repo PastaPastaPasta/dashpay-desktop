@@ -11142,6 +11142,9 @@ details[open]:not(.row-menu) > summary::before,
   flex-direction: column;
   gap: var(--dw-space-xxxs);
   min-width: 0;
+  /* An address in a choice ("{address} (the address this wallet registered)") wraps only where it is
+     longer than the line: the sheet never scrolls sideways. */
+  overflow-wrap: anywhere;
 }
 
 /* Change keys or payout: the review card and a gap above each key's choices. */

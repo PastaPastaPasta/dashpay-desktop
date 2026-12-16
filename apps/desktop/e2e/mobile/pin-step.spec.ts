@@ -430,7 +430,8 @@ for (const kind of KINDS)
       const parts = [...body.querySelectorAll<HTMLElement>("[data-testid]")].filter((e) => e.getClientRects().length > 0);
       return {
         scroll: Math.round(body.scrollTop),
-        across: Math.round(body.scrollLeft),
+        // A sheet never scrolls sideways.
+        across: body.scrollWidth - body.clientWidth,
         boxes: Object.fromEntries(parts.map((e) => [e.dataset.testid, ((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)])(e.getBoundingClientRect())])),
       };
     };
@@ -443,9 +444,32 @@ for (const kind of KINDS)
     await page.getByTestId(kind.send).tap();
     const was = (await page.evaluate(() => (window as unknown as { __was: ReturnType<typeof look> }).__was))!;
     expect(was.scroll, "the sheet is scrolled").toBeGreaterThan(0);
+    expect(was.across, "nothing wider than the sheet").toBeLessThanOrEqual(0);
     await pinStep(page, kind.pad);
+    // Every frame as drawn (read just after it is painted): from the first without the step, the body
+    // is where it was, never at its top or part way.
+    await sheet.evaluate((s, look) => {
+      const at = new Function(`return (${look})`)() as (s: Element) => unknown;
+      const w = window as unknown as { __drawn: { step: boolean; look: unknown }[]; __drawing: boolean };
+      w.__drawn = [];
+      w.__drawing = true;
+      const frame = () => {
+        if (!w.__drawing) return;
+        setTimeout(() => w.__drawn.push({ step: "pinStep" in (s as HTMLElement).dataset, look: at(s) }), 0);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }, look.toString());
     await page.getByTestId(`${kind.pad}-pin-back`).tap();
     await expect(page.getByTestId(`${kind.pad}-pin-step`)).toHaveCount(0);
     await settle(page);
+    const drawn = await page.evaluate(() => {
+      const w = window as unknown as { __drawn: { step: boolean; look: ReturnType<typeof look> }[]; __drawing: boolean };
+      w.__drawing = false;
+      return w.__drawn;
+    });
+    const after = drawn.filter((d) => !d.step);
+    expect(after.length, "frames drawn after the step").toBeGreaterThan(0);
+    for (const [i, d] of after.entries()) expect(d.look, `frame ${i + 1} after the step`).toEqual(was);
     expect(await sheet.evaluate(look)).toEqual(was);
   });

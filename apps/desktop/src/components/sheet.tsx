@@ -214,12 +214,12 @@ export function growWithStep(panel: HTMLElement, from: number | null): () => voi
 
 /** A sheet as a step is asked for, read before the step is drawn into it (and before what the press
  * changes): its height, which the step keeps, and its body's scroll, which leaving the step restores. */
-export type SheetPlace = { height: number | null; scroll: { top: number; left: number } | null };
+export type SheetPlace = { height: number | null; scroll: number | null };
 export const NO_PLACE: SheetPlace = { height: null, scroll: null };
 export function sheetPlace(sheet: HTMLElement | null): SheetPlace {
   if (!sheet) return NO_PLACE;
   const body = sheet.querySelector<HTMLElement>(":scope > .sheet-body");
-  return { height: sheet.getBoundingClientRect().height, scroll: body ? { top: body.scrollTop, left: body.scrollLeft } : null };
+  return { height: sheet.getBoundingClientRect().height, scroll: body ? body.scrollTop : null };
 }
 
 /** A step drawn in a sheet's place (a PIN step): marks `panel` with `mark` (its styles hide the
@@ -239,7 +239,7 @@ export function stepInPlace(panel: HTMLElement, mark: "authorizing" | "pinStep",
     if (!hold) return;
     panel.style.minHeight = "";
     const { scroll } = place;
-    if (body && scroll) requestAnimationFrame(() => body.scrollTo(scroll.left, scroll.top));
+    if (body && scroll !== null) requestAnimationFrame(() => void (body.scrollTop = scroll));
   };
 }
 
