@@ -115,6 +115,9 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   };
   // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
   const title = pin ? biometricTitle(t) : biometricLabel(t);
+  const credentialProblem = lock.message && lock.code === "app.device_unlock_unsupported"
+    ? t("settings.security.biometric.failed")
+    : lock.message ?? problem;
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
   return (
@@ -142,7 +145,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           <PassphrasePrompt
             testId="settings-biometric-passphrase"
             pinOnly
-            error={lock.message ?? problem}
+            error={credentialProblem}
             busy={busy || lock.working}
             disabled={lock.blocked}
             submitLabel={t("settings.security.biometric.turnOn")}

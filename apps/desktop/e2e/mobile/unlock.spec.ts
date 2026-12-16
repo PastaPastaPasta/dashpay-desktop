@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -32,6 +34,16 @@ async function lock(page: Page) {
   await fromMore(page, "lock");
   await page.getByTestId("lock-screen").waitFor();
   await leaveAndReturn(page);
+}
+
+async function refuseSecureHardware(page: Page, command: "unlock_with_device" | "unlock_with_biometrics" | "enroll_biometric_unlock") {
+  await page.evaluate((commandToRefuse) => {
+    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (command, args, options) => command === commandToRefuse
+      ? Promise.reject({ code: "app.device_unlock_unsupported", message: "No secure hardware", data: null })
+      : invoke(command, args, options);
+  }, command);
 }
 
 test.describe.configure({ timeout: 120_000 });
@@ -69,13 +81,7 @@ test("a cancelled prompt leaves the wallet locked, says nothing and is not asked
 
 test("when secure hardware is unavailable, a device-lock wallet explains recovery in the chosen language", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&lang=es");
-  await page.evaluate(() => {
-    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
-    const invoke = ipc.invoke.bind(ipc);
-    ipc.invoke = (command, args, options) => command === "unlock_with_device"
-      ? Promise.reject({ code: "app.device_unlock_unsupported", message: "No secure hardware", data: null })
-      : invoke(command, args, options);
-  });
+  await refuseSecureHardware(page, "unlock_with_device");
   await lock(page);
   await expect(page.getByTestId("lock-error")).toHaveText(
     "Este teléfono no puede desbloquear esta billetera ahora mismo. Restáurala con tu frase de recuperación.",
@@ -200,6 +206,36 @@ test("biometric unlock of a passphrase wallet: asked by itself; its own Use pass
   await answerOk(page);
   await page.getByTestId("lock-biometric").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a passphrase wallet can still unlock when secure hardware is unavailable", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=biometric&lang=en");
+  await refuseSecureHardware(page, "unlock_with_biometrics");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeVisible();
+  await expect(page.getByTestId("lock-error")).toHaveText("");
+  await field.fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await lockState(page)).toBe("unlocked");
+});
+
+test("a PIN wallet stays usable after biometric enrollment finds secure hardware unavailable", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&lang=en");
+  await fromMore(page, "settings-security");
+  await refuseSecureHardware(page, "enroll_biometric_unlock");
+  const toggle = page.getByTestId("settings-biometric-unlock");
+  await toggle.tap();
+  await enterPin(page, "settings-biometric-passphrase-pin", FIXTURE_PIN_DIGITS);
+  await expect(page.getByTestId("settings-biometric-passphrase-pin-status")).toHaveText("Biometric unlock didn't change. Try again.");
+  expect(await lockState(page)).toBe("unlocked");
+  await page.getByTestId("settings-biometric-sheet").getByRole("button", { name: "Close", exact: true }).tap();
+  await expect(toggle).not.toBeChecked();
+  await lock(page);
+  await enterPin(page, "lock-pin", FIXTURE_PIN_DIGITS);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await lockState(page)).toBe("unlocked");
 });
 
 test("Android's passphrase field waits for a tap too: no phone raises a keyboard unasked", async ({ page }) => {
