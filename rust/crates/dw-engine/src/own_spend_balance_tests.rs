@@ -8819,3 +8819,78 @@ fn opening_a_wallet_without_sent_marks_reads_stored_records_once() {
         payment.txid()
     );
 }
+
+/// #1338: C spends P's change, D (from F1), and G (from confirmed funding F2).
+/// Once P's winner W is mined and ChainLocked, C is `chain_dead_for_good`, so
+/// F2 being live in the history must not keep D and G held forever.
+#[test]
+fn a_held_coin_beside_an_own_input_of_another_funding_comes_back_once_its_winner_is_final() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let a_addr = fresh_address(&engine, &session, id);
+    let d_addr = fresh_address(&engine, &session, id);
+    let g_addr = fresh_address(&engine, &session, id);
+    let f1 = funding(7, &[a_addr, d_addr], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![f1.clone()]);
+    let f2 = funding(8, &[g_addr], COIN);
+    mined(&engine, &session, id, TIP, vec![f2.clone()]);
+    let a = OutPoint::new(f1.txid(), 0);
+    let d = OutPoint::new(f1.txid(), 1);
+    let g = OutPoint::new(f2.txid(), 0);
+
+    // P spends A (making change), C spends P's change + D (from F1) + G (from F2).
+    let p = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        COIN / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &p);
+    let own = own_scripts(&engine, &session, id);
+    let p_change = change_of(&p, &own);
+    let c = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![p_change, d, g]),
+        COIN,
+        false,
+    );
+    mempool(&engine, &session, id, &c);
+    wait_stored(&session, id, &[p.txid(), c.txid()]);
+
+    // W beats P (spends A) in a block that pays this wallet (so W is in history)
+    // and gets ChainLocked at TIP + 1.
+    let w = super::spend_of(
+        a,
+        vec![
+            (super::elsewhere(), COIN / 2),
+            (fresh_address(&engine, &session, id).script_pubkey(), 10_000),
+        ],
+    );
+    let f1_block = (session.hub.history.get(&id, &f1.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .unwrap();
+    let f2_block = (session.hub.history.get(&id, &f2.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .unwrap();
+    let w_block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [f1_block, f2_block, (TIP + 1, w_block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 1, w_block);
+    reconciled(&engine, &session, id);
+
+    // Both D and G must be released and spendable after a restart (#1338).
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    assert!(
+        !session.hub.dropped_holds(id).contains(&d) && !session.hub.dropped_holds(id).contains(&g),
+        "D and G must be released once P's winner is final: {:?}",
+        session.hub.dropped_holds(id)
+    );
+    assert!(spendable(&engine, &session, id, d), "D must be spendable");
+    assert!(spendable(&engine, &session, id, g), "G must be spendable");
+}

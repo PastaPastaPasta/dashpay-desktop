@@ -620,26 +620,35 @@ pub(crate) fn drop_notes(
     Ok(notes)
 }
 
-/// Whether a dropped or swept transaction spends `coin` and another of its
-/// inputs comes from a different transaction the history holds live. That
-/// spend can still confirm: its swept parent was mined. Another output of
-/// the coin's own funding transaction is not that parent.
+/// Whether a dropped or swept transaction `tx` spending `coin` has another
+/// input from a different transaction the history holds live (for example a
+/// swept parent that was mined). Another output of `coin`'s own funding
+/// transaction is excluded.
+fn spend_has_other_live_input(
+    coin: &OutPoint,
+    tx: &Transaction,
+    txs: &HashMap<Txid, crate::history::TxEntry>,
+) -> bool {
+    tx.input.iter().any(|i| {
+        i.previous_output != *coin
+            && i.previous_output.txid != coin.txid
+            && (txs.get(&i.previous_output.txid)).is_some_and(|e| !e.is_abandoned())
+    })
+}
+
+/// Whether any dropped or swept transaction spending `coin` can still confirm:
+/// one that is not `drop_dead` ([`crate::history::chain_dead_for_good`]) and
+/// still has another live input in the history (#1338).
 fn dropped_spend_can_confirm(
     coin: &OutPoint,
     deaths: &crate::history::Deaths,
     txs: &HashMap<Txid, crate::history::TxEntry>,
+    drop_dead: &impl Fn(&Txid) -> bool,
 ) -> bool {
     let spends = |tx: &Transaction| (tx.input.iter()).any(|i| i.previous_output == *coin);
-    let parent_live = |tx: &Transaction| {
-        (tx.input.iter()).any(|i| {
-            i.previous_output != *coin
-                && i.previous_output.txid != coin.txid
-                && (txs.get(&i.previous_output.txid)).is_some_and(|e| !e.is_abandoned())
-        })
-    };
-    (deaths.copies.values())
-        .chain(deaths.swept_by.values().map(|n| &n.tx))
-        .any(|tx| spends(tx) && parent_live(tx))
+    (deaths.copies.iter().map(|(t, tx)| (*t, tx)))
+        .chain(deaths.swept_by.iter().map(|(t, n)| (*t, &n.tx)))
+        .any(|(t, tx)| spends(tx) && !drop_dead(&t) && spend_has_other_live_input(coin, tx, txs))
 }
 
 /// Deletes `freed` from wallet `wallet`'s `drop_holds:` notes. A note that
@@ -3037,12 +3046,40 @@ fn plan_drop(
     })
 }
 
+/// For a P2PKH `scriptSig` (`<sig> <pubkey>`), returns the P2PKH
+/// `scriptPubKey` of `<pubkey>`. Returns `None` for any other script shape.
+fn p2pkh_from_script_sig(script: &dashcore::ScriptBuf) -> Option<dashcore::ScriptBuf> {
+    use dashcore::blockdata::script::Instruction;
+    let mut iter = script.instructions();
+    let Some(Ok(Instruction::PushBytes(_sig))) = iter.next() else {
+        return None;
+    };
+    let Some(Ok(Instruction::PushBytes(pk_bytes))) = iter.next() else {
+        return None;
+    };
+    if iter.next().is_some() {
+        return None;
+    }
+    let pk = dashcore::PublicKey::from_slice(pk_bytes.as_bytes()).ok()?;
+    Some(dashcore::ScriptBuf::new_p2pkh(&pk.pubkey_hash()))
+}
+
 fn facts(entry: &TxEntry, view: &ChainView<'_>, proof: &ChainProof) -> Facts {
     let (credit, debit, from_me) = amounts(entry, view);
     let all_from_me = from_me > 0 && from_me == entry.tx.input.len();
     let (status, _) = status_of(entry, view, all_from_me);
     let instant_locked = status.instant_locked && !view.lock_unverified.contains(&entry.tx.txid());
     let depth = depth_of(entry, view.tip);
+    // An unresolved input counts as this wallet's only when its P2PKH
+    // scriptSig carries a public key derived by this wallet whose coin is
+    // unrecorded (#474), so ordinary incoming payments from other parties do
+    // not show the "could pay twice" warning.
+    let inputs_unresolved = !entry.tx.is_coin_base()
+        && entry.tx.input.iter().enumerate().any(|(i, input)| {
+            crate::history::own_input(view, entry, i).is_none()
+                && p2pkh_from_script_sig(&input.script_sig)
+                    .is_some_and(|spk| view.owned.contains_key(&spk))
+        });
     Facts {
         depth,
         chain_locked: status.chain_locked,
@@ -3063,7 +3100,7 @@ fn facts(entry: &TxEntry, view: &ChainView<'_>, proof: &ChainProof) -> Facts {
         from_me,
         credit,
         debit,
-        inputs_unresolved: from_me < entry.tx.input.len() && !entry.tx.is_coin_base(),
+        inputs_unresolved,
         debit_unknown: debit == 0
             && from_me < entry.tx.input.len()
             && !entry.tx.is_coin_base()
@@ -3444,11 +3481,14 @@ impl NetworkSession {
             let _op = this.enter().await?;
             let live = this.live()?;
             let (entry, f) = this.tx_facts(&live.manager, wallet, txid, true).await?;
-            // A payment this app sent whose coins are not resolved yet (one
-            // with no change too): its debit is unknown. Its mark or the
-            // mark's copy of it says so. A failed read is taken as one.
+            // A payment this app sent whose coins are not all resolved yet (even
+            // when a partial subtotal is positive, #387): its total debit is
+            // unknown rather than a misleading partial sum. A failed mark read
+            // is taken as sent.
+            let has_unresolved_any = f.from_me < entry.tx.input.len() && !f.coinbase;
             let debit_unknown = f.debit_unknown
-                || (f.debit == 0 && f.inputs_unresolved && {
+                || (f.debit > 0 && f.inputs_unresolved)
+                || (has_unresolved_any && {
                     let scope = wallet.to_string();
                     let marked = this.appdb_op(move |db| {
                         let read = |p: &str| db.setting(&scope, &format!("{p}{txid}"));
@@ -3830,7 +3870,36 @@ impl NetworkSession {
                             .filter_map(|a| a.as_funds())
                             .any(|f| f.utxos.contains_key(o))
                     });
-                finalized.chain(swept).collect()
+                // When key-wallet has processed a ChainLocked block the hub
+                // has not heard yet, a loaded payment (which key-wallet holds
+                // no record of, only a restored spend claim) may have had its
+                // coin permanently spent by that block with its record and
+                // observed spend already pruned by the ChainLock (#1294).
+                let core_ahead_chainlock = self.hub.wallet_state(&wallet).is_some_and(|s| {
+                    let ahead = core.last_processed_height() > s.processed_height
+                        || core.synced_height() > s.synced_height;
+                    let chainlocked = core
+                        .metadata
+                        .last_applied_chain_lock
+                        .as_ref()
+                        .is_some_and(|cl| cl.block_height > s.processed_height);
+                    ahead && chainlocked
+                });
+                let loaded_unheard = core_ahead_chainlock
+                    .then(|| {
+                        (planned.iter())
+                            .filter(|t| !h.session_held.contains(*t))
+                            .flat_map(inputs)
+                            .filter(|o| {
+                                !(accounts.iter())
+                                    .filter(|a| !a.managed_account_type().is_contact_owned())
+                                    .filter_map(|a| a.as_funds())
+                                    .any(|f| f.utxos.contains_key(o))
+                            })
+                    })
+                    .into_iter()
+                    .flatten();
+                finalized.chain(swept).chain(loaded_unheard).collect()
             });
             still_spent.extend(unheard);
             // Read before key-wallet abandons anything (which leaves its
@@ -4789,10 +4858,30 @@ impl NetworkSession {
             return;
         }
         let heights: BTreeSet<u32> = self.hub.history.read(&wallet, |txs| {
-            (holds.iter())
+            let chain_inputs: HashSet<OutPoint> =
+                crate::history::drop_chains(&notes.drops, &notes.deaths)
+                    .iter()
+                    .flat_map(|t| notes.deaths.inputs_of(t))
+                    .collect();
+            let funding = (holds.iter())
                 .filter_map(|coin| txs.get(&coin.txid))
-                .filter_map(|e| e.context.block_info().map(|b| b.height()))
-                .collect()
+                .filter_map(|e| e.context.block_info().map(|b| b.height()));
+            let spent = notes.spent.values().map(|n| n.height);
+            let swept = notes
+                .deaths
+                .swept_by
+                .values()
+                .filter_map(|n| n.block.map(|(h, _)| h));
+            let rivals = (txs.values())
+                .filter(|e| {
+                    !e.is_abandoned()
+                        && e.tx
+                            .input
+                            .iter()
+                            .any(|i| chain_inputs.contains(&i.previous_output))
+                })
+                .filter_map(|e| e.context.block_info().map(|b| b.height()));
+            funding.chain(spent).chain(swept).chain(rivals).collect()
         });
         let Some(headers) = self.headers_under(chainlock, heights).await else {
             return;
@@ -4804,6 +4893,20 @@ impl NetworkSession {
         // lock heard before it, which no note kept.
         let carried_spends = (self.hub.history).read_wallet(&wallet, |h| h.carried_spends.clone());
         let candidates: Vec<OutPoint> = self.hub.history.read(&wallet, |txs| {
+            let dead_for_good = |p: &Txid| {
+                crate::history::dead_for_good(p, &notes.deaths, txs, &notes.spent, proven)
+            };
+            let ancestor = |p: &Txid| crate::history::chain_parent(p, &notes.drops, &notes.deaths);
+            let dead_keys = std::cell::RefCell::new(HashMap::new());
+            let drop_dead = |t: &Txid| {
+                if let Some(dead) = dead_keys.borrow().get(t) {
+                    return *dead;
+                }
+                let dead =
+                    crate::history::chain_dead_for_good(t, &notes.deaths, ancestor, dead_for_good);
+                dead_keys.borrow_mut().insert(*t, dead);
+                dead
+            };
             (holds.iter().copied())
                 .filter(|coin| {
                     if carried_holds.contains(coin) || carried_spends.contains(coin) {
@@ -4843,11 +4946,10 @@ impl NetworkSession {
                         return false;
                     }
                     // The dropped payment that spends the coin can still
-                    // confirm when another of its inputs comes from a
-                    // transaction the history holds live (its swept parent
-                    // mined). An unknown winner, with no such parent, is
-                    // not that: the scan is how the coin comes back.
-                    if dropped_spend_can_confirm(coin, &notes.deaths, txs) {
+                    // confirm when it is not proven `chain_dead_for_good` and
+                    // another of its inputs comes from a transaction the
+                    // history holds live (#1338).
+                    if dropped_spend_can_confirm(coin, &notes.deaths, txs, &drop_dead) {
                         return false;
                     }
                     !notes.locked_astray
