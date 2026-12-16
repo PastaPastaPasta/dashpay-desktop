@@ -382,7 +382,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
                   placeholder={shown.placeholder}
                   aria-label={t("activity.list.minAmount")}
                   aria-invalid={minError}
-                  aria-describedby="tx-filter-min-note"
+                  aria-describedby={minError ? "tx-filter-min-note" : undefined}
                   onChange={(e) => setMinText(e.target.value)}
                 />
                 {/* The network's own unit word, as the sheet's amounts read (tDASH on testnet; A-70). */}
@@ -390,7 +390,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
                   {shown.name}
                 </span>
               </span>
-              <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
+              {/* The line keeps its room; with no error it is not in the accessibility tree. */}
+              <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note" aria-hidden={!minError || undefined}>
                 {minError ? `Not an amount in ${shown.name}: ignored` : ""}
               </span>
             </>

@@ -54,3 +54,18 @@ for (const [network, swap] of [["testnet", false], ["mainnet", true]] as const)
     expect(Math.abs(tiles.at(-1)!.right - row.right)).toBeLessThanOrEqual(1);
     for (const t of tiles) expect(Math.abs(t.width - tiles[0].width)).toBeLessThanOrEqual(0.5);
   });
+
+test("A33: Activity's minimum-amount note is out of the accessibility tree until it says something", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await page.getByTestId("tx-filter-open").tap();
+  const field = page.getByTestId("tx-filter-min");
+  const note = page.getByTestId("tx-filter-min-note");
+  await field.waitFor();
+  await expect(field).not.toHaveAttribute("aria-describedby");
+  await expect(note).toHaveAttribute("aria-hidden", "true");
+  expect(await page.getByTestId("tx-filter-sheet").or(page.locator('[role="dialog"]')).first().ariaSnapshot()).not.toContain("tx-filter-min-note");
+  await field.fill("abc");
+  await expect(note).not.toHaveAttribute("aria-hidden");
+  await expect(field).toHaveAccessibleDescription(/^Not an amount in /);
+});
