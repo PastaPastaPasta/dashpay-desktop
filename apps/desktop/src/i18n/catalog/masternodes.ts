@@ -1322,7 +1322,7 @@ export const masternodes = {
       again: "This is a new spend of the same coins and pays the {charge} network fee again.",
     },
     importPanel: {
-      received: "You pasted message {code}. Ask the sender to read their code: it should be {code}.",
+      received: "Pasted message check code: {code}. Ask the sender to read theirs — both should match.",
       dismiss: "Dismiss",
     },
     warning: {
@@ -1516,9 +1516,11 @@ export const masternodes = {
         penaltyNoPeriod: "Without an early period the penalty is 0.",
         penaltyFormat: "Enter the penalty in Dash, like 20 or 12.5.",
         operator_secret: "That looks like a secret key. Ask the operator for the public key instead.",
-        operator_invalid: "An operator public key is 96 hexadecimal characters.",
+        operator_invalid: "Enter a valid 96-character BLS operator public key.",
         operatorShare: "Enter a percentage from 0 to 100, with at most two decimals.",
-        address: "Enter an address.",
+        address: "Enter a valid Dash address.",
+        wrongNetwork: "This address is for a different network. Enter a {network} address.",
+        votingP2pkh: "Enter a standard Dash address (P2PKH) for voting.",
       },
     },
     /** A confirmed shared masternode in My masternodes (MG-10 §2.4, §2.8; UX-SPEC §4.25.8 "After registration"). */

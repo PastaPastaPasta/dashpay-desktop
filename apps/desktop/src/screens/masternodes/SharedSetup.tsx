@@ -3,9 +3,11 @@
 // mirroring MG-04b §5; nothing reaches the engine before [Create invitation], which reserves coins and
 // signs nothing (no grant). The Invite step shows the message to copy or save, then opens the session.
 
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, OperatorChoice, RewardChoice, SharedOutcome, StartSharedRequest, VotingChoice, WalletSummary } from "../../api/generated/types";
 import { useBackend, useBalance } from "../../api/queries";
+import { useDebounced } from "../../app/useDebounced";
 import { saveText } from "../../app/files";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -19,14 +21,17 @@ import {
   COIN,
   DEFAULT_FEE,
   MAX_SHARES,
+  MAX_SHARED_FEE,
   operatorKeyProblem,
   parseDash,
   parsePercent,
+  parseSharedFee,
   penaltyError,
   PERIOD_PRESETS,
   reservationNote,
   SHARE_TOTAL,
   shareErrors,
+  sharedAddressProblem,
   setupServiceError,
   sharedErrorText,
   type SetupShare,
@@ -47,6 +52,70 @@ type Operator = "given" | "self";
 type Voting = "wallet" | "address";
 type Reward = RewardChoice["kind"];
 
+/** Reusable reward-destination picker for both shared masternode setup and join (#695). */
+export function RewardPicker({
+  reward,
+  address,
+  onReward,
+  onAddress,
+  addressError,
+  order = ["new_address", "refund", "address"],
+  testIdPrefix = "sh-setup-reward",
+}: {
+  reward: Reward;
+  address: string;
+  onReward: (next: Reward) => void;
+  onAddress: (next: string) => void;
+  addressError?: string | null;
+  order?: readonly Reward[];
+  testIdPrefix?: string;
+}) {
+  const t = useT();
+  const id = useId();
+  return (
+    <>
+      <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-reward-title`} data-testid={testIdPrefix}>
+        <span id={`${id}-reward-title`} className="mg-section-title">
+          {t(`${P}.reward`)}
+        </span>
+        {order.map((k) => (
+          <label className="mg-choice" key={k}>
+            <input
+              type="radio"
+              name={`${id}-reward`}
+              data-testid={`${testIdPrefix}-${k}`}
+              checked={reward === k}
+              onChange={() => onReward(k)}
+            />
+            <span className="mg-choice-text">
+              {t(`${P}.${k === "new_address" ? "rewardNew" : k === "refund" ? "rewardRefund" : "rewardOther"}`)}
+            </span>
+          </label>
+        ))}
+      </div>
+      {reward === "address" && (
+        <div className="mg-field">
+          <label htmlFor={`${id}-rewardAddress`}>{t(`${P}.rewardAddressLabel`)}</label>
+          <input
+            id={`${id}-rewardAddress`}
+            className="verbatim"
+            data-testid={`${testIdPrefix}-address`}
+            spellCheck={false}
+            value={address}
+            aria-invalid={addressError ? true : undefined}
+            onChange={(e) => onAddress(e.target.value)}
+          />
+          {addressError && (
+            <span className="field-error" role="alert" data-testid={`${testIdPrefix}-address-error`}>
+              {addressError}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** `onClose` (× or Escape) ends the whole flow; `onBack`, when given, is step 1's Cancel, back to where the setup opened from. */
 export function SharedSetup({
   wallet,
@@ -54,12 +123,16 @@ export function SharedSetup({
   onClose,
   onBack,
   onCreated,
+  initialStep = "shares",
+  initialFee = DEFAULT_FEE,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
   onClose: () => void;
   onBack?: () => void;
   onCreated: (id: string) => void;
+  initialStep?: Step;
+  initialFee?: number;
 }) {
   const t = useT();
   const b = useBackend();
@@ -67,7 +140,7 @@ export function SharedSetup({
   const { dash, networkName } = useSharedText(network);
   const balance = useBalance(wallet.walletId);
   const id = useId();
-  const [step, setStep] = useState<Step>("shares");
+  const [step, setStep] = useState<Step>(initialStep);
   const oneStepPerClick = useOneStepPerClick(step);
   const [rows, setRows] = useState<Row[]>([
     { label: walletDisplayName(wallet), amount: "500" },
@@ -82,6 +155,7 @@ export function SharedSetup({
   const [runBy, setRunBy] = useState("");
   const [period, setPeriod] = useState<number>(PERIOD_PRESETS[2].blocks);
   const [penalty, setPenalty] = useState("0");
+  const [feeText, setFeeText] = useState(String(initialFee));
   const [reward, setReward] = useState<Reward>("new_address");
   const [rewardAddress, setRewardAddress] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,21 +168,58 @@ export function SharedSetup({
   const sum = shares.reduce((a, s) => a + s.amount, 0);
   const smallest = shares.length ? Math.min(...shares.map((s) => s.amount)) : 0;
   const penaltyDuffs = period === 0 ? 0 : parseDash(penalty);
+  const feeDuffs = parseSharedFee(feeText);
   const operatorBp = parsePercent(operatorShare);
   const keyProblem = operatorKeyProblem(operatorKey);
   const ports = portsOf(network.kind, (k) => t(`network.${k}`));
   const serviceProblem = setupServiceError(service, ports);
+  const trimmedVoting = useDebounced(votingAddress.trim(), 200);
+  const trimmedReward = useDebounced(rewardAddress.trim(), 200);
+  const votingCheck = useQuery({
+    queryKey: ["classifyAddress", network.dirName, trimmedVoting],
+    queryFn: () => b.classifyAddress(network.dirName, trimmedVoting),
+    enabled: voting === "address" && trimmedVoting !== "",
+    staleTime: Infinity,
+  });
+  const rewardCheck = useQuery({
+    queryKey: ["classifyAddress", network.dirName, trimmedReward],
+    queryFn: () => b.classifyAddress(network.dirName, trimmedReward),
+    enabled: reward === "address" && trimmedReward !== "",
+    staleTime: Infinity,
+  });
+  const votingAddressError =
+    voting !== "address"
+      ? null
+      : votingAddress.trim() === ""
+        ? t(`${P}.error.address`)
+        : trimmedVoting === votingAddress.trim()
+          ? sharedAddressProblem(votingCheck.data, false, networkName)
+          : null;
+  const rewardAddressError =
+    reward !== "address"
+      ? null
+      : rewardAddress.trim() === ""
+        ? t(`${P}.error.address`)
+        : trimmedReward === rewardAddress.trim()
+          ? sharedAddressProblem(rewardCheck.data, true, networkName)
+          : null;
+  const operatorKeyError = operator === "given" && keyProblem ? t(keyProblem === "secret" ? `${P}.error.operator_secret` : `${P}.error.operator_invalid`) : null;
+  const feeRangeError = feeDuffs === null ? t("masternodes.shared.feeSheet.range", { max: MAX_SHARED_FEE.toLocaleString(), maxDash: dash(MAX_SHARED_FEE) }) : null;
+  const shownFee = feeDuffs ?? DEFAULT_FEE;
 
   const problems: Record<Step, string[]> = {
     shares: shareErrors(shares).map((e) => t(`${P}.error.${e}`)),
     masternode: [
       ...(serviceProblem ? [serviceProblem] : []),
-      ...(operator === "given" && keyProblem ? [t(keyProblem === "secret" ? `${P}.error.operator_secret` : `${P}.error.operator_invalid`)] : []),
+      ...(operatorKeyError ? [operatorKeyError] : []),
       ...(operatorBp === null ? [t(`${P}.error.operatorShare`)] : []),
-      ...(voting === "address" && votingAddress.trim() === "" ? [t(`${P}.error.address`)] : []),
+      ...(votingAddressError ? [votingAddressError] : []),
     ],
     exit: penaltyDuffs === null ? [t(`${P}.error.penaltyFormat`)] : [penaltyError(shares, period, penaltyDuffs)].filter((e): e is "penalty" | "penaltyNoPeriod" => !!e).map((e) => t(`${P}.error.${e}`)),
-    coins: reward === "address" && rewardAddress.trim() === "" ? [t(`${P}.error.address`)] : [],
+    coins: [
+      ...(feeRangeError ? [feeRangeError] : []),
+      ...(rewardAddressError ? [rewardAddressError] : []),
+    ],
     invite: [],
   };
 
@@ -119,7 +230,7 @@ export function SharedSetup({
     return {
       shares: shares.map((s) => ({ label: s.label.trim(), amount: s.amount })),
       terms: { service: service.trim(), operator: op, operatorReward: operatorBp ?? 0, voting: vote, earlyPeriodBlocks: period, earlyPenalty: penaltyDuffs ?? 0 },
-      fee: DEFAULT_FEE,
+      fee: shownFee,
       reward: rewardChoice,
       nodeRunBy: runBy.trim() || null,
     };
@@ -128,6 +239,28 @@ export function SharedSetup({
   const index = STEPS.indexOf(step);
   const next = async () => {
     if (problems[step].length) return setShowProblems(true);
+    // Ensure external voting/reward addresses are validated against the active network even if the
+    // user pressed Continue before the debounced check settled (#455).
+    if (step === "masternode" && voting === "address") {
+      const addr = votingAddress.trim();
+      const cls = trimmedVoting === addr && votingCheck.data ? votingCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
+      const err = sharedAddressProblem(cls, false, networkName);
+      if (err) {
+        setShowProblems(true);
+        setError(err);
+        return;
+      }
+    }
+    if (step === "coins" && reward === "address") {
+      const addr = rewardAddress.trim();
+      const cls = trimmedReward === addr && rewardCheck.data ? rewardCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
+      const err = sharedAddressProblem(cls, true, networkName);
+      if (err) {
+        setShowProblems(true);
+        setError(err);
+        return;
+      }
+    }
     setShowProblems(false);
     setError(null);
     if (step !== "coins") return setStep(STEPS[index + 1]);
@@ -244,7 +377,19 @@ export function SharedSetup({
           </label>
         </div>
         {operator === "given" &&
-          field("operatorKey", t(`${P}.operatorKey`), <input id={`${id}-operatorKey`} className="mono" data-testid="sh-setup-operator-key" spellCheck={false} autoComplete="off" value={operatorKey} onChange={(e) => setOperatorPublic(e.target.value)} />, t(`${P}.operatorKeyHelp`))}
+          field(
+            "operatorKey",
+            t(`${P}.operatorKey`),
+            <>
+              <input id={`${id}-operatorKey`} className="mono" data-testid="sh-setup-operator-key" spellCheck={false} autoComplete="off" value={operatorKey} aria-invalid={showProblems && !!operatorKeyError ? true : undefined} onChange={(e) => setOperatorPublic(e.target.value)} />
+              {(showProblems || operatorKey.trim().length >= 64) && operatorKeyError && (
+                <span className="field-error" role="alert" data-testid="sh-setup-operator-key-error">
+                  {operatorKeyError}
+                </span>
+              )}
+            </>,
+            t(`${P}.operatorKeyHelp`),
+          )}
         {field("operatorShare", t(`${P}.operatorShare`), <input id={`${id}-operatorShare`} inputMode="decimal" data-testid="sh-setup-operator-share" value={operatorShare} onChange={(e) => setOperatorShare(e.target.value)} />, t(`${P}.operatorShareHelp`))}
         <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-voting-title`} data-testid="sh-setup-voting">
           <span id={`${id}-voting-title`} className="mg-section-title">
@@ -259,7 +404,19 @@ export function SharedSetup({
             <span className="mg-choice-text">{t(`${P}.votesAddress`)}</span>
           </label>
         </div>
-        {voting === "address" && field("votingAddress", t(`${P}.votesAddressLabel`), <input id={`${id}-votingAddress`} className="verbatim" data-testid="sh-setup-voting-address-input" spellCheck={false} value={votingAddress} onChange={(e) => setVotingAddress(e.target.value)} />)}
+        {voting === "address" &&
+          field(
+            "votingAddress",
+            t(`${P}.votesAddressLabel`),
+            <>
+              <input id={`${id}-votingAddress`} className="verbatim" data-testid="sh-setup-voting-address-input" spellCheck={false} value={votingAddress} aria-invalid={(showProblems || votingAddress.trim() !== "") && !!votingAddressError ? true : undefined} onChange={(e) => setVotingAddress(e.target.value)} />
+              {(showProblems || votingAddress.trim() !== "") && votingAddressError && (
+                <span className="field-error" role="alert" data-testid="sh-setup-voting-address-error">
+                  {votingAddressError}
+                </span>
+              )}
+            </>,
+          )}
         {field("runBy", t("masternodes.shared.session.runBy"), <input id={`${id}-runBy`} data-testid="sh-setup-run-by" maxLength={64} value={runBy} onChange={(e) => setRunBy(e.target.value)} />, t(`${P}.runByHelp`))}
       </>
     ),
@@ -297,22 +454,38 @@ export function SharedSetup({
       <>
         <p data-testid="sh-setup-estimate">
           {balance.data
-            ? t("masternodes.shared.funding.estimateCoordinator", { amount: dash((shares[0]?.amount ?? 0) + DEFAULT_FEE), share: dash(shares[0]?.amount ?? 0), fee: dash(DEFAULT_FEE) })
-            : t("masternodes.shared.funding.estimate", { amount: dash((shares[0]?.amount ?? 0) + DEFAULT_FEE) })}
+            ? t("masternodes.shared.funding.estimateCoordinator", { amount: dash((shares[0]?.amount ?? 0) + shownFee), share: dash(shares[0]?.amount ?? 0), fee: dash(shownFee) })
+            : t("masternodes.shared.funding.estimate", { amount: dash((shares[0]?.amount ?? 0) + shownFee) })}
         </p>
-        <p className="mg-muted mg-small">{t("masternodes.shared.funding.feeYours", { fee: dash(DEFAULT_FEE) })}</p>
-        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-reward-title`} data-testid="sh-setup-reward">
-          <span id={`${id}-reward-title`} className="mg-section-title">
-            {t(`${P}.reward`)}
-          </span>
-          {(["new_address", "refund", "address"] as const).map((k) => (
-            <label className="mg-choice" key={k}>
-              <input type="radio" name={`${id}-reward`} data-testid={`sh-setup-reward-${k}`} checked={reward === k} onChange={() => setReward(k)} />
-              <span className="mg-choice-text">{t(`${P}.${k === "new_address" ? "rewardNew" : k === "refund" ? "rewardRefund" : "rewardOther"}`)}</span>
-            </label>
-          ))}
-        </div>
-        {reward === "address" && field("rewardAddress", t(`${P}.rewardAddressLabel`), <input id={`${id}-rewardAddress`} className="verbatim" data-testid="sh-setup-reward-address" spellCheck={false} value={rewardAddress} onChange={(e) => setRewardAddress(e.target.value)} />)}
+        <p className="mg-muted mg-small">{t("masternodes.shared.funding.feeYours", { fee: dash(shownFee) })}</p>
+        {field(
+          "fee",
+          t("masternodes.shared.feeSheet.label"),
+          <>
+            <input
+              id={`${id}-fee`}
+              inputMode="numeric"
+              data-testid="sh-setup-fee"
+              value={feeText}
+              aria-invalid={feeRangeError ? true : undefined}
+              onChange={(e) => setFeeText(e.target.value)}
+            />
+            {feeRangeError && (
+              <span className="field-error" role="alert" data-testid="sh-setup-fee-error">
+                {feeRangeError}
+              </span>
+            )}
+          </>,
+          feeDuffs !== null ? dash(feeDuffs) : undefined,
+        )}
+        <RewardPicker
+          reward={reward}
+          address={rewardAddress}
+          onReward={setReward}
+          onAddress={setRewardAddress}
+          addressError={(showProblems || rewardAddress.trim() !== "") ? rewardAddressError : null}
+          testIdPrefix="sh-setup-reward"
+        />
         <p className="mg-muted mg-small">{t(`${P}.nothingSent`)}</p>
         <p className="mg-muted mg-small" data-testid="sh-reservation-note">
           {reservationNote(network)}

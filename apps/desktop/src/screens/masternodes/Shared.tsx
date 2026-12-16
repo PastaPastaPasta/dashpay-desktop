@@ -7,9 +7,11 @@
 // sends (`sh-sign-confirm`, `sh-send-confirm`, `sh-resend-confirm`). A dissolution together sends
 // where this network sends; a key change never sends in this version (D14, MG's ruling).
 
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { NetworkInfo, ProTxOperation, SharedImport, SharedSession, UnreadableSession, WalletSummary } from "../../api/generated/types";
+import type { NetworkInfo, ProTxOperation, RewardChoice, SharedImport, SharedSession, UnreadableSession, WalletSummary } from "../../api/generated/types";
 import { useBackend, useSyncStatus } from "../../api/queries";
+import { useDebounced } from "../../app/useDebounced";
 import { runWithSharedGrant } from "../../masternodes/sharedGrant";
 import { saveText } from "../../app/files";
 import { openActivity } from "../../app/ui";
@@ -38,13 +40,16 @@ import {
   handoffLine,
   joinEstimate,
   mainnetHoldsBack,
+  parseSharedFee,
   renderSession,
   reservationNote,
   type SendAction,
   sendOffer,
   sentRowLine,
   sessionsInProgress,
+  sharedAddressProblem,
   sharedErrorText,
+  showsPasteReply,
   setupOff,
   setupSteps,
   signedOutText,
@@ -63,7 +68,7 @@ import {
 import { sendErrorText } from "../pay/model";
 import { CredentialField, useCredential } from "./credential";
 import { MoreMenu, Notice, useOneStepPerClick } from "./common";
-import { SharedSetup } from "./SharedSetup";
+import { RewardPicker, SharedSetup } from "./SharedSetup";
 
 const P = "masternodes.shared";
 type ImportResult = Extract<SharedImport, { kind: "session" }>;
@@ -120,6 +125,13 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
     if (startOff && lost) group?.querySelector<HTMLInputElement>("input:checked:not(:disabled)")?.focus();
   }, [startOff]);
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const slice = sliceFor(network);
   /** Routes each import by slice (D14): a session opens its sheet; a standby reads "saved". */
   const route = (results: SharedImport[]) => {
@@ -137,11 +149,11 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
     setNotes([]);
     try {
       const out = await f();
-      if (out) route(out);
+      if (out && mounted.current) route(out);
     } catch (e) {
-      setError(sharedErrorText(e, { network: networkName, dash }));
+      if (mounted.current) setError(sharedErrorText(e, { network: networkName, dash }));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       void refresh();
     }
   };
@@ -613,6 +625,23 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const [abandoning, setAbandoning] = useState<false | "first" | "again">(false);
   const [resendingAbandon, setResendingAbandon] = useState(false);
   const [pickedShare, setPickedShare] = useState<number | null>(null);
+  const [joinReward, setJoinReward] = useState<RewardChoice["kind"]>("refund");
+  const [joinRewardAddress, setJoinRewardAddress] = useState("");
+  const trimmedJoinReward = useDebounced(joinRewardAddress.trim(), 200);
+  const joinRewardCheck = useQuery({
+    queryKey: ["classifyAddress", network.dirName, trimmedJoinReward],
+    queryFn: () => b.classifyAddress(network.dirName, trimmedJoinReward),
+    enabled: joinReward === "address" && trimmedJoinReward !== "",
+    staleTime: Infinity,
+  });
+  const joinRewardAddressError =
+    joinReward !== "address"
+      ? null
+      : joinRewardAddress.trim() === ""
+        ? t(`${P}.setup.error.address`)
+        : trimmedJoinReward === joinRewardAddress.trim()
+          ? sharedAddressProblem(joinRewardCheck.data, true, networkName)
+          : null;
   const [confirming, setConfirming] = useState<SendAction | null>(null);
   const [wayOut, setWayOut] = useState<boolean | null>(null);
   const [actorFeeAccepted, setActorFeeAccepted] = useState(false);
@@ -1032,6 +1061,17 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
           </div>
         )}
         {v.row === "join" && joinShare !== null && <p className="mg-muted">{joinEstimate(s, joinShare, dash)}</p>}
+        {v.row === "join" && (
+          <RewardPicker
+            reward={joinReward}
+            address={joinRewardAddress}
+            onReward={setJoinReward}
+            onAddress={setJoinRewardAddress}
+            addressError={joinRewardAddress.trim() !== "" ? joinRewardAddressError : null}
+            order={["refund", "new_address", "address"]}
+            testIdPrefix="sh-join-reward"
+          />
+        )}
         {v.primary === "join" && (
           <p className="mg-muted mg-small" data-testid="sh-reservation-note">
             {reservationNote(network)}
@@ -1049,18 +1089,20 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             </DashButton>
             {wayOutOpen && (
               <p className="mg-muted mg-small" data-testid="sh-way-out-text">
-                {v.row === "abandoning" ? spendBackWayOut(s) : t(`${P}.abandon.ownFirst`)}{" "}
-                <DashButton
-                  variant="tintedBlue"
-                  size="small"
-                  data-testid="sh-way-out-activity"
-                  onClick={() => {
-                    onClose();
-                    openActivity({ activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
-                  }}
-                >
-                  {t(`${P}.abandon.openActivity`)}
-                </DashButton>
+                {v.row === "abandoning" ? spendBackWayOut(s) : wayOutTxids(s, v.row).length > 0 ? t(`${P}.abandon.ownFirst`) : ""}{" "}
+                {wayOutTxids(s, v.row).length > 0 && (
+                  <DashButton
+                    variant="tintedBlue"
+                    size="small"
+                    data-testid="sh-way-out-activity"
+                    onClick={() => {
+                      onClose();
+                      openActivity({ activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
+                    }}
+                  >
+                    {t(`${P}.abandon.openActivity`)}
+                  </DashButton>
+                )}
                 {canAbandon(s) && v.row !== "abandoning" && (
                   <DashButton variant="plainRed" size="small" data-testid="sh-way-out-abandon" disabled={busy || wallet.watchOnly} onClick={() => setAbandoning("first")}>
                     {t(`${P}.session.abandon`)}
@@ -1085,7 +1127,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             {offSetup}
           </p>
         )}
-        {imported && (
+        {imported && imported.session.revision === s.revision && imported.session.messageCode === s.messageCode && (
           <div className="mg-notice mg-notice-info" data-testid="sh-import-panel">
             <span>
               {t(`${P}.importPanel.received`, { code: imported.receivedCode })}
@@ -1101,7 +1143,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             </DashButton>
           </div>
         )}
-        {s.next !== "join" && s.stage.kind !== "confirmed" && s.stage.kind !== "dead" && s.stage.kind !== "conflicted" && (
+        {showsPasteReply(s, v.row) && (
           <div className="form-field">
             <label htmlFor={replyId}>{t(`${P}.session.pasteReply`)}</label>
             <textarea id={replyId} className="settings-textarea" rows={3} spellCheck={false} data-testid="sh-reply" value={reply} disabled={busy} onChange={(e) => setReply(e.target.value)} />
@@ -1114,7 +1156,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         <p className="form-problem" role="alert" data-testid="sh-error">
           {error}
         </p>
-        <footer className="mg-sheet-footer">
+        <footer className="mg-sheet-footer mg-sheet-footer-sticky">
           <span className="mg-actions">
             <DashButton variant="tintedGray" size="medium" data-testid="sh-close-button" onClick={close}>
               {t(`${P}.session.close`)}
@@ -1144,8 +1186,22 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                 data-testid="sh-join-button"
                 aria-describedby={setupDescribed}
                 why={offSetup ? null : v24Waits}
-                disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null}
-                onClick={() => void act(() => b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward: { kind: "refund" } }))}
+                disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null || !!joinRewardAddressError}
+                onClick={() =>
+                  void act(async () => {
+                    if (joinReward === "address") {
+                      const addr = joinRewardAddress.trim();
+                      const cls = trimmedJoinReward === addr && joinRewardCheck.data ? joinRewardCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
+                      const err = sharedAddressProblem(cls, true, networkName);
+                      if (err) {
+                        setError(err);
+                        return { session: s };
+                      }
+                    }
+                    const reward: RewardChoice = joinReward === "address" ? { kind: "address", address: joinRewardAddress.trim() } : { kind: joinReward };
+                    return b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward });
+                  })
+                }
               >
                 {t(`${P}.row.joinButton`, { amount: dash(joinRow?.amount ?? 0) })}
               </DashButton>
@@ -1200,7 +1256,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
 function pick(a: SharedSession | undefined, b: SharedSession | null): SharedSession | null {
   if (!a) return b;
   if (!b) return a;
-  return b.updatedAt > a.updatedAt || (b.updatedAt === a.updatedAt && b.revision > a.revision) ? b : a;
+  return b.updatedAt > a.updatedAt || (b.updatedAt === a.updatedAt && b.revision >= a.revision) ? b : a;
 }
 
 const shortKey = (k: string) => (k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : k);
@@ -1405,8 +1461,8 @@ function FeeSheet({ wallet, network, session, onDone }: { wallet: WalletSummary;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const id = useId();
+  const duffs = parseSharedFee(fee);
   const typed = /^\d{1,9}$/.test(fee.trim()) ? Number(fee.trim()) : null;
-  const duffs = typed !== null && typed >= 1 && typed <= MAX_SHARED_FEE ? typed : null;
   return (
     <Sheet title={t(`${P}.feeSheet.title`)} width="small" testId="sh-fee" onClose={() => onDone(null)}>
       <div className="mg-sheet-body form-stack mg-step">

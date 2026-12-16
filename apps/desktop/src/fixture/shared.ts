@@ -867,6 +867,8 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       s.stage = { kind: "funding_signed" };
       s.next = "copy";
       s.discardable = false;
+      s.abandonable = true;
+      s.abandonCharge = s.abandonCharge ?? 500;
       bump(s);
       const out = outcome(put(world, s));
       changed(ctx);
@@ -879,7 +881,7 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       requireV24(world);
       const s = find(world, id);
       if (s.role !== "coordinator") throw stageRefusal("participant");
-      if (s.stage.kind === "combined") {
+      if (s.stage.kind === "combined" || s.stage.kind === "funding_signed") {
         if (s.rows.some((r) => !r.mine && !r.fundingSigned)) throw stageRefusal("unsigned");
         capped(world, walletId, grantId, s.debit ?? 0);
         s.rows = s.rows.map((r) => ({ ...r, fundingSigned: true }));

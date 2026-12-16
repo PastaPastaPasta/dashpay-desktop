@@ -19,6 +19,7 @@ import {
   operatorKeyProblem,
   parseDash,
   parsePercent,
+  parseSharedFee,
   penaltyError,
   REFUSED_HANDOFF,
   renderSession,
@@ -29,6 +30,8 @@ import {
   setupOff,
   setupServiceError,
   setupSteps,
+  sharedAddressProblem,
+  showsPasteReply,
   sharedErrorText,
   sharedSendsOn,
   shareErrors,
@@ -71,12 +74,37 @@ describe("shared masternode setup checks", () => {
     expect(parseDash("1e3")).toBeNull();
     expect(parsePercent("2.5")).toBe(250);
     expect(parsePercent("100.01")).toBeNull();
-    expect(operatorKeyProblem("ab".repeat(48))).toBeNull();
+    // Valid BLS12-381 G1 generator passes; non-BLS 96-hex like "ab".repeat(48) is refused (#455).
+    expect(operatorKeyProblem("97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb")).toBeNull();
+    expect(operatorKeyProblem("ab".repeat(48))).toBe("invalid");
     expect(operatorKeyProblem("ab".repeat(32))).toBe("secret");
     expect(operatorKeyProblem("xyz")).toBe("invalid");
     expect(isIpv4Service("203.0.113.7:19999")).toBe(true);
     expect(isIpv4Service("203.0.113.07:19999")).toBe(false);
     expect(isIpv4Service("203.0.113.7")).toBe(false);
+  });
+
+  it("refuses wrong-network voting/reward addresses and P2SH voting addresses (#455)", () => {
+    expect(sharedAddressProblem({ kind: "core", scriptHash: false }, false, "Testnet")).toBeNull();
+    expect(sharedAddressProblem({ kind: "core", scriptHash: true }, true, "Testnet")).toBeNull();
+    expect(sharedAddressProblem({ kind: "core", scriptHash: true }, false, "Testnet")).toContain("P2PKH");
+    expect(sharedAddressProblem({ kind: "invalid", problem: { kind: "invalidBase58Prefix" } }, true, "Testnet")).toContain("Testnet");
+    expect(sharedAddressProblem({ kind: "platform" }, true, "Testnet")).toContain("Dash address");
+  });
+
+  it("accepts valid shared registration fees below DEFAULT_FEE and rejects out-of-range values (#520)", () => {
+    expect(parseSharedFee("10000")).toBe(10_000);
+    expect(parseSharedFee("100000")).toBe(100_000);
+    expect(parseSharedFee("0")).toBeNull();
+    expect(parseSharedFee("10000001")).toBeNull();
+    expect(parseSharedFee("abc")).toBeNull();
+  });
+
+  it("hides the paste-reply input once a stage does not wait on another participant (#714)", () => {
+    expect(showsPasteReply({ next: "copy", stage: { kind: "draft" } }, "waitingReplies")).toBe(true);
+    expect(showsPasteReply({ next: "lock", stage: { kind: "draft" } }, "lock")).toBe(false);
+    expect(showsPasteReply({ next: "send", stage: { kind: "combined" } }, "send")).toBe(false);
+    expect(showsPasteReply({ next: "wait", stage: { kind: "sent" } }, "sent")).toBe(false);
   });
 });
 

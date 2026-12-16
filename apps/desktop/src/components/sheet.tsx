@@ -343,6 +343,10 @@ export function Sheet({
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
+  // Reset the scrim press guard whenever the same mounted Sheet transitions to a new logical sheet (#714).
+  useEffect(() => {
+    openedAt.current = performance.now();
+  }, [testId, focusKey]);
   const layer = useContext(SheetLayer);
   // On a phone a downward drag closes it too (sheetDrag.ts).
   const compact = useCompact();
