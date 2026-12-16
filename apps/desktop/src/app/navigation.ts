@@ -41,30 +41,48 @@ const NAV_MARK_MAX_MS = 1500;
 /** How the page just changed, for the compact layout's transition: `<html data-nav>`, cleared once
  * the slides have run. A page drawn again as it shows (a kept tab root, on Back) can hold up its first
  * frame on a phone until a fixed time would cut the slide it starts. Whether the page slides with its
- * pinned action bar (`data-nav-bar`) is read once, as it first draws: a bar that comes later changes no
- * slide, so a page change plays one. */
+ * pinned action bar (`data-nav-bar`) is read once, as the new page itself first draws (its code, or the
+ * render, may come after the change's first frame): a bar that comes later changes no slide, so a page
+ * change plays one.
+ * Such a bar waits while the page still moves (`data-nav-sliding`), until its slide has been seen to run
+ * and stop. */
 let navMark = 0;
 function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   if (typeof document === "undefined") return;
   const kind = to.length === 1 && TAB_ROOTS.includes(to[0]) && from.length === 1 ? "tab" : to.length < from.length ? "pop" : "push";
   const root = document.documentElement;
   root.dataset.nav = kind;
+  root.dataset.navSliding = "";
   delete root.dataset.navBar;
   const mark = ++navMark;
   const start = performance.now();
-  let first = true;
+  // The page that was up. The first frame may still show it (the new page not yet rendered, or its code
+  // not yet in): the way to slide is read from the first page seen, and again from the next one if that
+  // was this one. A page kept under the More hub is both.
+  const before = document.querySelector(".app-page > main");
+  let readFrom: Element | null = null;
+  let slid = false;
+  const clear = () => {
+    delete root.dataset.nav;
+    delete root.dataset.navBar;
+    delete root.dataset.navSliding;
+  };
   const step = (now: number) => {
     if (mark !== navMark) return;
-    if (first) {
-      first = false;
-      if (document.querySelector(".app-page > main .action-bar")) root.dataset.navBar = "";
+    // A window widened out of the phone layout mid-change has no slide to wait for.
+    if (layoutClass() !== "compact") return void clear();
+    const page = document.querySelector(".app-page > main");
+    if (page && page !== readFrom && (readFrom === null || readFrom === before)) {
+      readFrom = page;
+      slid = false;
+      if (page.querySelector(".action-bar")) root.dataset.navBar = "";
+      else delete root.dataset.navBar;
     }
     const running = [...document.querySelectorAll(SLIDES)].some((el) => el.getAnimations().some((a) => a.playState === "running"));
-    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) {
-      delete root.dataset.nav;
-      delete root.dataset.navBar;
-      return;
-    }
+    // The page read from has slid and is still: a bar held back from the slide shows now, not when the mark goes.
+    slid ||= running;
+    if (slid && !running) delete root.dataset.navSliding;
+    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) return void clear();
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

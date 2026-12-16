@@ -26,6 +26,7 @@ import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
 import { announceable, feedSync, resetSyncProgress } from "./syncDisplay";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
+import { forgetCreatedWallet } from "../app/createdWallet";
 
 /** DP1-09 D28: a status read while a sync pass held the wallet's state is `startupIncomplete` (the
  * engine's identity read was not live, so it proves nothing), and no Platform signal follows when
@@ -258,6 +259,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "walletRemoved") {
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
+      // A wallet added again with the same id is a restore, not the one created here.
+      forgetCreatedWallet(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
       client.removeQueries({ queryKey: keys.governanceAll, predicate: (q) => q.queryKey.includes(event.walletId) });
       // Home's last figures went with its rows: a wallet added again starts without them.

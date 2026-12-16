@@ -20,6 +20,7 @@ use key_wallet::account::AccountType;
 use key_wallet::account::account_collection::DashpayAccountKey;
 use key_wallet::bip32::{ExtendedPrivKey, ExtendedPubKey};
 use key_wallet::managed_account::ManagedCoreFundsAccount;
+use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use platform_wallet::{ContactRequest, EstablishedContact};
 use zeroize::Zeroizing;
 
@@ -183,6 +184,46 @@ fn fixture(encrypted: bool) -> Fixture {
     let mut f = fixture_at(dir.path(), encrypted);
     f._dir = Some(dir);
     f
+}
+
+#[test]
+fn a_missing_contact_height_preserves_the_birth_after_reopen() {
+    let mut f = fixture(false);
+    f.with_me(|me| {
+        let mut contact = me.dashpay().established_contacts()[&id(BOB)].clone();
+        contact.outgoing_request.core_height_created_at = 0;
+        contact.incoming_request.core_height_created_at = 750;
+        me.apply_established_contact(contact);
+    });
+    f.engine
+        .block_on(f.session.store_birth_height(f.wallet, 700))
+        .unwrap();
+    f.with_wallet(|wallet| async move {
+        wallet
+            .state_mut()
+            .await
+            .core_wallet
+            .update_synced_height(800);
+    });
+    f.session.hub.update_wallet_state(f.wallet, |state| {
+        state.scan_target = 1000;
+    });
+
+    let read = f.engine.block_on(f.session.replay_wait(f.wallet, 1000));
+    assert!(matches!(read, Err(crate::EngineError::RescanInProgress)));
+    let live = f.session.live().unwrap();
+    let recorded = f
+        .engine
+        .block_on(live.replay.get(f.wallet))
+        .unwrap()
+        .unwrap();
+    assert_eq!(recorded.reached, 699);
+    drop(live);
+
+    f.relaunch();
+    let birth =
+        f.with_wallet(|wallet| async move { wallet.state().await.core_wallet.birth_height() });
+    assert_eq!(birth, 700);
 }
 
 fn engine_at(root: &std::path::Path) -> Engine {
