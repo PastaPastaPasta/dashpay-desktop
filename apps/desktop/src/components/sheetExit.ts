@@ -134,6 +134,9 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
   if (was !== open) {
     setWas(open);
     setLeaving(!open && animate && ui.get().secrets === 0 && document.documentElement.dataset.nav === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } else if (leavingNow && !animate) {
+    // No longer one to animate (the window widened out of the phone layout): it goes now.
+    setLeaving(false);
   }
   useEffect(() => {
     if (!leavingNow) return;
@@ -145,13 +148,17 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
       clearTimeout(timer);
     };
   }, [leavingNow]);
-  const shut = leavingNow && !open;
+  const shut = leavingNow && !open && animate;
   return { shown: open || shut, closing: shut, end: () => setLeaving(false) };
 }
 
-// The app went to the background: its timers may not run until it is back, and nothing should wait there.
+/** The app went to the background (hidden, the page going away, the shell's "away"): its timers may not run
+ * until it is back, and nothing should wait there. What is leaving goes now, in this call. */
+export const appLeft = () => flushSync(giveWay);
+
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushSync(giveWay);
+    if (document.visibilityState === "hidden") appLeft();
   });
+  window.addEventListener("pagehide", appLeft);
 }

@@ -134,20 +134,56 @@ test("a wallet menu closing as the wallet locks goes with it", async ({ page }) 
   expect(await page.evaluate(() => (window as unknown as { __both: boolean }).__both)).toBe(false);
 });
 
-test("a wallet menu closing as the app goes to the background goes at once", async ({ page }) => {
+// Leaving the app ends a held exit in the same call, not a frame later: its timers may not run once away.
+// The shell's word comes through its event channel, so that one is looked at in the next frame.
+const leaving = {
+  "goes to the background": () => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  },
+  "is being left (pagehide)": () => window.dispatchEvent(new Event("pagehide")),
+  "is away, as the shell says": () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "away" }),
+};
+const nextFrame = new Set(["is away, as the shell says"]);
+
+for (const [how, leave] of Object.entries(leaving))
+  test(`a wallet menu closing as the app ${how} goes at once`, async ({ page }) => {
+    await openMenu(page);
+    await holdExit(page);
+    await page.getByTestId("toolbar-wallet-menu-close").tap();
+    await expect(page.locator(`${MENU}[data-closing]`)).toHaveCount(1);
+    const left = await page.evaluate(
+      async ([leave, later]) => {
+        new Function(`return (${leave})()`)();
+        if (later) await new Promise(requestAnimationFrame);
+        return document.querySelectorAll("[data-closing]").length;
+      },
+      [leave.toString(), nextFrame.has(how)] as const,
+    );
+    expect(left).toBe(0);
+  });
+
+test("a wallet menu closing as a sheet opens gives way to it at once", async ({ page }) => {
   await openMenu(page);
   await holdExit(page);
   await page.getByTestId("toolbar-wallet-menu-close").tap();
   await expect(page.locator(`${MENU}[data-closing]`)).toHaveCount(1);
-  const left = await page.evaluate(
+  const seen = await page.evaluate(
     () =>
-      new Promise<number>((r) => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-        document.dispatchEvent(new Event("visibilitychange"));
-        requestAnimationFrame(() => r(document.querySelectorAll("[data-closing]").length));
+      new Promise<{ closing: number; sheet: boolean }[]>((r) => {
+        const frames: { closing: number; sheet: boolean }[] = [];
+        document.querySelector<HTMLElement>('[data-testid="tab-money"]')!.click();
+        const end = performance.now() + 500;
+        const frame = () => {
+          frames.push({ closing: document.querySelectorAll("[data-closing]").length, sheet: !!document.querySelector('.sheet-scrim > [data-testid="money-sheet"]') });
+          if (performance.now() < end) requestAnimationFrame(frame);
+          else r(frames);
+        };
+        requestAnimationFrame(frame);
       }),
   );
-  expect(left).toBe(0);
+  expect(seen.some((f) => f.sheet)).toBe(true);
+  expect(seen.filter((f) => f.closing > 0)).toEqual([]);
 });
 
 test("with reduced motion the wallet menu goes at once", async ({ page }) => {
@@ -195,6 +231,36 @@ test("a contact's page slides out to the end on back, inert, over a list that is
   await expect(page.getByTestId("compact-bell")).toBeVisible();
   await endExit(page);
   await expect(page.locator(PANE)).toHaveCount(0);
+});
+
+test("a contact's page closing as the window widens out of the phone layout goes at once", async ({ page }) => {
+  await openContact(page);
+  await holdExit(page);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(`${PANE}[data-closing]`)).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as { __wide: { compact: boolean; closing: boolean; contact: boolean; inert: boolean }[] };
+    w.__wide = [];
+    const frame = () => {
+      const pane = document.querySelector('[data-testid="contacts-pane"]');
+      w.__wide.push({
+        compact: document.documentElement.dataset.layout === "compact",
+        closing: !!pane?.hasAttribute("data-closing"),
+        contact: !!pane?.querySelector('[data-testid="contact-detail"]'),
+        inert: !!pane?.closest("[inert]"),
+      });
+      if (w.__wide.length < 120) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await page.waitForTimeout(300);
+  // In the window layout the pane is the list's own again: no leaving contact, nothing held inert.
+  const wide = (await page.evaluate(() => (window as unknown as { __wide: { compact: boolean; closing: boolean; contact: boolean; inert: boolean }[] }).__wide)).filter((f) => !f.compact);
+  expect(wide.length).toBeGreaterThan(0);
+  expect(wide.filter((f) => f.closing || f.contact || f.inert)).toEqual([]);
+  await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
 });
 
 test("Pay on a contact's page is one slide: the page pushed, the contact's page gone at once", async ({ page }) => {
@@ -283,14 +349,11 @@ test("a toast fading as the app goes to the background goes at once", async ({ p
   await copyAddress(page);
   await holdExit(page);
   await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
-  const left = await page.evaluate(
-    () =>
-      new Promise<number>((r) => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-        document.dispatchEvent(new Event("visibilitychange"));
-        requestAnimationFrame(() => r(document.querySelectorAll('[data-testid="toast"]').length));
-      }),
-  );
+  const left = await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return document.querySelectorAll('[data-testid="toast"]').length;
+  });
   expect(left).toBe(0);
 });
 
