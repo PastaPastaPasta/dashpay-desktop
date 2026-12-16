@@ -90,7 +90,6 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       className="breakdown-cell"
       data-testid={testId}
       role="button"
-      aria-label={title}
       aria-description={description}
       aria-describedby={detail ? detailId : undefined}
       tabIndex={0}

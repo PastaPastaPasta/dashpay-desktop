@@ -349,6 +349,10 @@ select.verbatim,
   background: var(--dw-role-canvas);
 }
 
+.identity-chip-avatar[data-letters]::before {
+  content: attr(data-letters);
+}
+
 :where(:root:not([data-layout="compact"])) .toolbar-wallet-trigger .identity-chip-avatar {
   width: 24px;
   height: 24px;
@@ -483,6 +487,7 @@ select.verbatim,
   position: absolute;
   top: calc(-1 * var(--dw-space-xxxs));
   inset-inline-end: calc(-1 * var(--dw-space-xxs));
+  pointer-events: none;
 }
 
 .toolbar-button {
@@ -6766,6 +6771,10 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+.console-font-glyph::before {
+  content: attr(data-glyph);
+}
+
 .console-bar {
   justify-content: flex-end;
 }
@@ -7089,6 +7098,7 @@ select.verbatim,
 
 .toolbar-bell {
   position: relative;
+  display: inline-flex;
 }
 
 .bell-popover {

@@ -139,14 +139,16 @@ export function CompactTopBar({
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-              <VectorIcon name="bell" size={24} />
+            <span className="toolbar-bell">
+              <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                <VectorIcon name="bell" size={24} />
+              </button>
               {!!unread && (
                 <span className="toolbar-badge" aria-hidden="true">
                   {badgeText(unread)}
                 </span>
               )}
-            </button>
+            </span>
           </span>
         </>
       )}

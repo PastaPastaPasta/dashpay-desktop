@@ -108,7 +108,7 @@ test("the To amount appears and clears without moving the form", async ({ page }
   const boxes = () => Promise.all([received, to, amount, page.getByTestId("transfer-continue")].map((el) => el.boundingBox()));
 
   await expect(received).toBeEmpty();
-  await expect(to).toHaveAccessibleName("To: Shielded. Transfer to");
+  await expect(to).toHaveAccessibleName("To Shielded");
   const initial = await boxes();
   expect(initial[0]?.height).toBeGreaterThan(0);
 
