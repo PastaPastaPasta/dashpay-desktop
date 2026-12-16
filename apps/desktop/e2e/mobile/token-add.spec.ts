@@ -32,20 +32,41 @@ async function shot(page: Page, info: TestInfo, theme: Theme, state: string) {
   await page.screenshot({ path: `${shots}/${info.project.name}-${theme}-${state}.png` });
 }
 
-test("Cancel and the close button close the sheet while it checks, and the late answer adds nothing", async ({ page }) => {
+test("Paste while it checks leaves that check: its late answer adds nothing", async ({ page }) => {
+  await page.addInitScript((value) => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => value, writeText: async () => {} } });
+  }, TOKEN.loyalty);
   const errors = await openAdd(page, "dashpay-tokens-slow");
   const submit = page.getByTestId("token-add-submit");
   await submit.tap();
   await expect(submit).toHaveText("Checking…");
-  await expect(page.getByTestId("token-add-cancel")).toBeEnabled();
-  await page.getByTestId("token-add-cancel").tap();
+  await page.getByTestId("token-add-paste").tap();
+  await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.loyalty);
+  await expect(submit).toHaveText(tokens.addSheet.submit);
+
+  await page.clock.runFor(10_500);
+  await expect(page.getByTestId("token-add-sheet")).toBeVisible();
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.values(window.__dwFixture!.world.tokens!.added).flat())).not.toContain(TOKEN.unnamed);
+  expect(errors).toEqual([]);
+});
+
+test("The close button closes the sheet while it checks, each time, and the late answers add nothing", async ({ page }) => {
+  const errors = await openAdd(page, "dashpay-tokens-slow");
+  const submit = page.getByTestId("token-add-submit");
+  const close = page.getByTestId("token-add-sheet-header").locator(".sheet-close");
+  await submit.tap();
+  await expect(submit).toHaveText("Checking…");
+  // A phone's footer has no Cancel: the header's × is it.
+  await expect(page.getByTestId("token-add-cancel")).toBeHidden();
+  await expect(close).toBeEnabled();
+  await close.tap();
   await expect(page.getByTestId("token-add-sheet")).toHaveCount(0);
 
   await page.getByTestId("tokens-add").tap();
   await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
   await submit.tap();
   await expect(submit).toHaveText("Checking…");
-  const close = page.getByTestId("token-add-sheet-header").locator(".sheet-close");
   await expect(close).toBeEnabled();
   await close.tap();
   await expect(page.getByTestId("token-add-sheet")).toHaveCount(0);
