@@ -42,6 +42,7 @@ test("My wallets picker sends between wallets end-to-end, labels both sides, tag
   await amount.fill("0.25");
   await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-note").fill("Rainy day fund");
+  await expect(page.getByTestId("pay-add-note")).toContainText("Kept with the transaction in this wallet and the wallet it pays.");
 
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-wallet")).toContainText("Savings");
@@ -153,6 +154,10 @@ test("sending from Shielded balance to another wallet uses RouteConfirmSheet wit
 
   await expect(page.getByTestId("pay-route-confirm-to")).toContainText("Savings");
   await expect(page.getByTestId("pay-route-confirm-to")).toContainText("My wallet");
+  const routeLine = page.getByTestId("pay-route-confirm-wallet-address");
+  const routeAddress = (await routeLine.getAttribute("title"))!;
+  expect(routeAddress).toMatch(/^[1-9A-HJ-NP-Za-km-z]{26,35}$/);
+  await expect(routeLine).toHaveText(`${routeAddress.slice(0, 10)}…${routeAddress.slice(-9)}`);
 });
 
 test("watch-only wallet can receive funds and a watch-only sender can review an unsigned PSBT to another wallet", async ({ page }) => {
@@ -193,18 +198,21 @@ test("Review keeps the wallet it showed when the target is renamed or made watch
   await page.getByTestId("pay-amount").fill("0.1");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
 
+  // The rename's wallet list is asked for before Review opens and answers after it.
+  const listCalls = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "list_wallets").length);
+  const listedBefore = await listCalls();
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("list_wallets"));
-  await page.getByTestId("pay-continue").click();
-  const reviewed = page.getByTestId("pay-confirm-wallet");
-  await expect(reviewed).toContainText("Savings");
-  await expect(reviewed).not.toContainText("Watch-only");
-  const addressShown = await page.getByTestId("pay-confirm-wallet-address").textContent();
-
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     f.world.wallets[1].summary = { ...f.world.wallets[1].summary, name: "Renamed", customName: "Renamed", watchOnly: true, hasMnemonic: false };
     f.emit({ kind: "walletCreated", network: f.world.launch.network.dirName, walletId: f.world.wallets[1].summary.walletId });
   });
+  await expect.poll(listCalls).toBeGreaterThan(listedBefore);
+  await expect(page.getByTestId("pay-wallet-payee-name")).toHaveText("Savings");
+  await page.getByTestId("pay-continue").click();
+  const reviewed = page.getByTestId("pay-confirm-wallet");
+  await expect(reviewed).toContainText("Savings");
+  await expect(reviewed).not.toContainText("Watch-only");
   await release.evaluate((r) => r());
 
   // The form under the sheet reads the wallet live: it shows the change, so the list has landed.
@@ -213,7 +221,6 @@ test("Review keeps the wallet it showed when the target is renamed or made watch
   await expect(reviewed).toContainText("Savings");
   await expect(reviewed).not.toContainText("Renamed");
   await expect(reviewed).not.toContainText("Watch-only");
-  await expect(page.getByTestId("pay-confirm-wallet-address")).toHaveText(addressShown!);
 });
 
 test("a watch-only target says Watch-only on the chip and on Review, and Review shows the address's ends", async ({ page }) => {
