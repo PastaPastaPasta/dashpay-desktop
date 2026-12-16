@@ -23,8 +23,11 @@ version=${2:?usage: $0 OUT_DIR VERSION}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 apple=$root/rust/crates/dw-app/gen/apple
-# repository revision (git commit) of every remote Swift package the build may resolve.
+# repository revision (git commit) and version of every remote Swift package the build may resolve.
 SWIFT_PINS="https://github.com/brendonovich/swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
+SWIFT_RS_URL="https://github.com/Brendonovich/swift-rs"
+SWIFT_RS_REV="207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
+SWIFT_RS_VERSION="1.0.9"
 
 [[ "$(uname -s)" == Darwin ]] || { echo "ios-release-build: needs macOS" >&2; exit 1; }
 xcodebuild -version >&2
@@ -42,19 +45,81 @@ mkdir -p "$apple/assets"
 PROTOC=${PROTOC:-$(command -v protoc)} NODE_BINARY=${NODE_BINARY:-$(command -v node)}
 export PROTOC NODE_BINARY
 echo "ios-release-build: protoc $PROTOC, node $NODE_BINARY, pnpm $(command -v pnpm), cargo $(command -v cargo)" >&2
+
+# Pin swift-rs BEFORE SwiftPM resolves anything (#2283): unpack every iOS dependency crate with `cargo metadata`
+# and seed a Package.resolved next to every Swift package in the graph (Tauri's mobile/ios-api, the plugins' ios/,
+# and rust/crates/tauri-plugin-dw-device/ios). Clean up any seeded file inside the repo checkout on exit.
+seeded=()
+cleanup_seeded() {
+  for f in "${seeded[@]+"${seeded[@]}"}"; do
+    [[ "$f" == "$root/"* ]] && rm -f "$f"
+  done
+}
+trap cleanup_seeded EXIT
+
 touch "$work/marker"
+while IFS= read -r f; do
+  [[ -n "$f" ]] && seeded+=("$f")
+done < <(
+  cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
+    --filter-platform aarch64-apple-ios --locked --format-version 1 |
+  python3 -I - "$SWIFT_RS_URL" "$SWIFT_RS_REV" "$SWIFT_RS_VERSION" <<'PY'
+import json, pathlib, sys
+url, rev, ver = sys.argv[1], sys.argv[2], sys.argv[3]
+meta = json.load(sys.stdin)
+resolved_doc = json.dumps({
+    "pins": [
+        {
+            "identity": "swiftrs",
+            "kind": "remoteSourceControl",
+            "location": url,
+            "state": {
+                "revision": rev,
+                "version": ver,
+            },
+        }
+    ],
+    "version": 2,
+}, indent=2) + "\n"
+written = []
+seen = set()
+for pkg in meta.get("packages", []):
+    pkg_dir = pathlib.Path(pkg["manifest_path"]).parent
+    for ps in sorted(pkg_dir.rglob("Package.swift")):
+        if ".build" in ps.parts or "target" in ps.parts:
+            continue
+        target = ps.parent / "Package.resolved"
+        if target in seen:
+            continue
+        seen.add(target)
+        target.write_text(resolved_doc, encoding="utf-8")
+        written.append(str(target))
+if not written:
+    sys.exit("::error::ios-release-build: found no Swift Package.swift in the iOS dependency graph to pin")
+for path in written:
+    print(path)
+PY
+)
+echo "ios-release-build: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2
+
 DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
   -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$work/DashPay.xcarchive" \
   archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
   DW_BUILD_VERSION="$version" >&2
 
-# What SwiftPM resolved during this build: every Package.resolved written since it started, wherever it went (the
-# Tauri crates' Swift packages sit in the cargo registry, their build products under the target directory).
+# Post-build verification: check every seeded Package.resolved AND every Package.resolved written during the build,
+# wherever it went (the Tauri crates' Swift packages sit in the cargo registry, their build products under target).
 places=("${CARGO_HOME:-$HOME/.cargo}" "$root/rust" "$work" "${RUNNER_TEMP:-$work}" "$HOME")
 resolved=()
-while IFS= read -r f; do resolved+=("$f"); done < <(
-  find "${places[@]}" \( -path "$HOME/hostedtoolcache" -o -path "$HOME/Library" -o -path '*/.build/checkouts' \) -prune \
-    -o -name Package.resolved -newer "$work/marker" -print 2>/dev/null | LC_ALL=C sort -u)
+while IFS= read -r f; do
+  [[ -n "$f" ]] && resolved+=("$f")
+done < <(
+  {
+    printf '%s\n' "${seeded[@]}"
+    find "${places[@]}" \( -path "$HOME/hostedtoolcache" -o -path "$HOME/Library" -o -path '*/.build/checkouts' \) -prune \
+      -o -name Package.resolved -newer "$work/marker" -print 2>/dev/null
+  } | LC_ALL=C sort -u
+)
 ((${#resolved[@]})) || { echo "::error::ios-release-build: the build wrote no Package.resolved: cannot check the Swift pins" >&2; exit 1; }
 python3 -I - "$SWIFT_PINS" "${resolved[@]}" >&2 <<'PY'
 import json, sys
