@@ -308,3 +308,81 @@ for (const c of LATE)
     for (const x of calls) expect(JSON.stringify(x.args).match(/"recipient":"([^"]*)"/)?.[1], x.cmd).toBe(c.typed);
     expect(errors).toEqual([]);
   });
+
+// A watch list as long as the engine allows, with more than one identity: on the wallet's tokens
+// sheet (from Send and from Receive) the identity picker keeps its height and takes a tap; a token
+// with the longest transfer history keeps its history's title.
+async function crowd(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const dp = f.world.dashpay!;
+    const main = dp.identities[0];
+    for (let i = 0; i < 2; i++) dp.identities.push({ ...main, identity: main.identity.slice(0, -2) + "Z" + "ABCDEFGH"[i], isMain: false, mainName: null, names: [] });
+    const t = f.world.tokens!;
+    const wallet = Object.keys(t.shielded)[0] ?? Object.keys(t.added)[0];
+    const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    t.added[wallet] = [...(t.added[wallet] ?? []), ...Array.from({ length: 50 }, (_, i) => "Wat" + alphabet[i] + "chTokenFixture111111111111111111111111")];
+    for (const [key, list] of Object.entries(t.history)) if (list.length) t.history[key] = Array.from({ length: 50 }, (_, i) => ({ ...list[i % list.length], id: `${list[i % list.length].id}-${i}` }));
+  });
+}
+
+async function pickerTappable(page: Page) {
+  const picker = page.getByTestId("wallet-tokens-identity");
+  await expect(picker).toBeVisible();
+  await settle(page);
+  const box = (await picker.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual((await picker.evaluate((el) => el.scrollHeight)) - 1);
+  const hit = await picker.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!at && el.contains(at);
+  });
+  expect(hit).toBe(true);
+  await picker.tap();
+  await expect(page.getByTestId("wallet-tokens-identity-sheet")).toBeVisible();
+}
+
+for (const scale of ["1", "1.3"])
+  test(`at text size ${scale} a long watch list leaves the identity picker whole and tappable, from Send and from Receive; a long history keeps its title`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    const os = info.project.name.startsWith("android") ? "android" : "ios";
+    const extra = `&textScale=${scale}`;
+    await openPhone(page, "dashpay-tokens", "light", extra, os);
+    await crowd(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-tokens").tap();
+    await expect(page.getByTestId("tokens-row")).toHaveCount(53);
+    await pickerTappable(page);
+    await page.getByTestId("wallet-tokens-identity-sheet-header").locator(".sheet-close").tap();
+    // The list stands on the sheet's gutter, the picker's own.
+    const [picker, list] = [(await page.getByTestId("wallet-tokens-identity").boundingBox())!, (await page.getByTestId("tokens-group").boundingBox())!];
+    expect(Math.abs(list.x - picker.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(list.width - picker.width)).toBeLessThanOrEqual(1);
+
+    await openPhone(page, "dashpay-tokens", "light", extra, os);
+    await crowd(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "receive" }));
+    const open = page.getByTestId("shielded-receive-open");
+    if (!(await open.isVisible())) await page.getByTestId("receive-kind-more").tap();
+    await open.tap();
+    await page.getByTestId("receive-tokens").tap();
+    await expect(page.getByTestId("tokens-row")).toHaveCount(53);
+    await pickerTappable(page);
+
+    await openPhone(page, "dashpay-tokens", "light", extra, os);
+    await crowd(page);
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-tokens-row").tap();
+    await row(page, TOKEN.gem).tap();
+    await expect(page.getByTestId("tokens-transfer")).toHaveCount(50);
+    const sheet = page.getByTestId("token-sheet");
+    for (const part of [".tokens-facts", ".tokens-history-title", ".tokens-history"]) {
+      const el = sheet.locator(part);
+      await el.scrollIntoViewIfNeeded();
+      const fit = await el.evaluate((e) => ({ box: e.getBoundingClientRect().height, content: e.scrollHeight }));
+      expect(fit.box, part).toBeGreaterThanOrEqual(fit.content - 1);
+      expect(fit.box, part).toBeGreaterThan(10);
+    }
+    expect(errors).toEqual([]);
+  });
