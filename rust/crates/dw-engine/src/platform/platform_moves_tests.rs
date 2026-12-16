@@ -193,6 +193,7 @@ fn seen(height: u64, nonces: &[(&str, Option<u32>)]) -> Seen {
         at: (nonces.iter())
             .map(|(a, n)| ((*a).to_owned(), n.map(|n| (n, 0))))
             .collect(),
+        verified: true,
     }
 }
 
@@ -267,6 +268,7 @@ fn a_done_move_takes_the_fee_on_its_fee_source() {
     let after = Seen {
         height: 3,
         at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
+        verified: true,
     };
     r.done(&after);
     assert_eq!(r.fee_taken, Some(20));
@@ -301,6 +303,7 @@ fn done_contact_payout_reports_actual_debit_or_estimated_fee() {
     let after = Seen {
         height: 3,
         at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
+        verified: true,
     };
     r.done(&after);
     let done_act = r.activity();
@@ -550,6 +553,8 @@ pub(crate) struct FakeMoves {
     pub(crate) read_sets: Mutex<Vec<BTreeSet<PlatformAddress>>>,
     /// The protocol version each signed call was handed to build at.
     pub(crate) built_at: Mutex<Vec<u32>>,
+    /// Scripted one-shot responses for `read`, consumed before live `state`.
+    next_reads: Mutex<VecDeque<Proved>>,
 }
 
 impl FakeMoves {
@@ -589,6 +594,7 @@ impl FakeMoves {
             calls: AtomicUsize::new(0),
             read_sets: Mutex::default(),
             built_at: Mutex::default(),
+            next_reads: Mutex::default(),
         })
     }
 
@@ -952,6 +958,9 @@ impl MoveNet for FakeMoves {
         }
         trust::note_lookup(!self.unverified.load(Ordering::SeqCst));
         self.read_sets.lock().unwrap().push(addresses.clone());
+        if let Some(scripted) = self.next_reads.lock().unwrap().pop_front() {
+            return Ok(scripted);
+        }
         let state = self.state.lock().unwrap();
         let infos = (addresses.into_iter())
             .map(|a| (a, state.get(&a).copied()))
@@ -1858,6 +1867,7 @@ fn differing_terms_settle_as_a_group() {
     let landed = Seen {
         height: 20,
         at: [("a".into(), Some((4, 300)))].into(),
+        verified: true,
     };
     assert_eq!(settle(&mut moves, &landed), BTreeSet::from([0, 1]));
     assert_eq!(
@@ -1899,6 +1909,7 @@ fn equal_terms_settle_attributed() {
     let landed = Seen {
         height: 20,
         at: [("a".into(), Some((4, 300)))].into(),
+        verified: true,
     };
     settle(&mut moves, &landed);
     assert_eq!(moves[1].state, PlatformActivityState::Done);
@@ -5436,4 +5447,314 @@ fn incoming_landed_marks_survive_a_restart() {
     .unwrap();
     w.reopen();
     assert_eq!(marks(&w), HashSet::from(["from-shielded-ab".to_string()]));
+}
+
+/// #587: `read_batched` splits >100 addresses into <=100-address chunks,
+/// merges results when chunk proof heights match, retries on cross-chunk height
+/// skew, and refuses `Unavailable` if skew persists.
+#[test]
+fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let addrs: BTreeSet<PlatformAddress> = (0u16..250)
+        .map(|i| {
+            let mut hash = [0u8; 20];
+            hash[0..2].copy_from_slice(&i.to_be_bytes());
+            PlatformAddress::P2pkh(hash)
+        })
+        .collect();
+    let calls = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let c = Arc::clone(&calls);
+    let (h, merged) = rt
+        .block_on(read_batched(
+            addrs.clone(),
+            MAX_ADDRESS_INFO_BATCH,
+            move |chunk: BTreeSet<PlatformAddress>| {
+                let c = Arc::clone(&c);
+                async move {
+                    c.lock().unwrap().push(chunk.len());
+                    let infos = chunk
+                        .into_iter()
+                        .map(|a| (a, Some((1u32, 100u64))))
+                        .collect();
+                    Ok((500, infos))
+                }
+            },
+        ))
+        .unwrap();
+    assert_eq!(h, 500);
+    assert_eq!(merged.len(), 250);
+    assert_eq!(*calls.lock().unwrap(), vec![100, 100, 50]);
+
+    // First pass has height skew between chunk 0 (500) and chunk 1 (501);
+    // retry succeeds at consistent height 502.
+    let attempt = Arc::new(AtomicUsize::new(0));
+    let a = Arc::clone(&attempt);
+    let (h, merged) = rt
+        .block_on(read_batched(
+            addrs.clone(),
+            MAX_ADDRESS_INFO_BATCH,
+            move |chunk: BTreeSet<PlatformAddress>| {
+                let a = Arc::clone(&a);
+                async move {
+                    let n = a.fetch_add(1, Ordering::SeqCst);
+                    let height = match n {
+                        0 => 500,
+                        1 => 501,
+                        _ => 502,
+                    };
+                    let infos = chunk.into_iter().map(|addr| (addr, None)).collect();
+                    Ok((height, infos))
+                }
+            },
+        ))
+        .unwrap();
+    assert_eq!(h, 502);
+    assert_eq!(merged.len(), 250);
+
+    // Persistent skew across all retries returns PlatformError::Unavailable.
+    let skew = Arc::new(AtomicUsize::new(0));
+    let s = Arc::clone(&skew);
+    let err = rt
+        .block_on(read_batched(
+            addrs,
+            MAX_ADDRESS_INFO_BATCH,
+            move |chunk: BTreeSet<PlatformAddress>| {
+                let s = Arc::clone(&s);
+                async move {
+                    let n = s.fetch_add(1, Ordering::SeqCst);
+                    let infos = chunk.into_iter().map(|addr| (addr, None)).collect();
+                    Ok((1000 + n as u64, infos))
+                }
+            },
+        ))
+        .unwrap_err();
+    assert!(matches!(err, PlatformError::Unavailable), "{err:?}");
+}
+
+/// #588: `candidate_pool` includes hydrated `account.address_balances` keys
+/// outside `account.addresses`, so quotes see credits on those addresses.
+#[test]
+fn candidate_pool_includes_hydrated_address_balances_outside_account_addresses() {
+    let w = World::new();
+    let extra = PlatformAddress::P2pkh([0x77; 20]);
+    w.net.fund(extra, 3 * DASH);
+    // Inject `extra` only into `address_balances`, leaving `account.addresses` unchanged.
+    w.call(move |_, _, wallet, _| async move {
+        let mut info = crate::wallet_read::info_mut_of(&wallet)
+            .await
+            .map_err(PlatformError::from)?;
+        let account = info
+            .core_wallet
+            .accounts
+            .platform_payment_accounts
+            .values_mut()
+            .next()
+            .expect("platform payment account");
+        let extra_p2pkh = PlatformP2PKHAddress::new([0x77; 20]);
+        assert!(
+            !account
+                .addresses
+                .addresses()
+                .values()
+                .filter_map(|a| PlatformP2PKHAddress::from_address(&a.address).ok())
+                .any(|p| p == extra_p2pkh)
+        );
+        account.address_balances.insert(extra_p2pkh, 3 * DASH);
+        Ok(())
+    })
+    .unwrap();
+    let q = w.quote(WithdrawAmount::All).unwrap();
+    assert!(q.credits > 2 * DASH, "{q:?}");
+    let read_sets = w.net.read_sets.lock().unwrap();
+    assert!(
+        read_sets.last().unwrap().contains(&extra),
+        "quote read must include hydrated address_balances key"
+    );
+}
+
+/// #593: an unrecognized move `kind` from a newer version deserializes as
+/// `MoveKind::Unknown`, stays holding, and refuses new quotes as `MovePending`.
+#[test]
+fn unknown_move_kind_deserializes_as_hold_and_refuses_new_quotes() {
+    let w = World::new();
+    let a = w.address(0);
+    w.net.fund(a, 5 * DASH);
+    let raw = serde_json::json!({
+        "id": "future-move-1",
+        "kind": "future_move_v99",
+        "at": 100,
+        "to": "yFutureAddr",
+        "credits": DASH,
+        "expected_duffs": 0,
+        "fee_credits": 10_000,
+        "inputs": [{
+            "address": bech32m(&a, w.f.s.vault.network()),
+            "nonce": 1,
+            "credits": DASH,
+            "before": 5 * DASH,
+            "fee_source": true
+        }],
+        "state": "pending",
+        "can_land": true,
+        "answered": false
+    });
+    let parsed: MoveRecord = serde_json::from_value(raw).unwrap();
+    assert_eq!(parsed.kind, MoveKind::Unknown);
+    assert!(parsed.holds());
+    w.store(&[parsed]);
+
+    let err = w.quote(WithdrawAmount::All).unwrap_err();
+    assert_eq!(err.code(), "credits.move_pending");
+    let err = w.move_all(&w.f.grant(5 * DASH)).unwrap_err();
+    assert_eq!(err.code(), "credits.move_pending");
+    assert_eq!(w.net.sent.lock().unwrap().len(), 0);
+}
+
+/// #584: `quote()` settles a `Pending` move whose nonces are proved unused at
+/// height > `seen_at` without requiring a prior `activity()` call.
+#[test]
+fn quote_settles_pending_move_before_refusing_move_pending() {
+    let w = World::new();
+    let a = w.address(0);
+    w.net.fund(a, 5 * DASH);
+    w.net.then(Act::Lost);
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let first = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
+    assert_eq!(first.state, PlatformActivityState::Pending);
+    // Advance block height above the move's `seen_at` without calling `activity()`.
+    w.net.tick();
+    let q = w.quote(one).unwrap();
+    assert!(q.credits > 0, "{q:?}");
+    // Stored record is still Pending because `quote` settles in memory only.
+    assert_eq!(w.moves()[0].state, PlatformActivityState::Pending);
+}
+
+/// #643: lagging reads refuse `quote()` / `send_quote()`, `run()` retries once
+/// on a transient lagging node before refusing `Unavailable`, and non-mainnet
+/// recovers cleanly on a confirmed chain reset (height regressed + nonce 0 funded).
+#[test]
+fn lagging_read_refuses_quotes_retries_once_on_run_and_recovers_non_mainnet_chain_reset() {
+    let w = World::new(); // Testnet (non-mainnet)
+    let a = w.address(0);
+    w.net.fund(a, 5 * DASH);
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let done = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
+    assert_eq!(done.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent.lock().unwrap().len(), 1);
+    let current_height = w.net.height.load(Ordering::SeqCst);
+
+    // 1. Lagging read (nonce 0, height below done record's height) refuses quote & send_quote.
+    let lagging: Proved = (current_height - 1, [(a, Some((0, 5 * DASH)))].into());
+    w.net.next_reads.lock().unwrap().push_back(lagging.clone());
+    let err = w.quote(one).unwrap_err();
+    assert_eq!(err.code(), "platform.unavailable");
+
+    let (_, peer) = w.theirs(9);
+    w.net.next_reads.lock().unwrap().push_back(lagging.clone());
+    let err = w.send_quote(one, &peer).unwrap_err();
+    assert_eq!(err.code(), "platform.unavailable");
+
+    // 2. Transient lagging node on `move_to_core` retries once and succeeds.
+    w.net.next_reads.lock().unwrap().push_back(lagging);
+    let second = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
+    assert_eq!(second.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent.lock().unwrap().len(), 2);
+
+    // 3. Non-mainnet chain reset: height regressed AND done input is back at nonce 0 funded.
+    w.net.height.store(10, Ordering::SeqCst);
+    w.net.state.lock().unwrap().insert(a, (0, 5 * DASH));
+    let after_reset = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
+    assert_eq!(after_reset.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent.lock().unwrap().len(), 3);
+    assert_eq!(
+        w.net.sent.lock().unwrap()[2][&a].0,
+        1,
+        "restarted at nonce 1 after reset"
+    );
+}
+
+/// #576: a grant bound to a quoted `platform_send` is rejected as `platform.grant_invalid`
+/// by `move_to_core` and `begin_flow`, and remains valid for its own `platform_send`.
+#[test]
+fn send_bound_grant_is_refused_by_move_to_core_and_begin_flow() {
+    let w = World::new();
+    let a = w.address(0);
+    w.net.fund(a, 5 * DASH);
+    let (_, peer) = w.theirs(9);
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let quoted = w.send_quote(one, &peer).unwrap();
+    let grant = w.f.grant(quoted.credits);
+    let op_id = quoted.operation.clone();
+
+    // Bind the grant to the send operation via `send_ops` (mirrors `platform_send` binding).
+    let s = Arc::clone(&w.f.s);
+    let wid = w.f.wallet;
+    let g_bind = grant.clone();
+    let op_bind = op_id.clone();
+    assert!(s.platform.send_ops.bind(&op_bind, wid, &g_bind).is_ok());
+
+    // `move_to_core` refuses the send-bound grant with `platform.grant_invalid`.
+    let err = w.move_to(one, &w.to, &grant).unwrap_err();
+    assert_eq!(err.code(), "platform.grant_invalid");
+    assert_eq!(w.net.sent.lock().unwrap().len(), 0);
+    assert!(w.f.unused(&grant));
+
+    // `NetworkSession::begin_flow` also refuses the send-bound grant with `platform.grant_invalid`.
+    let s2 = Arc::clone(&w.f.s);
+    let g_flow = grant.clone();
+    let flow_err = w.f.engine.block_on(async move {
+        s2.begin_flow(
+            wid,
+            super::super::flows::FlowKind::ContactPayFromBalance,
+            vec![g_flow],
+            Some(super::super::payments::PaymentSource::Platform),
+        )
+        .await
+    });
+    assert!(
+        matches!(flow_err, Err(PlatformError::GrantInvalid)),
+        "expected GrantInvalid, got {flow_err:?}"
+    );
+}
+
+/// #577: in `Degraded` trust mode with fallback used, `strict_rule_5()` is
+/// `Enforce`, so an unverified nonce read keeps payout documents unread even
+/// if the document read itself would be verified.
+#[test]
+fn unverified_nonce_read_under_degraded_strict_rule_5_keeps_payout_documents_locked() {
+    let w = World::new();
+    w.f.s.trust.set_mode(TrustMode::Degraded);
+    w.f.s.live().unwrap().provenance.fallback_in_use().unwrap();
+
+    let a = w.address(0);
+    let mut payout = record(
+        "p-unverified",
+        1,
+        &[(&bech32m(&a, w.f.s.vault.network()), 1)],
+    );
+    payout.kind = MoveKind::ToContact;
+    payout.to = w.to.clone();
+    let unverified_seen = Seen {
+        height: 200,
+        at: [(bech32m(&a, w.f.s.vault.network()), Some((1, 0)))].into(),
+        verified: false,
+    };
+    let moves = vec![payout];
+    let s = Arc::clone(&w.f.s);
+    let net = Arc::clone(&w.net);
+    let docs =
+        w.f.engine
+            .block_on(async move { documents(&s, &*net, &moves, &unverified_seen).await });
+    assert!(
+        docs.is_empty(),
+        "unverified nonce read must not resolve payout documents"
+    );
+    assert_eq!(
+        w.net.withdrawal_reads(),
+        0,
+        "must not even query documents on unverified nonce read"
+    );
 }
