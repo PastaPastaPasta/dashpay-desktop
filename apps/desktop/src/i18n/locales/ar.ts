@@ -105,4 +105,5 @@ export const ar: Record<string, Message> = {
   "pay.route.refused.changed": "تغيّرت الرسوم. راجع المبالغ وابدأ من جديد.",
   "pay.route.refused.cancelled": "أُلغيت هذه الدفعة.",
   "pay.recipient.myself": "إلى نفسي",
+  "lock.device.unsupported": "لا يمكن لهذا الهاتف فتح قفل هذه المحفظة الآن. استعدها باستخدام عبارة الاسترداد.",
 };

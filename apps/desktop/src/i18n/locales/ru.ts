@@ -105,4 +105,5 @@ export const ru: Record<string, Message> = {
   "pay.route.refused.changed": "Комиссии изменились. Проверьте суммы и начните заново.",
   "pay.route.refused.cancelled": "Этот платёж отменён.",
   "pay.recipient.myself": "Себе",
+  "lock.device.unsupported": "Этот телефон сейчас не может разблокировать этот кошелёк. Восстановите его с помощью фразы восстановления.",
 };

@@ -104,4 +104,5 @@ export const zh: Record<string, Message> = {
   "pay.route.refused.changed": "手续费已变化。请检查金额后重新开始。",
   "pay.route.refused.cancelled": "这笔付款已取消。",
   "pay.recipient.myself": "给自己",
+  "lock.device.unsupported": "此手机目前无法解锁此钱包。请使用助记词恢复。",
 };
