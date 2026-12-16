@@ -34,9 +34,17 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
-  await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+  await expect(decline.or(page.getByTestId("registration-cost-details"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
-  await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await expect(page.getByTestId("registration-cost-details")).toBeVisible();
+}
+
+/** The cost card's Details, open: the parts under its one line. */
+async function costDetails(page: Page) {
+  await page.getByTestId("registration-cost-details").tap();
+  const sheet = page.getByTestId("registration-cost-details-sheet");
+  await expect(sheet).toBeVisible();
+  return sheet;
 }
 
 test.describe("a contact's page", () => {
@@ -48,7 +56,7 @@ test.describe("a contact's page", () => {
     await expect(page.getByTestId("contact-detail-username")).toHaveText("@heidi");
     await expect(page.getByTestId("contact-detail-relation")).toBeHidden();
     await expect(page.getByTestId("contact-detail").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByTestId("contact-accept-pay")).toHaveText("Accept and pay");
+    await expect(page.getByTestId("contact-accept-pay")).toHaveCount(0);
     const accept = (await page.getByTestId("contact-accept").boundingBox())!;
     const ignore = (await page.getByTestId("contact-ignore").boundingBox())!;
     expect(Math.abs(accept.y - ignore.y)).toBeLessThan(2);
@@ -95,7 +103,7 @@ test.describe("a contact's page", () => {
 });
 
 test.describe("Contacts", () => {
-  test("the user's own profile leads the list and opens My Profile", async ({ page }) => {
+  test("the user's own profile leads the list and opens My profile", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     const own = page.getByTestId("contacts-own-profile");
@@ -139,17 +147,21 @@ test("Notifications name a waiting request once, under Contact requests", async 
 });
 
 test.describe("the join price", () => {
-  test("an ordinary name: its price with its value, then the network fee and the total; no vote, no I accept", async ({ page }) => {
+  test("an ordinary name: the total with its value, and under Details its price and the network fee; no vote, no I accept", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
     await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42 can't be changed once it's registered.");
     await expect(page.getByTestId("registration-offer")).not.toContainText("Friends find you");
-    await expect(page.getByTestId("registration-fee")).toHaveText("0.03 DASH");
-    await expect(page.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
     await expect(page.getByTestId("registration-offer-includes")).toHaveCount(0);
-    await expect(page.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
-    await expect(page.getByTestId("registration-total")).toContainText("0.0300226 DASH");
+    await expect(page.getByTestId("registration-total")).toHaveText("0.0300226 DASH");
+    await expect(page.getByTestId("registration-total-fiat")).toHaveText(/^\$\d+\.\d\d$/);
+    const details = await costDetails(page);
+    await expect(details.getByTestId("registration-fee")).toHaveText("0.03 DASH");
+    await expect(details.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
+    await expect(details.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
+    await details.locator(".sheet-close").tap();
+    await expect(details).toHaveCount(0);
     await expect(page.getByTestId("registration-confirm-contested")).toHaveCount(0);
     await expect(page.getByTestId("registration-accept")).toHaveCount(0);
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
@@ -160,7 +172,9 @@ test.describe("the join price", () => {
   test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
-    await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await expect(page.getByTestId("registration-total")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await expect((await costDetails(page)).getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
       "The network votes on this name for 2 weeks. If someone else gets it, the voting fee isn't returned.",
     );
@@ -176,18 +190,19 @@ test.describe("Let me know when it's done", () => {
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");
   }
 
-  test("a phone with no notifications says OK and goes Home, where the progress shows", async ({ page }) => {
+  test("a phone with no notifications offers no button that only leaves; Home, by its tab, shows the progress", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity");
     await register(page);
-    const button = page.getByTestId("registration-screen").getByRole("button", { name: "OK", exact: true });
-    await button.tap();
+    await expect(page.getByTestId("registration-screen").getByRole("button")).toHaveCount(0);
+    await tab(page, "home");
     await expect(page.getByTestId("hero")).toBeVisible();
   });
 
-  test("a phone whose notifications are not allowed yet says OK and asks nothing", async ({ page }) => {
+  test("a phone whose notifications are not allowed yet offers nothing and asks nothing", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", "&notifications=1");
     await register(page);
-    await page.getByTestId("registration-screen").getByRole("button", { name: "OK", exact: true }).tap();
+    await expect(page.getByTestId("registration-screen").getByRole("button")).toHaveCount(0);
+    await tab(page, "home");
     await expect(page.getByTestId("hero")).toBeVisible();
     expect(await page.evaluate(() => (window as { __dwNotifyAsked?: number }).__dwNotifyAsked)).toBe(0);
   });
@@ -243,8 +258,8 @@ test("a contact request that arrives is an OS notification naming the person", a
   ]);
 });
 
-test.describe("My Profile", () => {
-  test("Edit Profile offers a picture from a link or Gravatar, never a disabled file button or an apology", async ({ page }) => {
+test.describe("My profile", () => {
+  test("Edit profile offers a picture from a link or Gravatar, never a disabled file button or an apology", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();

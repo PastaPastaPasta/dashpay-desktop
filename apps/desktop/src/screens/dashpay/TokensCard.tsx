@@ -8,7 +8,7 @@ import { TokenField, TokenSendSheet } from "./TokenSendSheet";
 import type { NetworkInfo, TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone } from "../../components/adaptive";
-import { AddressLine } from "../../components/AddressLine";
+import { AddressLine, measureIn } from "../../components/AddressLine";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
@@ -255,24 +255,6 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
       </div>
     </>
   );
-}
-
-/** A hidden line in the page that measures text in another element's font. */
-let ruler: HTMLSpanElement | null = null;
-function measureIn(el: HTMLElement): (text: string) => number {
-  if (!ruler) {
-    ruler = document.createElement("span");
-    ruler.setAttribute("aria-hidden", "true");
-    Object.assign(ruler.style, { position: "fixed", left: "-10000px", top: "0", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" });
-    document.body.append(ruler);
-  }
-  const r = ruler;
-  const style = getComputedStyle(el);
-  for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariantNumeric", "fontKerning", "letterSpacing"] as const) r.style[k] = style[k];
-  return (text) => {
-    r.textContent = text;
-    return r.getBoundingClientRect().width;
-  };
 }
 
 /** A balance on a phone: on one line when it fits its row, else on two at the break `figureBreak`

@@ -359,8 +359,10 @@
   border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
 }
 
+/* 52 tall; a title of two lines grows it rather than reach up into the grabber's band. */
 [data-layout="compact"] .sheet-header {
-  height: 52px;
+  height: auto;
+  min-height: 52px;
 }
 
 [data-layout="compact"] .sheet-header::before {
@@ -377,6 +379,12 @@
   font-weight: var(--ph-weight-semibold);
   line-height: var(--ph-headline-line);
   text-wrap: balance;
+}
+
+/* iOS: room above and below the title, inside the × column's 44 while it is one line (so it sits where
+   it always has), keeping two lines 2 under the grabber. Android's title has the header's own padding. */
+[data-layout="compact"]:not([data-os="android"]) .sheet-title {
+  padding-block: 5px;
 }
 
 /* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
@@ -1712,11 +1720,6 @@
   color: var(--ph-chevron);
 }
 
-/* Off while something runs: hidden, its room kept. */
-[data-layout="compact"] .home-join-chevron.is-off {
-  visibility: hidden;
-}
-
 [data-layout="compact"] .home-join-dismiss {
   display: grid;
   flex: none;
@@ -1746,11 +1749,14 @@
   flex-wrap: wrap;
 }
 
+/* Its own room above and below: with the row's, 12 from the card's edge once the title wraps, while
+   one line still fits the 48 pt row. */
 [data-layout="compact"] .home-notice-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  padding-block: var(--dw-space-s);
 }
 
 /* A title is one line at the usual text size; a larger one wraps it to a second rather than cut it. */
@@ -1772,6 +1778,97 @@
   color: var(--dw-role-text-secondary);
   font-size: var(--ph-footnote-size);
   line-height: var(--ph-footnote-line);
+}
+
+/* An action that may sign or send: its own button beside the title, its label on one line. Its caption
+   (where the rest goes, or why the action is off) runs on under the title and the button both, so an
+   address keeps its room. What the row holds has 12 above and below; on a row of one line the disc and
+   the button take no more height than the line, so it fits the 48 pt row. The row opens no sheet, so its title is
+   never cut. */
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--dw-space-m);
+  padding-block: var(--dw-space-m);
+}
+
+[data-layout="compact"] .home-notice > .home-join-open:has(> .home-notice-action):has(~ .home-join-dismiss) {
+  padding-inline-end: var(--dw-space-s);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > .home-notice-text {
+  display: contents;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > :first-child {
+  grid-row: 1 / span 2;
+  /* The 32 pt disc counts as 24, so one line with its 12 above and below is 48. */
+  margin-block: calc((48px - 2 * var(--dw-space-m) - 32px) / 2);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-join-title {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* A row that opens nothing (its action is its own button, or it has none) has no sheet to say the rest:
+   its title is never cut. */
+[data-layout="compact"] .home-notice > div.home-join-open .home-join-title {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-notice-caption {
+  grid-column: 2 / 4;
+  grid-row: 2;
+}
+
+[data-layout="compact"] .home-notice-action {
+  grid-column: 3;
+  grid-row: 1;
+  /* As tall as the title's line, so the title row is the text's, not the button's. */
+  margin-block: calc((var(--ph-subhead-line) - var(--ph-button-small)) / 2);
+}
+
+/* With a caption under them, the title and the button share a line as tall as the button, the title
+   centred on it; the caption starts 4 under it, clear of the button's focus ring. */
+[data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) {
+  row-gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) > .home-notice-action {
+  margin-block: 0;
+}
+
+/* A title that would take more than two lines beside its button has the row's width; the button goes
+   under it, from the title's leading edge, 8 below it. */
+[data-layout="compact"] .home-join-open[data-stacked] > :first-child {
+  grid-row: 1 / span 3;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] .home-join-title {
+  grid-column: 2 / 4;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] > .home-notice-action {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  margin-block: var(--dw-space-s) 0;
+}
+
+/* 4 under the button, clear of its press. */
+[data-layout="compact"] .home-join-open[data-stacked] .home-notice-caption {
+  grid-row: 3;
+  margin-top: var(--dw-space-xxs);
+}
+
+/* Why an action is off: in the caption's place, wrapping rather than cut, inside the card. */
+[data-layout="compact"] .home-notice .home-notice-why {
+  white-space: normal;
 }
 
 [data-layout="compact"] .home-notice-problem {
