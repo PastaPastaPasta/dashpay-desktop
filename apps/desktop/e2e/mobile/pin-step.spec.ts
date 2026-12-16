@@ -378,7 +378,8 @@ test.describe("the PIN step", () => {
 // Back from a PIN step finds the sheet as it was left: scrolled where it was, every part in its place.
 // A small phone at large text, where each of these sheets scrolls.
 // (A shared masternode's Sign is short: it does not scroll even on a 320×568 phone at text ×1.3.)
-const KINDS: { name: string; sheet: string; pad: string; send: string; open: (page: Page, extra: string) => Promise<void> }[] = [
+/** `from`: the row the sheet was opened from, which names what it acts on (a key change's masternode). */
+const KINDS: { name: string; sheet: string; pad: string; send: string; from?: string; open: (page: Page, extra: string) => Promise<void> }[] = [
   {
     name: "a vote",
     sheet: "vote-sheet",
@@ -408,6 +409,7 @@ const KINDS: { name: string; sheet: string; pad: string; send: string; open: (pa
     sheet: "mn-change-keys-sheet",
     pad: "mn-change",
     send: "mn-change-send",
+    from: `mn-row-${HOME}`,
     open: async (page, extra) => {
       await openPhone(page, "mn-list", "light", `&unlock=pin-nobio${extra}`);
       await fromMore(page, "masternodes");
@@ -489,13 +491,13 @@ for (const kind of KINDS)
     await page.clock.setFixedTime(FIXTURE_NOW);
     await kind.open(page, "");
     const sheet = page.getByTestId(kind.sheet);
-    // The sheet's words and fields, and the title of the page it was opened from, in its heading or a
-    // phone's top bar (a key change acts on the masternode that page shows).
-    const shown = await sheet.evaluate((s) => {
+    // The sheet's words and fields, and the row it was opened from (a key change acts on the masternode
+    // that row names).
+    const shown = await sheet.evaluate((s, from) => {
       const fields = [...s.querySelectorAll<HTMLInputElement>("input, textarea")].map((f) => f.value);
-      const page = [...document.querySelectorAll<HTMLElement>('h1, h2, [data-testid="compact-topbar"]')].filter((h) => !h.closest(".sheet")).map((h) => h.textContent ?? "");
-      return `${(s as HTMLElement).innerText} ${fields.join(" ")} ${page.join(" ")}`.replace(/\s+/g, " ");
-    });
+      const row = from ? (document.querySelector(`[data-testid="${from}"]`)?.textContent ?? "") : "";
+      return `${(s as HTMLElement).innerText} ${fields.join(" ")} ${row}`.replace(/\s+/g, " ");
+    }, kind.from);
     await page.getByTestId(kind.send).tap();
     await pinStep(page, kind.pad);
     const summary = page.getByTestId(`${kind.pad}-pin-summary`);
