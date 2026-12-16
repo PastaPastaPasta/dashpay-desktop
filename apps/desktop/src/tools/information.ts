@@ -4,8 +4,10 @@
 
 import type { Backend } from "../api/backend";
 import type { LaunchInfo, MasternodeCounts, NodeSummary, NetworkInfo, NodeWarning, WarningCodeName } from "../api/generated/types";
-import { messageTable, t } from "../i18n";
+import { formatLocale, messageTable, t } from "../i18n";
+import { numberFormat } from "../i18n/core";
 import { failureText, Model } from "../onboarding/model";
+import { detailDate } from "../format/tx";
 
 export const NONE = "—";
 
@@ -13,18 +15,18 @@ export interface InfoRow {
   title: string;
   value: string;
   note?: string;
-  /** A version, path, user agent or diagnostic date: shown left to right in every language. */
+  /** A version, path or user agent: shown left to right in every language. */
   ltr?: true;
-  /** A localized date or time value that needs bidi isolation (<bdi>) in RTL layouts (issue 264). */
-  isolate?: true;
   /** A file system path: shown only where the device shows paths (`capabilities.fileManager`). */
   path?: true;
   /** Nothing to show here, only why (a full node's figure, no local address): a phone leaves it out. */
   missing?: true;
   /** A computer's detail a phone leaves out (the build's network user agent). */
   computerOnly?: true;
-  /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test"). */
+  /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test", "1,352,000"). */
   phoneValue?: string;
+  /** A hash: a phone shows it on one line, its middle elided, with a copy button. */
+  copy?: true;
 }
 
 export interface InfoSection {
@@ -97,7 +99,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
         { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true, computerOnly: true },
         { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
-        { ...row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)), ltr: true },
+        { ...row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)), phoneValue: detailDate(new Date(info.startupTime * 1000), formatLocale(undefined)) },
       ],
     },
     {
@@ -123,9 +125,15 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       id: "block-chain",
       title: t("tools.information.sections.blockChain"),
       rows: [
-        row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
-        { ...row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)), ltr: true },
-        row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE),
+        {
+          ...row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
+          ...(info.tipHeight === null ? {} : { phoneValue: numberFormat(formatLocale(undefined)).format(info.tipHeight) }),
+        },
+        {
+          ...row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)),
+          ...(info.tipTime === null ? {} : { phoneValue: detailDate(new Date(info.tipTime * 1000), formatLocale(undefined)) }),
+        },
+        { ...row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE), ...(info.tipHash ? { copy: true as const } : {}) },
       ],
     },
     {
@@ -142,13 +150,10 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       rows: [
         row(t("tools.information.rows.masternodes"), counts(info.masternodes)),
         row(t("tools.information.rows.evonodes"), counts(info.evonodes)),
-        {
-          ...row(
-            t("tools.information.rows.chainLocks"),
-            lock ? [String(lock.height), lock.blockTime === null ? null : dateText(lock.blockTime, timeZone), lock.blockHash].filter((x) => x !== null).join(", ") : NONE,
-          ),
-          ltr: true,
-        },
+        row(
+          t("tools.information.rows.chainLocks"),
+          lock ? [String(lock.height), lock.blockTime === null ? null : dateText(lock.blockTime, timeZone), lock.blockHash].filter((x) => x !== null).join(", ") : NONE,
+        ),
       ],
     },
   ];

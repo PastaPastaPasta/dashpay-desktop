@@ -286,13 +286,12 @@ const drainFee = (inputs: number) => 1_000 + 148 * Math.min(inputs, SHIELD_LOCK_
  * `domain` (the shield's `shielded.*`, the fund's `credits.*`); below `floor` it names what Max would
  * move, what stays in CoinJoin, what is still arriving and whether that plan of the final and arriving
  * coins together, every arriving coin taken as final, would clear `floor` (`arrivingClears`). */
-export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shielded" | "credits", floor: number, quotedCoinSet?: string) {
+export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shielded" | "credits", floor: number) {
   if (mixerBusy(world, walletId)) raise(`${domain}.mixing_active`, "stop mixing first");
   const w = wallet(world, walletId);
   const main = w.coins.filter((u) => u.coinjoinRounds === null && !u.coinjoinDenominated);
   const final = main.filter((u) => u.confirmations > 0 || u.instantLocked);
   const coinSet = final.map((u) => `${u.outpoint.txid}:${u.outpoint.vout}`).sort().join(",");
-  if (quotedCoinSet !== undefined && coinSet !== quotedCoinSet) raise(`${domain}.coins_changed`, "the coins changed since the quote");
   if (final.some((u) => u.userLocked || u.reserved)) raise(`${domain}.coins_locked`, "coins locked");
   if (final.length > SHIELD_LOCK_INPUTS) raise(`${domain}.too_many_inputs`, "too many inputs", { kind: "number", value: final.length });
   const totalDuffs = final.reduce((n, u) => n + u.amount, 0);
@@ -320,7 +319,7 @@ function shieldQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount): ShieldQu
   const blocking = s.pendingShields.find((p) => !p.consumptionUnknown);
   if (blocking) raise(SHIELDED_CODES.shieldPending, "an earlier shield is pending", { kind: "txid", txid: blocking.txid });
   const min = Number(POOL_FEE_CREDITS / CREDITS_PER_DUFF) + 1;
-  const p = coreMaxPlan(ctx.world, walletId, "shielded", min, amount.kind === "quotedAll" ? amount.coinSet : undefined);
+  const p = coreMaxPlan(ctx.world, walletId, "shielded", min);
   return { duffs: p.duffs, feeDuffs: p.feeDuffs, totalDuffs: p.totalDuffs, poolFeeCredits: String(POOL_FEE_CREDITS), credits: String(BigInt(p.duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS), grant: { maxDuffs: p.totalDuffs, maxCredits: "0" }, max: p.max };
 }
 

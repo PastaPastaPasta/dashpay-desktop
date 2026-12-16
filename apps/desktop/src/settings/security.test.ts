@@ -189,7 +189,7 @@ describe("auto lock", () => {
   });
 });
 
-describe("spending limit unit labels (#2452)", () => {
+describe("spending limit unit labels", () => {
   it("uses DASH on mainnet and tDASH on testnet", () => {
     expect(spendLimits("main").map((c) => c.label)).toEqual(["0 DASH", "0.1 DASH", "0.5 DASH", "1 DASH", "5 DASH"]);
     expect(spendLimits("test").map((c) => c.label)).toEqual(["0 tDASH", "0.1 tDASH", "0.5 tDASH", "1 tDASH", "5 tDASH"]);

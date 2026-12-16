@@ -20,7 +20,7 @@ import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { useNotificationPermission } from "../../app/notifyPermission";
-import { formatLocale, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { eventLink, eventText, feedOf, inbox, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
 import { useReceived } from "../../payments/received";
@@ -286,12 +286,12 @@ function Requests({
   const titleId = useId();
   const { locale } = useBackend();
   return (
-    <section className={requests ? "bell-section card-l1" : "bell-section"} aria-labelledby={titleId} data-testid={testId}>
-      <h3 className="bell-section-title" id={titleId}>
+    <section className={requests ? "bell-section card-l1 ph-section" : "bell-section ph-section"} aria-labelledby={titleId} data-testid={testId}>
+      <h3 className="bell-section-title ph-group-title" id={titleId}>
         {t("notifications.section.requests")}
         {requests && <span className="inbox-count">{contacts.length.toLocaleString(locale)}</span>}
       </h3>
-      <ul className="bell-rows">
+      <ul className="bell-rows ph-group">
         {contacts.map((c, i) => {
           const sub = subtitle(c);
           const request = requests?.get(c.contact);
@@ -310,7 +310,7 @@ function Requests({
                     </span>
                   )}
                 </span>
-                {request && <span className="bell-row-sub"><bdi>{detailDate(new Date(request.event.at * 1000), formatLocale(locale))}</bdi></span>}
+                {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
               </button>
               <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
             </li>
@@ -380,11 +380,11 @@ function Events({
   const { locale } = backend;
   const now = backend.now();
   return (
-    <section className="bell-section" aria-labelledby={titleId} data-testid={testId}>
-      <h3 className="bell-section-title" id={titleId}>
+    <section className="bell-section ph-section" aria-labelledby={titleId} data-testid={testId}>
+      <h3 className="bell-section-title ph-group-title" id={titleId}>
         {title}
       </h3>
-      <ul className="bell-rows">
+      <ul className="bell-rows ph-group">
         {events.map((e) => {
           const body = (
             <>
@@ -392,7 +392,7 @@ function Events({
               {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), formatLocale(locale))}><bdi>{rowWhen(new Date(e.at * 1000), now, formatLocale(locale), timeOnly)}</bdi></span>
+                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>{rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}</span>
               </span>
             </>
           );

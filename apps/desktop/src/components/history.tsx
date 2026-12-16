@@ -43,7 +43,7 @@ import {
   type TxIcon,
   type MixingGroup,
 } from "../format/tx";
-import { formatLocale, t as tNow, useT } from "../i18n";
+import { t as tNow, useT } from "../i18n";
 import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
@@ -70,11 +70,10 @@ export interface RowContext {
 
 /** Display unit, locale, clock and price the rows of a screen format with. */
 export function useRowContext(network: NetworkInfo): RowContext {
-  useT();
   const backend = useBackend();
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
-  return { display: useDisplay(network), locale: formatLocale(backend.locale), now: backend.now(), fiat, discreet };
+  return { display: useDisplay(network), locale: backend.locale, now: backend.now(), fiat, discreet };
 }
 
 /** Test id of a row: stable across engines and runs for the same transaction record. */
@@ -135,7 +134,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
               ·
             </span>
           )}
-          {date && <span className="tx-row-time"><bdi>{timeOfDay(date, ctx.locale)}</bdi></span>}
+          {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (
             <Chip tone={isProblem(row.status) ? "danger" : "info"} quiet={chip === TxTitle.chipInstantSend}>
@@ -146,7 +145,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
-        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : figure.text} unitName={ctx.display.name} />}
+        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={figure.text} unitName={ctx.display.name} />}
         {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={figure.below ? 1 : ctx.display.shownDuffs(figure.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
@@ -186,13 +185,13 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           <span className="tx-row-text">
             <span className="tx-row-title">{t("components.history.mixingGroup", { count: group.rows.length })}</span>
             <span className="tx-row-subtitle">
-              {date && <span className="tx-row-time"><bdi>{timeOfDay(date, ctx.locale)}</bdi></span>}
+              {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
               {chip && <Chip tone="info">{chip}</Chip>}
             </span>
           </span>
           {shown && (
             <span className="tx-row-trailing">
-              <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
+              <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
               <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} orZero />
             </span>
           )}
@@ -357,7 +356,7 @@ export function TxTable({
                     e.stopPropagation();
                     onOpen(row);
                   }}>
-                    {date ? <bdi>{detailDate(date, ctx.locale)}</bdi> : t("components.history.undated")}
+                    {date ? detailDate(date, ctx.locale) : t("components.history.undated")}
                   </button>
                 </td>
                 <td className="tx-table-type">{tableTypeTitle(row.txType)}</td>
@@ -365,7 +364,7 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{ctx.discreet ? ctx.display.masked() : figure.text}</bdi>
+                  <bdi dir="ltr">{figure.text}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>

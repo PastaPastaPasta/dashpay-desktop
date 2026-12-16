@@ -5,7 +5,7 @@
 
 import type { DashPayStatus, DashPaySyncStatus, QuorumSource, StartupStatus, SyncLoop, SyncLoopStatus, SyncPassReport } from "../api/generated/types";
 import { COPY } from "../dashpay/status";
-import { formatLocale, joinList, messageTable, t } from "../i18n";
+import { messageTable, t } from "../i18n";
 import { dateText, NONE, type InfoRow } from "./information";
 
 /** The card's states (design note §2), in the order `dashpayInfo` decides them. */
@@ -60,8 +60,6 @@ export interface DashPayInfoInputs {
   /** UNIX seconds. */
   now: number;
   timeZone?: string;
-  /** The UI formatting locale (`useBackend().locale`), so user-facing dates follow the UI language (issue 264). */
-  locale?: string;
 }
 
 export const INFO_COPY = {
@@ -210,22 +208,15 @@ export function quorumRow(source: QuorumSource | undefined, trustedOnly: Trusted
   }
 }
 
-function localDateText(secs: number, timeZone?: string, locale?: string): string {
-  const loc = formatLocale(locale);
-  if (!loc || loc.toLowerCase() === "en-us" || loc.toLowerCase() === "en") return dateText(secs, timeZone);
-  return new Intl.DateTimeFormat(loc, { dateStyle: "medium", timeStyle: "medium", timeZone }).format(new Date(secs * 1000));
-}
-
-/** A time of today as "11:59:45", an older one in the UI language (issue 264). */
-export function clockText(secs: number, now: number, timeZone?: string, locale?: string): string {
-  const loc = formatLocale(locale) ?? "en-US";
+/** A time of today as "11:59:45", an older one as Information's dates. */
+export function clockText(secs: number, now: number, timeZone?: string): string {
   const day = (s: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "short", timeZone }).format(new Date(s * 1000));
-  if (day(secs) !== day(now)) return localDateText(secs, timeZone, locale);
-  return new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone }).format(new Date(secs * 1000));
+  if (day(secs) !== day(now)) return dateText(secs, timeZone);
+  return new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone }).format(new Date(secs * 1000));
 }
 
-export function loopRow(loop: SyncLoopStatus, now: number, timeZone?: string, locale?: string): InfoRow {
-  const clock = (s: number) => clockText(s, now, timeZone, locale);
+export function loopRow(loop: SyncLoopStatus, now: number, timeZone?: string): InfoRow {
+  const clock = (s: number) => clockText(s, now, timeZone);
   const title = LOOP_TITLE[loop.syncLoop];
   if (!loop.running) return { title, value: loop.lastRunAt === null ? t("tools.dashpayInfo.loopState.stopped") : t("tools.dashpayInfo.loopState.stoppedLastRun", { time: clock(loop.lastRunAt) }) };
   if (loop.lastRunAt === null) return { title, value: t("tools.dashpayInfo.loopState.runningNoRun") };
@@ -234,17 +225,17 @@ export function loopRow(loop: SyncLoopStatus, now: number, timeZone?: string, lo
 }
 
 /** D4: the last pass's end and what it found; "—" until a pass reports (`last_pass` is `None` today). */
-export function lastPassRow(pass: SyncPassReport | null, timeZone?: string, locale?: string): InfoRow {
+export function lastPassRow(pass: SyncPassReport | null, timeZone?: string): InfoRow {
   const title = t("tools.dashpayInfo.lastPass");
   if (!pass) return { title, value: NONE, note: t("tools.dashpayInfo.pass.noPassYet") };
-  const value = localDateText(pass.finishedAt, timeZone, locale);
+  const value = dateText(pass.finishedAt, timeZone);
   if (pass.failureCode !== null) return { title, value, note: t("tools.dashpayInfo.pass.failed", { code: pass.failureCode }) };
   const found = [
     pass.newRequests ? t("tools.dashpayInfo.pass.newRequests", { count: pass.newRequests }) : "",
     pass.newContacts ? t("tools.dashpayInfo.pass.newContacts", { count: pass.newContacts }) : "",
     pass.newPayments ? t("tools.dashpayInfo.pass.newPayments", { count: pass.newPayments }) : "",
   ].filter(Boolean);
-  return { title, value, note: found.length ? joinList(found, locale) : t("tools.dashpayInfo.pass.nothingNew") };
+  return { title, value, note: found.length ? found.join(t("common.listSeparator")) : t("tools.dashpayInfo.pass.nothingNew") };
 }
 
 function degradedHeadline(source: QuorumSource, trustedOnly: TrustedOnlyRead): string {
@@ -276,11 +267,11 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
   const pendingTitle = t("tools.dashpayInfo.pendingContacts");
   const rows: InfoRow[] = [
     { title: t("tools.dashpayInfo.identityScan"), ...verdict },
-    lastPassRow(s.lastPass, i.timeZone, i.locale),
+    lastPassRow(s.lastPass, i.timeZone),
     s.pendingContactCrypto === 0
       ? { title: pendingTitle, value: t("tools.dashpayInfo.none") }
       : { title: pendingTitle, value: String(s.pendingContactCrypto), note: INFO_COPY.pendingContactsNote },
-    ...s.loops.map((l) => loopRow(l, i.now, i.timeZone, i.locale)),
+    ...s.loops.map((l) => loopRow(l, i.now, i.timeZone)),
     quorum,
   ];
   // D3: the pass Sync now asks for runs only while the DashPay loop does.

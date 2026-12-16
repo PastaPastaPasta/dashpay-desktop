@@ -67,6 +67,23 @@ test("a cancelled prompt leaves the wallet locked, says nothing and is not asked
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
 });
 
+test("when secure hardware is unavailable, a device-lock wallet explains recovery in the chosen language", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=device&lang=es");
+  await page.evaluate(() => {
+    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (command, args, options) => command === "unlock_with_device"
+      ? Promise.reject({ code: "app.device_unlock_unsupported", message: "No secure hardware", data: null })
+      : invoke(command, args, options);
+  });
+  await lock(page);
+  await expect(page.getByTestId("lock-error")).toHaveText(
+    "Este teléfono no puede desbloquear esta billetera ahora mismo. Restáurala con tu frase de recuperación.",
+  );
+  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  expect(await lockState(page)).toBe("locked");
+});
+
 test("a timed-out prompt's line goes after a few seconds and nothing moves", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&prompt=timeout");
   await lock(page);

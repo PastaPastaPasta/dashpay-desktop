@@ -335,6 +335,10 @@ export const masternodes = {
       ask: "Enter your passphrase to vote.",
       /** The ask, the chip and the votes: "1,500 Ð once · Passing about 400 net yes · needs 350". */
       summary: "{amount} {payments} · {chip} {votes}",
+      /** A phone's first header line, the ask: "1500.00 Ð × 3 payments". */
+      amountLine: "{amount} {payments}",
+      /** A phone's second header line, the standing: "Passing about 771 net yes · needs 357". */
+      standing: "{chip} {votes}",
       yourVote: "Your vote",
       with: "Vote with",
       weight: "Weight",
@@ -1731,19 +1735,15 @@ export const masternodes = {
     show: "Show",
     showMore: "Show more",
     path: "Derivation path",
-    copyPath: "Copy derivation path",
     address: "Address",
-    copyAddress: "Copy address",
     publicKey: "Public key",
-    copyPublicKey: "Copy public key",
     legacyPublicKey: "Public key, legacy BLS scheme",
-    copyLegacyPublicKey: "Copy legacy public key",
     nodeId: "Node ID",
-    copyNodeId: "Copy node ID",
     privateKey: "Private key",
-    protectionFailed: "Private keys can't be shown right now. Try again.",
     hidden: "Hidden",
     reveal: "Reveal…",
+    /** A phone's full-width Reveal: the step itself, without the window's "…". */
+    revealAction: "Reveal",
     revealShow: "Show private key",
     revealing: "Checking…",
     /** Under the private key before a reveal, per role. */
@@ -1755,11 +1755,8 @@ export const masternodes = {
     },
     needsPassphrase: "Needs your passphrase.",
     wif: "Private key (WIF)",
-    copyWif: "Copy private key (WIF)",
     hex: "Private key (hex)",
-    copyHex: "Copy private key (hex)",
     tenderdash: "Tenderdash key",
-    copyTenderdash: "Copy Tenderdash key",
     hideSecret: "Hide private key",
     /** Under the copy button of a revealed operator or platform node secret. */
     copyWarning: "Paste this only into your masternode's configuration, and clear your clipboard after. Anyone with it can run the masternode as you.",

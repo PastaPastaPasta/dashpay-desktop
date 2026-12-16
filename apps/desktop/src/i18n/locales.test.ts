@@ -47,13 +47,6 @@ describe("shipped locales", () => {
     expect(overrides["lock.device.unsupported"]).toBeTruthy();
   });
 
-  it.each(SHIPPED_LOCALES)("translates all migrated activity.tx and activity.sourceRow copy in $tag (#2074)", ({ overrides }) => {
-    const required = [...flatten(en).keys()].filter((key) =>
-      key.startsWith("activity.tx.") || key.startsWith("activity.sourceRow."));
-    expect(required.length).toBeGreaterThan(40);
-    expect(required.filter((key) => !overrides[key])).toEqual([]);
-  });
-
   it.each(SHIPPED_LOCALES)("translates transfer reviews and results in $tag", ({ overrides }) => {
     const required = [...flatten(en).keys()].filter((key) =>
       key.startsWith("transfer.review.") || key.startsWith("transfer.outcome."));

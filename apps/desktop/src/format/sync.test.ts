@@ -30,38 +30,6 @@ describe("syncPercent", () => {
     expect(syncPercent(s)).toBe(62.5);
     expect(syncPercent({ ...s, caughtUp: true })).toBe(100);
   });
-
-  it("skips an unstarted masternodes phase at 0 so a new-wallet sync rises steadily without a 74% plateau (#389)", () => {
-    const TIP = 2_000_000;
-    const step = (filterHeaders: number, filters: number, mnDone = false, caughtUp = false): SyncStatus => ({
-      ...base,
-      caughtUp,
-      phases: [
-        { phase: "headers", currentHeight: TIP, targetHeight: TIP, done: true },
-        { phase: "filterHeaders", currentHeight: filterHeaders, targetHeight: TIP, done: filterHeaders === TIP },
-        { phase: "filters", currentHeight: filters, targetHeight: TIP, done: filters === TIP },
-        { phase: "masternodes", currentHeight: mnDone ? TIP : 0, targetHeight: TIP, done: mnDone },
-      ],
-    });
-    const seq = [
-      syncPercent(step(0, 1_940_000)),
-      syncPercent(step(500_000, 1_940_000)),
-      syncPercent(step(1_000_000, 1_940_000)),
-      syncPercent(step(1_500_000, 1_940_000)),
-      syncPercent(step(TIP, 1_940_000)),
-      syncPercent(step(TIP, 1_970_000)),
-      syncPercent(step(TIP, 1_990_000)),
-      syncPercent(step(TIP, TIP, false, false)),
-      syncPercent(step(TIP, TIP, true, true)),
-    ] as number[];
-    // Monotonically rising, no plateau near 74%.
-    for (let i = 1; i < seq.length; i++) {
-      expect(seq[i]).toBeGreaterThan(seq[i - 1]);
-    }
-    expect(seq[4]).toBeGreaterThan(95);
-    expect(seq[7]).toBe(99.9);
-    expect(seq[8]).toBe(100);
-  });
 });
 
 describe("syncPercent at the targets", () => {

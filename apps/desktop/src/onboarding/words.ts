@@ -2,9 +2,7 @@
 // (IOS-002, IOS-007). The checksum and the word lists of every language are the engine's
 // (`checkMnemonic`).
 
-import type { MnemonicLanguageName } from "../api/generated/types";
 import { BIP39_ENGLISH } from "./bip39English";
-import { BIP39_LANGUAGES, BIP39_WORDLISTS } from "./bip39Wordlists";
 
 /** Word counts a recovery phrase may have (IOS-007, QT-104). */
 export const RESTORE_COUNTS: ReadonlySet<number> = new Set([12, 15, 18, 21, 24]);
@@ -20,51 +18,20 @@ export function normalizePhrase(text: string): string {
 /** The words of a normalized phrase. */
 export const wordsOf = (phrase: string): string[] => (phrase ? phrase.split(" ") : []);
 
-const WORD_SETS: Readonly<Record<MnemonicLanguageName, ReadonlySet<string>>> = Object.fromEntries(
-  BIP39_LANGUAGES.map((lang) => [lang, new Set(BIP39_WORDLISTS[lang])]),
-) as unknown as Record<MnemonicLanguageName, ReadonlySet<string>>;
-
-function suggestionsFrom(list: readonly string[], lower: string, limit: number): string[] {
+/** English words starting with `prefix` (case-insensitive), at most `limit`. Empty for an empty
+ * prefix or when the prefix is already the only match. */
+export function suggestions(prefix: string, limit = 5): string[] {
+  const lower = prefix.toLowerCase();
   if (!lower) return [];
   const found: string[] = [];
-  for (const w of list) {
+  for (const w of BIP39_ENGLISH) {
     if (w.startsWith(lower)) found.push(w);
     if (found.length === limit) break;
   }
   return found.length === 1 && found[0] === lower ? [] : found;
 }
 
-/** English words starting with `prefix` (case-insensitive), at most `limit`. Empty for an empty
- * prefix or when the prefix is already the only match. */
-export function suggestions(prefix: string, limit = 5): string[] {
-  return suggestionsFrom(BIP39_ENGLISH, prefix.normalize("NFC").toLowerCase(), limit);
-}
-
-/** Word suggestions for the word being typed in `text`, drawn from the BIP39 language of the
- * phrase (#2449). While the language is still ambiguous, English chips are never offered for a
- * prefix that is already a complete word in another supported list. */
-export function suggestionsForPhrase(text: string, hint: MnemonicLanguageName | null = null, limit = 5): string[] {
-  const lower = partialWord(text).normalize("NFC").toLowerCase();
-  if (!lower) return [];
-  const before = wordsOf(normalizePhrase(text).normalize("NFC")).slice(0, -1);
-  if (hint && before.every((w) => WORD_SETS[hint].has(w))) {
-    return suggestionsFrom(BIP39_WORDLISTS[hint], lower, limit);
-  }
-  const candidates =
-    before.length === 0 ? BIP39_LANGUAGES : BIP39_LANGUAGES.filter((lang) => before.every((w) => WORD_SETS[lang].has(w)));
-  if (candidates.length === 0) return [];
-  if (candidates.length === 1) return suggestionsFrom(BIP39_WORDLISTS[candidates[0]], lower, limit);
-  const matching = candidates.filter((lang) => BIP39_WORDLISTS[lang].some((w) => w.startsWith(lower)));
-  if (matching.length === 0) return [];
-  if (matching.length === 1) return suggestionsFrom(BIP39_WORDLISTS[matching[0]], lower, limit);
-  if (matching.includes("english")) {
-    if (WORD_SETS.english.has(lower)) return suggestionsFrom(BIP39_ENGLISH, lower, limit);
-    if (matching.some((lang) => lang !== "english" && WORD_SETS[lang].has(lower))) return [];
-    return suggestionsFrom(BIP39_ENGLISH, lower, limit);
-  }
-  if (matching.some((lang) => WORD_SETS[lang].has(lower))) return [];
-  return suggestionsFrom(BIP39_WORDLISTS[matching[0]], lower, limit);
-}
+const ENGLISH = new Set(BIP39_ENGLISH);
 
 /** The word being typed in an English phrase can no longer become a word: no English word starts
  * with it, and at least one word before it is typed and every one is English (the first word, or
@@ -73,7 +40,7 @@ export function deadEndWord(text: string): boolean {
   const typed = partialWord(text).toLowerCase();
   if (!typed || BIP39_ENGLISH.some((w) => w.startsWith(typed))) return false;
   const before = text.toLowerCase().split(/\s+/u).filter(Boolean).slice(0, -1);
-  return before.length > 0 && before.every((w) => WORD_SETS.english.has(w));
+  return before.length > 0 && before.every((w) => ENGLISH.has(w));
 }
 
 /** The word being typed: the last one, unless the text ends in whitespace. */

@@ -36,27 +36,19 @@ export const CoinText = {
   },
 };
 
-export const coinLabel = (u: Utxo, changeLabel = CoinText.change) => (u.isChange ? changeLabel : (u.label ?? ""));
+export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
 /** A coin's amount as dash-qt copies it: in the display unit (U-04 D4), no separators. */
 export const plainAmount = (duffs: number, unit: Unit = "DASH") => format(unit, duffs, false, "never", false);
 
-function columnValue(column: CoinColumn, changeLabel: string): (u: Utxo) => number | string {
-  switch (column) {
-    case "amount":
-      return (u) => u.amount;
-    case "label":
-      return (u) => coinLabel(u, changeLabel);
-    case "address":
-      return (u) => u.address;
-    case "rounds":
-      return (u) => u.coinjoinRounds ?? -1;
-    case "date":
-      return (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER;
-    case "confirmations":
-      return (u) => u.confirmations;
-  }
-}
+const VALUE: Record<CoinColumn, (u: Utxo) => number | string> = {
+  amount: (u) => u.amount,
+  label: coinLabel,
+  address: (u) => u.address,
+  rounds: (u) => u.coinjoinRounds ?? -1,
+  date: (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER,
+  confirmations: (u) => u.confirmations,
+};
 
 export interface CoinSort {
   column: CoinColumn;
@@ -67,8 +59,7 @@ export interface CoinSort {
 export const DEFAULT_SORT: CoinSort = { column: "amount", ascending: false };
 
 export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort): Utxo[] {
-  // Resolve the localized fallback once per sort instead of on every comparison (issue 267).
-  const v = columnValue(column, column === "label" ? CoinText.change : "");
+  const v = VALUE[column];
   return coins.toSorted((a, b) => {
     const x = v(a);
     const y = v(b);
@@ -86,10 +77,9 @@ export interface CoinGroup {
 
 /** Tree mode: one group per address, with its total, in the list's order. */
 export function groupCoins(coins: Utxo[]): CoinGroup[] {
-  const changeLabel = CoinText.change;
   const groups = new Map<string, CoinGroup>();
   for (const u of coins) {
-    const g = groups.get(u.address) ?? { address: u.address, label: coinLabel(u, changeLabel), total: 0, coins: [] };
+    const g = groups.get(u.address) ?? { address: u.address, label: coinLabel(u), total: 0, coins: [] };
     g.total += u.amount;
     g.coins.push(u);
     groups.set(u.address, g);

@@ -79,7 +79,7 @@ export const CoinJoinText = {
   get levelTitle() {
     return t("coinjoin.levelTitle");
   },
-  custom: (rounds: number) => t("coinjoin.custom", { count: rounds }),
+  custom: (rounds: number) => t("coinjoin.custom", { rounds }),
   get customHint() {
     return t("coinjoin.customHint");
   },

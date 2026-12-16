@@ -7,79 +7,37 @@ import { initials } from "../contacts/model";
 import { t } from "../i18n";
 
 export const TxTitle = {
-  get received() {
-    return t("activity.tx.received");
-  },
-  get sent() {
-    return t("activity.tx.sent");
-  },
-  get sentToYourself() {
-    return t("activity.tx.sentToYourself");
-  },
+  received: "Received",
+  sent: "Sent",
+  sentToYourself: "Sent to yourself",
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
   get mixing() {
     return t("components.history.coinjoin");
   },
-  get coinJoinSend() {
-    return t("activity.tx.coinJoinSend");
-  },
-  get masternodeReward() {
-    return t("activity.tx.masternodeReward");
-  },
-  get mined() {
-    return t("activity.tx.mined");
-  },
-  get providerTransaction() {
-    return t("activity.tx.providerTransaction");
-  },
+  coinJoinSend: "CoinJoin Send",
+  masternodeReward: "Masternode reward",
+  mined: "Mined",
+  providerTransaction: "Provider transaction (ProTx)",
   /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
-  get shield() {
-    return t("activity.tx.shield");
-  },
+  shield: "Shield",
   /** Shielded out to the wallet's Dash or Platform balance. */
-  get unshield() {
-    return t("activity.tx.unshield");
-  },
+  unshield: "Unshield",
   /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
-  get topUp() {
-    return t("activity.tx.topUp");
-  },
+  topUp: "Top Up",
   /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
    * someone else's payment from Platform or Shielded arrives as one too. */
-  get withdraw() {
-    return t("activity.tx.withdraw");
-  },
-  get identityRegistration() {
-    return t("activity.tx.identityRegistration");
-  },
-  get invitation() {
-    return t("activity.tx.invitation");
-  },
-  get chipPending() {
-    return t("activity.tx.chipPending");
-  },
-  get chipInstantSend() {
-    return t("activity.tx.chipInstantSend");
-  },
-  get chipConflicted() {
-    return t("activity.tx.chipConflicted");
-  },
-  get chipAbandoned() {
-    return t("activity.tx.chipAbandoned");
-  },
-  get chipNotAccepted() {
-    return t("activity.tx.chipNotAccepted");
-  },
-  get locked() {
-    return t("activity.tx.locked");
-  },
-  get today() {
-    return t("activity.tx.today");
-  },
-  get yesterday() {
-    return t("activity.tx.yesterday");
-  },
-};
+  withdraw: "Withdraw",
+  identityRegistration: "Identity created",
+  invitation: "Invitation",
+  chipPending: "Pending",
+  chipInstantSend: "InstantSend",
+  chipConflicted: "Conflicted",
+  chipAbandoned: "Abandoned",
+  chipNotAccepted: "Not accepted",
+  locked: "Locked",
+  today: "Today",
+  yesterday: "Yesterday",
+} as const;
 
 export type MixingGroup = { kind: "mixingGroup"; rows: TxRow[] };
 
@@ -124,7 +82,7 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
   if (!purpose) return null;
   switch (purpose.kind) {
     case "usernameRegistration":
-      return t("activity.tx.usernameRegistration", { username: purpose.username.replace(/^@/, "") });
+      return `Username @${purpose.username.replace(/^@/, "")}`;
     case "shield":
       return TxTitle.shield;
     case "shieldPayment":
@@ -193,56 +151,56 @@ export function detailWhat(row: Pick<TxRow, "txType" | "category" | "amount" | "
 export function contactAside(row: Pick<TxRow, "amount" | "counterparty">, title: string): string | null {
   const name = contactName(row.counterparty);
   if (name === null || title === name) return null;
-  return t(row.amount < 0 ? "activity.tx.contactTo" : "activity.tx.contactFrom", { name });
+  return `${row.amount < 0 ? "to" : "from"} ${name}`;
 }
 
 /** dash-qt `TransactionTableModel::formatTxType`: the Type column of table mode. */
 export function tableTypeTitle(type: TxTypeName): string {
   switch (type) {
     case "recvWithAddress":
-      return t("activity.tx.table.recvWithAddress");
+      return "Received with";
     case "recvFromOther":
-      return t("activity.tx.table.recvFromOther");
+      return "Received from";
     case "recvWithCoinJoin":
-      return t("activity.tx.table.recvWithCoinJoin");
+      return "Received via CoinJoin";
     case "sendToAddress":
     case "sendToOther":
-      return t("activity.tx.table.sendToAddress");
+      return "Sent to";
     case "sendToSelf":
-      return t("activity.tx.table.sendToSelf");
+      return "Payment to yourself";
     case "generated":
-      return t("activity.tx.table.generated");
+      return "Mined";
     case "coinJoinMixing":
-      return t("activity.tx.table.coinJoinMixing");
+      return "CoinJoin Mixing";
     case "coinJoinCollateralPayment":
-      return t("activity.tx.table.coinJoinCollateralPayment");
+      return "CoinJoin Collateral Payment";
     case "coinJoinMakeCollaterals":
-      return t("activity.tx.table.coinJoinMakeCollaterals");
+      return "CoinJoin Make Collateral Inputs";
     case "coinJoinCreateDenominations":
-      return t("activity.tx.table.coinJoinCreateDenominations");
+      return "CoinJoin Create Denominations";
     case "coinJoinSend":
-      return t("activity.tx.table.coinJoinSend");
+      return "CoinJoin Send";
     case "platformTransfer":
-      return t("activity.tx.table.platformTransfer");
+      return "Platform Transfer";
     case "dustReceive":
-      return t("activity.tx.table.dustReceive");
+      return "Dust Receive";
     case "dataTransaction":
-      return t("activity.tx.table.dataTransaction");
+      return "Data";
     case "masternodeRegistration":
-      return t("activity.tx.table.masternodeRegistration");
+      return "Masternode Registration";
     case "masternodeUpdate":
-      return t("activity.tx.table.masternodeUpdate");
+      return "Masternode Update";
     case "assetLock":
-      return t("activity.tx.table.assetLock");
+      return "Asset Lock";
     case "other":
-      return t("activity.tx.table.otherType");
+      return "Other";
   }
 }
 
 /** Table mode's Address / Label column (dash-qt): the label, else the DashPay contact's name
  * (DP3-02, U-03 D14), else the address, else "(n/a)". */
 export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">): string {
-  return row.label || contactName(row.counterparty) || row.address || t("activity.tx.notAvailable");
+  return row.label || contactName(row.counterparty) || row.address || "(n/a)";
 }
 
 // ---------------------------------------------------------------- filters
@@ -250,13 +208,13 @@ export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">)
 /** dash-qt's date filter, without Range (U-03 D12). */
 export type DateChoice = "all" | "today" | "thisWeek" | "thisMonth" | "lastMonth" | "thisYear";
 
-export const DATE_CHOICES: { id: DateChoice; readonly title: string }[] = [
-  { id: "all", get title() { return t("activity.list.dateChoices.all"); } },
-  { id: "today", get title() { return t("activity.list.dateChoices.today"); } },
-  { id: "thisWeek", get title() { return t("activity.list.dateChoices.thisWeek"); } },
-  { id: "thisMonth", get title() { return t("activity.list.dateChoices.thisMonth"); } },
-  { id: "lastMonth", get title() { return t("activity.list.dateChoices.lastMonth"); } },
-  { id: "thisYear", get title() { return t("activity.list.dateChoices.thisYear"); } },
+export const DATE_CHOICES: { id: DateChoice; title: string }[] = [
+  { id: "all", title: "All" },
+  { id: "today", title: "Today" },
+  { id: "thisWeek", title: "This week" },
+  { id: "thisMonth", title: "This month" },
+  { id: "lastMonth", title: "Last month" },
+  { id: "thisYear", title: "This year" },
 ];
 
 /** The UNIX-second bounds of a date choice in local time (weeks start on Monday, as dash-qt's);

@@ -879,7 +879,7 @@ test.describe("React error boundaries", () => {
     await page.goto(fixtureUrl("no-wallet-backup-file", "light"));
     await page.getByTestId("onboarding-welcome").waitFor();
 
-    // Make the inspected backup file's walletCount pass async importPlan() (which reads it 2 times)
+    // Make the inspected backup file's walletCount pass async importPlan() (which reads it 3 times)
     // and throw TypeError when RestoreFile renders fileKindText() inside Onboarding.
     await page.evaluate(() => {
       for (const file of Object.values(window.__dwFixture!.world.settings.files)) {
@@ -887,7 +887,7 @@ test.describe("React error boundaries", () => {
         Object.defineProperty(file.info, "walletCount", {
           configurable: true,
           get() {
-            if (++reads > 2) throw new TypeError("corrupt backup metadata");
+            if (++reads > 3) throw new TypeError("corrupt backup metadata");
             return 2;
           },
         });

@@ -10,9 +10,9 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui, useSecretScreen } from "../../app/ui";
+import { navigate, ui } from "../../app/ui";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
-import { noCopy, ProtectionPending } from "../../components/phrase";
 import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
@@ -88,6 +88,9 @@ export function ClaimScreen({
   const [problem, setProblem] = useState<string | null>(null);
   const statusError = !read && rows.isError ? rows.error : status.isError ? status.error : null;
   const model = claimModel({ entry, hasIdentity, status: read ? status.data : undefined, statusError, network });
+  // A phone's invitation offers Accept and Not now; Home's own × dismisses it.
+  const compact = useCompact();
+  const actions = compact && model.state === "invited" ? model.actions.filter((a) => a.kind !== "dismiss") : model.actions;
   const onAction = async (kind: ClaimActionKind) => {
     switch (kind) {
       case "accept":
@@ -135,7 +138,7 @@ export function ClaimScreen({
         </p>
       )}
       <ActionBar className="registration-actions">
-        {model.actions.map((a, i) => (
+        {actions.map((a, i) => (
           <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
@@ -152,7 +155,6 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   useModel(wiz);
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
-  // Keep focus on the step heading while claim start disables both buttons (issue 335).
   useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
@@ -230,7 +232,6 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
-  const protection = useSecretScreen();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -252,9 +253,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title={CLAIM_COPY.paste.title} width="small" testId="claim-paste" onClose={onClose}>
-      {protection !== "on" && protection !== "unavailable" ? (
-        <ProtectionPending protection={protection} onCancel={onClose} failedText={tr("dashpay.claim.paste.protectionFailed")} />
-      ) : scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
+      {scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -271,7 +270,6 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            onCopy={noCopy}
             onChange={(e) => setText(e.target.value)}
           />
         </label>

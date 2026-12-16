@@ -121,6 +121,20 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   expect(errors).toEqual([]);
 });
 
+test("the confirmation heading keeps keyboard focus while the claim starts", async ({ page }) => {
+  await open(page, "invitation-valid");
+  await openSaved(page);
+  await toConfirm(page);
+  await page.evaluate(() => { window.__dwFixture!.hold("start_registration"); });
+  const pay = page.getByTestId("registration-pay");
+  await armed(pay);
+  await authorize(page, async () => { await pay.press("Enter"); });
+  await expect(pay).toBeDisabled();
+  await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
+  await page.evaluate(() => window.__dwFixture!.release("start_registration"));
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+});
+
 async function toContestedOffer(page: Page) {
   await openSaved(page);
   await page.getByTestId("claim-accept").click();

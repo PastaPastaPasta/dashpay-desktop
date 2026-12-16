@@ -3,7 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { LaunchInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
-import { isInvitationLink, openLinkText } from "../app/shellBridge";
+import { openLinkText } from "../app/shellBridge";
 import { ui } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
@@ -20,11 +20,6 @@ export function OpenUriSheet({ network }: { network: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isInvitationLink(text)) {
-      setText("");
-      setProblem(tr("app.openUri.invitationRefused"));
-      return;
-    }
     const why = await openLinkText(backend, network, text);
     if (why) setProblem(why);
   };
@@ -43,13 +38,7 @@ export function OpenUriSheet({ network }: { network: string }) {
             aria-describedby={problem ? `${id}-problem` : undefined}
             aria-invalid={problem ? true : undefined}
             onChange={(e) => {
-              const next = e.target.value;
-              if (isInvitationLink(next)) {
-                setText("");
-                setProblem(tr("app.openUri.invitationRefused"));
-                return;
-              }
-              setText(next);
+              setText(e.target.value);
               setProblem(null);
             }}
           />

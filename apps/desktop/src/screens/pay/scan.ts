@@ -19,7 +19,7 @@ export type PayScanApi = Pick<Backend, "scanQrFile" | "scanQrImage" | "scanQrScr
 export type PayScanState = { kind: "idle" } | { kind: "reading" } | { kind: "capturing" } | { kind: "failed"; text: string };
 
 /** What a scan puts in the form. */
-export type Scanned = Pick<PaymentUri, "address" | "amount" | "label" | "message" | "memo"> & { username?: string | null };
+export type Scanned = Pick<PaymentUri, "address" | "amount" | "label" | "message" | "memo">;
 
 const bare = (address: string): Scanned => ({ address, amount: null, label: null, message: null, memo: null });
 
@@ -119,7 +119,7 @@ export class PayScanModel extends Model {
       try {
         if (PAY_LINK.test(code)) {
           const route = await this.api.routeLink(this.network, code);
-          if (route.kind === "pay") scanned = route.username ? { ...route.uri, username: route.username } : route.uri;
+          if (route.kind === "pay") scanned = route.uri;
           // A payment request goes into the field as its link, which offers to open it.
           else if (route.kind === "paymentRequest") scanned = bare(route.request.uri);
           // A payment link that can't be paid says why.

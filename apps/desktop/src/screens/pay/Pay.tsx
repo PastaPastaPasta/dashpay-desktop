@@ -50,7 +50,7 @@ import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
-import { editRecipient, matchedContactSelection, type AddressRecipient, type RecipientEntry, type FoundHit } from "./recipient";
+import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
 import { RouteConfirmSheet, useRouteSourceBalance } from "./SendRoute";
@@ -83,8 +83,7 @@ export function Pay({
   const draft = useDraft(walletId, locked);
   const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly;
   const { owner, retry: retryOwner } = useContactsOwner(walletId);
-  const rawSelection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
-  const selection = matchedContactSelection(rawSelection, owner);
+  const selection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
   const contact = selection?.contact ?? null;
   const identity = selection?.identity ?? null;
   const [shownAs, setShownAs] = useState<PickedPayee | null>(null);
@@ -285,7 +284,6 @@ export function Pay({
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
     if (s.memo) setMemo(s.memo);
-    if (s.username) setLinkUsername(s.username);
   };
   const onScanned = useRef<(s: Scanned) => void>(() => undefined);
   onScanned.current = (s) => {
@@ -305,12 +303,6 @@ export function Pay({
     else clearAddressForm();
   }, contact === null ? "link" : null);
   const { phase } = sheets;
-  const mismatchingContact = rawSelection !== null && owner.kind !== "starting" && selection === null;
-  useEffect(() => {
-    if (!mismatchingContact) return;
-    if (phase.kind === "confirm") sheets.cancel();
-    ui.set({ payContact: null });
-  }, [mismatchingContact, phase.kind, sheets]);
   const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
   useEffect(() => {
     if (sentInBackground) sheets.done(false);
@@ -765,30 +757,6 @@ export function Pay({
     </>
   );
 
-  const onAddressLatest = useRef<(next: AddressRecipient, input: string) => void>(() => undefined);
-  onAddressLatest.current = (next, input) => {
-    const current = entryNow.current;
-    if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
-    updateEntry({ ...current, text: next.address, address: next });
-    if (next.route === "platform" && amountOrigin.current === "coreMax") setAmountFrom("none", "");
-    fillRequest(next);
-    if (next.username !== null) setLinkUsername(next.username);
-  };
-  const onExternalLatest = useRef<(match: ExternalCryptoMatch, input: string) => void>(() => undefined);
-  onExternalLatest.current = (match, input) => {
-    const current = entryNow.current;
-    if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
-    updateEntry({ ...current, text: match.address });
-    setExternal(match);
-    setExternalAssetId(match.assetId);
-    requestAnimationFrame(() => amountField.current?.focus());
-  };
-  const onFoundLatest = useRef<(hit: FoundHit, input?: string) => void>(() => undefined);
-  onFoundLatest.current = pickUser;
-  const handleAddress = useCallback((next: AddressRecipient, input: string) => onAddressLatest.current(next, input), []);
-  const handleExternal = useCallback((match: ExternalCryptoMatch, input: string) => onExternalLatest.current(match, input), []);
-  const handleFound = useCallback((hit: FoundHit, input?: string) => onFoundLatest.current(hit, input), []);
-
   return (
     <div ref={pageKeep}>
       <NotKept when={sheets.inFlight || shieldedSending || platformSendMayLand(walletId)} />
@@ -826,10 +794,24 @@ export function Pay({
             scanner={scanner}
             onText={changeRecipient}
             onValidation={validate}
-            onAddress={handleAddress}
-            onExternal={handleExternal}
+            onAddress={(next, input) => {
+              const current = entryNow.current;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              updateEntry({ ...current, text: next.address, address: next });
+              if (next.route === "platform" && amountOrigin.current === "coreMax") setAmountFrom("none", "");
+              fillRequest(next);
+              if (next.username !== null) setLinkUsername(next.username);
+            }}
+            onExternal={(match, input) => {
+              const current = entryNow.current;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              updateEntry({ ...current, text: match.address });
+              setExternal(match);
+              setExternalAssetId(match.assetId);
+              requestAnimationFrame(() => amountField.current?.focus());
+            }}
             onContact={pickContact}
-            onFound={handleFound}
+            onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
             onMyself={contact === null ? () => transferFor(b, walletId).start(undefined) : undefined}
             onSaved={chooseSaved}

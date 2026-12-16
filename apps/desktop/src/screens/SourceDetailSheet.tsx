@@ -6,7 +6,7 @@ import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
 import { errorMessage, hasCode } from "../api/backend";
 import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";
-import { ui, useUi } from "../app/ui";
+import { ui } from "../app/ui";
 import { AmountText, DashButton, Icon } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
@@ -21,7 +21,7 @@ import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "..
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
 import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
-import { formatLocale, useT } from "../i18n";
+import { useT } from "../i18n";
 
 function Address({ value }: { value: string }) {
   const t = useT();
@@ -50,7 +50,6 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
   useModel(flow);
   const outcomeId = useId();
   const display = useDisplay(network);
-  // Active cancellation confirmation always shows the real quoted amount and fee before authorization.
   const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
   const { step, quote } = flow;
@@ -164,15 +163,13 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const t = useT();
   const backend = useBackend();
   const display = useDisplay(network);
-  const discreet = useUi((s) => s.discreet);
   const unit = display.name;
   const { row } = found;
   const replaced = isReplacedRow(row);
   const unknown = isSettledUnknownRow(row);
   const shown = shownAmount(row.amount, figureType(row));
   const date = rowDate(row);
-  const locale = formatLocale(backend.locale);
-  const whenText = date ? detailDate(date, locale) : detailBoundDate(row, locale);
+  const whenText = date ? detailDate(date, backend.locale) : detailBoundDate(row, backend.locale);
   const status = unknown
     ? settledUnknownText(row).text
     : replaced
@@ -192,7 +189,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
-        ? t("activity.sourceDetail.refusal.held", { amount: discreet ? display.masked() : display.briefLine(Math.abs(shown.duffs)) })
+        ? t("activity.sourceDetail.refusal.held", { amount: display.briefLine(Math.abs(shown.duffs)) })
         : t("activity.sourceDetail.refusal.heldNoAmount")
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")
@@ -214,12 +211,12 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={discreet ? display.masked() : rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
-            <bdi className="tx-detail-date" data-testid="source-detail-when">
+            <span className="tx-detail-date" data-testid="source-detail-when">
               {whenText}
-            </bdi>
+            </span>
           )}
           <span className={problem ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="source-detail-status">
             {status}
@@ -272,7 +269,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
           )}
           {fee !== null && (
             <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
-              <AmountText text={discreet ? display.masked() : display.exact(creditsToDuffs(fee))} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(creditsToDuffs(fee))} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           {row.blockHeight !== null && (

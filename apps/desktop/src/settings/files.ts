@@ -10,86 +10,65 @@ import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
+import { productName } from "../i18n/deviceCopy";
 import { completeBackupReminder } from "../app/backupReminder";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
+/** `text` with the app's name as this device calls it. */
+const named = (text: string) => productName(text, "en", device.info.mobile);
+
 export const FilesText = {
   backedUp: (path: string) => t("settings.backups.backedUp", { path }),
-  get backupPassphraseHint() {
-    return t("settings.backups.files.backupPassphraseHint");
-  },
-  get backupUnlocked() {
-    return t("settings.backups.files.backupUnlocked");
-  },
+  backupPassphraseHint: "You need this passphrase to restore the backup.",
+  backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */
-  get psbtFile() {
-    return t("settings.backups.files.psbtFile");
-  },
+  psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",
   get unknownFile() {
-    return t("settings.backups.files.unknownFile");
+    return named("DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.");
   },
   otherNetwork: (name: string) => t("onboarding.file.otherNetwork", { network: name }),
-  get emptyBackup() {
-    return t("settings.backups.files.emptyBackup");
-  },
-  restored: (n: number) => t("settings.backups.files.restored", { count: n }),
+  emptyBackup: "This backup holds no wallet.",
+  restored: (n: number) => (n === 1 ? "The wallet was restored." : `${n} wallets were restored.`),
   /** QT-107. */
-  imported: (labels: number) => t("settings.backups.files.imported", { count: labels }),
-  keysNotImported: (n: number) => t("settings.backups.files.keysNotImported", { count: n }),
-  labelsNotImported: (n: number) => t("settings.backups.files.labelsNotImported", { count: n }),
-  scriptsNotImported: (n: number) => t("settings.backups.files.scriptsNotImported", { count: n }),
+  imported: (labels: number) => (labels === 1 ? "The wallet was imported with 1 label." : `The wallet was imported with ${labels} labels.`),
+  keysNotImported: (n: number) =>
+    n === 1
+      ? "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core."
+      : `${n} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.`,
+  labelsNotImported: (n: number) =>
+    n === 1
+      ? "1 address-book label was not imported."
+      : `${n} address-book labels were not imported.`,
+  scriptsNotImported: (n: number) => (n === 1 ? "1 script was not imported." : `${n} scripts were not imported.`),
   /** QT-108. */
-  get invalidSeedHex() {
-    return t("settings.backups.files.invalidSeedHex");
-  },
-  get invalidXprv() {
-    return t("settings.backups.files.invalidXprv");
-  },
-  get invalidDescriptors() {
-    return t("settings.backups.files.invalidDescriptors");
-  },
+  invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
+  invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
+  invalidDescriptors: "Paste the whole output of listdescriptors true.",
   /** QT-109. */
   exported: (keys: number, path: string) =>
     device.info.capabilities.fileManager
-      ? t("settings.backups.files.exportedFile", { keys: String(keys), path })
-      : t("settings.backups.files.exportedShare", { keys: String(keys) }),
-  get exportWarning() {
-    return t("settings.backups.files.exportWarning");
-  },
+      ? `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`
+      : `${keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.`,
+  exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
   /** D30: a lower count deletes files at once. */
-  get keepTitle() {
-    return t("settings.backups.files.keepTitle");
-  },
+  keepTitle: "Delete automatic backups?",
   /** Only what the engine's prune guarantees (D46): each wallet keeps its newest `keep` as they
    * are when it prunes. A backup written since the list was read counts among those, so a listed
    * one can go that the list says stays: `shown`, the count by the list, is an estimate. */
-  keepDeletes: (keep: number, shown: number | null, dir?: string | null) => {
-    if (keep === 0) {
-      if (!dir) {
-        if (shown === null) return t("settings.backups.files.keepOffDefault");
-        return shown === 0 ? t("settings.backups.files.keepOffDefaultCountNone") : t("settings.backups.files.keepOffDefaultCount", { shown: String(shown) });
-      }
-      if (shown === null) return t("settings.backups.files.keepOff", { dir });
-      return shown === 0 ? t("settings.backups.files.keepOffCountNone", { dir }) : t("settings.backups.files.keepOffCount", { dir, shown: String(shown) });
-    }
-    if (!dir) {
-      if (shown === null) return t("settings.backups.files.keepCountDefault", { count: keep });
-      return shown === 0 ? t("settings.backups.files.keepCountDefaultShownNone", { count: keep }) : t("settings.backups.files.keepCountDefaultShown", { count: keep, shown: String(shown) });
-    }
-    if (shown === null) return t("settings.backups.files.keepCount", { count: keep, dir });
-    return shown === 0 ? t("settings.backups.files.keepCountShownNone", { count: keep, dir }) : t("settings.backups.files.keepCountShown", { count: keep, dir, shown: String(shown) });
+  keepDeletes: (keep: number, shown: number | null, dir: string) => {
+    const what =
+      keep === 0
+        ? `Turning automatic backups off deletes every automatic backup in ${dir} now, and no new ones are made.`
+        : `Keeping ${keep} for each wallet deletes all but each wallet's newest ${keep === 1 ? "automatic backup" : `${keep} automatic backups`} in ${dir} now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.`;
+    return shown === null ? what : `${what} The list shown counts ${shown === 0 ? "none" : shown} of them; there can be more.`;
   },
-  get keepConfirm() {
-    return t("settings.backups.files.keepConfirm");
-  },
+  keepConfirm: "Delete backups",
   warnings: {
     get mnemonicNotCoreCompatible() {
-      return t("settings.backups.files.warningMnemonicNotCoreCompatible");
+      return named("Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.");
     },
-    get coinJoinAccountNotScannedByLegacyCore() {
-      return t("settings.backups.files.warningCoinJoinLegacy");
-    },
+    coinJoinAccountNotScannedByLegacyCore: "Dash Core before v20 does not scan the CoinJoin account: mixed coins may not show there.",
   } satisfies Record<CoreExportWarningName, string>,
 };
 
@@ -217,27 +196,27 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
         ...base,
         refusal:
           info.network === null
-            ? FilesText.otherNetwork(t("settings.backups.files.unknownNetwork"))
+            ? FilesText.otherNetwork("a network this version does not know")
             : (other(info.network) ?? (info.walletCount === 0 ? FilesText.emptyBackup : null)),
-        passphrase: t("settings.backups.files.backupPassphrase"),
-        summary: t("settings.backups.files.summaryBackup", { count: info.walletCount }),
+        passphrase: "Backup passphrase",
+        summary: named(info.walletCount === 1 ? "A DashPay Desktop backup of 1 wallet." : `A DashPay Desktop backup of ${info.walletCount} wallets.`),
       };
     case "dumpWallet":
-      return { ...base, refusal: otherFamily(info.network), named: true, summary: t("settings.backups.files.summaryDumpWallet") };
+      return { ...base, refusal: otherFamily(info.network), named: true, summary: "A Dash Core dumpwallet file." };
     case "walletDatSqlite":
     case "walletDatBdb": {
       const encrypted = info.kind === "walletDatSqlite" ? info.encrypted : info.encrypted === true;
       return {
         ...base,
-        passphrase: encrypted ? t("settings.backups.files.walletDatPassphrase") : null,
+        passphrase: encrypted ? "wallet.dat passphrase" : null,
         named: true,
-        summary: encrypted ? t("settings.backups.files.summaryWalletDatEncrypted") : t("settings.backups.files.summaryWalletDat"),
+        summary: encrypted ? "An encrypted Dash Core wallet.dat." : "A Dash Core wallet.dat.",
       };
     }
     case "psbt":
-      return { ...base, refusal: FilesText.psbtFile, summary: t("settings.backups.files.summaryPsbt") };
+      return { ...base, refusal: FilesText.psbtFile, summary: "A partially signed transaction." };
     case "unknown":
-      return { ...base, refusal: FilesText.unknownFile, summary: t("settings.backups.files.summaryUnknown") };
+      return { ...base, refusal: FilesText.unknownFile, summary: "An unknown file." };
   }
 }
 
@@ -395,10 +374,10 @@ export class ImportFileModel extends Model {
 
 export type KeyKind = KeyMaterialInput["kind"];
 
-export const KEY_KINDS: { kind: KeyKind; readonly label: string }[] = [
-  { kind: "hdSeed", get label() { return t("settings.backups.keyKinds.hdSeed"); } },
-  { kind: "xprv", get label() { return t("settings.backups.keyKinds.xprv"); } },
-  { kind: "descriptors", get label() { return t("settings.backups.keyKinds.descriptors"); } },
+export const KEY_KINDS: { kind: KeyKind; label: string }[] = [
+  { kind: "hdSeed", label: "HD seed (hex)" },
+  { kind: "xprv", label: "Extended private key" },
+  { kind: "descriptors", label: "listdescriptors true" },
 ];
 
 /** The material, or why it is not one; checked before it reaches the engine. */

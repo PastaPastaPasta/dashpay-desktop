@@ -20,7 +20,7 @@ import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle } from "../../contacts/model";
 import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, paneActions, type DetailsForm } from "../../contacts/pane";
 import { useContactActivity, useContactDetail } from "../../contacts/queries";
-import { formatLocale, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
@@ -48,10 +48,21 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
   else
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
-  // On a phone the pane is a page of its own, over the list; back closes it.
-  // A contact's page names the person once, large in its header: the top bar shows only back.
-  const title = adding ? t("contacts.addContact.title") : "";
+  // On a phone the pane is a page of its own, over the list; back closes it. A contact's page names
+  // the person large in its header; once that has scrolled under the top bar, the bar names them.
+  const [nameGone, setNameGone] = useState(false);
+  const title = adding ? t("contacts.addContact.title") : selected && nameGone ? shownName(selected) : "";
   const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
+  useEffect(() => {
+    setNameGone(false);
+    const heading = pushed.ref.current?.querySelector("#contact-detail-name");
+    const bar = document.querySelector('[data-testid="compact-topbar"]');
+    if (!heading || !bar || adding) return;
+    const under = Math.round(bar.getBoundingClientRect().bottom);
+    const watch = new IntersectionObserver(([e]) => setNameGone(!e.isIntersecting && e.boundingClientRect.top < under), { rootMargin: `-${under}px 0px 0px 0px` });
+    watch.observe(heading);
+    return () => watch.disconnect();
+  }, [selected?.contact, adding, pushed.className]);
   if (!pushed.shown) return null;
   return (
     <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
@@ -110,7 +121,7 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
         <>
           {/* When the row's time was: a contact's start, else its request's. */}
           <dt>{t(`contacts.pane.since.${c.relation}`)}</dt>
-          <dd><bdi>{detailDate(new Date(c.since * 1000), formatLocale(locale))}</bdi></dd>
+          <dd>{detailDate(new Date(c.since * 1000), locale)}</dd>
         </>
       )}
     </dl>
@@ -171,6 +182,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
   const t = useT();
   const actions = useModel(pane.actions);
   const offer = paneActions(c, pane.hasKeys);
+  const compact = useCompact();
   const busy = actions.busy;
   const toast = useActionToast(pane.walletId);
   const area = useRef<HTMLDivElement>(null);
@@ -201,9 +213,12 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
             <span className="accept-label">{t("contacts.request.accept")}</span>
             <AcceptMark />
           </DashButton>
-          <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
-            {t("contacts.pane.acceptPay")}
-          </DashButton>
+          {/* A phone answers a request with two buttons; once a contact, its page offers Pay. */}
+          {!compact && (
+            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
+              {t("contacts.pane.acceptPay")}
+            </DashButton>
+          )}
           <DashButton key="ignore" variant="tintedGray" data-testid="contact-ignore" disabled={busy || accepted} onClick={() => void actions.ignore(c.contact).then(done)}>
             {actions.isRunning("ignore", c.contact) ? t("contacts.request.ignoring") : t("contacts.request.ignore")}
           </DashButton>
@@ -400,7 +415,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
         <span className="tx-row-text">
           <span className="tx-row-title">{row.title}</span>
           <span className="tx-row-subtitle">
-            <span className="tx-row-time">{row.pending ? t("contacts.activity.pending") : at ? <bdi>{byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)}</bdi> : ""}</span>
+            <span className="tx-row-time">{row.pending ? t("contacts.activity.pending") : at ? (byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)) : ""}</span>
           </span>
         </span>
         <span className="tx-row-trailing">

@@ -228,7 +228,7 @@ describe("pseudo-locales", () => {
     expect(m.replace(/\{\w+\}/g, "")).not.toMatch(/[A-Za-z]/);
     const literal = (x: string) => x.replace(/\{\w+\}/g, "").length;
     for (const [key, source] of messages)
-      if (typeof source === "string" && key !== "common.listSeparator") expect(literal(long.get(key) as string), key).toBeGreaterThanOrEqual(literal(source) * 1.3);
+      if (typeof source === "string") expect(literal(long.get(key) as string), key).toBeGreaterThanOrEqual(literal(source) * 1.3);
     expect(fill(m, { network: "Testnet" }, { locale: "en", isolate: false })).toContain("Testnet");
     expect(long.get("shell.status.peers")).toMatchObject({ one: expect.stringContaining("{count}"), other: expect.stringContaining("{count}") });
   });
@@ -346,17 +346,5 @@ describe("other catalogs", () => {
         expect(source, `${l.tag} ${key}`).toBeDefined();
         expect(marks(m).filter((x) => !marks(source!).includes(x)), `${l.tag} ${key}`).toEqual([]);
       }
-  });
-
-  it("keeps common.listSeparator untranslated under en-XA and uses plurals for coinjoin.custom and combine.text (#226)", () => {
-    const enXa = LANGUAGES.find((l) => l.tag === "en-XA");
-    if (enXa) {
-      choose("en-XA");
-      expect(t("common.listSeparator")).toBe(", ");
-    }
-    choose("en");
-    expect(t("coinjoin.custom", { count: 1 })).toBe("Custom: 1 round");
-    expect(t("coinjoin.custom", { count: 4 })).toBe("Custom: 4 rounds");
-    expect(t("coinjoin.move.combine.text", { count: 1200, coins: "1200", limit: 50 })).toContain("has 1200 coins");
   });
 });

@@ -22,7 +22,7 @@ import { Avatar } from "../contacts/Avatar";
 import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, usernameProblem, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
-import { bareSolanaAllowed, directRecipient, looksLikeAddressPrefix, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
+import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -126,10 +126,7 @@ export function RecipientField({
   const search = parsed.kind === "name" && !selectedUser ? parsed.text : "";
   const localQuery = search || (addressFallback ? parsed.text : "");
   const localText = useDebounced(localQuery.replace(/^@/, ""), SEARCH_DEBOUNCE_MS);
-  // Allow 25+ char non-contact DPNS usernames to fall back to remote search, while withholding
-  // partial Dash address prefixes from remote Platform username lookup (#1198).
-  const remoteQuery = search || (addressFallback ? parsed.text : "");
-  const prefix = looksLikeAddressPrefix(remoteQuery) ? null : networkPrefix(remoteQuery.replace(/^@/, ""));
+  const prefix = networkPrefix(search.replace(/^@/, ""));
   const lookup = useDebounced(prefix, NETWORK_DEBOUNCE_MS);
   const browsing = popup === "contacts";
   const local = usePayPicker(walletId, browsing || localQuery ? identity : null, browsing ? "" : localText);
@@ -139,11 +136,10 @@ export function RecipientField({
   const saved = search ? savedMatches(savedBook.data ?? [], search.replace(/^@/, "")) : [];
   const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
-  const hits = remoteReady && !remote.isError && !browsing && remoteQuery !== "" ? remote.data : undefined;
+  const hits = remoteReady && !remote.isError && !browsing && search !== "" ? remote.data : undefined;
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = addressFallback && options.length > 0;
-  const fallbackPending = addressFallback && prefix !== null && !remoteReady;
   // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once.
   const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && (((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
@@ -205,7 +201,7 @@ export function RecipientField({
   const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending;
   const username = useUsernameCheck(identity === null && unmatched ? search.replace(/^@/, "") : "");
   const problem = parsed.kind === "userLink" || username.data?.valid ? usernameProblem(owner) : null;
-  const invalid = fallbackMatched || fallbackPending ? null
+  const invalid = fallbackMatched ? null
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : problem ? problem.text
@@ -521,8 +517,6 @@ export function RecipientField({
       )}
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
-        {scan.kind === "failed" && <span className="field-error" data-testid="pay-scan-error">{scan.text}</span>}
-        {scan.kind === "failed" && error && " "}
         {error ? (
           <>
             <span className="field-error">{error}</span>
@@ -531,7 +525,9 @@ export function RecipientField({
         ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
-          ) : scan.kind === "failed" ? null : resolved?.kind === "paymentRequest" ? (
+          ) : scan.kind === "failed" ? (
+            <span className="field-error" data-testid="pay-scan-error">{scan.text}</span>
+          ) : resolved?.kind === "paymentRequest" ? (
             <span className="field-hint pay-request-offer" data-testid="pay-request-offer">
               {resolved.request.host ? t("pay.request.offer", { host: resolved.request.host }) : t("pay.request.offerNoHost")}{" "}
               <DashButton variant="tintedBlue" size="small" data-testid="pay-request-open" onClick={() => openPaymentRequest(resolved.request)}>

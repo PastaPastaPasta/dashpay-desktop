@@ -10,7 +10,6 @@ import { useDebounced } from "../app/useDebounced";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
-import { formatLocale } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import type { PaySource, PayWithInputs } from "./payWith";
@@ -338,7 +337,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
       syncPercent: sync && isSyncing(sync) ? syncPercent(sync) : null,
-      date: (secs) => new Date(secs * 1000).toLocaleDateString(formatLocale(b.locale), { year: "numeric", month: "short", day: "numeric" }),
+      date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,
       discreet,
       instant,

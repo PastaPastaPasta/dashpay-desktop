@@ -35,17 +35,19 @@ export function Row({
   Record<`data-${string}`, string | undefined>) {
   return (
     <li className={after ? "contact-row-item has-actions" : undefined}>
-      <button type="button" className="contact-row tx-row" {...button}>
+      <button type="button" className="contact-row tx-row ph-row" {...button}>
         <Avatar letters={letters} identity={identity} />
-        <span className="contact-row-text tx-row-text">
-          <span className="contact-row-name tx-row-title">{name}</span>
-          {sub && (
-            <span className="contact-row-username">
-              <bdi>{sub}</bdi>
-            </span>
-          )}
+        <span className="contact-row-body ph-stack">
+          <span className="contact-row-text tx-row-text">
+            <span className="contact-row-name tx-row-title">{name}</span>
+            {sub && (
+              <span className="contact-row-username">
+                <bdi>{sub}</bdi>
+              </span>
+            )}
+          </span>
+          <span className="contact-row-trailing">{trailing}</span>
         </span>
-        <span className="contact-row-trailing">{trailing}</span>
       </button>
       {after}
     </li>
@@ -102,8 +104,8 @@ function ContactGroup({
   const titleId = useId();
   const rowsId = useId();
   return (
-    <section className="tx-group card-l1" aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`}>
-      <h2 className="contacts-group-title" id={titleId}>
+    <section className="tx-group card-l1 ph-section" aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`}>
+      <h2 className="contacts-group-title ph-group-title" id={titleId}>
         {group.collapsible ? (
           <button type="button" className="contacts-disclosure" aria-expanded={group.open} aria-controls={rowsId} onClick={onToggle}>
             {group.title}
@@ -113,7 +115,7 @@ function ContactGroup({
         )}
       </h2>
       {group.open && (
-        <ul className="tx-group-rows" id={rowsId}>
+        <ul className="tx-group-rows ph-group" id={rowsId}>
           {group.contacts.map((c) => {
             const note = rowNote(c);
             return (

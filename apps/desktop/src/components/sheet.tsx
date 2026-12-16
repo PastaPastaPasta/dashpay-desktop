@@ -320,6 +320,7 @@ export function Sheet({
   testId,
   focusKey,
   closable = true,
+  stepped = false,
   inert = false,
   returnFocus,
   grants,
@@ -331,6 +332,9 @@ export function Sheet({
   testId: string;
   focusKey?: string;
   closable?: boolean;
+  /** A flow of steps (a wizard): on a phone the sheet takes one height, the screen's, from its first
+   * step to its last, and each step scrolls inside it. */
+  stepped?: boolean;
   /** Another sheet (for example the pre-release notice or About) covers this one: no focus, hidden from assistive tech. */
   inert?: boolean;
   /** Where focus goes on close, instead of the element focused at open (gone, or `<body>`
@@ -434,7 +438,7 @@ export function Sheet({
     <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
       <div
         ref={panel}
-        className={`sheet sheet-${width}`}
+        className={`sheet sheet-${width}${stepped ? " sheet-stepped" : ""}`}
         data-covered={covered || undefined}
         role="dialog"
         aria-modal="true"

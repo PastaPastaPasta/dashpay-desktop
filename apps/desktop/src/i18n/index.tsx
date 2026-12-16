@@ -236,13 +236,3 @@ export function messageTable<K extends string>(prefix: string, keys: readonly K[
   for (const k of keys) Object.defineProperty(table, k, { enumerable: true, get: () => translate(currentLanguage(), formatLocale(undefined), `${prefix}.${k}`) });
   return table;
 }
-
-/** Joins short items with the active locale's list punctuation (no pseudo-locale brackets under en-XA, issue 226/issue 267). */
-export function joinList(items: readonly string[], baseLocale?: string): string {
-  if (items.length <= 1) return items[0] ?? "";
-  try {
-    return new Intl.ListFormat(formatLocale(baseLocale), { style: "short", type: "unit" }).format(items);
-  } catch {
-    return items.join(", ");
-  }
-}

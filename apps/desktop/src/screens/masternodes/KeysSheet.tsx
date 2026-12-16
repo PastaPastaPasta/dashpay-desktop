@@ -9,7 +9,9 @@ import { useQueries } from "@tanstack/react-query";
 import type { MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { useSecretScreen } from "../../app/ui";
+import { Chevron } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
@@ -38,6 +40,7 @@ export function MasternodeKeysSheet({
   onClose: () => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const [role, setRole] = useState<MasternodeKeyRoleName>(initialRole ?? "owner");
   const [pages, setPages] = useState(1);
   const [open, setOpen] = useState<number | null>(null);
@@ -119,30 +122,41 @@ export function MasternodeKeysSheet({
             </p>
           ) : (
             <ul role="list" className="mg-key-list card-l1" data-testid="mn-keys-list" ref={list} tabIndex={-1}>
-              {rows.map(({ key, matches }) => (
-                <li key={`${key.role}-${key.index}`} className="mg-key-row" data-testid={`mn-key-${key.index}`}>
-                  <div className="mg-notice-row">
-                    <span>
-                      <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
-                      {" · "}
-                      <span className="mono">{shortKey(key)}</span>
-                      {(known.state !== "done" || matches.length > 0) && (
-                        <>
-                          {" · "}
-                          <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
-                            {known.state === "done"
-                              ? matchText(t, matches)
-                              : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
-                      {t(`${P}.show`)}
-                    </DashButton>
-                  </div>
-                </li>
-              ))}
+              {rows.map(({ key, matches }) => {
+                const label = (
+                  <span>
+                    <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
+                    {" · "}
+                    <span className="mono">{shortKey(key)}</span>
+                    {(known.state !== "done" || matches.length > 0) && (
+                      <>
+                        {" · "}
+                        <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
+                          {known.state === "done" ? matchText(t, matches) : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                );
+                return (
+                  <li key={`${key.role}-${key.index}`} className="mg-key-row" data-testid={`mn-key-${key.index}`}>
+                    {compact ? (
+                      // A phone: the whole row opens the keypair, with a chevron (audit C-54).
+                      <button type="button" className="mg-key-row-button" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                        <span className="mg-notice-row">{label}</span>
+                        <Chevron className="choice-row-chevron ph-item-chevron" />
+                      </button>
+                    ) : (
+                      <div className="mg-notice-row">
+                        {label}
+                        <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                          {t(`${P}.show`)}
+                        </DashButton>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {keys.more && (
@@ -238,26 +252,26 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
   return (
     <dl className="detail-list" data-testid={`mn-key-${k.index}-panel`}>
       <DetailRow label={t(`${P}.path`)}>
-        <CopyValue value={k.derivationPath} action={t(`${P}.copyPath`)} mono />
+        <CopyValue value={k.derivationPath} label={t(`${P}.path`)} mono />
       </DetailRow>
       {k.address && (
         <DetailRow label={t(`${P}.address`)} testId={`mn-key-${k.index}-address`}>
-          <CopyValue value={k.address} action={t(`${P}.copyAddress`)} mono truncate line />
+          <CopyValue value={k.address} label={t(`${P}.address`)} mono truncate line />
         </DetailRow>
       )}
       {k.platformNodeId && (
         <DetailRow label={t(`${P}.nodeId`)} testId={`mn-key-${k.index}-node-id`}>
-          <CopyValue value={k.platformNodeId} action={t(`${P}.copyNodeId`)} mono truncate line />
+          <CopyValue value={k.platformNodeId} label={t(`${P}.nodeId`)} mono truncate line />
         </DetailRow>
       )}
       {!k.address && (
         <DetailRow label={t(`${P}.publicKey`)} testId={`mn-key-${k.index}-public-key`}>
-          <CopyValue value={k.publicKeyHex} action={t(`${P}.copyPublicKey`)} mono truncate line />
+          <CopyValue value={k.publicKeyHex} label={t(`${P}.publicKey`)} mono truncate line />
         </DetailRow>
       )}
       {k.legacyPublicKeyHex && (
         <DetailRow label={t(`${P}.legacyPublicKey`)} testId={`mn-key-${k.index}-legacy-key`}>
-          <CopyValue value={k.legacyPublicKeyHex} action={t(`${P}.copyLegacyPublicKey`)} mono truncate line />
+          <CopyValue value={k.legacyPublicKeyHex} label={t(`${P}.legacyPublicKey`)} mono truncate line />
         </DetailRow>
       )}
       <DetailRow label={t(`${P}.privateKey`)} testId={`mn-key-${k.index}-secret`}>
@@ -266,7 +280,7 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
             {t(`${P}.noSeed`)}
           </span>
         ) : protection !== "on" && protection !== "unavailable" ? (
-          <ProtectionPending protection={protection} failedText={t(`${P}.protectionFailed`)} />
+          <ProtectionPending protection={protection} />
         ) : (
           <>
             <Reveal walletId={walletId} k={k} />
@@ -279,6 +293,7 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
 
 function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   const t = useT();
+  const compact = useCompact();
   const backend = useBackend();
   const [model] = useState(() => new KeyRevealModel(backend, walletId, k.role, k.index));
   const [asking, setAsking] = useState(false);
@@ -303,9 +318,9 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   if (model.step === "shown" && s) {
     return (
       <div className="mg-key-secret" data-testid={`mn-key-${k.index}-revealed`}>
-        {s.wif && <SecretLine label={t(`${P}.wif`)} copyAction={t(`${P}.copyWif`)} value={s.wif} testId="wif" role={k.role} />}
-        <SecretLine label={t(`${P}.hex`)} copyAction={t(`${P}.copyHex`)} value={s.privateKeyHex} testId="hex" role={k.role} />
-        {s.tenderdashKey && <SecretLine label={t(`${P}.tenderdash`)} copyAction={t(`${P}.copyTenderdash`)} value={s.tenderdashKey} testId="tenderdash" role={k.role} />}
+        {s.wif && <SecretLine label={t(`${P}.wif`)} value={s.wif} testId="wif" role={k.role} />}
+        <SecretLine label={t(`${P}.hex`)} value={s.privateKeyHex} testId="hex" role={k.role} />
+        {s.tenderdashKey && <SecretLine label={t(`${P}.tenderdash`)} value={s.tenderdashKey} testId="tenderdash" role={k.role} />}
         <p className="mg-small mg-muted" data-testid={canCopySecret(k.role) ? "mn-key-copy-warning" : "mn-key-no-copy"}>
           {t(canCopySecret(k.role) ? `${P}.copyWarning` : `${P}.noCopy`)}
         </p>
@@ -341,8 +356,9 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
         </p>
       )}
       {!asking ? (
-        <DashButton variant="tintedBlue" size="small" data-testid={`mn-key-${k.index}-reveal`} disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
-          {t(`${P}.reveal`)}
+        // A phone's Reveal is the sheet's full-width action, its word without the window's "…" (audit C-54).
+        <DashButton variant="tintedBlue" size={compact ? "large" : "small"} fill={compact} data-testid={`mn-key-${k.index}-reveal`} disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
+          {t(compact ? `${P}.revealAction` : `${P}.reveal`)}
         </DashButton>
       ) : model.encrypted ? (
         <PassphrasePrompt
@@ -370,12 +386,12 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   );
 }
 
-function SecretLine({ label, copyAction, value, testId, role }: { label: string; copyAction: string; value: string; testId: string; role: MasternodeKeyRoleName }) {
+function SecretLine({ label, value, testId, role }: { label: string; value: string; testId: string; role: MasternodeKeyRoleName }) {
   return (
     <div className="mg-key-secret-line" data-testid={`mn-key-secret-${testId}`}>
       <span className="mg-small mg-muted">{label}</span>
       {canCopySecret(role) ? (
-        <CopyValue value={value} action={copyAction} mono secret />
+        <CopyValue value={value} label={label} mono secret />
       ) : (
         <span className="mono mg-key-no-copy" translate="no" onCopy={noCopy} onCut={noCopy}>
           {value}

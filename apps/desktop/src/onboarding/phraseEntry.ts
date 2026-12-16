@@ -5,7 +5,7 @@ import type { Backend } from "../api/backend";
 import type { MnemonicCheck } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText } from "./model";
-import { normalizePhrase, RESTORE_COUNTS, suggestionsForPhrase, wordsOf } from "./words";
+import { normalizePhrase, partialWord, RESTORE_COUNTS, suggestions, wordsOf } from "./words";
 
 export const PhraseText = {
   get invalid() {
@@ -79,7 +79,7 @@ export class PhraseEntry {
   /** Checks `text`; `changed` runs once the answer for this edit is in. A later edit's answer
    * wins: earlier ones are dropped when they arrive. */
   async update(text: string, changed: () => void): Promise<void> {
-    this.suggestions = suggestionsForPhrase(text, this.check?.language ?? null);
+    this.suggestions = suggestions(partialWord(text));
     const generation = ++this.#generation;
     const normalized = normalizePhrase(text);
     if (!normalized) {
@@ -96,7 +96,6 @@ export class PhraseEntry {
       this.#words = wordsOf(normalized);
       this.check = check;
       this.problem = phraseProblem(check, this.#words);
-      this.suggestions = suggestionsForPhrase(text, check.language);
     } catch (e) {
       if (generation !== this.#generation) return;
       this.#answered = generation;

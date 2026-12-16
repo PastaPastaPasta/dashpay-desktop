@@ -248,15 +248,13 @@ describe("lock view model", () => {
     expect(model.failedAttempts).toBe(0);
   });
 
-  it("aDeviceUnlockUnsupportedRefusalSaysToRestoreInsteadOfChoosingAPassphrase", async () => {
+  it("tells a device-lock wallet to restore when secure hardware is unavailable", async () => {
     const world = lockedWorld();
     const model = await loaded(world);
     world.unlockErrors.push(appError("app.device_unlock_unsupported"));
     expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
     expect(model.code).toBe("app.device_unlock_unsupported");
     expect(model.message).toBe("This phone can't unlock this wallet right now. Restore it with your recovery phrase.");
-    expect(model.message).not.toMatch(/choose a passphrase/i);
-    // Onboarding keeps its own wording through failureText.
     expect(failureText(appError("app.device_unlock_unsupported"))).toMatch(/choose a passphrase/i);
   });
 

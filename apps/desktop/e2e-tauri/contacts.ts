@@ -94,7 +94,7 @@ async function run(passphrase: string, wd: WebDriver, step: (s: string) => void)
   // Every expected username listed in My Contacts, verified (no Unverified chip).
   const rows = await poll(DASHPAY_TIMEOUT_MS, `My Contacts to list ${EXPECT.join(", ")}, verified`, async () => {
     const rows = await wd.script<Row[]>(ROWS_SCRIPT);
-    const mine = rows.filter((r) => r.group === "My Contacts");
+    const mine = rows.filter((r) => r.group === "My contacts");
     return EXPECT.every((u) => mine.some((r) => isRow(r, u) && !r.chips.includes("Unverified"))) ? rows : undefined;
   });
   result.rows = rows;

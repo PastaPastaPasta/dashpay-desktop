@@ -20,7 +20,10 @@ vi.mock("react", async (importOriginal) => {
 
 const UNLOCKED: LockStatus = { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 
-function render(status: LockStatus, network?: NetworkInfo): string {
+const MAINNET: NetworkInfo = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+
+function render(status: LockStatus, network = MAINNET): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.lockStatus, status);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
@@ -42,10 +45,7 @@ describe("the OS-store key left after encrypting", () => {
   });
 });
 
-describe("spending limit unit on testnet (#2452)", () => {
-  const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
-  const MAINNET: NetworkInfo = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
-
+describe("spending limit unit", () => {
   it("renders tDASH options on testnet and DASH options on mainnet", () => {
     const testHtml = render(UNLOCKED, TESTNET);
     expect(testHtml).toContain("0.5 tDASH");

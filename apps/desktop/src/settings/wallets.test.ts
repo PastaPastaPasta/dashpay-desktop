@@ -261,17 +261,8 @@ describe("remove wallet", () => {
     await model.load();
     const row = model.rows[0];
     expect(WalletsText.removeQuestion(row)).toMatch(/recovery phrase \(and BIP39 passphrase, if set\)/);
-    expect(WalletsText.removeQuestion(row)).not.toMatch(/lookahead/);
-    // Raised lookahead on a mnemonic wallet warns about the scan range and backup/export (#1116).
-    const wallet = fixture.world.wallets.find((w) => w.summary.walletId === A)!;
-    wallet.summary = { ...wallet.summary, raisedLookahead: true };
-    await model.load();
-    const lookaheadQuestion = WalletsText.removeQuestion(model.rows[0]);
-    expect(lookaheadQuestion).toMatch(/recovery phrase \(and BIP39 passphrase, if set\)/);
-    expect(lookaheadQuestion).toMatch(/raised address lookahead/);
-    expect(lookaheadQuestion).toMatch(/backup or export/);
-    wallet.summary = { ...wallet.summary, raisedLookahead: false };
-    for (const summary of [{ hasMnemonic: false, legacyIssued: false }, { hasMnemonic: true, legacyIssued: true }, { hasMnemonic: true, legacyIssued: true, raisedLookahead: true }]) {
+    for (const summary of [{ hasMnemonic: false, legacyIssued: false }, { hasMnemonic: true, legacyIssued: true }]) {
+      const wallet = fixture.world.wallets.find((w) => w.summary.walletId === A)!;
       wallet.summary = { ...wallet.summary, ...summary };
       await model.load();
       const question = WalletsText.removeQuestion(model.rows[0]);
@@ -285,8 +276,8 @@ describe("remove wallet", () => {
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {
     // A wallet holding a shielded payment is not removed at all (the refusals below).
-    expect(WalletsText.removeQuestion({ name: "Main", watchOnly: false, hasMnemonic: true, legacyIssued: false, raisedLookahead: false })).not.toMatch(/shielded/i);
-    expect(WalletsText.removeQuestion({ name: "Watcher", watchOnly: true, hasMnemonic: false, legacyIssued: false, raisedLookahead: false })).not.toMatch(/shielded/i);
+    expect(WalletsText.removeQuestion({ name: "Main", watchOnly: false, hasMnemonic: true, legacyIssued: false })).not.toMatch(/shielded/i);
+    expect(WalletsText.removeQuestion({ name: "Watcher", watchOnly: true, hasMnemonic: false, legacyIssued: false })).not.toMatch(/shielded/i);
   });
 
   const HELD = {

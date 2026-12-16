@@ -68,7 +68,7 @@ const qrImage = (...codes: string[]) => ["fixture-qr:", ...codes].join("\n");
 
 test("IOS-073 finds a user by username and sends a contact request under a passphrase grant", async ({ page }) => {
   const errors = await openAdd(page);
-  await expect(add(page).getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
+  await expect(add(page).getByRole("heading", { level: 2 })).toHaveText("Add a new contact");
   await expect(tab(page, "search")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   // Every hit, with how it relates to the identity (D3).
@@ -116,10 +116,10 @@ test("IOS-073 the eligibility pre-check says why no request can go, with the one
   await pick(page, "bob", "Bob Builder");
   await expect(line).toHaveText("Already in your contacts.");
   await expect(page.getByTestId("add-contact-send")).toHaveCount(0);
-  await expect(page.getByTestId("add-contact-show")).toHaveText("Show Contact");
+  await expect(page.getByTestId("add-contact-show")).toHaveText("Show contact");
   await pick(page, "grace", "Grace Hopper");
   await expect(line).toHaveText("They sent you a contact request.");
-  await expect(page.getByTestId("add-contact-show")).toHaveText("Show Request");
+  await expect(page.getByTestId("add-contact-show")).toHaveText("Show request");
   await pick(page, "frank", "Frank");
   await expect(line).toHaveText("Contact request sent.");
   await pick(page, "ivan", "Ivan");
@@ -302,35 +302,6 @@ test("IOS-073 D7 an auto-accept code says so, and its send carries the claim onc
   await expect(page.locator(".toast-host")).toHaveText("Contact request sent to Mallory.");
   // The send carried the claim: the fixture spent it.
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.scans.map((s) => s.spent))).toEqual([true]);
-});
-
-test("a link-sourced candidate card holds its position while search hit count changes (#1194)", async ({ page }) => {
-  await openContacts(page, "dashpay-registered");
-  await deliver(page, [{ kind: "addContact", identity: IDENTITY.mallory, username: "mallory" }]);
-  const candidate = card(page);
-  const action = page.getByTestId("add-contact-send");
-  await expect(candidate).toBeVisible();
-  await expect(action).toBeVisible();
-  const initialCard = await candidate.boundingBox();
-  const initialAction = await action.boundingBox();
-  expect(initialCard).not.toBeNull();
-  expect(initialAction).not.toBeNull();
-  await field(page).fill("zzzzz");
-  await expect(page.getByTestId("add-contact-search-none")).toBeVisible();
-  expect(await candidate.boundingBox()).toEqual(initialCard);
-  expect(await action.boundingBox()).toEqual(initialAction);
-  await field(page).fill("ma");
-  await expect(hit(page, "Mallory")).toBeVisible();
-  expect(await candidate.boundingBox()).toEqual(initialCard);
-  expect(await action.boundingBox()).toEqual(initialAction);
-  await field(page).fill("mallory");
-  await expect(hit(page, "Mallory")).toBeVisible();
-  expect(await candidate.boundingBox()).toEqual(initialCard);
-  expect(await action.boundingBox()).toEqual(initialAction);
-  await field(page).fill("");
-  await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
-  expect(await candidate.boundingBox()).toEqual(initialCard);
-  expect(await action.boundingBox()).toEqual(initialAction);
 });
 
 test("IOS-043 D8 D9 dropped, pasted and opened images: the first contact code wins, others are said", async ({ page }) => {

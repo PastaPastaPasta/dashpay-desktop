@@ -58,10 +58,7 @@ export const coinjoin = {
       time: "Multiple hours",
     },
   },
-  custom: {
-    one: "Custom: {count} round",
-    other: "Custom: {count} rounds",
-  },
+  custom: "Custom: {rounds} rounds",
   customHint: "Set in Settings ▸ CoinJoin.",
   stopTitle: "Stop mixing?",
   stopMessage: "Coins mixed so far stay mixed.",
@@ -259,10 +256,7 @@ export const coinjoin = {
       gain: "Added to Shielded, at least",
     },
     combine: {
-      text: {
-        one: "Your CoinJoin balance has {coins} coin, more than one move can take ({limit}). Combine them first, then move them once they confirm.",
-        other: "Your CoinJoin balance has {coins} coins, more than one move can take ({limit}). Combine them first, then move them once they confirm.",
-      },
+      text: "Your CoinJoin balance has {coins} coins, more than one move can take ({limit}). Combine them first, then move them once they confirm.",
       after: "Coins after",
       go: "Combine",
       done: {

@@ -722,7 +722,7 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
   refuseSendsOff(ctx.world);
   const blocking = p.funds.find((f) => !NOT_BLOCKING.includes(f.state));
   if (blocking) throw fail("credits.fund_pending", "an earlier add is pending", { kind: "txid", txid: blocking.txid });
-  const plan = coreMaxPlan(ctx.world, walletId, "credits", FUND_MIN_DUFFS, amount.kind === "quotedAll" ? amount.coinSet : undefined);
+  const plan = coreMaxPlan(ctx.world, walletId, "credits", FUND_MIN_DUFFS);
   return { duffs: plan.duffs, feeDuffs: plan.feeDuffs, totalDuffs: plan.totalDuffs, feeCredits: String(FUND_FEE_CREDITS), credits: String(fundCredits(plan.duffs)), to: p.receive.address, grant: { maxDuffs: plan.totalDuffs, maxCredits: "0" }, max: plan.max };
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AddressClass, VerifyOutcomeName } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "./grant";
-import { signErrorText, SignVerifyModel, SignVerifyText, VerifyOutcomeText } from "./signVerify";
+import { signErrorText, SignVerifyModel, SignVerifyText } from "./signVerify";
 import { fakeVault } from "./testApi";
 
 const ALICE = "yAliceAddress0000000000000000000001";
@@ -110,7 +110,7 @@ describe("Sign/Verify (QT-099, QT-100)", () => {
     verifyOutcome.current = "malformedSignature";
     await m.verify(ALICE, "sig", "hello");
     expect(m.verified).toBe(false);
-    expect(m.verifyResult?.text).toBe(VerifyOutcomeText.malformedSignature);
+    expect(m.verifyResult?.text).toBe("text of malformedSignature");
     m.clearVerify();
     expect(m.verifyResult).toBeNull();
   });
@@ -172,23 +172,11 @@ describe("Sign/Verify (QT-099, QT-100)", () => {
     const first = m.verify(ALICE, "sig", "old message");
     expect(m.verifyResult).toBeNull();
     await m.verify(ALICE, "sig", "new message");
-    expect(m.verifyResult?.text).toBe(VerifyOutcomeText.malformedSignature);
+    expect(m.verifyResult?.text).toBe("second");
     answerFirst({ outcome: "verified", text: "first" });
     await first;
-    expect(m.verifyResult?.text).toBe(VerifyOutcomeText.malformedSignature);
+    expect(m.verifyResult?.text).toBe("second");
     expect(m.verified).toBe(false);
-  });
-
-  it("maps typed verify outcomes through the catalog while keeping IPC exceptions separate (#267)", async () => {
-    const { m, api } = signer();
-    api.verifyMessage.mockResolvedValueOnce({ outcome: "verified", text: "raw backend text" });
-    await m.verify(ALICE, "sig", "hello");
-    expect(m.verifyResult?.text).toBe(VerifyOutcomeText.verified);
-
-    api.verifyMessage.mockRejectedValueOnce(appError("internal"));
-    await m.verify(ALICE, "sig", "hello");
-    expect(m.verifyResult?.text).toContain("Something went wrong");
-    expect(m.verifyResult?.text).not.toBe(VerifyOutcomeText.invalidAddress);
   });
 
   it("D38_aVerifyReplyAfterAnEditIsDropped", async () => {

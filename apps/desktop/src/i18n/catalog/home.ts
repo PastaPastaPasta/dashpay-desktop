@@ -111,9 +111,8 @@ export const home = {
     keepLegacy:
       "This payment was stopped, but the coins it was using are still held. Keep {wallet}: it came from a Dash Core wallet.dat, and restoring it from a phrase would leave some coins out. The held coins are still yours. The rest of {wallet} works as usual.",
   },
-  /** The Shielded row's status subtitles (`syncing`, `stale`) and tooltip text (`pending`, `held`):
-   * `pending` is the gross figure across both incoming and outgoing pending history; `held` is the
-   * total held by payments that may still go through (`amount` with unit, `count` payments). */
+  /** The Shielded row's subtitle while a payment that may still go through holds part of it.
+   * `amount` is the held total with its unit; `count` the payments holding it. */
   shielded: {
     /** The Shielded row's subtitle while a sync pass runs on a ready account, such as the refresh after a transfer. */
     syncing: "Syncing, balance may change",

@@ -13,17 +13,6 @@ import type { GrantModel } from "./grant";
 export const HISTORY_LIMIT = 50;
 export const FONT_SIZES = { min: 4, max: 40, default: 12 };
 
-/** True when a console line starts with a command that takes a private key or seed (issue 165). */
-export function isSecretConsoleInput(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed) return false;
-  const parts = trimmed.split(/\s+/);
-  const head = parts[0]?.startsWith("/wallet/") ? parts[1] : parts[0];
-  if (!head) return false;
-  const cmd = head.replace(/^["']|["']$/g, "").toLowerCase();
-  return cmd.includes("privkey") || cmd === "sethdseed";
-}
-
 export const ConsoleText = {
   welcome: (mac: boolean) => {
     const [clear, bigger, smaller] = mac ? ["⌘L", "⌘+", "⌘-"] : ["Ctrl+L", "Ctrl++", "Ctrl+-"];
@@ -126,28 +115,11 @@ export class ConsoleModel extends Model {
     this.changed();
   }
 
-  /** Ctrl+L: the welcome text and the anti-scam warning only. Both resolve dynamically so a
-   * language change updates them without rebuilding the console (issue 267). */
+  /** Ctrl+L: the welcome text and the anti-scam warning only. */
   clear() {
-    const mac = this.mac;
-    this.entries = [
-      {
-        id: this.#nextId++,
-        kind: "welcome",
-        isJson: false,
-        get text() {
-          return ConsoleText.welcome(mac);
-        },
-      },
-      {
-        id: this.#nextId++,
-        kind: "warning",
-        isJson: false,
-        get text() {
-          return ConsoleText.scamWarning;
-        },
-      },
-    ];
+    this.entries = [];
+    this.#append("welcome", ConsoleText.welcome(this.mac));
+    this.#append("warning", ConsoleText.scamWarning);
     this.changed();
   }
 

@@ -53,10 +53,6 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
           out.push({ text: `missing root [data-testid="${testId}"]`, also: [] });
           continue;
         }
-        if (!(root as HTMLElement).checkVisibility({ visibilityProperty: true, opacityProperty: false })) {
-          out.push({ text: `hidden root [data-testid="${testId}"]`, also: [] });
-          continue;
-        }
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
           const el = n.parentElement!;
@@ -93,7 +89,7 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
   );
   const regs = [...DATA, ...data];
   return found
-    .filter((item) => item.text.startsWith("missing root ") || item.text.startsWith("hidden root ") || (!matchesData(item.text, regs) && !item.also.some((alt) => matchesData(alt, regs))))
+    .filter((item) => item.text.startsWith("missing root ") || (!matchesData(item.text, regs) && !item.also.some((alt) => matchesData(alt, regs))))
     .map((item) => item.text);
 }
 

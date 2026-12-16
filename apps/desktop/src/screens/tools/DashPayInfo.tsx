@@ -73,7 +73,6 @@ export function DashPayInfoCard({ phone = false }: { phone?: boolean }) {
     // D5: a failed read claims neither the degraded mode nor the developer setting.
     trustedOnly: trustedOnly.data ?? (trustedOnly.isError ? "failed" : undefined),
     now: Math.floor(Date.now() / 1000),
-    locale: b.locale,
   });
 
   const syncNow = async () => {
@@ -146,7 +145,7 @@ export function DashPayInfoCard({ phone = false }: { phone?: boolean }) {
         <dl className="detail-list" data-testid="information-dashpay-rows">
           {info.rows.map((r) => (
             <DetailRow key={r.title} label={r.title}>
-              <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : r.title === t("tools.dashpayInfo.lastPass") ? <bdi>{r.value}</bdi> : r.value}</span>
+              <span className="tool-value">{r.value}</span>
               {r.note && <span className="field-hint tool-note">{r.note}</span>}
             </DetailRow>
           ))}

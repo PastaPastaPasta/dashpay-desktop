@@ -187,7 +187,7 @@ describe("ContactActions", () => {
   it("D5, D6 ignores without a grant; unignore re-reads the network search", async () => {
     const { calls, actions, refreshed } = setup();
     expect((await actions.ignore(GRACE))?.text).toBe("Request ignored. You can find it under Hidden.");
-    expect((await actions.unignore(GRACE))?.text).toBe("The request is back in Contact Requests.");
+    expect((await actions.unignore(GRACE))?.text).toBe("The request is back in Contact requests.");
     expect(calls.authorize).toEqual([]);
     expect(refreshed).toEqual([["contacts"], ["contacts", "search"]]);
   });

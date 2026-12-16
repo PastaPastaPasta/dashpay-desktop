@@ -228,17 +228,10 @@ function rtlText(message: string): string {
 
 export type PseudoKind = "long" | "rtl";
 
-/** A pseudo-locale's catalog, made from English. Punctuation-only list separators stay plain so
- * en-XA never renders bracketed commas between items (issue 226). */
+/** A pseudo-locale's catalog, made from English. */
 export function pseudoCatalog(messages: Map<string, Message>, kind: PseudoKind): Map<string, Message> {
   const f = kind === "long" ? longText : rtlText;
   const out = new Map<string, Message>();
-  for (const [k, m] of messages) {
-    if (k === "common.listSeparator" && typeof m === "string") {
-      out.set(k, m);
-      continue;
-    }
-    out.set(k, typeof m === "string" ? f(m) : (Object.fromEntries(Object.entries(m).map(([form, s]) => [form, f(s)])) as unknown as Plural));
-  }
+  for (const [k, m] of messages) out.set(k, typeof m === "string" ? f(m) : (Object.fromEntries(Object.entries(m).map(([form, s]) => [form, f(s)])) as unknown as Plural));
   return out;
 }
