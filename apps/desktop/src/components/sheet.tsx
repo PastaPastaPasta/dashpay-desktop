@@ -25,6 +25,7 @@ import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
+import { giveWay, leaveBehind } from "./sheetExit";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -320,7 +321,9 @@ export function Sheet({
   testId,
   focusKey,
   closable = true,
+  stepped = false,
   inert = false,
+  slideOut = false,
   returnFocus,
   grants,
   children,
@@ -331,6 +334,9 @@ export function Sheet({
   testId: string;
   focusKey?: string;
   closable?: boolean;
+  /** A flow of steps (a wizard): on a phone the sheet takes one height, the screen's, from its first
+   * step to its last, and each step scrolls inside it. */
+  stepped?: boolean;
   /** Another sheet (for example the pre-release notice or About) covers this one: no focus, hidden from assistive tech. */
   inert?: boolean;
   /** Where focus goes on close, instead of the element focused at open (gone, or `<body>`
@@ -338,6 +344,10 @@ export function Sheet({
   returnFocus?: () => HTMLElement | null;
   /** The flows whose credential step this sheet hosts in place: its review's Confirm asks them. */
   grants?: GrantModel | readonly GrantModel[];
+  /** On a phone, slide back down as it closes (sheetExit.ts). Only for a sheet that holds no secret, no
+   * bearer value (an invitation or saved link, a gift-card code) and no text the user typed or pasted;
+   * every such sheet is listed in sheetSlideOut.test.ts. Others close in one frame. */
+  slideOut?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -402,10 +412,15 @@ export function Sheet({
   // A step inside the sheet that shows a result moves focus to its marked action.
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
   // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
+  const slides = useRef(false);
+  slides.current = compact && !inert && slideOut;
   useLayoutEffect(() => {
     const el = panel.current;
+    giveWay();
     return () => {
       if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
+      // On a phone a copy slides it back down, if it opted in (sheetExit.ts).
+      if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };
   }, []);
 
@@ -434,7 +449,7 @@ export function Sheet({
     <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
       <div
         ref={panel}
-        className={`sheet sheet-${width}`}
+        className={`sheet sheet-${width}${stepped ? " sheet-stepped" : ""}`}
         data-covered={covered || undefined}
         role="dialog"
         aria-modal="true"

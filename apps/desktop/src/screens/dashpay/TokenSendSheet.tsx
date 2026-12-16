@@ -24,6 +24,8 @@ const IDENTITY_FEE_CAP = "300000000";
 /** A transfer as Review shows it: what is sent, to whom, from where. */
 interface Transfer {
   source: SendSource;
+  /** The identity an Identity transfer is sent from; `null` for a Shielded one. */
+  identity: string | null;
   recipient: string;
   /** In the token's smallest unit, as sent. */
   raw: string;
@@ -88,7 +90,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
 
   const startReview = () => {
     if (problem !== null || raw === null) return;
-    const transfer: Transfer = { source, recipient: to, raw, amount, note: withNote && note ? note : null };
+    const transfer: Transfer = { source, identity: source === "identity" ? identity : null, recipient: to, raw, amount, note: withNote && note ? note : null };
     setError(null);
     setReview(transfer);
     if (transfer.source === "shielded") void fetchQuote(transfer);
@@ -101,7 +103,8 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     if (inFlight.current || transfer === null) return;
     // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
     // taken for exactly it.
-    const now = sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity });
+    const sender = transfer.source === "identity" ? identity : null;
+    const now = sender === transfer.identity ? sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity }) : "unavailableSource";
     if (now !== null || tokenUnits(transfer.amount, token.decimals) !== transfer.raw) {
       setError(t(PROBLEM_COPY[now ?? "invalidAmount"]));
       return;
@@ -113,7 +116,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     try {
       const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
-        b.tokenTransfer(walletId, transfer.source === "identity" ? identity : null, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
+        b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
         setOutcome(result.value.state);
@@ -319,9 +322,12 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [guard] = useState(pasteGuard);
+  const control = useRef<HTMLDivElement>(null);
+  // A submit is the field's value taken as it is: a Paste still out is as stale as after a hand edit.
   useEffect(() => {
-    guard.open();
-    return () => guard.close();
+    const form = control.current?.closest("form");
+    form?.addEventListener("submit", guard.edit);
+    return () => form?.removeEventListener("submit", guard.edit);
   }, [guard]);
   if (!useCompact()) {
     return (
@@ -336,7 +342,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
       <label className="sr-only" htmlFor={id}>
         {label}
       </label>
-      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
+      <div ref={control} className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
         {cloneElement(children, { id })}
         {!editing && shown.trim() !== "" && (
           <span className="tokens-field-shown" aria-hidden="true">
@@ -350,8 +356,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
               data-testid={pasteTestId}
               label={t("components.scanner.paste")}
               onMouseDown={(e) => e.preventDefault()}
-              onPointerDown={guard.start}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && guard.start()}
+              onPress={guard.start}
               onText={(text) => guard.accept() && paste(text)}
             />
           </span>

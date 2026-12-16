@@ -1,16 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
-// While a wallet syncs, a balance with no figure yet is a skeleton row in its own slot: no spinner,
-// no "…", no figure. Each row takes its slot when its figure is first read, so the action card, the
-// DashPay card and History never move.
+// While a wallet syncs, a balance with no figure yet has no row: no label, no skeleton, no "…", only
+// empty room in its own slot. Each row appears in its slot when its figure is first read, so no row
+// changes place and the action card, the DashPay card and History never move.
 // (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
 
 /** Where the parts under the band are, and what the band shows. */
 function look(page: Page) {
   return page.evaluate(() => {
     const top = (sel: string) => Math.round(document.querySelector(sel)?.getBoundingClientRect().top ?? -1);
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => c.dataset.testid);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell:not(.breakdown-room)')].map((c) => c.dataset.testid);
     const digits = (t: string | null | undefined) => (t ?? "").replace(/[^\d.]/g, "");
     return {
       card: top('[data-testid="shortcut-card"]'),
@@ -20,7 +20,7 @@ function look(page: Page) {
       rows,
       shown: [...document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-amount')].map((a) => digits(a.textContent)),
       total: digits(document.querySelector('[data-testid="hero-amount"]')?.textContent),
-      skeletons: document.querySelectorAll('[data-testid="hero"] .breakdown-cell[data-pending] .breakdown-amount [aria-hidden="true"]').length,
+      room: document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-room').length,
     };
   });
 }
@@ -31,23 +31,24 @@ for (const size of [
   { name: "390", width: 390, height: 844 },
   { name: "SE", width: 375, height: 667 },
 ])
-  test(`${size.name}: syncing with skeleton rows → the first row read → every row, and nothing under the band moves`, async ({ page }) => {
+  test(`${size.name}: syncing with room for two rows → the first row read → every row, and nothing under the band moves`, async ({ page }) => {
     await page.setViewportSize(size);
     await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=shielded_status&hold=platform_addresses");
     await page.getByTestId("hero-amount").waitFor();
-    await page.getByTestId("breakdown-platform-pending").waitFor();
+    await page.locator('[data-testid="hero-breakdown"] .breakdown-room').nth(1).waitFor({ state: "attached" });
     await settle(page);
     const none = await look(page);
-    expect(none.rows).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform-pending"]);
-    expect(none.skeletons).toBe(2);
+    expect(none.rows).toEqual(["breakdown-core"]);
+    expect(none.room).toBe(2);
     await expect(page.getByTestId("hero")).not.toContainText("…");
 
     await page.evaluate(() => window.__dwFixture!.release("platform_addresses"));
     await expect(page.getByTestId("breakdown-platform")).toBeVisible();
     await settle(page);
     const first = await look(page);
-    // Shielded's slot stays between them, a skeleton row, so its row arrives without moving Platform's.
-    expect(first.rows).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform"]);
+    // Platform's row appears in its own slot; Shielded's room stays between Dash and Platform.
+    expect(first.rows).toEqual(["breakdown-core", "breakdown-platform"]);
+    expect(first.room).toBe(1);
     expect(first.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(first.total));
 
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
@@ -71,9 +72,8 @@ test("a wallet catching up shows its total as not final, never a bare figure, an
   await expect(hero).toHaveAttribute("data-provisional", "true");
   await expect(hero).toContainText("syncing");
   await expect(page.getByTestId("hero-sync")).toBeVisible();
-  await expect(page.getByTestId("breakdown-shielded-pending")).toBeVisible();
-  await expect(page.getByTestId("breakdown-platform-pending")).toBeVisible();
-  for (const pool of ["shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}-pending`)).not.toContainText(/\d/);
+  for (const pool of ["shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
+  await expect(page.getByTestId("hero-breakdown").getByText(/^(Shielded|Platform)$/)).toHaveCount(0);
   await expect(page.getByTestId("hero")).not.toContainText("…");
 });
 

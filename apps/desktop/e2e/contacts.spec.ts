@@ -52,9 +52,9 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([
-    "Contact Requests (2)",
-    "My Contacts",
-    "Pending Requests",
+    "Contact requests (2)",
+    "My contacts",
+    "Pending requests",
     "Hidden (2)",
   ]);
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
@@ -62,7 +62,8 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(names(page, "pending")).toHaveText(["Frank"]);
   await expect(group(page, "requests").locator(".contact-row-note")).toHaveText(["Request received", "Request received"]);
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
-  await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
+  // A contact still setting up draws no chip: a payment finishes the setup, nothing to act on.
+  await expect(row(page, "Carol").locator(".chip")).toHaveCount(0);
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
   await expect(row(page, "Erin").locator(".chip")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");
@@ -79,7 +80,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   expect(errors).toEqual([]);
 });
 
-test("AND-090 sorts My Contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
+test("AND-090 sorts My contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
   await openContacts(page);
   const sort = page.getByTestId("contacts-sort");
   const sortBy = async (order: string) => {
@@ -415,10 +416,10 @@ test("selecting a row shows it in the detail slot; a search that filters it out 
   await expect(page.getByTestId("contact-detail-identity").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.carol);
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
   await expect(page.getByTestId("contact-detail-channel")).toHaveText("Setting up");
-  // DP2-09 fills the rest of the slot: Carol's payments are still being set up; a payment
-  // finishes that (DP3-06 D15).
+  // DP2-09 fills the rest of the slot: Carol's channel is still being set up and a payment finishes
+  // that (DP3-06 D15), so Pay is on with no note.
   await expect(page.getByTestId("contact-pay")).toBeEnabled();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveCount(0);
 
   await search(page).fill("grace");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
@@ -522,7 +523,7 @@ test("Add contact opens in the slot, in place of a dashpay: link's card; a row r
   await openContacts(page);
   await page.getByTestId("contacts-add").click();
   const add = page.getByTestId("add-contact");
-  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
+  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a new contact");
   await add.getByRole("button", { name: "Close" }).click();
   await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
 

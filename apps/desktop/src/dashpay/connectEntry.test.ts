@@ -249,7 +249,7 @@ describe("Connect an app entry points and sheet rendering", () => {
   } as IdentitySummary;
   const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 
-  it("renders a visible Connect an app entry on DashPay (My Profile)", () => {
+  it("renders a visible Connect an app entry on DashPay (My profile)", () => {
     const html = renderToStaticMarkup(
       createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main: identity, contest: null, walletId: "w", network: "testnet", onEdit: () => undefined })),
     );

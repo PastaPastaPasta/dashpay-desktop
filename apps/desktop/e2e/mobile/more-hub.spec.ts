@@ -166,7 +166,7 @@ test("the top bar: nothing for one wallet without DashPay, the profile once join
   const box = (await profile.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   await profile.tap();
-  await expect(page.getByTestId("compact-title")).toHaveText("My Profile");
+  await expect(page.getByTestId("compact-title")).toHaveText("My profile");
 
   await openPhone(page, "two-wallets");
   const picker = (await page.getByTestId("toolbar-wallet-picker").boundingBox())!;
