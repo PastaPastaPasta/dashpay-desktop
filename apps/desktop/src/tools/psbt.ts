@@ -261,8 +261,13 @@ export class PsbtModel extends Model {
     return (parts.length ? parts.join(" - ") : "transaction") + ".psbt";
   }
 
+  get #locked(): boolean {
+    return this.step === "signing" || this.step === "broadcasting";
+  }
+
   /** A file the open dialog read. */
   async loadFile(file: OpenedFile) {
+    if (this.#locked) return;
     let psbt: string;
     try {
       psbt = psbtOfFile(file);
@@ -274,11 +279,13 @@ export class PsbtModel extends Model {
 
   /** A failed open dialog (too large, unreadable). */
   fileFailed(e: unknown) {
+    if (this.#locked) return;
     this.#loadFailed(psbtErrorText(e));
   }
 
   /** A pasted base64 PSBT. */
   async loadText(text: string) {
+    if (this.#locked) return;
     const t = text.replace(/\s+/g, "");
     if (t === "" || !BASE64.test(t)) return this.#fail(PsbtText.pasteInvalid);
     await this.#open(t);
@@ -286,6 +293,7 @@ export class PsbtModel extends Model {
 
   /** Pay's Create Unsigned (QT-077): the PSBT, and whether it is on the clipboard already. */
   async loadUnsigned(psbt: string, copied: boolean) {
+    if (this.#locked) return;
     if ((await this.#open(psbt)) && copied) this.#say(PsbtText.unsignedCopied);
   }
 
@@ -378,17 +386,21 @@ export class PsbtModel extends Model {
   }
 
   async #open(psbt: string): Promise<boolean> {
+    if (this.#locked) return false;
     const had = this.psbt !== null;
     this.step = "loading";
     this.message = null;
     this.error = null;
     this.changed();
     try {
-      this.analysis = await this.api.analyzePsbt(this.walletId, psbt);
+      const analyzed = await this.api.analyzePsbt(this.walletId, psbt);
+      if (this.#locked) return false;
+      this.analysis = analyzed;
       this.psbt = psbt;
       this.#to("ready");
       return true;
     } catch (e) {
+      if (this.#locked) return false;
       const why = psbtErrorText(e);
       this.error = hasCode(e, "psbt.invalid") || hasCode(e, "psbt.too_large") ? PsbtText.loadFailed(why) : why;
       this.#to(had ? "ready" : "empty");

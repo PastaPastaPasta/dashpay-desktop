@@ -323,15 +323,17 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
 
 /** What a slot of Home's band shows: a balance's row; a zero row for a held balance that read zero
  * (drawn only, never counted as a balance); the figure of a balance the rows leave out (Dash alone,
- * with nothing pending), drawn only, its amount already in the total; a skeleton row while its first
- * read is out; a row with "—" while that read has failed. */
-export type BandSlotKind = "row" | "zero" | "figure" | "pending" | "failed";
+ * with nothing pending), drawn only, its amount already in the total; a row with "—" while its first
+ * read has failed. A balance whose first read is still out has no row: its slot is empty room. */
+export type BandSlotKind = "row" | "zero" | "figure" | "failed" | "room";
 
-/** A phone's band under the total, slot by slot in `POOL_ROWS` order. While Home is on screen, a
- * balance that has awaited a figure or shown a row (`held`) keeps its own slot, and so does Dash, so a
- * row that arrives takes the place of its slot's skeleton and moves no row already shown. Every slot
- * is a row of one size, so the band never gives height back while Home is shown (`kept`: slots it
- * held already). With nothing held the strip is its rows, and one balance (`single`) draws none. */
+/** A phone's band under the total. While Home is on screen, a balance that has awaited a figure or
+ * shown a row (`held`) keeps a slot, and so does Dash. Each balance has its own slot, in the usual
+ * `POOL_ROWS` order, and never changes slot: one still awaiting its first figure is empty room in its
+ * place, never a label without a figure, and its row appears there. Every slot is a row of one size,
+ * so the band never gives height back while Home is shown (`kept`: slots it held already; any it no
+ * longer fills are room at its foot). With nothing held the strip is its rows, and one balance
+ * (`single`) draws none. */
 export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number): { strip: { pool: Pool; kind: BandSlotKind }[]; room: number; slots: number } {
   const rows = new Set(rowPools);
   if (held.size === 0) {
@@ -342,16 +344,14 @@ export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, p
     if (rows.has(pool)) return "row";
     const reading = pools[pool];
     if (known(reading)) return reading === 0 ? "zero" : "figure";
-    if (reading === "loading") return "pending";
+    if (reading === "loading") return "room";
     if (reading === "failed") return "failed";
     return null;
   };
-  const strip = POOL_ROWS.map(({ pool }) => pool)
-    .filter((pool) => rows.has(pool) || held.has(pool) || pool === "core")
-    .flatMap((pool) => {
-      const k = kind(pool);
-      return k ? [{ pool, kind: k }] : [];
-    });
+  const strip = POOL_ROWS.flatMap(({ pool }) => {
+    const k = rows.has(pool) || held.has(pool) || pool === "core" ? kind(pool) : null;
+    return k ? [{ pool, kind: k }] : [];
+  });
   const total = Math.max(strip.length, kept);
   return { strip, room: total - strip.length, slots: total };
 }

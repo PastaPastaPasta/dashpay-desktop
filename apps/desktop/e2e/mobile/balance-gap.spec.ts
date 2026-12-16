@@ -23,7 +23,7 @@ async function homeDash(page: Page) {
   return digits((await row.innerText()).split("\n").find((l) => /^\s*[\d.]+/.test(l) && !/pending|arriving/.test(l)) ?? "");
 }
 
-const parts = (text: string) => Object.fromEntries([...text.matchAll(/([\d.]+) (confirming|in CoinJoin|reserved|not usable here)/g)].map((m) => [m[2], Number(m[1])]));
+const parts = (text: string) => Object.fromEntries([...text.matchAll(/([\d.]+) (pending|in CoinJoin|reserved|not usable here)/g)].map((m) => [m[2], Number(m[1])]));
 
 test("Transfer: From names what of Home's Dash it leaves out, and the parts add up to it", async ({ page }) => {
   await openPhone(page, "coinjoin-mixing");
@@ -33,12 +33,12 @@ test("Transfer: From names what of Home's Dash it leaves out, and the parts add 
   const from = page.getByTestId("transfer-from");
   const gap = page.getByTestId("transfer-from-gap");
   // What is confirming under the figure; what is in CoinJoin beside its action, under the card.
-  await expect(gap).toHaveText("0.20 confirming");
+  await expect(gap).toHaveText("0.20 pending");
   const free = page.getByTestId("transfer-coinjoin-free");
   await expect(free).toContainText("0.30 in CoinJoin");
   const figure = digits(await from.locator(".transfer-end-balance").innerText());
   const named = { ...parts(await gap.innerText()), ...parts(await free.innerText()) };
-  expect(Math.round((figure + named["confirming"] + named["in CoinJoin"]) * 100)).toBe(Math.round(home * 100));
+  expect(Math.round((figure + named["pending"] + named["in CoinJoin"]) * 100)).toBe(Math.round(home * 100));
   // Max takes the figure shown.
   await page.getByTestId("transfer-max").tap();
   await expect(page.getByTestId("transfer-to")).toContainText(`+${figure.toFixed(2)}`);
@@ -71,7 +71,7 @@ test("Send: the Dash wallet's figure says what is still confirming", async ({ pa
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("compact-title").tap();
   // Under the figure in From's own row: the line under the row stays empty, so From and Options stay one card.
-  await expect(page.getByTestId("pay-from-fold").getByTestId("pay-from-core-detail")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("pay-from-fold").getByTestId("pay-from-core-detail")).toHaveText("0.20 pending");
   await expect(page.getByTestId("pay-from-said")).toBeEmpty();
   const fold = page.getByTestId("pay-from-fold");
   const options = page.getByTestId("pay-options-fold");
@@ -107,7 +107,7 @@ test("Top up: the Dash wallet source says what of Home's Dash it leaves out", as
   await fromMore(page, "profile");
   await page.getByTestId("profile-balance-row").tap();
   await page.getByTestId("profile-top-up").tap();
-  await expect(page.getByTestId("topup-source-core-detail")).toHaveText(/confirming/);
+  await expect(page.getByTestId("topup-source-core-detail")).toHaveText(/pending/);
 });
 
 test("the gap is masked with the balances in discreet mode", async ({ page }) => {
@@ -161,11 +161,11 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, the amount and 
   });
   expect(fromWhole, "From whole once scrolled back").toBe(true);
   // The caption has its own line in From's row, which holds it at any text size: never tucked away.
-  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 pending");
   await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
   await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
   await page.getByTestId("transfer-from").tap();
-  await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 pending");
 });
 
 test("at text size 1.6, From says what is confirming and the CoinJoin row stays beside the card", async ({ page }, info) => {
@@ -175,7 +175,7 @@ test("at text size 1.6, From says what is confirming and the CoinJoin row stays 
   await homeDash(page);
   await page.getByTestId("shortcut-transfer").tap();
   await expect(page.getByTestId("amount-key-1")).toBeVisible();
-  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 pending");
   await expect(page.getByTestId("transfer-coinjoin-free")).toContainText("in CoinJoin");
 });
 
@@ -190,10 +190,10 @@ test("a coin locked in coin control is said as locked under Send's and Transfer'
   await homeDash(page);
   const said = `${(locked / 1e8).toFixed(2)} locked`;
   await page.getByTestId("shortcut-transfer").tap();
-  await expect(page.getByTestId("transfer-from-gap")).toHaveText(`0.20 confirming · ${said}`);
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText(`0.20 pending · ${said}`);
   await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).first().tap();
   await page.getByTestId("shortcut-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("compact-title").tap();
-  await expect(page.getByTestId("pay-from-core-detail")).toHaveText(`0.20 confirming · ${said}`);
+  await expect(page.getByTestId("pay-from-core-detail")).toHaveText(`0.20 pending · ${said}`);
 });
