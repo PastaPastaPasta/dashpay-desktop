@@ -68,6 +68,7 @@ describe("masternode credential on a phone", () => {
   });
   afterEach(async () => {
     await act(async () => root.unmount());
+    client.clear();
     vi.unstubAllGlobals();
     installDeviceBridge({ info: desktop });
   });
@@ -146,6 +147,7 @@ describe("masternode credential on a phone", () => {
       expect(firstProtectedCommit).toBeNull();
       await authorizeBeforeSwitch({ kind: "governance" });
     });
+    await tick();
     expect(submitted).toEqual([]);
   });
 });
