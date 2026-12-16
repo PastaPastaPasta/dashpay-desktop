@@ -10,7 +10,7 @@ export const de: Record<string, Message> = {
   "app.file.dialog": "Der Dateidialog konnte nicht angezeigt werden.", "app.file.read": "Die Datei konnte nicht gelesen werden.", "app.file.write": "Die Datei konnte nicht gespeichert werden.",
   "app.errorBoundary.checkActivity": "Aktivität prüfen", "app.errorBoundary.transferMessage": "Beim Anzeigen dieser Übertragung ist ein Fehler aufgetreten. Prüfe unter Aktivität, ob sie gesendet wurde.", "app.errorBoundary.lockFailed": "Die Wallet konnte nicht gesperrt werden. Versuche erneut zu sperren, bevor du fortfährst.",
   "onboarding.error.walletOpening": "Eine Wallet wird noch geöffnet. Versuche es danach erneut.",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "Schließe zuerst die Wiederherstellung dieser Wallet ab: Verwende erneut „Vergessen“ und ihre Wiederherstellungsphrase.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Schließe die Wiederherstellung dieser Wallet ab. Starte sie auf dem Sperrbildschirm und gib deine Wiederherstellungsphrase erneut ein.",
   "onboarding.restore.bip39Hint": "Wenn deine Wallet eine BIP39-Passphrase verwendet, gib sie in den erweiterten Optionen unten ein.",
   "onboarding.restore.bip39Hint@mobile": "Wenn du ein zusätzliches Wiederherstellungswort hinzugefügt hast, gib es in den erweiterten Optionen unten ein.",
   "onboarding.phrase.wordCount": "Wiederherstellungsphrasen haben 12, 15, 18, 21 oder 24 Wörter.", "onboarding.forgot.title": "Passwort zurücksetzen", "onboarding.unfinished.title": "Unfertige Übertragungen",

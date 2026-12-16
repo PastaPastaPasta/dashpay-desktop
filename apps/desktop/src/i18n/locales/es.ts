@@ -10,7 +10,7 @@ export const es: Record<string, Message> = {
   "app.file.dialog": "No se pudo mostrar el diálogo de archivos.", "app.file.read": "No se pudo leer el archivo.", "app.file.write": "No se pudo guardar el archivo.",
   "app.errorBoundary.checkActivity": "Ver Actividad", "app.errorBoundary.transferMessage": "Algo salió mal al mostrar esta transferencia. Consulta Actividad para ver si se envió.", "app.errorBoundary.lockFailed": "No se pudo bloquear la billetera. Intenta bloquearla de nuevo antes de continuar.",
   "onboarding.error.walletOpening": "Todavía se está abriendo una billetera. Vuelve a intentarlo cuando se abra.",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "Termina de restaurar esta billetera primero: usa Olvidé y su frase de recuperación otra vez.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Termina de restaurar esta billetera. Inicia la restauración desde la pantalla de bloqueo e introduce de nuevo tu frase de recuperación.",
   "onboarding.restore.bip39Hint": "Si tu billetera usa una frase de contraseña BIP39, introdúcela en las opciones avanzadas de abajo.",
   "onboarding.restore.bip39Hint@mobile": "Si añadiste una palabra de recuperación adicional, introdúcela en las opciones avanzadas de abajo.",
   "onboarding.phrase.wordCount": "Las frases de recuperación tienen 12, 15, 18, 21 o 24 palabras.", "onboarding.forgot.title": "Restablecer contraseña", "onboarding.unfinished.title": "Transferencias sin terminar",

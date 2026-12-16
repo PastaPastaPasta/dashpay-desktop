@@ -10,7 +10,7 @@ export const fr: Record<string, Message> = {
   "app.file.dialog": "La boîte de dialogue de fichiers n’a pas pu s’afficher.", "app.file.read": "Le fichier n’a pas pu être lu.", "app.file.write": "Le fichier n’a pas pu être enregistré.",
   "app.errorBoundary.checkActivity": "Voir Activité", "app.errorBoundary.transferMessage": "Une erreur s’est produite lors de l’affichage de ce transfert. Vérifiez dans Activité s’il a été envoyé.", "app.errorBoundary.lockFailed": "Impossible de verrouiller le portefeuille. Essayez de le verrouiller à nouveau avant de continuer.",
   "onboarding.error.walletOpening": "Un portefeuille est en cours d’ouverture. Réessayez une fois qu’il est ouvert.",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "Terminez d’abord la restauration de ce portefeuille : utilisez à nouveau Oublié et sa phrase de récupération.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Terminez la restauration de ce portefeuille. Lancez la restauration depuis l’écran de verrouillage et saisissez à nouveau votre phrase de récupération.",
   "onboarding.restore.bip39Hint": "Si votre portefeuille utilise une phrase de passe BIP39, saisissez-la dans les options avancées ci-dessous.",
   "onboarding.restore.bip39Hint@mobile": "Si vous avez ajouté un mot de récupération supplémentaire, saisissez-le dans les options avancées ci-dessous.",
   "onboarding.phrase.wordCount": "Les phrases de récupération comportent 12, 15, 18, 21 ou 24 mots.", "onboarding.forgot.title": "Réinitialiser le mot de passe", "onboarding.unfinished.title": "Transferts inachevés",

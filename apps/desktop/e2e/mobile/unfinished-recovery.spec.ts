@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fromMore, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
-const message = "Finish restoring this wallet first. Use Forgot and enter its recovery phrase again.";
+const message = "Finish restoring this wallet. Start recovery from the lock screen and enter your recovery phrase again.";
 
 for (const unlock of ["device", "pin-nobio"] as const) {
   test(`an unfinished recovery explains the passphrase refusal on a ${unlock} wallet`, async ({ page }, info) => {

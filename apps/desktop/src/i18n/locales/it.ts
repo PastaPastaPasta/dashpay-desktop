@@ -10,7 +10,7 @@ export const it: Record<string, Message> = {
   "app.file.dialog": "Impossibile mostrare la finestra dei file.", "app.file.read": "Impossibile leggere il file.", "app.file.write": "Impossibile salvare il file.",
   "app.errorBoundary.checkActivity": "Controlla Attività", "app.errorBoundary.transferMessage": "Si è verificato un errore durante la visualizzazione di questo trasferimento. Controlla Attività per verificare se è stato inviato.", "app.errorBoundary.lockFailed": "Impossibile bloccare il portafoglio. Prova a bloccarlo di nuovo prima di continuare.",
   "onboarding.error.walletOpening": "Un portafoglio si sta ancora aprendo. Riprova quando è aperto.",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "Completa prima il ripristino di questo portafoglio: usa di nuovo Dimenticato e la sua frase di recupero.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Completa il ripristino di questo portafoglio. Avvia il ripristino dalla schermata di blocco e inserisci di nuovo la frase di recupero.",
   "onboarding.restore.bip39Hint": "Se il tuo portafoglio usa una passphrase BIP39, inseriscila nelle opzioni avanzate qui sotto.",
   "onboarding.restore.bip39Hint@mobile": "Se hai aggiunto una parola di recupero in più, inseriscila nelle opzioni avanzate qui sotto.",
   "onboarding.phrase.wordCount": "Le frasi di recupero contengono 12, 15, 18, 21 o 24 parole.", "onboarding.forgot.title": "Reimposta passphrase", "onboarding.unfinished.title": "Trasferimenti incompleti",

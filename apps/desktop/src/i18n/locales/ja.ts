@@ -10,7 +10,7 @@ export const ja: Record<string, Message> = {
   "app.file.dialog": "ファイルダイアログを表示できませんでした。", "app.file.read": "ファイルを読み込めませんでした。", "app.file.write": "ファイルを保存できませんでした。",
   "app.errorBoundary.checkActivity": "アクティビティを確認", "app.errorBoundary.transferMessage": "この転送の表示中に問題が発生しました。送信されたかどうかはアクティビティで確認してください。", "app.errorBoundary.lockFailed": "ウォレットをロックできませんでした。続行する前にもう一度ロックしてみてください。",
   "onboarding.error.walletOpening": "ウォレットを開いています。開いてからもう一度お試しください。",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "まずこのウォレットの復元を完了してください。「忘れた場合」とリカバリーフレーズをもう一度使用します。",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "このウォレットの復元を完了してください。ロック画面から復元を開始し、リカバリーフレーズをもう一度入力してください。",
   "onboarding.restore.bip39Hint": "ウォレットで BIP39 パスフレーズを使用している場合は、下の詳細設定で入力してください。",
   "onboarding.restore.bip39Hint@mobile": "復元用の単語を追加した場合は、下の詳細設定でその単語を入力してください。",
   "onboarding.phrase.wordCount": "リカバリーフレーズは 12、15、18、21、24 個の単語です。", "onboarding.forgot.title": "パスフレーズをリセット", "onboarding.unfinished.title": "未完了の転送",
