@@ -9569,7 +9569,8 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-.tokens-empty {
+.tokens-empty,
+.tokens-retry {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxs);
