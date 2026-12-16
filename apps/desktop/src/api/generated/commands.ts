@@ -2869,8 +2869,8 @@ export function dispatchStatus(walletId: string, artifact: string): Promise<Disp
 }
 
 /**
- * Repair's "Resolve stuck funding: send all coins to yourself" for the
- * funding step `step` of the wallet (`registration/<draft>/funding` or
+ * Repair's self-payment for a wallet's funding step `step`
+ * (`registration/<draft>/funding` or
  * `topup/<id>/funding`, as `dispatchStatus` names it; E0-04 §6.5).
  * `grant` is a `spend` grant or a lease with a Spend budget, as for
  * `draftPrepare`: the self-spend's outflow is its fee. Refused
@@ -7376,6 +7376,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.device_unlock_not_protected",
   "app.device_unlock_required",
   "app.device_unlock_restart",
+  "app.device_unlock_recovery_unfinished",
   "app.device_protected_backup",
   "app.pin_wrong",
   "app.pin_wait",

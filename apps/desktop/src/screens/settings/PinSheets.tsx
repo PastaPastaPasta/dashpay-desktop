@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend } from "../../api/queries";
-import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { DEVICE_CREDENTIAL, pinOf } from "../../app/deviceUnlock";
 import { pinCredential } from "../../app/pin";
 import { device } from "../../app/device";
 import { useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
@@ -61,7 +61,11 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   /** Checks the current credential under the lockout, without changing anything. */
   const check = (credential: string) =>
     lock.attempt(credential, async (c) => {
-      const grant = await b.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: c });
+      const grant = await b.authorize(
+        { kind: "changeCredential" },
+        null,
+        mode === "toPassphrase" ? { kind: "pin", pin: pinOf(c), forPassphrase: true } : { kind: "passphrase", passphrase: c },
+      );
       b.revokeGrant(grant.id).catch(() => undefined);
     });
 

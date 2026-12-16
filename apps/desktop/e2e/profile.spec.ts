@@ -396,9 +396,9 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   const row = page.getByTestId("repair-stuck-topup/0-1/funding");
   await expect(row).toContainText("A top-up of @alice's DashPay balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
-  await expect(page.getByTestId("repair-confirm")).toContainText("It settles the top-up's payment");
+  await expect(page.getByTestId("repair-confirm")).toContainText("Send coins to yourself to settle this top-up’s payment?");
   await authorize(page, page.getByTestId("repair-confirm-ok"));
-  await expect(page.getByTestId("repair-outcome")).toContainText("You can top up again once it confirms.");
+  await expect(page.getByTestId("repair-outcome")).toHaveText(/^Coins were sent to yourself .*You can top up again once it confirms\.$/);
   await expect(row).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("profile-top-up")).toBeEnabled();

@@ -10,6 +10,7 @@ export const ru: Record<string, Message> = {
   "app.file.dialog": "Не удалось показать диалог файлов.", "app.file.read": "Не удалось прочитать файл.", "app.file.write": "Не удалось сохранить файл.",
   "app.errorBoundary.checkActivity": "Проверить активность", "app.errorBoundary.transferMessage": "Не удалось отобразить этот перевод. Проверьте раздел «Активность», чтобы узнать, был ли он отправлен.", "app.errorBoundary.lockFailed": "Не удалось заблокировать кошелёк. Попробуйте заблокировать его снова, прежде чем продолжить.",
   "onboarding.error.walletOpening": "Кошелёк ещё открывается. Повторите попытку, когда он откроется.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Завершите восстановление этого кошелька. Начните восстановление с экрана блокировки и снова введите фразу восстановления.",
   "onboarding.restore.bip39Hint": "Если ваш кошелёк использует парольную фразу BIP39, введите её в дополнительных настройках ниже.",
   "onboarding.restore.bip39Hint@mobile": "Если вы добавили дополнительное слово для восстановления, введите его в дополнительных настройках ниже.",
   "onboarding.phrase.wordCount": "Фразы восстановления содержат 12, 15, 18, 21 или 24 слова.", "onboarding.forgot.title": "Сбросить пароль", "onboarding.unfinished.title": "Незавершённые переводы",
