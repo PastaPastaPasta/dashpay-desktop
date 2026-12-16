@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressBookEmpty, activityFiltersApplied, catchUpArrival, coinsEmptyCopy, contactsDisplay, contactsHeaderAdd, EMPTY, historyEmptyCopy, listArrival, listDisplay, listShowsCount, optionalHistorySource, sourceGap, walletListGate, walletReadyToOpen, type ListArrival } from "./emptyStates";
+import { addressBookEmpty, activityFiltersApplied, catchUpArrival, coinsEmptyCopy, contactsDisplay, contactsHeaderAdd, EMPTY, historyEmptyCopy, keepsSettled, listArrival, listDisplay, listShowsCount, optionalHistorySource, sourceGap, walletListGate, walletReadyToOpen, type ListArrival } from "./emptyStates";
 
 const reading = (over: Partial<{ running: boolean; caughtUp: boolean; tipHeight: number | null }> = {}) => ({
   running: false,
@@ -37,6 +37,23 @@ describe("catch-up for one wallet", () => {
     // The network not being caught up wins, even when the scan height looks finished.
     expect(catchUpArrival({ status: reading({ running: true, tipHeight: 100 }), failed: false, scanPending: false, scanFailed: false, scanHeight: 100 })).toBe("syncing");
     expect(catchUpArrival({ status: reading({ tipHeight: 100 }), failed: false, scanPending: false, scanFailed: false, scanHeight: 100 })).toBe("stopped");
+  });
+});
+
+describe("settled held across a new block's scan-height read", () => {
+  const held = { wasSettled: true, status: reading({ running: true, caughtUp: true, tipHeight: 103 }), failed: false, rereading: true, scanHeight: 100 };
+
+  it("holds only a settled wallet, a read that is out, a caught-up network and a gap of at most SETTLE_BLOCKS", () => {
+    expect(keepsSettled(held)).toBe(true);
+    expect(keepsSettled({ ...held, scanHeight: 99 })).toBe(false);
+    expect(keepsSettled({ ...held, wasSettled: false })).toBe(false);
+    expect(keepsSettled({ ...held, rereading: false })).toBe(false);
+    expect(keepsSettled({ ...held, scanHeight: null })).toBe(false);
+    expect(keepsSettled({ ...held, scanHeight: undefined })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ running: true, tipHeight: 103 }) })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ tipHeight: 103 }) })).toBe(false);
+    expect(keepsSettled({ ...held, status: null, failed: true })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ running: true, caughtUp: true, tipHeight: null }) })).toBe(false);
   });
 });
 
