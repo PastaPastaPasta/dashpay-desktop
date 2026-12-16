@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openActivity, openPhone, settle } from "./phone";
 import { authorize } from "../helpers";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // Details on a phone open as their own sheet: the confirm's (exact fee and total, how the fee was
 // set) and a transaction's (id, raw transaction, inputs and outputs). Opening and closing them moves

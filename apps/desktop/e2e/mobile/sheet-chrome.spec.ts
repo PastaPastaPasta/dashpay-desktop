@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
 import { expectIdentifiersOneLine, firstHeight, footerState, grabbersShown, identifierLines, osOf, sheetFades, targetMisses, targetSize, watchFirstHeight } from "./sheetGeometry";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // The design audit's sheet findings, each held by its own measurement: sheets slide in opaque at
 // their own height (A-31), one grabber however many sheets are stacked (A-29), a pinned footer

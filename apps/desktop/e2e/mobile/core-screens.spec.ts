@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // First run and the daily screens as a phone draws them: Activity's filter sheet and chips, the
 // transaction details, the lock screen (with and without a biometric unlock), onboarding, Home's

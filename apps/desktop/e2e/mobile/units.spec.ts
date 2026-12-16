@@ -1,5 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openActivity, openPhone, settle } from "./phone";
+import { failOnResizeLoops, resizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // The Dash glyph stands for a whole Dash only: with a smaller unit chosen, every amount writes the
 // unit's name, so 0.25 mDASH never reads as 0.25 Đ.
@@ -131,6 +134,7 @@ for (const unit of ["milliDash", "microDash", "duffs"] as const)
   for (const width of [360, 390])
     for (const scale of ["1", "1.3"])
       test(`${unit} at ${width} wide and text ${scale}: titles break only between words, every figure keeps the row's and the card's margins, one unit placement per list, and the widest figure's heading fits`, async ({ page }) => {
+        test.slow();
         await page.setViewportSize({ width, height: 800 });
         await inUnit(page, unit, scale === "1" ? "" : `&textScale=${scale}`);
         await openActivity(page);
@@ -144,25 +148,107 @@ for (const unit of ["milliDash", "microDash", "duffs"] as const)
         expect([...new Set(look.rows.map((r) => r.under))]).toEqual([!(width === 390 && scale === "1")]);
 
         // The widest figure's heading: one line inside the sheet's 16 px gutters, its unit 11 px at the least.
-        const widest = await page.locator(".page-activity button.tx-row").evaluateAll((els) =>
-          els.reduce((best, el, i, all) => (el.querySelector(".amount-number")!.getBoundingClientRect().width > all[best].querySelector(".amount-number")!.getBoundingClientRect().width ? i : best), 0),
-        );
-        const row = page.locator(".page-activity button.tx-row").nth(widest);
-        await row.scrollIntoViewIfNeeded();
-        await row.tap();
-        const heading = page.getByTestId("tx-detail-amount");
-        await heading.waitFor();
-        await settle(page);
-        const fit = await heading.evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          const sheet = (el.closest<HTMLElement>(".sheet-body") ?? document.body).getBoundingClientRect();
-          const unit = el.querySelector<HTMLElement>(".amount-unit")!;
-          return {
-            inside: box.left >= sheet.left + 15.5 && box.right <= sheet.right - 15.5,
-            // One line: every part of the amount shares the line's band (a smaller unit sits lower in it).
-            oneLine: !el.hasAttribute("data-unit-under") && Math.max(...[...el.getClientRects()].map((r) => r.top)) < Math.min(...[...el.getClientRects()].map((r) => r.bottom)),
-            unitAtLeast11: parseFloat(getComputedStyle(unit).fontSize) >= 11,
-          };
-        });
-        expect(fit).toEqual({ inside: true, oneLine: true, unitAtLeast11: true });
+        const fit = await headingFit(await openWidest(page));
+        expect({ inside: fit.inside, oneLine: fit.oneLine, unitAtLeast11: fit.unitAtLeast11 }, JSON.stringify(fit)).toEqual({ inside: true, oneLine: true, unitAtLeast11: true });
       });
+
+/** Opens the details of the Activity row with the widest figure. */
+async function openWidest(page: Page) {
+  const widest = await page.locator(".page-activity button.tx-row").evaluateAll((els) =>
+    els.reduce((best, el, i, all) => (el.querySelector(".amount-number")!.getBoundingClientRect().width > all[best].querySelector(".amount-number")!.getBoundingClientRect().width ? i : best), 0),
+  );
+  const row = page.locator(".page-activity button.tx-row").nth(widest);
+  await row.scrollIntoViewIfNeeded();
+  await row.tap();
+  const heading = page.getByTestId("tx-detail-amount");
+  await heading.waitFor();
+  await settle(page);
+  return heading;
+}
+
+/** The heading against the sheet's 16 px gutters, to the drawn fraction of a pixel. */
+function headingFit(heading: Locator) {
+  return heading.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const sheet = (el.closest<HTMLElement>(".sheet-body") ?? document.body).getBoundingClientRect();
+    const unit = el.querySelector<HTMLElement>(".amount-unit")!;
+    const rects = [...el.getClientRects()];
+    return {
+      inside: box.left >= sheet.left + 16 - 0.01 && box.right <= sheet.right - 16 + 0.01,
+      // One line: every part of the amount shares the line's band (a smaller unit sits lower in it).
+      oneLine: !el.hasAttribute("data-unit-under") && Math.max(...rects.map((r) => r.top)) < Math.min(...rects.map((r) => r.bottom)),
+      unitAtLeast11: parseFloat(getComputedStyle(unit).fontSize) >= 11,
+      size: getComputedStyle(el).fontSize,
+      edges: [box.left - sheet.left, sheet.right - box.right, box.width],
+    };
+  });
+}
+
+test("the ResizeObserver guard sees a loop: from a page that forces one", async ({ page }) => {
+  await openPhone(page, "funded", "light");
+  await page.getByTestId("hero-amount").waitFor();
+  await page.evaluate(async () => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    let n = 0;
+    const loop = new ResizeObserver(() => {
+      box.style.width = `${++n}px`;
+    });
+    loop.observe(box);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))));
+    loop.disconnect();
+    box.remove();
+  });
+  expect((await resizeLoops(page)).length).toBeGreaterThan(0);
+});
+
+for (const unit of ["milliDash", "microDash"] as const)
+  test(`${unit} at text 1.3: its heading through 390 → 320 → 360 → 390 three times with the sheet open has a fresh sheet's size at each width, no frame with a cut figure, and no ResizeObserver loop`, async ({ page }) => {
+    test.slow();
+    const widths = [390, 320, 360, 390];
+    const fresh = new Map<number, string>();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await inUnit(page, unit, "&textScale=1.3");
+      await openActivity(page);
+      await page.locator("button.tx-row").first().waitFor();
+      const fit = await headingFit(await openWidest(page));
+      expect({ width, inside: fit.inside, unitAtLeast11: fit.unitAtLeast11 }).toEqual({ width, inside: true, unitAtLeast11: true });
+      fresh.set(width, fit.size);
+    }
+    const heading = page.getByTestId("tx-detail-amount");
+    // After each painted frame: the heading against its room (half a pixel over at most, a frame scaled
+    // by its type before the fit), while the width it was drawn at holds.
+    await page.evaluate(() => {
+      const w = window as unknown as { __cut?: number[]; __watch?: boolean };
+      w.__cut = [];
+      w.__watch = true;
+      const frame = () => {
+        if (!w.__watch) return;
+        const at = innerWidth;
+        setTimeout(() => {
+          const amount = document.querySelector<HTMLElement>('[data-testid="tx-detail-amount"]');
+          const room = document.querySelector<HTMLElement>(".tx-detail-room");
+          if (amount && room && innerWidth === at && !amount.hasAttribute("data-unit-under")) {
+            const over = amount.getBoundingClientRect().width - room.getBoundingClientRect().width;
+            if (over > 0.5) w.__cut!.push(over);
+          }
+        });
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    for (let cycle = 0; cycle < 3; cycle++)
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const fit = await headingFit(heading);
+        expect({ cycle, width, size: fit.size, inside: fit.inside }, JSON.stringify(fit)).toEqual({ cycle, width, size: fresh.get(width), inside: true });
+      }
+    const cut = await page.evaluate(() => {
+      const w = window as unknown as { __cut?: number[]; __watch?: boolean };
+      w.__watch = false;
+      return w.__cut ?? [];
+    });
+    expect(cut).toEqual([]);
+  });

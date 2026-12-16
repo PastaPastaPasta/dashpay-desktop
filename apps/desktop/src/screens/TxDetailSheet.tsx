@@ -685,35 +685,57 @@ const UNIT_MIN_PX = 11;
 /** A heading whose unit is written out (mDASH, μDASH, duffs) keeps one line inside the sheet's 16 px
  * gutters: before it is painted its type steps down until figure and unit fit, the unit never under
  * `UNIT_MIN_PX`; only past that does the unit go under the figure. A heading in Dash, its glyph beside
- * it, is left as it is drawn. */
+ * it, is left as it is drawn. Its size is kept in the summary's width, so a new width scales it in
+ * the same layout; it fits again when the window resizes, before the frame's ResizeObservers, so none
+ * sees a size change it did not cause; a sentinel no fit can resize catches any other change of room,
+ * and a font that arrives late fits it again. */
 function useHeadingFits(summary: RefObject<HTMLElement | null>, text: string) {
   useLayoutEffect(() => {
     const box = summary.current;
     const amount = box?.querySelector<HTMLElement>(".tx-detail-amount");
-    if (!box || !amount) return;
-    const sheet = amount.closest<HTMLElement>(".sheet-body") ?? box;
-    const fit = () => {
+    const span = box?.querySelector<HTMLElement>(".tx-detail-room");
+    if (!box || !amount || !span) return;
+    let live = true;
+    let fitted = -1;
+    // Laid-out widths to the fraction of a pixel, not drawn ones: a sheet sliding in is drawn scaled.
+    const px = (el: HTMLElement) => parseFloat(getComputedStyle(el).width);
+    const fit = (again: boolean) => {
+      const room = px(span);
+      if (!live || (!again && room === fitted)) return;
+      fitted = room;
       amount.style.fontSize = "";
       delete amount.dataset.unitUnder;
       const unit = amount.querySelector<HTMLElement>(".amount-unit");
-      if (!unit) return;
-      // Layout sizes, not drawn ones: a sheet sliding in is drawn scaled.
-      const room = sheet.clientWidth - 32;
-      if (room <= 0 || amount.offsetWidth <= room) return;
+      if (!unit || room <= 0) return;
       const base = parseFloat(getComputedStyle(amount).fontSize);
       const floor = UNIT_MIN_PX / parseFloat(getComputedStyle(unit).fontSize);
+      // In the summary's width, at most its own size: a frame laid out at a new width scales the
+      // heading with it, before any fit.
+      const size = (scale: number, width: number) => (amount.style.fontSize = `min(${base}px, ${((base * scale) / width) * 100}cqi)`);
+      const whole = px(amount);
+      if (whole <= room) return void size(1, whole + 0.5);
       // Type does not scale quite in proportion: step down until it fits or the unit reaches its floor.
       let scale = 1;
-      for (let step = 0; step < 4 && amount.offsetWidth > room && scale > floor; step++) {
-        scale = Math.max(floor, (scale * room) / amount.offsetWidth);
-        amount.style.fontSize = `${base * scale}px`;
+      for (let step = 0; step < 6 && px(amount) > room && scale > floor; step++) {
+        scale = Math.max(floor, (scale * (room - 0.5)) / px(amount));
+        size(scale, room);
       }
-      if (amount.offsetWidth > room) amount.dataset.unitUnder = "";
+      if (px(amount) > room) amount.dataset.unitUnder = "";
     };
-    fit();
-    const resized = new ResizeObserver(fit);
-    resized.observe(sheet);
-    return () => resized.disconnect();
+    const onResize = () => fit(false);
+    const onFonts = () => fit(true);
+    fit(true);
+    const resized = new ResizeObserver(onResize);
+    resized.observe(span);
+    addEventListener("resize", onResize);
+    document.fonts.addEventListener("loadingdone", onFonts);
+    void document.fonts.ready.then(onFonts);
+    return () => {
+      live = false;
+      resized.disconnect();
+      removeEventListener("resize", onResize);
+      document.fonts.removeEventListener("loadingdone", onFonts);
+    };
   }, [summary, text]);
 }
 
@@ -811,6 +833,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </p>
           )}
         </div>
+        <span className="tx-detail-room" aria-hidden="true" />
         <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />

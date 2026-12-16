@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { openActivity, openPhone, settle } from "./phone";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // On a phone, as in the window: the wallet's own moves are named Shield, Unshield, Top Up and Withdraw in
 // Activity and its details sheet, never "Internal transfer".
