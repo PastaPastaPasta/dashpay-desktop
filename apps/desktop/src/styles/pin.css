@@ -201,19 +201,21 @@
 html .lock-screen[data-unlock="pin"] {
   display: flex;
   padding: 0;
-  overflow: hidden;
+  overflow: hidden auto;
 }
 
+/* At least the screen's height, and taller when a lock report needs it: then the screen scrolls,
+   and nothing is drawn over anything else. */
 .pin-lock {
   display: flex;
   flex-direction: column;
+  align-self: flex-start;
   width: 100%;
-  height: 100%;
+  min-height: 100%;
 }
 
 .pin-lock-hero {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -238,8 +240,7 @@ html .lock-screen[data-unlock="pin"] {
 /* The dots sit a little above the middle between the wordmark and the tiles (the optical middle),
    which also keeps "Forgot PIN?" clear of iOS's Face ID badge in the screen's centre. */
 .pin-lock-entry {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   width: 100%;
   display: grid;
   grid-template-rows: 1fr auto 1.8fr;
@@ -326,6 +327,13 @@ html .lock-screen[data-unlock="pin"] {
   border-start-end-radius: var(--dw-radius-card);
   background: var(--dw-role-card-raised);
   color: var(--dw-role-text-primary);
+}
+
+/* A short screen (a tablet in landscape): the pad's rows close up; the keys and the text keep their size. */
+@media (max-height: 700px) {
+  .pin-lock-pad .pin-keys {
+    --pin-gap-y: var(--dw-space-xs);
+  }
 }
 
 .pin-lock-pad:has(.pin-keys[data-os="android"]) {
