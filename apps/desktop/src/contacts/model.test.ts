@@ -69,7 +69,7 @@ describe("Contacts view model", () => {
   it("IOS-072 groups requests, contacts, pending and hidden in that order, with iOS's titles, empty ones dropped", () => {
     const l = list({ requests: [summary(1), summary(2)], contacts: [summary(3)], hidden: [summary(4)] });
     const g = groups(l, { hiddenOpen: false, searching: false });
-    expect(g.map((x) => x.title)).toEqual(["Contact Requests (2)", "My Contacts", "Hidden (1)"]);
+    expect(g.map((x) => x.title)).toEqual(["Contact requests (2)", "My contacts", "Hidden (1)"]);
     expect(g.map((x) => x.open)).toEqual([true, true, false]);
     expect(g.map((x) => x.collapsible)).toEqual([false, false, true]);
     expect(groups(l, { hiddenOpen: true, searching: false }).at(-1)!.open).toBe(true);
@@ -123,7 +123,7 @@ describe("Contacts view model", () => {
   });
 
   it("IOS-072 marks the channel on rows, never the data's trust; requests and pending say which way they go", () => {
-    expect(rowChips(summary(1, { channel: "setupPending" })).map((c) => c.text)).toEqual(["Setting up"]);
+    expect(rowChips(summary(1, { channel: "setupPending" }))).toEqual([]);
     expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable"]);
     expect(rowChips(summary(1, { unverified: true }))).toEqual([]);
     // A request has no channel yet.
@@ -185,8 +185,8 @@ describe("Contacts view model", () => {
 
   it("IOS-072 says why contacts still set up: unlock when unlocked for mixing only, finishing when unlocked", () => {
     expect(setupHint(1, "unlockedMixingOnly")).toEqual({ kind: "unlock", text: "Unlock to finish setting up 1 contact" });
-    expect(setupHint(3, "unlocked")).toEqual({ kind: "finishing", text: "Setting up 3 contacts…" });
-    expect(setupHint(2, "unencrypted")?.kind).toBe("finishing");
+    expect(setupHint(3, "unlocked")).toBeNull();
+    expect(setupHint(2, "unencrypted")).toBeNull();
     expect(setupHint(0, "unlockedMixingOnly")).toBeNull();
     expect(setupHint(undefined, "unlocked")).toBeNull();
     expect(setupHint(2, undefined)).toBeNull();

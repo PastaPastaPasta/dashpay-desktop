@@ -39,7 +39,9 @@ test("C-29, D-05, C-30: at text size 1.3 on an SE, Language never runs into its 
   expect(await row.locator(".ph-item-title").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
   const title = (await row.locator(".ph-item-title").boundingBox())!;
   const value = (await row.locator(".ph-item-value").boundingBox())!;
-  expect(title.x + title.width, "the title ends before the value starts").toBeLessThanOrEqual(value.x + 0.5);
+  // Beside the title when both fit; else under it, whole (C2-32).
+  if (await row.evaluate((r) => r.hasAttribute("data-value-under"))) expect(value.y, "the value under the title").toBeGreaterThanOrEqual(title.y + title.height - 0.5);
+  else expect(title.x + title.width, "the title ends before the value starts").toBeLessThanOrEqual(value.x + 0.5);
   const shown = await row.locator(".ph-item-value").innerText();
   await row.tap();
   await expect(page.getByTestId("settings-language-system")).toHaveText(shown);

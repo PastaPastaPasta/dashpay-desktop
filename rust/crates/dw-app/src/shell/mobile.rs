@@ -477,13 +477,22 @@ fn presence(app: &AppHandle<Wry>) {
         Err(e) => eprintln!("dw-lifecycle: presence not followed: {e}"),
     }
     let handle = app.clone();
-    let heard = app.dw_device().on_pasted(move |text| {
+    let heard = app.dw_device().on_pasted(move |text, id| {
         if let Some(shell) = super::shell(&handle) {
-            shell.send(super::ShellEvent::Pasted { text });
+            shell.send(super::ShellEvent::Pasted { text, id });
         }
     });
     if let Err(e) = heard {
         eprintln!("dw-device: paste button not followed: {e}");
+    }
+    let handle = app.clone();
+    let heard = app.dw_device().on_paste_began(move |id| {
+        if let Some(shell) = super::shell(&handle) {
+            shell.send(super::ShellEvent::PasteBegan { id });
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("dw-device: paste button taps not followed: {e}");
     }
 }
 

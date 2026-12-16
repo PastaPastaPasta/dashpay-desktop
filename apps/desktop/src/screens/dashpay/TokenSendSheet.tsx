@@ -25,7 +25,7 @@ const IDENTITY_FEE_CAP = "300000000";
 /** A transfer as Review shows it: what is sent, to whom, from where. */
 interface Transfer {
   source: SendSource;
-  /** The sending identity captured when Review opens (non-null for Identity transfers). */
+  /** The identity an Identity transfer is sent from; `null` for a Shielded one. */
   identity: string | null;
   recipient: string;
   /** In the token's smallest unit, as sent. */
@@ -118,7 +118,8 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onSendAct
     if (inFlight.current || transfer === null) return;
     // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
     // taken for exactly it.
-    const now = sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity: transfer.source === "identity" ? transfer.identity : identity });
+    const sender = transfer.source === "identity" ? identity : null;
+    const now = sender === transfer.identity ? sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity }) : "unavailableSource";
     if (now !== null || tokenUnits(transfer.amount, token.decimals) !== transfer.raw) {
       setError(t(PROBLEM_COPY[now ?? "invalidAmount"]));
       return;
@@ -346,9 +347,12 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [guard] = useState(pasteGuard);
+  const control = useRef<HTMLDivElement>(null);
+  // A submit is the field's value taken as it is: a Paste still out is as stale as after a hand edit.
   useEffect(() => {
-    guard.open();
-    return () => guard.close();
+    const form = control.current?.closest("form");
+    form?.addEventListener("submit", guard.edit);
+    return () => form?.removeEventListener("submit", guard.edit);
   }, [guard]);
   if (!useCompact()) {
     return (
@@ -363,7 +367,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
       <label className="sr-only" htmlFor={id}>
         {label}
       </label>
-      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
+      <div ref={control} className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
         {cloneElement(children, { id })}
         {!editing && shown.trim() !== "" && (
           <span className="tokens-field-shown" aria-hidden="true">
@@ -377,8 +381,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
               data-testid={pasteTestId}
               label={t("components.scanner.paste")}
               onMouseDown={(e) => e.preventDefault()}
-              onPointerDown={guard.start}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && guard.start()}
+              onPress={guard.start}
               onText={(text) => guard.accept() && paste(text)}
             />
           </span>
