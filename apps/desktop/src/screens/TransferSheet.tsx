@@ -3,8 +3,9 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
+import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -12,7 +13,7 @@ import { assetLockBalance, shieldedDuffs, shieldedMostShort, useShieldedMost, us
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
-import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
+import { Chip, DashButton, drawsGlyph, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
@@ -215,12 +216,14 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
   // Lower than Home's Dash: what it leaves out, said under the figure, on a line the row holds anyway.
   const gap = end !== "from" || pool !== "core" ? null : pools.coreGapText ?? null;
-  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
+  // To's second line is what arrives once an amount is typed, and the pool's own balance until then: two lines in
+  // both states, so nothing moves and the row's words stay centred on its label.
+  const shown = end === "to" && receive !== null ? `+${fmt(receive)}` : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
   const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
-    const amount = p === "mixing" ? undefined : endBalance(p, pools);
+    const amount = endBalance(p, pools);
     return {
       value: p,
       text: T.pools[p],
@@ -235,11 +238,9 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
               <Chip>{MAINNET_OFF_COPY.chip}</Chip>
             </span>
           )}
-          {amount !== undefined && (
-            <span className="transfer-end-balance">
-              <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
-            </span>
-          )}
+          <span className="transfer-end-balance">
+            <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+          </span>
           {/* The Dash wallet's difference from Home's figure, here too, beside the choice it explains. */}
           {compact && end === "from" && p === "core" && (pools.coreGapText || pools.coreGapCoinJoin) && (
             <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
@@ -252,14 +253,14 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
     };
   });
   const describedBy = gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined;
-  const ariaLabel = shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown });
+  const ariaLabel = tr("transfer.endLabel", { ...label, balance: shown === T.unknownBalance ? tr("transfer.balanceNotKnown") : shown });
   // The end's words: the same in a window's anchored list and in a phone's dropdown.
   const body = (
     <>
       <span className="transfer-end-label">{T[end]}</span>
       <span className="transfer-end-pool">{T.pools[pool]}</span>
       <span className="transfer-end-balance">
-        {shown !== null && <bdi dir="ltr">{shown}</bdi>}
+        <bdi dir="ltr">{shown}</bdi>
       </span>
       {gap !== null ? (
         <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
@@ -363,8 +364,8 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
   return (
     <ul ref={list} className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
       {listedPools(pools, end, t.from).map((pool) => {
-        // Each balance with its amount, in both lists (Mixing has none of its own).
-        const amount = pool === "mixing" ? undefined : endBalance(pool, pools);
+        // Each balance with its amount, in both lists.
+        const amount = endBalance(pool, pools);
         return (
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} disabled={end === "from" && !offeredAsSource(pool, pools)} onClick={() => t.pick(end, pool, pools)}>
@@ -374,11 +375,9 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
               )}
-              {amount !== undefined && (
-                <span className="transfer-end-balance">
-                  <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
-                </span>
-              )}
+              <span className="transfer-end-balance">
+                <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+              </span>
               {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
             </button>
           </li>
@@ -412,6 +411,16 @@ function StuckAdds({ walletId, network }: { walletId: string; network: NetworkIn
         {row.text}
       </p>
     ));
+}
+
+/** The figure From shows that bounds a move before its quote, or `null` where only the quote can say: the Dash wallet's;
+ * Shielded's once it has settled (while it syncs, the wait for it is the reason, not a stale figure); never Platform's,
+ * whose figure is what a withdrawal can take, not what a Shield can (each keeps back its own fee, and only a
+ * withdrawal is capped). */
+export function sourceBound(from: Pool, pools: Pools): number | null {
+  if (from === "core") return pools.core;
+  if (from === "shielded") return pools.shielded && !pools.shielded.syncing && !pools.shielded.wait ? pools.shielded.duffs : null;
+  return null;
 }
 
 /** The amount as typed, read in the display unit: `undefined` while it is being read. */
@@ -471,6 +480,114 @@ const HOW: Partial<Record<RouteId, () => string>> = {
   coreToPlatform: () => t("transfer.how.coreToPlatform"),
 };
 
+/** A phone sheet that cannot show everything over the keypad lays out tighter, one step at a time (CSS `data-tight`): 1
+ * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
+ * need; 3 also closes the form's gaps and the space over Continue to 6 px. Every amount route lays out alike, so the step
+ * the first one takes holds for all of them. Raised, never lowered, while the sheet is open, so nothing goes back and
+ * forth. `false`: no tighter step left (the last one is `lastStep`'s). */
+function tighten(body: HTMLElement, most = 3): boolean {
+  const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
+  const level = Number(sheet?.dataset.tight ?? 0);
+  if (!sheet || level >= most) return false;
+  sheet.dataset.tight = String(level + 1);
+  return true;
+}
+
+/** The sheets that have weighed the last step, once each while open. */
+const weighedLast = new WeakSet<HTMLElement>();
+
+/** The last step (`data-tight="4"`): From's caption (what of Home's Dash it leaves out; a refusal still says it) and the
+ * amount's value in money under its digits (the fee line and the review still say money) go, only where that makes
+ * everything fit: where it still would not, the sheet stays a step looser, caption and money kept, and stops on a row's
+ * edge. Weighed once per open, before the sheet is painted, so neither line comes and goes afterwards. */
+function lastStep(body: HTMLElement, over: () => number): boolean {
+  const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
+  if (!sheet || sheet.dataset.tight !== "3" || weighedLast.has(sheet)) return false;
+  weighedLast.add(sheet);
+  sheet.dataset.tight = "4";
+  if (over() <= 1) return true;
+  sheet.dataset.tight = "3";
+  return false;
+}
+
+/** How tall each phone sheet's content last was on an amount route (the room added round the amount aside): Mixing's
+ * step, picked from one, keeps it. Content, not the body's box, so the keypad going and coming as the route changes
+ * does not change it. */
+const formHeights = new WeakMap<HTMLElement, number>();
+
+/** How tall `body`'s content is, to the fraction of a pixel (`scrollHeight` rounds): its children's extent and its foot. */
+function contentHeight(body: HTMLElement): number {
+  const top = body.getBoundingClientRect().top - body.scrollTop;
+  const bottom = Math.max(0, ...[...body.children].map((child) => child.getBoundingClientRect().bottom - top));
+  return bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+}
+
+/** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
+ * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
+ * that takes goes round the amount row, centring it between the card and the fee line, so the limit, the fee and
+ * Continue still end just over the keypad. Measured when the body or the card changes size (the keypad coming up, a route), never on a key. */
+function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HTMLDivElement | null>, on: boolean) {
+  useLayoutEffect(() => {
+    const el = form.current;
+    const amount = row.current;
+    const body = el?.closest<HTMLElement>(".sheet-body");
+    const ends = body?.querySelector<HTMLElement>(".transfer-ends");
+    const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
+    if (!on || !el || !amount || !body || !ends || !from) return;
+    const fee = el.querySelector<HTMLElement>('[data-testid="transfer-fee"]');
+    const limit = el.querySelector<HTMLElement>('[data-testid="transfer-limit"]');
+    const fit = () => {
+      const added = (name: string) => parseFloat(el.style.getPropertyValue(name)) || 0;
+      const slack = added("--transfer-slack-above") + added("--transfer-slack-below");
+      const at = (n: Element) => n.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      // How far the body can scroll, without the room added: any reveal (the amount row's, the keypad's) stops there at
+      // most, so with the room added that is a row's edge, never a row cut. The foot under pinned Continue counts: a
+      // foot scrolled into would pull Continue up over it, and drop it back as the keypad goes.
+      const reach = Math.max(0, body.scrollHeight - body.clientHeight - slack);
+      const fits = reach <= 1;
+      const card = at(ends);
+      // Not in view: tighter first, and only then a row's edge. Tighter for the sheet's own rows and held lines, not for
+      // a reason longer than the lines held for it: what is typed never takes a line away.
+      const grown = [fee, limit].reduce((sum, line) => sum + (line ? Math.max(0, line.offsetHeight - (parseFloat(getComputedStyle(line).minHeight) || 0)) : 0), 0);
+      if (reach - grown > 1 && reach - grown > card + 1 && (tighten(body) || lastStep(body, () => body.scrollHeight - body.clientHeight - slack - grown))) return fit();
+      const stop = fits || reach <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= reach) ?? reach);
+      const room = stop === null ? 0 : stop - reach;
+      // A reveal made before the sheet tightened may have scrolled into the foot: everything fits, so back to the top.
+      if (fits && body.scrollTop > 0) body.scrollTop = 0;
+      // The amount row centred between the card and the fee line, as laid out now less the room added round it.
+      const box = amount.getBoundingClientRect();
+      const over = box.top - ends.getBoundingClientRect().bottom - added("--transfer-slack-above");
+      const under = fee ? fee.getBoundingClientRect().top - box.bottom - added("--transfer-slack-below") : over;
+      const above = Math.min(room, Math.max(0, (room + under - over) / 2));
+      if (Math.abs(room - slack) > 0.5) {
+        el.style.setProperty("--transfer-slack-above", `${above}px`);
+        el.style.setProperty("--transfer-slack-below", `${room - above}px`);
+      }
+      if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
+      formHeights.set(body, contentHeight(body) - room);
+    };
+    // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
+    const swap = ends.querySelector<HTMLElement>(".transfer-swap");
+    const cover = () => {
+      const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
+      if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
+    };
+    fit();
+    cover();
+    const watch = new ResizeObserver(() => (fit(), cover()));
+    watch.observe(body);
+    watch.observe(ends);
+    body.addEventListener("scroll", cover, { passive: true });
+    return () => {
+      watch.disconnect();
+      body.removeEventListener("scroll", cover);
+      el.style.removeProperty("--transfer-slack-above");
+      el.style.removeProperty("--transfer-slack-below");
+      ends.removeAttribute("data-swap-covered");
+    };
+  }, [form, row, on]);
+}
+
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   // The row in view as the route's form lays out, before it is painted: the keypad's reveal then finds it
@@ -479,6 +596,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   useLayoutEffect(() => {
     if (amountRow.current) revealRow(amountRow.current);
   }, [route]);
+  const form = useRef<HTMLFormElement>(null);
+  useWholeRows(form, amountRow, useKeypad());
   const tr = useT();
   const id = useId();
   const keepsKeypad = useKeepsKeypad();
@@ -516,10 +635,16 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   }, [t, route, amount, blocked, probe, text]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
-  const coreShortfall = isCoreRoute(route) && amount != null && probe !== null && amount > probe
-    ? pendingShortfall(amount, probe, pools.corePending ?? 0, fmt) ?? tr("transfer.notEnoughSpendable", { amount: fmt(probe) })
+  // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.
+  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  // More than From holds, where From's figure bounds the move before its quote: said with that figure; the Dash wallet's
+  // coins still confirming first.
+  const bound = sourceBound(from, pools);
+  const shortfall = amount != null && bound !== null && amount > bound
+    ? (isCoreRoute(route) ? pendingShortfall(amount, bound, pools.corePending ?? 0, fmt) : null) ??
+      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: shown.phone ? phoneAmount(bound) : fmt(bound) })
     : null;
-  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : coreShortfall;
+  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : shortfall;
   const mixing = useCoinJoinStatus(walletId).data;
   const pause = useMixingAction(walletId, network);
   // Max from the Dash wallet is the engine's Core Max while the field holds what it filled.
@@ -535,7 +660,6 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
           : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status), shown.phone)));
   // A phone says the fee in money and what arrives as its balances read; a window, exactly.
-  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
   const fee = QUOTE_ON_CONTINUE.has(route)
     ? T.feeOnNextStep
     : shown.phone
@@ -545,7 +669,12 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
   const ready = !blocked && amount != null && amountProblem === null && !refusedHere;
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
-  const problem = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
+  const read = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
+  // While a new amount is being read, the line says what it said for the last one read: no refusal of an earlier
+  // amount shows under this one, so the line keeps its words and its height until this amount's own come.
+  const said = useRef<string | null>(null);
+  if (amount !== undefined) said.current = read;
+  const problem = amount === undefined ? said.current : read;
   const continueWhy = why ?? problem ?? (amount == null ? T.why.amount : null);
   // A reason longer than the fee line's two held lines grows the sheet: up above the pinned actions as it lands.
   const feeLine = useRef<HTMLParagraphElement>(null);
@@ -570,6 +699,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
   return (
     <form
+      ref={form}
       className="topup-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -602,7 +732,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="transfer-amount"
-            unit={<Glyph factor={0.78} />}
+            unit={drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             data-autofocus
             placeholder={shown.placeholder}
             value={hidden ? mask : text}
@@ -638,7 +768,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
-      {HOLDS_LIMIT.has(route) && (
+      {/* A phone holds the limit's line on every route, empty where there is none, so picking a route never moves the sheet. */}
+      {(phone || HOLDS_LIMIT.has(route)) && (
         <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
           {limit !== null && (
             <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={tr("transfer.limitFill", { amount: limitAmount })}>
@@ -679,12 +810,14 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const quote = usePlatformMoveQuote(walletId, !blocked);
   const q = quote.data;
   const credits = (c: string) => fmt(creditsToDuffs(c));
+  const fiat = useFiat();
   // A fee reserve above the estimate counts in full, as the confirmation does, so the fee and what arrives add
-  // up to what leaves.
-  const moveFeeLine = (quoted: NonNullable<typeof q>) => T.fee(
-    credits(BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted)),
-    fmt(quoted.expectedDuffs),
-  );
+  // up to what leaves. A phone says only the fee, in money, as the amount routes do: To says what arrives.
+  const moveFeeLine = (quoted: NonNullable<typeof q>) => {
+    const fees = BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted);
+    if (shown.phone) return T.feePhone(discreet ? shown.masked() : phoneFee(creditsToDuffs(fees), shown, fiat.text));
+    return T.fee(credits(fees), fmt(quoted.expectedDuffs));
+  };
   const movable = pools.platform?.duffs ?? null;
   const refusal = quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : null;
   const ready = !blocked && !!q && !quote.isError;
@@ -765,16 +898,21 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   );
 }
 
-function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | null, walletId: string, network: NetworkInfo): number | null {
+/** What To says arrives: `null` (To shows its own balance) while nothing is typed, and while the amount is refused or
+ * is more than From holds, so To never promises what will not happen. */
+function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | null, pools: Pools, walletId: string, network: NetworkInfo): number | null {
   const amountRoute = route === "unsupported" || route === "platformToCore" || route === "coreToMixing" ? null : route;
   const flow = amountRoute ? t.flowOf(amountRoute) : t.flows.mix;
   const { text } = useModel(flow);
   const line = useModel(t.lines[amountRoute ?? "coreToShielded"]);
   const move = usePlatformMoveQuote(walletId, false);
   const parsed = useParsed(route && route === t.begunRoute ? text : "", network);
-  if (route === "coreToMixing") return parsed ?? null;
+  // Mixing: what its own form's check accepts, and nothing else.
+  if (route === "coreToMixing") return parsed != null && t.flows.mix.accepted === text.trim() ? parsed : null;
   if (route === "platformToCore") return move.data?.expectedDuffs ?? null;
   if (amountRoute === null || parsed === null) return null;
+  const bound = sourceBound(ROUTES[amountRoute].from, pools);
+  if (line.state.kind === "refused" || (parsed !== undefined && bound !== null && parsed > bound)) return null;
   if (line.state.kind !== "quoted") return parsed ?? null;
   const q = line.state.quote;
   return "expectedDuffs" in q ? q.expectedDuffs ?? creditsToDuffs(q.credits) : creditsToDuffs(q.credits);
@@ -785,7 +923,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const compact = useCompact();
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
-  const receive = useTransferReceive(t, routeNow, walletId, network);
+  const receive = useTransferReceive(t, routeNow, pools, walletId, network);
   if (t.awaitingDefault)
     return (
       <>
@@ -837,11 +975,113 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
+        <MixingStep>
+          <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
+        </MixingStep>
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
     </>
+  );
+}
+
+/** Keys that scroll what has focus: one pressed in the Mixing step's body outside its field is the user's scroll. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** The Mixing step. On a phone its Start is pinned over the keypad, as Continue is, so the Mix form's line under the
+ * amount (what the mix may take, or why it cannot) is brought up over Start whenever it would be under it: as the step
+ * lays out, as the keypad comes up and as the line changes, whatever height the line takes. */
+function MixingStep({ children }: { children: ReactNode }) {
+
+  const host = useRef<HTMLDivElement>(null);
+  const keypad = useKeypad();
+  useLayoutEffect(() => {
+    const root = host.current;
+    const body = root?.closest<HTMLElement>(".sheet-body");
+    const line = root?.querySelector<HTMLElement>('[data-testid="mix-amount-line"]');
+    const actions = root?.querySelector<HTMLElement>(".topup-form > .sheet-actions");
+    const ends = root?.closest('[data-testid="transfer-body"]')?.querySelector<HTMLElement>(".transfer-ends");
+    const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
+    const row = root?.querySelector<HTMLElement>(".transfer-amount-row");
+    if (!keypad || !root || !body || !line || !actions || !ends || !from || !row) return;
+    // Picked from an amount route, the sheet keeps that route's height: the form is held that tall (CSS, so a line that
+    // empties for a frame shrinks nothing), the room going over Start, and the line takes it as it grows, before the
+    // sheet grows.
+    const form = actions.parentElement!;
+    const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
+    const extra = (formHeights.get(body) ?? 0) - contentHeight(body);
+    if (extra > 0.01) root.style.setProperty("--transfer-mix-form", `${form.getBoundingClientRect().height + extra}px`);
+    const fit = () => {
+      // Never held taller than the body can be (the keypad up since): where the hold is what makes the form that tall,
+      // what would scroll comes off it. A line grown past it scrolls as it would.
+      const over = body.scrollHeight - body.clientHeight;
+      const held = added("--transfer-mix-form");
+      if (over > 1 && held > 0 && form.getBoundingClientRect().height <= held + 0.5) root.style.setProperty("--transfer-mix-form", `${Math.max(0, held - over)}px`);
+      const slack = added("--transfer-slack-above");
+      const top = body.getBoundingClientRect().top;
+      const at = (n: Element) => n.getBoundingClientRect().top - top + body.scrollTop;
+      // How far the body scrolls for the line to end over pinned Start (the room between the body's top and Start's),
+      // without the room added: as on the amount routes it stops only on a row's edge, never through From or To, and
+      // the room that takes goes over the amount row.
+      const want = Math.max(0, at(line) + line.offsetHeight - slack - (actions.getBoundingClientRect().top - top));
+      const card = at(ends);
+      // Tighter only as far as the amount routes go before their last step: the last takes From's caption, which must not
+      // go as the Mix form's line grows.
+      if (want > card + 1 && tighten(body, 3)) return fit();
+      const stop = want <= card + 1 ? want : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= want) ?? want);
+      const room = stop - want;
+      if (Math.abs(room - slack) > 0.5) root.style.setProperty("--transfer-slack-above", `${room}px`);
+      if (Math.abs(body.scrollTop - stop) > 0.5) {
+        body.scrollTop = stop;
+        // Not laid out that far yet (a refusal's words still arriving): again on the next frame.
+        if (Math.abs(body.scrollTop - stop) > 0.5) {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(fit);
+        }
+      }
+    };
+    let frame = 0;
+    // A line that empties and refills within a frame (a new amount's words) can pull the body back with no size
+    // change left to see: a scroll the user did not make fits again. One they make (a finger, a wheel, the body's
+    // scroll bar, a scrolling key) stands until something resizes.
+    let user = false;
+    const resized = () => {
+      user = false;
+      fit();
+    };
+    const touched = (e: Event) => {
+      if (e.type === "pointerdown" && e.target !== body) return;
+      if (e instanceof KeyboardEvent && (!SCROLL_KEYS.has(e.key) || (e.target instanceof Element && takesText(e.target)))) return;
+      user = true;
+    };
+    const scrolled = () => {
+      if (user) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
+    fit();
+    const sizes = new ResizeObserver(resized);
+    // Only boxes the step's own room never resizes (a margin is outside a box): a box it resized inside this callback
+    // would be a ResizeObserver loop. The form is held by CSS, and the scroll listener below fits again if the body is
+    // pulled back.
+    for (const el of [line, actions, row, body, ends]) sizes.observe(el);
+    for (const type of inputs) body.addEventListener(type, touched, { passive: true });
+    body.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      for (const type of inputs) body.removeEventListener(type, touched);
+      body.removeEventListener("scroll", scrolled);
+      root.style.removeProperty("--transfer-slack-above");
+      root.style.removeProperty("--transfer-mix-form");
+    };
+  }, [keypad]);
+  if (!keypad) return children;
+  return (
+    <div ref={host} className="transfer-mixing-step">
+      {children}
+    </div>
   );
 }
 
@@ -930,7 +1170,7 @@ function TransferSheetDialog({
 }) {
   const tr = useT();
   return (
-    <Sheet title={steps ? T.routeNames[steps] : T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
+    <Sheet title={steps ? T.routeNames[steps] : T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={useFocusKey(t, here, stepName)}>
       <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
@@ -944,6 +1184,35 @@ function TransferSheetDialog({
       </div>
     </Sheet>
   );
+}
+
+/** The sheet's focus key: focus goes again to the sheet's first control (the amount) on a new route or step, and once
+ * the default route is found, unless the user has put focus on the sheet's header (its ×) while it was being found.
+ * What the user focused in the body (its Cancel) goes with the loading line, so focus moves on from there. */
+function useFocusKey(t: TransferModel, here: RouteId | null, stepName: string): string {
+  const waiting = useRef(false);
+  const userPut = useRef(false);
+  const kept = useRef<RouteId | null | undefined>(undefined);
+  if (t.awaitingDefault) {
+    waiting.current = true;
+    kept.current = undefined;
+  } else if (waiting.current) {
+    waiting.current = false;
+    if (userPut.current) kept.current = here;
+  } else if (kept.current !== undefined && kept.current !== here) kept.current = undefined;
+  useEffect(() => {
+    if (!t.awaitingDefault) return;
+    userPut.current = false;
+    const sheet = document.querySelector('[data-testid="transfer-sheet"]');
+    const put = (e: FocusEvent) => {
+      const el = e.target as Element;
+      if (sheet?.contains(el)) userPut.current = handlingUserEvent() && !!el.closest(".sheet-header");
+    };
+    document.addEventListener("focusin", put);
+    return () => document.removeEventListener("focusin", put);
+  }, [t.awaitingDefault]);
+  const held = t.awaitingDefault || (kept.current !== undefined && kept.current === here);
+  return `${held ? "default" : (here ?? "")}:${stepName}`;
 }
 
 /** Home's Transfer sheet; it also carries the passphrase sheets of the Platform routes. */
@@ -964,7 +1233,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   const defaultHere = defaultRoute(pools);
   const mainnet = network.kind === "mainnet";
   useEffect(() => t.setMainnet(mainnet), [t, mainnet]);
-  useEffect(() => t.settleDefault(defaultHere), [t, t.awaitingDefault, defaultHere]);
+  // Before the sheet is painted: with the balances read, it opens on the route's form, not the loading line.
+  useLayoutEffect(() => t.settleDefault(defaultHere), [t, t.awaitingDefault, defaultHere]);
   // After a pick the picked item is gone: focus goes to the amount when the route can run, else back
   // to that end's button (after the sheet's own move to its first control).
   const body = useRef<HTMLDivElement>(null);

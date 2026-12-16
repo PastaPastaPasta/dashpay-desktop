@@ -97,6 +97,7 @@ export const lock = {
     confirm: "Confirm with fingerprint or screen lock",
     confirmHint: "This wallet is protected by this phone's lock.",
     keyLost: "Restore this wallet with its recovery phrase to open it again.",
+    unsupported: "This phone can't unlock this wallet right now. Restore it with your recovery phrase.",
     restore: "Restore with recovery phrase",
     /** A phone's lock screen over a wallet its biometric or passcode opens. */
     welcome: "Welcome back",
