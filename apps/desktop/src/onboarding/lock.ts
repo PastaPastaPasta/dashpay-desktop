@@ -217,6 +217,9 @@ export class LockModel extends Model {
         // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
         // A prompt that timed out (the app closed it, unanswered) is said; the lock screen fades it.
         this.message = null;
+      } else if (hasCode(e, "app.device_unlock_unsupported")) {
+        // On the lock screen of an existing phone-lock wallet, there is no passphrase to choose (#2432).
+        this.message = t("lock.device.unsupported");
       } else {
         this.message = failureText(e);
       }
