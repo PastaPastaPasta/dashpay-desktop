@@ -168,7 +168,7 @@ export const pay = {
     /** Any address: a Dash one pays here, another coin's continues in Swap. */
     placeholder: "Username, any address",
     /** Shown when the app has another open wallet to send to directly. */
-    placeholderWithWallets: "Wallet, username, or address",
+    placeholderWithWallets: "Name or any address",
     contacts: "Contacts",
     wallets: "My wallets",
     myWallet: "My wallet",
