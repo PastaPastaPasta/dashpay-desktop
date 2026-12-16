@@ -42,6 +42,7 @@ import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes
 import { sharedHandlers } from "./shared";
 import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
+import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
 import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
@@ -301,7 +302,8 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       p.kind === "governance" ||
       p.kind === "masternodeOp" ||
       p.kind === "appConnect" ||
-      p.kind === "appDisconnect",
+      p.kind === "appDisconnect" ||
+      p.kind === "appSign",
   );
   if (credential.kind === "unencrypted" && w.lock.encrypted && (sensitive || w.lock.deviceUnlocked))
     throw fail("vault.credential_required", "the passphrase is required");
@@ -937,6 +939,7 @@ export const HANDLERS: Handlers = {
   // Settings ▸ Advanced ▸ Identities (DP6-01): identities.ts.
   ...identitiesHandlers({ dashpay, grant: checkGrant, useGrant }),
   ...connectHandlers({ wallet, dashpay, grant: checkGrant, useGrant }),
+  ...signHandlers({ wallet, dashpay, grant: checkGrant, useGrant }),
   // Prices in fiat (MP-01): rates.ts.
   ...ratesHandlers(),
   ...updatesHandlers(),
@@ -1340,9 +1343,9 @@ export const HANDLERS: Handlers = {
   // The shell (U-01): links are queued already routed (FixtureHandle.deliverLinks).
   take_links: ({ network }, { world }) => {
     if (network !== world.launch.network.dirName) throw fail("invalid_argument", `not the window's network: ${network}`);
-    return world.links.splice(0).map((route) => takeConnect(world, intake(world.stash, route, hasWallet(world))));
+    return world.links.splice(0).map((route) => takeSign(world, takeConnect(world, intake(world.stash, route, hasWallet(world)))));
   },
-  route_link: ({ text }, { world }) => takeConnect(world, connectRoute(text) ?? intake(world.stash, routeLink(text), hasWallet(world))),
+  route_link: ({ text }, { world }) => takeSign(world, takeConnect(world, connectRoute(text) ?? signRoute(text) ?? intake(world.stash, routeLink(text), hasWallet(world)))),
   // The link stash (DP5-01): its entries without their text.
   stashed_links: (_, { world }) => world.stash.map((s) => s.info),
   open_stashed_link: ({ linkId }, { world }) => {

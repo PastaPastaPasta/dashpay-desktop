@@ -3045,10 +3045,17 @@ fn a_funding_waiting_on_a_rerun_ends_when_spv_stops_child() {
         stopped.is_ok() || names_only_stuck_loops(&stopped),
         "{stopped:?}"
     );
-    assert_eq!(
-        funded.as_ref().map_err(|e| e.code()).err(),
-        Some("platform.unavailable"),
-        "{funded:?}"
+    // Both held codes are valid when SPV stops concurrently (#1132):
+    // `platform.unavailable` (Startup hold, read before `stop_spv_inner`
+    // flips `running` false) and `platform.context_unavailable` (Sync hold,
+    // read once `running` is false).
+    let code = funded.as_ref().map_err(|e| e.code()).err();
+    assert!(
+        matches!(
+            code,
+            Some("platform.unavailable" | "platform.context_unavailable")
+        ),
+        "expected a held funding refusal when SPV stops, got {funded:?}"
     );
     assert!(released < super::bringup::FLOW_WAIT, "{released:?}");
     engine.block_on(engine.shutdown()).unwrap();

@@ -40,7 +40,7 @@ pub use nested::{
 pub use platform::{
     AvatarCode, ConnectCode, ConnectFailureName, ConnectNetworkName, ContactCode, CreditsCode,
     IdentityCode, InvitationCode, NameCode, PlatformCode, ProfileCode, RegistrationCode,
-    ShieldedCode,
+    ShieldedCode, SignCode,
 };
 pub use rates::RatesCode;
 
@@ -81,6 +81,7 @@ pub enum ErrorCode {
     Contact(ContactCode),
     Invitation(InvitationCode),
     Connect(ConnectCode),
+    Sign(SignCode),
     Avatar(AvatarCode),
     Credits(CreditsCode),
     Shielded(ShieldedCode),
@@ -429,8 +430,12 @@ pub enum ErrorData {
     Duffs { needed: Option<u64>, available: u64 },
     /// `connect.failed`: where an approved login stopped.
     ConnectFailure { failure: ConnectFailureName },
-    /// `connect.network`: the network the request is for.
+    /// `connect.network` / `sign.network`: the network the request is for.
     ConnectNetwork { requested: ConnectNetworkName },
+    /// `sign.unknown_identity`: the identity (Base58) this wallet does not hold.
+    SignUnknownIdentity { identity: String },
+    /// `sign.wrong_wallet`: the identity is held by another wallet in this app.
+    SignWrongWallet(Box<SignWrongWalletData>),
     /// `platform.insufficient_credits`: a credit shortfall.
     Credits {
         #[ts(type = "string")]
@@ -700,6 +705,16 @@ pub enum ErrorData {
     /// `io` from the open's store-upgrade step: the machine failed (disk
     /// full, a read error), not the data; trying again may succeed.
     Io { retryable: bool },
+}
+
+/// Payload for `sign.wrong_wallet` (boxed inside [`ErrorData`] to keep [`AppError`] compact).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SignWrongWalletData {
+    pub wallet_id: String,
+    pub wallet_name: String,
+    pub identity: String,
+    pub username: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -1029,6 +1044,7 @@ into_code!(
     Contact(ContactCode),
     Invitation(InvitationCode),
     Connect(ConnectCode),
+    Sign(SignCode),
     Avatar(AvatarCode),
     Credits(CreditsCode),
     Shielded(ShieldedCode),

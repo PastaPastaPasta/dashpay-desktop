@@ -6189,9 +6189,14 @@ fn a_waiting_drop_goes_when_a_failed_load_or_a_refused_import_ends() {
         );
 
         let ended = if failed_load {
-            crate::keys::FAIL_WIDE_SCAN_IO.lock().unwrap().push(z.0);
+            let dir = session.data_dir().to_path_buf();
+            crate::keys::FAIL_WIDE_SCAN_IO
+                .lock()
+                .unwrap()
+                .push((dir.clone(), z.0));
             let loaded = engine.block_on(session.load_wallet(z));
-            (crate::keys::FAIL_WIDE_SCAN_IO.lock().unwrap()).retain(|w| *w != z.0);
+            (crate::keys::FAIL_WIDE_SCAN_IO.lock().unwrap())
+                .retain(|(d, w)| !(d == &dir && *w == z.0));
             loaded.map(drop)
         } else {
             (crate::keys::FAIL_REGISTRATION_IN.lock().unwrap())
