@@ -147,7 +147,7 @@ for (const width of [360, 390])
 
 /** A title's amount: whether it sits whole on one line, its figure never split from its mark. */
 const amountWhole = (row: Locator) =>
-  row.locator(".home-join-title .amount").evaluate((el) => ({ text: el.textContent, lines: el.getClientRects().length, wrap: getComputedStyle(el).whiteSpace }));
+  row.locator(".home-join-title .amount").evaluate((el) => ({ text: el.textContent, lines: new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size, wrap: getComputedStyle(el).whiteSpace }));
 
 test("A2-02: in a wrapped title at 360 wide and text scale 1.3, an amount, short or long, keeps its figure and mark on one line", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
