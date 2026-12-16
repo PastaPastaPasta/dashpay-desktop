@@ -69,7 +69,10 @@ pub use registration::{
     Adoption, LockOutpoint, NewRegistration, RegistrationChange, RegistrationRow,
     RegistrationUpdate,
 };
-pub use rows::{SqlValue, TableRows};
+pub use rows::{
+    GIFT_CARD_SESSION_KEYS, GIFT_CARD_SESSION_PREFIXES, SqlValue, TableRows,
+    is_gift_card_session_key,
+};
 pub use shared_sessions::{
     AbandonOutcome, INHERITED_REFUSED_CODES, RESEND_IN_PROGRESS, SharedSessionRow,
     SharedSessionUpdate,

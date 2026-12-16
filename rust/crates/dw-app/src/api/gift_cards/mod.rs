@@ -1937,7 +1937,7 @@ commands! {
     }
 
     /// The CTX sign-in state for the wallet.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn ctx_gift_card_account(state, wallet_id: String) -> CtxAccount {
         ctx_commands::ctx_account_status(&state, &wallet_id).await
     }
@@ -1997,7 +1997,7 @@ commands! {
     }
 
     /// The wallet's CTX gift card orders, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payments")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payments")]
     fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
         ctx_commands::ctx_orders(&state, &wallet_id).await
     }

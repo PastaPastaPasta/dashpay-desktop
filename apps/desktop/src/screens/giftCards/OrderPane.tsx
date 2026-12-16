@@ -422,10 +422,13 @@ function PiggyOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.status === "processing" || details.status === "complete"));
-  const canDelete = deleteOffered(
-    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished,
-  );
+  const canDelete =
+    details !== undefined &&
+    !info.isPlaceholderData &&
+    deleteOffered(
+      inGraceWindow || hadRecentSend || details.order.txid !== null || details.order.paymentUnknown,
+      isFinished,
+    );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -550,6 +553,7 @@ function PiggyOrderPane({
             </div>
           )}
           {!inGraceWindow &&
+            !info.isPlaceholderData &&
             details.status === "awaitingPayment" &&
             details.order.invoice === null &&
             details.order.txid === null &&
@@ -622,7 +626,12 @@ function CtxOrderPane({
       const data = state.data;
       const sentAt = recentSends.get(sendKey);
       const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
-      if (data?.finished) return false;
+      const paidRejected =
+        data !== undefined &&
+        data.order.status === "rejected" &&
+        (data.order.txid !== null || data.order.paymentUnknown);
+      if (data?.finished && !paidRejected) return false;
+      if (paidRejected) return 30_000;
       const nonTerminalPaid =
         sentAt !== undefined || (data !== undefined && (data.order.status === "paid" || data.order.txid !== null));
       if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
@@ -660,10 +669,13 @@ function CtxOrderPane({
   // Finished with money sent: deletable once CTX fulfilled or refunded it (a refund reads as an
   // unknown status), never once it rejected or expired it.
   const settled = isFinished && details !== undefined && (details.order.status === "fulfilled" || details.order.status === "unknown");
-  const canDelete = deleteOffered(
-    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished && ((details?.order.txid == null && !details?.order.paymentUnknown) || settled),
-  );
+  const canDelete =
+    details !== undefined &&
+    !info.isPlaceholderData &&
+    deleteOffered(
+      inGraceWindow || hadRecentSend || details.order.txid !== null || details.order.paymentUnknown,
+      isFinished && ((details.order.txid == null && !details.order.paymentUnknown) || settled),
+    );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -775,7 +787,7 @@ function CtxOrderPane({
               onOtherStore={onOtherStore}
             />
           )}
-          {details.paymentUnacknowledged && details.order.txid !== null && (
+          {(details.paymentUnacknowledged || details.order.status === "rejected") && details.order.txid !== null && (
             <div className="gift-state-card" role="status" data-testid="ctx-payment-untold">
               <p className="field-hint">{t("giftCards.ctx.untold")}</p>
               <dl className="detail-list">
@@ -1255,10 +1267,11 @@ function CardsRelayOrderPane({
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
   const canDelete =
-    !info.isFetching &&
+    details !== undefined &&
+    !info.isPlaceholderData &&
     !info.isError &&
     deleteOffered(
-      inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+      inGraceWindow || hadRecentSend || details.order.txid !== null || details.order.paymentUnknown,
       isFinished,
     );
   const isSafeOneClick = () =>
