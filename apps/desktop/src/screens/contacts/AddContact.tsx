@@ -3,7 +3,7 @@
 // `ContactActions.send` (D5); its other next steps select the contact, where DP2-09's pane acts.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
-import { hasCode } from "../../api/backend";
+import { errorMessage, hasCode } from "../../api/backend";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
@@ -636,9 +636,17 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null, foo
       );
       break;
     case "link":
-      body = matrix.data
-        ? <QrCode matrix={matrix.data} size={qrSize} label={t("contacts.addContact.qrLabel")} testId="add-contact-qr" />
-        : loadingQr;
+      body = matrix.data ? (
+        <QrCode matrix={matrix.data} size={qrSize} label={t("contacts.addContact.qrLabel")} testId="add-contact-qr" />
+      ) : matrix.isError ? (
+        <div className="add-contact-qr-slot" style={{ inlineSize: qrSize, blockSize: qrSize }}>
+          <p className="qr-problem" role="alert" data-testid="add-contact-qr-error">
+            {hasCode(matrix.error, "uri.too_long_for_qr") ? t("receive.qr.tooLong") : t("receive.qr.failed", { error: errorMessage(matrix.error) })}
+          </p>
+        </div>
+      ) : (
+        loadingQr
+      );
   }
   return (
     <div className="add-contact-my-qr" data-testid="add-contact-my-qr">

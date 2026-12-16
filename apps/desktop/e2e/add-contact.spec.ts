@@ -304,6 +304,26 @@ test("IOS-073 D7 an auto-accept code says so, and its send carries the claim onc
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.scans.map((s) => s.spent))).toEqual([true]);
 });
 
+test("a link-sourced candidate card holds its position while search hit count changes (#1194)", async ({ page }) => {
+  await openContacts(page, "dashpay-registered");
+  await deliver(page, [{ kind: "addContact", identity: IDENTITY.mallory, username: "mallory" }]);
+  const card = page.getByTestId("add-contact-card");
+  const action = page.getByTestId("add-contact-send");
+  await expect(card).toBeVisible();
+  await expect(action).toBeVisible();
+  const initialCard = await card.boundingBox();
+  const initialAction = await action.boundingBox();
+  expect(initialCard).not.toBeNull();
+  expect(initialAction).not.toBeNull();
+  const field = page.getByTestId("add-contact-query");
+  for (const q of ["zzzzz", "ma", "mallory", ""]) {
+    await field.fill(q);
+    await page.waitForTimeout(350);
+    expect(await card.boundingBox()).toEqual(initialCard);
+    expect(await action.boundingBox()).toEqual(initialAction);
+  }
+});
+
 test("IOS-043 D8 D9 dropped, pasted and opened images: the first contact code wins, others are said", async ({ page }) => {
   await openAdd(page);
   await tab(page, "scan").click();

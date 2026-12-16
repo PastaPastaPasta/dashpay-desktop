@@ -1397,8 +1397,19 @@ select.verbatim,
 }
 
 .add-contact-my-qr .qr,
-.add-contact-my-qr .qr-placeholder {
+.add-contact-my-qr .qr-placeholder,
+.add-contact-my-qr .add-contact-qr-slot {
   align-self: center;
+}
+
+.add-contact-qr-slot {
+  display: grid;
+  place-items: center;
+}
+
+.add-contact-qr-slot .qr-problem {
+  padding: var(--dw-space-m);
+  overflow-wrap: anywhere;
 }
 
 .add-contact-qr-footer {
@@ -5710,10 +5721,18 @@ select.verbatim,
   pointer-events: none;
 }
 
-/* While an alert is up the toast row under it keeps one line's room, so a toast that comes and
-   goes does not move the alert. */
+/* While an alert is up, pin it at a fixed offset above the toast row and take the toast row out of
+   its flex flow so a toast that wraps to multiple lines never moves the alert (#1194). */
+.toast-stack.has-alert {
+  padding-block-end: calc(var(--dw-type-subhead-line) + 2 * var(--dw-space-sm));
+}
+
 .toast-stack.has-alert .toast-host {
-  min-block-size: calc(var(--dw-type-subhead-line) + 2 * var(--dw-space-sm));
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
 }
 
 /* A sheet opened after the alert keeps its controls clear: the alert waits until it closes. */
