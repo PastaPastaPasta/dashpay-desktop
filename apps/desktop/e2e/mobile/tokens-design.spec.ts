@@ -1,7 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { TOKEN } from "../../src/fixture/tokens";
-import { THEMES, trackPageErrors, type Theme } from "../helpers";
+import { authorize, THEMES, trackPageErrors, type Theme } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Profile ▸ Tokens on a phone, on the shared phone specs: the list a grouped card with Add token its
@@ -256,3 +256,55 @@ for (const scale of ["1", "1.3", "1.5"]) {
     expect(errors).toEqual([]);
   });
 }
+
+// A Paste whose clipboard read answers after Review opened changes nothing: Review, the fee quote and
+// the transfer all carry the recipient Review showed, whatever the late answer holds.
+const LATE = [
+  { name: "another valid Shielded address", source: "shielded", typed: SHIELDED_TO, late: "tdash1" + "x7".repeat(36) },
+  { name: "text that is no address", source: "shielded", typed: SHIELDED_TO, late: "hello world" },
+  { name: "the wallet's own identity", source: "identity", typed: IDENTITY.bob, late: IDENTITY.alice },
+] as const;
+for (const c of LATE)
+  test(`a late Paste of ${c.name} after Review opens changes neither Review nor what is quoted and sent`, async ({ page }, info) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __paste: (text: string) => void };
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: () => new Promise<string>((resolve) => (w.__paste = resolve)), writeText: async () => {} } });
+    });
+    const errors = trackPageErrors(page);
+    await openPhone(page, "dashpay-tokens", "light", "", info.project.name.startsWith("android") ? "android" : "ios");
+    await page.evaluate(() => {
+      const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown, opts: unknown) => Promise<unknown> }; __ipc: { cmd: string; args: unknown }[] };
+      w.__ipc = [];
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = (cmd, args, opts) => {
+        w.__ipc.push({ cmd, args: JSON.parse(JSON.stringify(args ?? null)) });
+        return invoke(cmd, args, opts);
+      };
+    });
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-tokens-row").tap();
+    await row(page, TOKEN.gem).tap();
+    await page.getByTestId("token-send").tap();
+    if (c.source === "identity") {
+      await page.getByTestId("token-send-source").tap();
+      await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Identity" }).tap();
+    }
+    await page.getByTestId("token-send-recipient").fill(c.typed);
+    await page.getByTestId("token-send-amount").tap();
+    for (const key of ["1", "0", "0"]) await page.getByTestId(`amount-key-${key}`).tap();
+    await page.getByTestId("token-send-paste").tap();
+    await page.getByTestId("token-send-review").tap();
+    const review = page.getByTestId("token-send-review-step");
+    await expect(review).toContainText(c.typed);
+    await page.evaluate((text) => (window as unknown as { __paste: (t: string) => void }).__paste(text), c.late);
+    if (c.source === "shielded") await expect(page.getByTestId("token-send-fee")).toContainText("tDASH");
+    await page.waitForTimeout(300);
+    await expect(review).toContainText(c.typed);
+    await expect(review).not.toContainText(c.late);
+    await authorize(page, page.getByTestId("token-send-confirm"));
+    await expect(page.getByTestId("token-send-success")).toBeVisible();
+    const calls = await page.evaluate(() => (window as unknown as { __ipc: { cmd: string; args: unknown }[] }).__ipc.filter((x) => /^(shielded_token_quote|token_transfer)$/.test(x.cmd)));
+    expect(calls.map((x) => x.cmd)).toEqual(c.source === "shielded" ? ["shielded_token_quote", "token_transfer"] : ["token_transfer"]);
+    for (const x of calls) expect(JSON.stringify(x.args).match(/"recipient":"([^"]*)"/)?.[1], x.cmd).toBe(c.typed);
+    expect(errors).toEqual([]);
+  });

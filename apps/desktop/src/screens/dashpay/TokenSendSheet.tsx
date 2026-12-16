@@ -9,6 +9,7 @@ import { AddressLine } from "../../components/AddressLine";
 import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { PasteButton } from "../../components/PasteButton";
+import { pasteGuard } from "./pasteGuard";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
@@ -19,6 +20,17 @@ import { GrantSheet } from "../tools/common";
 import type { TokenShow } from "./TokensCard";
 
 const IDENTITY_FEE_CAP = "300000000";
+
+/** A transfer as Review shows it: what is sent, to whom, from where. */
+interface Transfer {
+  source: SendSource;
+  recipient: string;
+  /** In the token's smallest unit, as sent. */
+  raw: string;
+  /** As typed, as Review shows it. */
+  amount: string;
+  note: string | null;
+}
 
 const PROBLEM_COPY = {
   invalidAmount: "tokens.detail.sendSheet.invalidAmount",
@@ -40,9 +52,10 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const [pasted, setPasted] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [review, setReview] = useState(false);
+  // What Review shows, the quote is for and Confirm sends: fixed when Review opens.
+  const [review, setReview] = useState<Transfer | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [quote, setQuote] = useState<ShieldedSpendQuote | null>(null);
+  const [quote, setQuote] = useState<{ for: Transfer; quote: ShieldedSpendQuote } | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [outcome, setOutcome] = useState<"done" | "pending" | null>(null);
@@ -61,32 +74,45 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const recipientSet = to !== "" && problem !== "unavailableSource" && problem !== "invalidRecipient" && problem !== "ownIdentity";
 
   const quoteRun = useRef(0);
-  const fetchQuote = async () => {
+  const fetchQuote = async (transfer: Transfer) => {
     const run = ++quoteRun.current;
     setQuote(null);
     try {
-      const next = await b.shieldedTokenQuote(walletId, token.tokenId, raw!, to);
-      if (run === quoteRun.current) setQuote(next);
+      const next = await b.shieldedTokenQuote(walletId, token.tokenId, transfer.raw, transfer.recipient);
+      if (run === quoteRun.current) setQuote({ for: transfer, quote: next });
     } catch (e) {
       if (run === quoteRun.current) setError(sendErrorText(e, "quote"));
     }
   };
 
   const startReview = () => {
+    if (problem !== null || raw === null) return;
+    const transfer: Transfer = { source, recipient: to, raw, amount, note: withNote && note ? note : null };
     setError(null);
-    setReview(true);
-    if (source === "shielded") void fetchQuote();
+    setReview(transfer);
+    if (transfer.source === "shielded") void fetchQuote(transfer);
   };
 
+  const quoted = review !== null && quote?.for === review ? quote.quote : null;
+
   const submit = async () => {
-    if (inFlight.current || raw === null || (source === "shielded" && quote === null)) return;
+    const transfer = review;
+    if (inFlight.current || transfer === null) return;
+    // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
+    // taken for exactly it.
+    const now = sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity });
+    if (now !== null || tokenUnits(transfer.amount, token.decimals) !== transfer.raw) {
+      setError(t(PROBLEM_COPY[now ?? "invalidAmount"]));
+      return;
+    }
+    if (transfer.source === "shielded" && quote?.for !== transfer) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const maxCredits = source === "shielded" ? quote!.totalCredits : IDENTITY_FEE_CAP;
+      const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
-        b.tokenTransfer(walletId, source === "identity" ? identity : null, token.tokenId, raw, to, source, withNote && note ? note : null, g.id),
+        b.tokenTransfer(walletId, transfer.source === "identity" ? identity : null, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
         setOutcome(result.value.state);
@@ -99,7 +125,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
         return;
       }
       setError(sendErrorText(e, "send"));
-      if (source === "shielded") void fetchQuote();
+      if (transfer.source === "shielded") void fetchQuote(transfer);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -127,11 +153,11 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
         {review ? (
           <TokenSendReview
             token={token}
-            source={source}
-            recipient={to}
-            amount={amount}
-            note={withNote && note ? note : null}
-            quote={quote}
+            source={review.source}
+            recipient={review.recipient}
+            amount={review.amount}
+            note={review.note}
+            quote={quoted}
             error={error}
             busy={busy}
             show={show}
@@ -139,7 +165,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               quoteRun.current++;
               setQuote(null);
               setError(null);
-              setReview(false);
+              setReview(null);
             }}
             onConfirm={() => void submit()}
           />
@@ -148,7 +174,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             className="tokens-add-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!problem) startReview();
+              startReview();
             }}
           >
             {compact ? (
@@ -291,6 +317,11 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
   const t = useT();
   const id = useId();
   const [editing, setEditing] = useState(false);
+  const [guard] = useState(pasteGuard);
+  useEffect(() => {
+    guard.open();
+    return () => guard.close();
+  }, [guard]);
   if (!useCompact()) {
     return (
       <label className="form-field">
@@ -304,7 +335,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
       <label className="sr-only" htmlFor={id}>
         {label}
       </label>
-      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}>
+      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
         {cloneElement(children, { id })}
         {!editing && shown.trim() !== "" && (
           <span className="tokens-field-shown" aria-hidden="true">
@@ -313,7 +344,15 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
         )}
         {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
           <span className="pay-recipient-tools">
-            <PasteButton className="pay-recipient-tool" data-testid={pasteTestId} label={t("components.scanner.paste")} onMouseDown={(e) => e.preventDefault()} onText={paste} />
+            <PasteButton
+              className="pay-recipient-tool"
+              data-testid={pasteTestId}
+              label={t("components.scanner.paste")}
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={guard.start}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && guard.start()}
+              onText={(text) => guard.accept() && paste(text)}
+            />
           </span>
         )}
       </div>
