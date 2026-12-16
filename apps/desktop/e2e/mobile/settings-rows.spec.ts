@@ -123,7 +123,8 @@ test("Reset options asks first, as the window does, and leaves the user where th
   // Nothing is reset until the sheet's Reset.
   await expect(page.getByTestId("settings-reset-sheet")).toBeVisible();
   await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
-  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Cancel" }).tap();
+  // A phone's sheet closes by its × (C2-14).
+  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Close", exact: true }).tap();
   await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
   await page.getByTestId("settings-reset").tap();
@@ -258,6 +259,7 @@ test("a date opens a calendar over the page: days after the last allowed are off
 test("a date sheet opens on today when the latest day allowed is today; an arrow past it moves nothing, focus included", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await page.getByTestId("repair-rescan-day").tap();
   const sheet = page.getByTestId("repair-rescan-day-sheet");

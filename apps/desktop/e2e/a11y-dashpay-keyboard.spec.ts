@@ -234,7 +234,7 @@ test("keyboard only: send a contact request", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("keyboard only: Show Request in Add contact moves focus to the sender's detail (#407)", async ({ page }) => {
+test("keyboard only: Show request in Add contact moves focus to the sender's detail (#407)", async ({ page }) => {
   const errors = await open(page, "dashpay-registered");
   await goTo(page, "contacts");
   await expect(page.getByTestId("page-contacts")).toBeVisible();
@@ -246,7 +246,7 @@ test("keyboard only: Show Request in Add contact moves focus to the sender's det
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("add-contact-line")).toHaveText("They sent you a contact request.");
   const show = page.getByTestId("add-contact-show");
-  await expect(show).toHaveText("Show Request");
+  await expect(show).toHaveText("Show request");
   await tabTo(page, show);
   await page.keyboard.press("Enter");
 
@@ -259,7 +259,7 @@ test("keyboard only: Show Request in Add contact moves focus to the sender's det
   expect(errors).toEqual([]);
 });
 
-test("Show Request before the contact list has loaded: the sender's detail takes focus once it shows (#407)", async ({ page }) => {
+test("Show request before the contact list has loaded: the sender's detail takes focus once it shows (#407)", async ({ page }) => {
   const errors = await open(page, "dashpay-registered");
   // The toolbar's own reads of the list (the bell's requests) are done first, so the next read
   // held is the Contacts page's.
@@ -279,7 +279,7 @@ test("Show Request before the contact list has loaded: the sender's detail takes
   });
   await page.evaluate((identity) => window.__dwFixture!.deliverLinks([{ kind: "addContact", identity, username: "grace" }]), IDENTITY.grace);
   const show = page.getByTestId("add-contact-show");
-  await expect(show).toHaveText("Show Request");
+  await expect(show).toHaveText("Show request");
   await tabTo(page, show);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("add-contact")).toHaveCount(0);
@@ -449,7 +449,7 @@ test("keyboard only: edit my profile", async ({ page }) => {
   await tabTo(page, edit);
   await page.keyboard.press("Enter");
   const sheet = page.getByTestId("edit-profile-sheet");
-  await checkModal(page, sheet, "Edit Profile");
+  await checkModal(page, sheet, "Edit profile");
   await escapeReturnsTo(page, sheet, edit);
 
   await page.keyboard.press("Enter");
@@ -685,7 +685,7 @@ async function dashWalletByKeyboard(page: Page) {
   const proceed = page.getByTestId("mix-dash-first-continue");
   await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
   if (await proceed.isVisible()) {
-    await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash First");
+    await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash first");
     await tabTo(page, proceed);
     await page.keyboard.press("Enter");
   }

@@ -45,8 +45,8 @@ test("a phone's × while it runs looks off, keeps its place and focus, and keeps
   expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
 });
 
-async function moveLeftToFinish(page: Page, os: "ios" | "android") {
-  await openPhone(page, "shielded-nine-notes-stops", "light", "", os);
+async function moveLeftToFinish(page: Page, os: "ios" | "android", extra = "") {
+  await openPhone(page, "shielded-nine-notes-stops", "light", extra, os);
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-from").tap();
   await page.getByTestId("transfer-picker-shielded").tap();
@@ -73,4 +73,45 @@ test("a phone's × that stops the move puts focus on Home, not on the page", asy
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
   await expect.poll(() => focusOnHome(page)).toBe("on Home");
+});
+
+const finishCalls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_move_finish").length);
+
+test("a phone's Finish on a move left to finish is its own button: a tap elsewhere on the row sends nothing", async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios");
+  const row = page.getByTestId("shielded-move-needsUser");
+  await settle(page);
+  await row.getByTestId("shielded-move-needsUser-text").tap();
+  await page.waitForTimeout(500);
+  expect(await finishCalls(page)).toBe(0);
+  await expect(row.locator("button.home-join-open")).toHaveCount(0);
+  await authorize(page, row.getByTestId("shielded-move-needsUser-action"));
+  await expect.poll(() => finishCalls(page)).toBe(1);
+});
+
+for (const textScale of ["1", "1.3"])
+test(`a phone's move row with Finish and ×: Finish comes before × by keyboard, its text has room above and below, and Finish and × are 8 apart (text scale ${textScale})`, async ({ page }, info) => {
+  await moveLeftToFinish(page, info.project.name.startsWith("android") ? "android" : "ios", `&textScale=${textScale}`);
+  const row = page.getByTestId("shielded-move-needsUser");
+  await settle(page);
+  await row.getByTestId("shielded-move-needsUser-action").focus();
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
+  await page.keyboard.press("Shift+Tab");
+  expect(await focused(page)).toBe("shielded-move-needsUser-action");
+  const fit = await row.evaluate((el) => {
+    const open = el.querySelector(".home-join-open")!.getBoundingClientRect();
+    // Its title and caption, and Finish, which may be taller than the title's line it shares.
+    const parts = [...el.querySelector(".home-notice-text")!.children, el.querySelector(".home-notice-action")!].map((c) => c.getBoundingClientRect());
+    return { above: Math.min(...parts.map((r) => r.top)) - open.top, below: open.bottom - Math.max(...parts.map((r) => r.bottom)), height: open.height };
+  });
+  expect(Math.min(fit.above, fit.below), JSON.stringify(fit)).toBeGreaterThanOrEqual(11.5);
+  expect(Math.abs(fit.above - fit.below), JSON.stringify(fit)).toBeLessThanOrEqual(1);
+  // Finish and × are 8 apart, edge to edge: a thumb aimed at Finish never stops the move.
+  const finish = (await row.getByTestId("shielded-move-needsUser-action").boundingBox())!;
+  const x = (await row.getByTestId("shielded-move-needsUser-dismiss").boundingBox())!;
+  const across = Math.max(x.x - (finish.x + finish.width), finish.x - (x.x + x.width), 0);
+  const down = Math.max(x.y - (finish.y + finish.height), finish.y - (x.y + x.height), 0);
+  const stacked = await row.locator(".home-join-open").evaluate((el) => el.hasAttribute("data-stacked"));
+  expect(Math.hypot(across, down), JSON.stringify({ stacked, across, down, finish, x })).toBeGreaterThanOrEqual(8);
 });

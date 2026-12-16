@@ -254,7 +254,7 @@ test("PAY-6 a contact or request that matches stays in the picker; strangers sho
   // A stranger whose name shares the prefix is found on the network beside the contacts.
   await searchFor(page, "ma");
   await networkRow(page, "Mallory").click();
-  await expect(page.getByTestId("pay-found-send")).toHaveText("Send Contact Request");
+  await expect(page.getByTestId("pay-found-send")).toHaveText("Send contact request");
 });
 
 test("PAY-6 the username search still answers when the picker's own contacts cannot be read", async ({ page }) => {

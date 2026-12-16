@@ -1227,6 +1227,27 @@ test.describe("a second refusal in a row is said again", () => {
     await eachRefusalIsSaid(page, "pay-confirm-pin", "pay-confirm-pin-status", "000000", "Wrong PIN");
   });
 
+  test("a vote", async ({ page }) => {
+    await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-sheet").waitFor();
+    await page.getByTestId("vote-outcome-yes").tap();
+    const line = page.getByTestId("vote-pin-status");
+    const said = () => line.evaluate((el) => (el as HTMLElement & { __said?: boolean }).__said === true);
+    await enterPin(page, "vote-pin", "000000");
+    await page.getByTestId("vote-send").tap();
+    await expect(line).toHaveText("Wrong PIN");
+    await line.evaluate((el) => void ((el as HTMLElement & { __said?: boolean }).__said = true));
+    await enterPin(page, "vote-pin", "000000");
+    await page.getByTestId("vote-send").tap();
+    await expect.poll(said).toBe(false);
+    await expect(line).toHaveText("Wrong PIN");
+    await expect(line).toHaveAttribute("role", "alert");
+  });
+
   test("Confirm PIN, doesn't match", async ({ page }) => {
     await openPhone(page, "no-wallet");
     await page.getByTestId("onboarding-create").tap();
