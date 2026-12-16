@@ -745,6 +745,10 @@ fn held_from_mixing_counts_legacy_and_handoff_coins_and_clears_after_return() {
         held.balances.held_from_mixing,
         DENOM + dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT
     );
+    assert_eq!(
+        held.balances.held_fully_mixed, 0,
+        "unfinished denominations and collaterals do not count in held_fully_mixed (#2091)"
+    );
 
     engine
         .block_on(session.lock_outpoints(id, vec![col]))

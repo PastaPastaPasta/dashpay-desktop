@@ -412,7 +412,7 @@ export function Pay({
   const shieldedMost = useShieldedMost(walletId, shieldedMostKind(contact !== null, address?.route), typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff && address?.route !== "platform");
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
-    mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
+    mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFullyMixed,
     tip: !!tip, directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
     live, shieldedSpendsOff: spendsOff, shieldedMost: address?.route === "platform" ? null : shieldedMostShort(shieldedMost.data, true),

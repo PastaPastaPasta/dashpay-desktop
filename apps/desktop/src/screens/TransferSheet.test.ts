@@ -60,6 +60,7 @@ function fakeTransferApi(overrides: Partial<TransferApi & MixAmountApi> = {}) {
         mixingBalance: 0,
         coinjoinAccount: 0,
         heldFromMixing: 0,
+        heldFullyMixed: 0,
       },
     })),
     setMixingTarget: vi.fn(async () => null),

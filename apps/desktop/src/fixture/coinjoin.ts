@@ -139,6 +139,9 @@ export function coinjoinStatusOf(world: World, w: FixtureWallet): CoinJoinStatus
       mixableUnfinished,
       coinjoinAccount: w.coins.filter((u) => isCoinJoinCoin(world, u) && u.confirmations > 0 && !u.reserved && !u.userLocked).reduce((n, u) => n + u.amount, 0),
       heldFromMixing: w.coins.filter((u) => isHeldCoinJoinCoin(world, u) && u.confirmations > 0).reduce((n, u) => n + u.amount, 0),
+      heldFullyMixed: w.coins
+        .filter((u) => isHeldCoinJoinCoin(world, u) && u.coinjoinDenominated && (u.coinjoinRounds ?? 0) >= settings.rounds && u.confirmations > 0)
+        .reduce((n, u) => n + u.amount, 0),
       plainMixable,
     },
     progress: m.progress,
