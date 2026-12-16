@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubMapTiles } from "../helpers";
-import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab } from "./phone";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
+import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 type Leaving = { inert: boolean; hidden: string | null; named: number; scrimClass: number; added: number; removed: number | null; animations: string[] };
@@ -183,8 +184,9 @@ test("a page with an action bar slides in with its bar, by degrees, and the bar 
   });
   await page.getByTestId("more-tools-coinSelection").tap();
   await page.getByTestId("coin-table").waitFor();
-  const slide = await page.evaluate(() => (window as unknown as { __slide: { main: string[]; bar: string[]; samples: { t: number; main: number; bar: number; bottom: number }[] } | null }).__slide);
-  expect(slide).not.toBeNull();
+  type Slide = { main: string[]; bar: string[]; samples: { t: number; main: number; bar: number; bottom: number }[] };
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __slide: Slide | null }).__slide !== null), { timeout: 2_000 }).toBe(true);
+  const slide = await page.evaluate(() => (window as unknown as { __slide: Slide | null }).__slide);
   expect(slide!.main).toContain("compact-push-offset");
   expect(slide!.bar).toContain("compact-push-bar");
   const rest = slide!.samples.at(-1)!;
@@ -246,6 +248,74 @@ test("a page whose bar comes after its slide began slides once", async ({ page }
   // engine whose first frame came late may end the slide as the mark goes: then there is no such frame.)
   const still = barFrames.filter((f) => f.nav && f.bar && !f.moving).slice(1);
   expect(still.filter((f) => !f.shown)).toEqual([]);
+});
+
+/** Coin Selection opened from a settled Tools list with its page's code held, so the change's first frames
+ * have no page yet; the code comes `chunkMs` after the tap, and the coins with the page (`coinsMs` null) or
+ * that long after its loading state draws. Every frame from the tap: is the page there and moving, is its
+ * bar there and shown, and how it slides (`data-nav-bar`). */
+async function lateChunk(page: Page, chunkMs: number, coinsMs: number | null) {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const asked: string[] = [];
+  await page.route(/\/assets\/ToolsPage[^/]*\.js$/, async (route) => {
+    asked.push(route.request().url());
+    await held;
+    await route.continue();
+  });
+  await openPhone(page, "funded", "light", coinsMs === null ? "" : "&hold=utxos");
+  await fromMore(page, "tools");
+  await settle(page);
+  await page.evaluate((coinsMs) => {
+    type Frame = { page: boolean; moving: boolean; bar: boolean; shown: boolean; navBar: boolean };
+    const w = window as unknown as { __frames: Frame[] };
+    w.__frames = [];
+    const end = performance.now() + 2_500;
+    const frame = () => {
+      const main = document.querySelector(".app-page > main");
+      const bar = main?.querySelector(".action-bar");
+      w.__frames.push({
+        page: !!main,
+        moving: !!main && [main, ...(bar ? [bar] : [])].some((el) => el.getAnimations().some((a) => a.playState === "running")),
+        bar: !!bar,
+        shown: !!bar && getComputedStyle(bar).visibility === "visible",
+        navBar: document.documentElement.dataset.navBar !== undefined,
+      });
+      if (performance.now() < end) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    if (coinsMs === null) return;
+    const loading = new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="coins-loading"]')) return;
+      loading.disconnect();
+      setTimeout(() => window.__dwFixture!.release("utxos"), coinsMs);
+    });
+    loading.observe(document.body, { childList: true, subtree: true });
+  }, coinsMs);
+  await page.getByTestId("more-tools-coinSelection").tap();
+  await page.waitForTimeout(chunkMs);
+  release();
+  await page.getByTestId("coin-table").waitFor();
+  await page.waitForTimeout(2_600);
+  expect(asked.length, "the page's code was held").toBeGreaterThan(0);
+  return page.evaluate(() => (window as unknown as { __frames: { page: boolean; moving: boolean; bar: boolean; shown: boolean; navBar: boolean }[] }).__frames);
+}
+
+test("a page whose code comes after the change began slides with its bar, or holds the bar until it is still", async ({ page }) => {
+  // The coins come with the page: its bar is there as the page first draws, so the two slide together.
+  const frames = await lateChunk(page, 90, null);
+  const sliding = frames.filter((f) => f.moving);
+  expect(sliding.length, "the page slid").toBeGreaterThan(0);
+  expect(sliding.filter((f) => f.bar && f.shown && !f.navBar)).toEqual([]);
+  expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
+});
+
+test("a page whose code and then whose bar come after the change began never shows the bar while it moves", async ({ page }) => {
+  // The coins come 50 ms after the page's loading state: its bar arrives while the page still slides.
+  const frames = await lateChunk(page, 100, 50);
+  expect(frames.filter((f) => f.moving).length, "the page slid").toBeGreaterThan(0);
+  expect(frames.filter((f) => f.moving && f.bar && f.shown && !f.navBar)).toEqual([]);
+  expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
 });
 
 test("Back slides the page under it in to the end, even when drawing that page holds up its first frame", async ({ page }) => {
@@ -454,4 +524,45 @@ test("a sheet leaving as the wallet locks goes with it", async ({ page }) => {
   const atLock = await page.evaluate(() => new Promise<number>((r) => requestAnimationFrame(() => r(document.querySelectorAll(".sheet-leaving").length))));
   expect(atLock).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { __both: boolean }).__both)).toBe(false);
+});
+
+test("a lock while the unlock's cover is up leaves no copy over or under the lock screen", async ({ page }) => {
+  await openPhone(page, "empty-syncing");
+  await page.getByTestId("hero-sync").tap();
+  await page.locator('.sheet-scrim > [data-testid="sync-sheet"]').waitFor();
+  await settle(page);
+  // Every frame from here: is the lock screen up, and is a copy anywhere.
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: { lock: boolean; copies: number }[] };
+    w.__seen = [];
+    const frame = () => {
+      w.__seen.push({ lock: !!document.querySelector('[data-testid="lock-screen"]'), copies: document.querySelectorAll(".sheet-leaving").length });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.locator('.sheet-scrim > [data-testid="sync-sheet"] .sheet-close').tap();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  // The wallet list held after the unlock: the lock screen stays drawn over the wallet's views (the cover).
+  await page.evaluate(() => {
+    (window as unknown as { __list: () => void }).__list = window.__dwFixture!.hold("list_wallets");
+  });
+  const field = page.getByTestId("lock-field");
+  const pad = page.getByTestId("lock-pin-keys");
+  await expect(field.or(pad).first()).toBeVisible();
+  if (await pad.isVisible()) await tapPin(page, "lock-pin");
+  else {
+    await field.fill(FIXTURE_PASSPHRASE);
+    await field.press("Enter");
+  }
+  await page.locator(".app-chrome").waitFor({ state: "attached" });
+  expect(await page.getByTestId("lock-screen").evaluate((lock) => !!lock.closest("[inert]")), "the cover is up").toBe(true);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.locator(".app-chrome")).toHaveCount(0);
+  await expect(page.getByTestId("lock-screen")).not.toHaveAttribute("inert");
+  await page.evaluate(() => (window as unknown as { __list: () => void }).__list());
+  const seen = await page.evaluate(() => (window as unknown as { __seen: { lock: boolean; copies: number }[] }).__seen);
+  expect(seen.filter((f) => f.lock).length).toBeGreaterThan(0);
+  expect(seen.filter((f) => f.lock && f.copies > 0)).toEqual([]);
 });
