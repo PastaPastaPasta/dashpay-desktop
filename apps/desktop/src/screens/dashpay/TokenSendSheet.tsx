@@ -296,7 +296,7 @@ export function TokenSendReview({ token, source, identity = null, recipient, amo
         <DetailRow label={t("tokens.detail.sendSheet.amount")} testId="token-send-amount-review">
           <bdi dir="ltr">{amount}</bdi> {tokenName(token)}
         </DetailRow>
-        <DetailRow label={t("tokens.detail.sendSheet.recipient")}>
+        <DetailRow label={t("tokens.detail.sendSheet.recipient")} testId="token-send-recipient-review">
           <span className="mono">{recipient}</span>
         </DetailRow>
         {note && <DetailRow label={t("tokens.detail.sendSheet.note")}>{note}</DetailRow>}
