@@ -2,7 +2,8 @@
 // and Activity's table mode (dash-qt's columns). With a price shown (MP-01), each amount has its value now
 // under it, and the table a value column; discreet mode leaves them out.
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { errorMessage } from "../api/backend";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
 import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
@@ -102,7 +103,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const title = decor?.title ?? txTitle(row, compact);
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
-  const trailing = trailingStatus(row.status);
+  const status = trailingStatus(row.status);
+  const trailing = compact ? null : status;
   const date = rowDate(row);
   const type = figureType(row);
   const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
@@ -141,6 +143,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
               {chip}
             </Chip>
           )}
+          {compact && status && <Chip tone="warning">{status}</Chip>}
         </span>
       </span>
       <span className="tx-row-trailing">
@@ -416,6 +419,16 @@ export function EmptyState({
       {action}
     </div>
   );
+}
+
+/** A history read that failed: the screen says so in one sentence; what the read answered goes to the log, never the screen. */
+/** Logs a failed History read with the message the error state once showed; with the balance hidden, nothing. */
+export function useLogHistoryFailure(error: unknown) {
+  const discreet = useUi((s) => s.discreet);
+  const message = discreet || error === undefined || error === null ? null : errorMessage(error);
+  useEffect(() => {
+    if (message !== null) console.warn("history read failed:", message);
+  }, [message]);
 }
 
 export function LoadingState({ text, testId }: { text: string; testId: string }) {

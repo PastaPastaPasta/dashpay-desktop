@@ -271,7 +271,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
           )}
           {fee !== null && (
             <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
-              <AmountText text={discreet ? display.masked() : display.exact(creditsToDuffs(fee))} unitName={unit} glyph={false} />
+              <AmountText text={discreet ? display.masked() : display.exact(creditsToDuffs(fee))} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {row.blockHeight !== null && (
