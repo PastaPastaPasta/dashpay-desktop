@@ -14,7 +14,7 @@ import { useUi } from "../app/ui";
 import { useCompact } from "../app/layout";
 import { Avatar } from "../screens/contacts/Avatar";
 import {
-  contactAside,
+  contactAsideNode,
   TxTitle,
   contactLetters,
   detailDate,
@@ -38,6 +38,7 @@ import {
   txIcon,
   txNoteLine,
   txTitle,
+  txTitleNode,
   weekday,
   type HistoryBucket,
   type TimeBounded,
@@ -98,9 +99,11 @@ export interface RowDecor {
 }
 
 function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext; onOpen: (row: TxRow) => void; decorate?: (row: TxRow) => RowDecor }) {
+  useT();
   const decor = decorate?.(row);
   const compact = useCompact();
   const title = decor?.title ?? txTitle(row, compact);
+  const titleNode = decor?.titleNode ?? (decor?.title ?? txTitleNode(row, compact));
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
   const status = trailingStatus(row.status);
@@ -111,7 +114,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
-  const aside = decor?.party ? null : contactAside(row, title);
+  const aside = decor?.party ? null : contactAsideNode(row, title);
   const leading =
     decor?.leading ??
     (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[icon]} size={30} className="tx-row-icon" />);
@@ -126,7 +129,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         )}
       </span>
       <span className="tx-row-text">
-        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{decor?.titleNode ?? title}</span>
+        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{titleNode}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}

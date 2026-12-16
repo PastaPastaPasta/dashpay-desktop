@@ -380,7 +380,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("transfer-picker-mixed").locator(".transfer-end-balance"), "the Mixed balance");
   });
 
-  test("Not enough spendable Dash: the amount comes before its unit", async ({ page }) => {
+  test("More than your Dash balance: the amount comes before its unit", async ({ page }) => {
     await open(page);
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("1000");

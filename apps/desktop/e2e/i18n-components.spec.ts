@@ -171,3 +171,41 @@ test("a transaction's date and time keep their order under ar-XB", async ({ page
   expect(time, "the hour and the minutes").not.toBeNull();
   expect(time![0]).toBeLessThan(time![1]);
 });
+
+test("a username registration row keeps @ before the handle in Arabic History and transaction detail", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&lang=ar"));
+  await page.getByTestId("sidebar-activity").click();
+  await page.getByTestId("tx-list").waitFor();
+  await fontsReady(page);
+
+  const row = page.locator(".tx-row", { hasText: "@dwdemo2611" });
+  await expect(row).toHaveCount(1);
+  const rowHandle = row.locator('.tx-row-title bdi[dir="ltr"]');
+  await expect(rowHandle).toHaveText("@dwdemo2611");
+  const rowOrder = await rowHandle.evaluate((el) => {
+    const node = el.firstChild!;
+    const box = (i: number) => {
+      const r = document.createRange();
+      r.setStart(node, i);
+      r.setEnd(node, i + 1);
+      return r.getBoundingClientRect().left;
+    };
+    return [box(0), box(1)] as [number, number];
+  });
+  expect(rowOrder[0], "@ sits to the left of the username in Arabic History").toBeLessThan(rowOrder[1]);
+
+  await row.click();
+  const detailHandle = page.getByTestId("tx-detail-title").locator('bdi[dir="ltr"]');
+  await expect(detailHandle).toHaveText("@dwdemo2611");
+  const detailOrder = await detailHandle.evaluate((el) => {
+    const node = el.firstChild!;
+    const box = (i: number) => {
+      const r = document.createRange();
+      r.setStart(node, i);
+      r.setEnd(node, i + 1);
+      return r.getBoundingClientRect().left;
+    };
+    return [box(0), box(1)] as [number, number];
+  });
+  expect(detailOrder[0], "@ sits to the left of the username in Arabic transaction detail").toBeLessThan(detailOrder[1]);
+});
