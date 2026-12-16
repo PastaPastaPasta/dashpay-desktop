@@ -58,15 +58,15 @@ cleanup_seeded() {
 trap cleanup_seeded EXIT
 
 touch "$work/marker"
-while IFS= read -r f; do
-  [[ -n "$f" ]] && seeded+=("$f")
-done < <(
-  cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
-    --filter-platform aarch64-apple-ios --locked --format-version 1 |
-  python3 -I - "$SWIFT_RS_URL" "$SWIFT_RS_REV" "$SWIFT_RS_VERSION" <<'PY'
+cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
+  --filter-platform aarch64-apple-ios --locked --format-version 1 \
+  > "$work/ios-cargo-metadata.json"
+python3 -I - "$work/ios-cargo-metadata.json" "$SWIFT_RS_URL" "$SWIFT_RS_REV" "$SWIFT_RS_VERSION" \
+  > "$work/seeded-packages.txt" <<'PY'
 import json, pathlib, sys
-url, rev, ver = sys.argv[1], sys.argv[2], sys.argv[3]
-meta = json.load(sys.stdin)
+meta_path, url, rev, ver = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+with open(meta_path, encoding="utf-8") as fh:
+    meta = json.load(fh)
 resolved_doc = json.dumps({
     "pins": [
         {
@@ -99,7 +99,10 @@ if not written:
 for path in written:
     print(path)
 PY
-)
+while IFS= read -r f; do
+  [[ -n "$f" ]] && seeded+=("$f")
+done < "$work/seeded-packages.txt"
+((${#seeded[@]})) || { echo "::error::ios-release-build: seeded 0 Swift Package.resolved files before archive" >&2; exit 1; }
 echo "ios-release-build: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2
 
 DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \

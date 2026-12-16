@@ -201,10 +201,11 @@ impl WideScan {
     }
 }
 
-/// Tests: wallets whose CoinJoin pools [`ensure_coinjoin_scan_gap`] fails to
-/// widen.
+/// Tests: `(data_dir, wallet_id)` pairs whose CoinJoin pools
+/// [`ensure_coinjoin_scan_gap`] fails to widen (#2413).
 #[cfg(test)]
-pub(crate) static FAIL_WIDEN: std::sync::Mutex<Vec<[u8; 32]>> = std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_WIDEN: std::sync::Mutex<Vec<(std::path::PathBuf, [u8; 32])>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Tests: `(data_dir, wallet_id)` pairs whose [`WIDE_SCAN_SETTING`] cannot be
 /// read or durably written. Keyed by `data_dir` so parallel tests sharing a
@@ -507,11 +508,12 @@ pub(crate) async fn apply_lookahead(
 /// and beyond. BIP44 is untouched. A wallet no longer open is skipped.
 pub(crate) async fn ensure_coinjoin_scan_gap(
     manager: &crate::session::Manager,
+    #[cfg_attr(not(test), allow(unused_variables))] data_dir: &std::path::Path,
     id: WalletId,
 ) -> Result<(), EngineError> {
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     #[cfg(test)]
-    if FAIL_WIDEN.lock().unwrap().contains(&id.0) {
+    if fails_for(&FAIL_WIDEN, data_dir, id) {
         return Err(EngineError::Internal("test: widening refused".into()));
     }
     let narrow: Vec<u32> = {
@@ -1860,7 +1862,7 @@ impl NetworkSession {
         };
         let widened = match from {
             Some(checkpoint) => self.widen_published_wallet(manager, id, checkpoint).await,
-            None => ensure_coinjoin_scan_gap(manager, id)
+            None => ensure_coinjoin_scan_gap(manager, self.data_dir(), id)
                 .await
                 .inspect_err(|e| tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap"))
                 .is_ok(),
@@ -1997,7 +1999,7 @@ impl NetworkSession {
         start: Option<u32>,
     ) -> Result<(), EngineError> {
         let (_, ranges) = self.apply_stored_ranges(manager, id, true).await;
-        let widened = ensure_coinjoin_scan_gap(manager, id).await;
+        let widened = ensure_coinjoin_scan_gap(manager, self.data_dir(), id).await;
         if let Err(e) = &widened {
             tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap before the rescan");
         }
@@ -2125,7 +2127,7 @@ impl NetworkSession {
         id: WalletId,
         published_at: u32,
     ) -> bool {
-        let widened = ensure_coinjoin_scan_gap(manager, id).await;
+        let widened = ensure_coinjoin_scan_gap(manager, self.data_dir(), id).await;
         if let Err(e) = &widened {
             tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap");
         }

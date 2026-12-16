@@ -37,24 +37,27 @@ impl Drop for Demo {
     fn drop(&mut self) {
         let handle = self.app.handle().clone();
         if let Some(state) = handle.try_state::<crate::state::AppState>() {
-            let finished = tauri::async_runtime::block_on(async {
-                let res = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    state.shutdown_engine(),
-                )
-                .await;
-                if res.is_ok() {
-                    state.release_for_teardown().await;
-                    true
-                } else {
-                    false
+            tauri::async_runtime::block_on(async {
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+                match tokio::time::timeout_at(deadline, state.shutdown_engine()).await {
+                    Ok(Ok(())) => {
+                        if tokio::time::timeout_at(deadline, state.release_for_teardown())
+                            .await
+                            .is_err()
+                        {
+                            eprintln!(
+                                "dw-app test teardown: session slot remained held after shutdown; keeping engine alive"
+                            );
+                        }
+                    }
+                    Ok(Err(err)) => eprintln!(
+                        "dw-app test teardown: engine shutdown failed: {err:?}; keeping engine alive"
+                    ),
+                    Err(_) => eprintln!(
+                        "dw-app test teardown: engine shutdown did not finish within 5s; keeping engine alive"
+                    ),
                 }
             });
-            if !finished {
-                eprintln!(
-                    "dw-app test teardown: engine shutdown did not finish within 5s; keeping engine alive"
-                );
-            }
         }
     }
 }

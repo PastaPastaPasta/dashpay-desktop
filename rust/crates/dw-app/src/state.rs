@@ -966,12 +966,15 @@ impl AppState {
 
     /// Tests: drops the active session handles and the engine after shutdown
     /// while keeping `AppState` managed by Tauri (#2264).
+    ///
+    /// Acquires `session_slot()` before clearing so no concurrent holder can
+    /// re-publish a stale handle into `session_seen` on drop. Callers should
+    /// bound this call with a timeout so a stuck holder keeps the engine alive.
     #[cfg(test)]
     pub(crate) async fn release_for_teardown(&self) {
-        *self.session_seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Ok(mut slot) = self.session.try_lock() {
-            *slot = None;
-        }
+        let mut slot = self.session_slot().await;
+        *slot = None;
+        drop(slot);
         self.engine.release_engine();
     }
 
