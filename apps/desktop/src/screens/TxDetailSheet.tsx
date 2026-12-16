@@ -825,7 +825,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const exact = display.full(shown.duffs, shown.signed);
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   const summaryRef = useRef<HTMLDivElement>(null);
-  useHeadingFits(summaryRef, `${estimatedCredit ? "≈ " : ""}${exact} ${unit}`);
+  useHeadingFits(summaryRef, `${discreet ? display.masked() : `${estimatedCredit ? "≈ " : ""}${exact}`} ${unit}`);
   return (
     <>
       <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || figureHeld || undefined} data-figure-held={figureHeld || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
@@ -843,7 +843,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           )}
         </div>
         <span className="tx-detail-room" aria-hidden="true" />
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={discreet ? display.masked() : estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={discreet ? "" : digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>
@@ -877,7 +877,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
+            <AmountText text={discreet ? display.masked() : `${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -989,6 +989,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
   const t = useT();
   const backend = useBackend();
   const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
   const compact = useCompact();
   const unit = display.name;
   const confirmations = confirmationDetail(d.status);
@@ -997,7 +998,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={display.phone} />
+              <AmountText text={discreet ? display.masked() : display.exact(d.fee)} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -1016,7 +1017,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={discreet ? display.masked() : display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -1036,7 +1037,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                   {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
                 </span>
               )}
-              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={display.phone} />
+              <AmountText text={discreet ? display.masked() : display.exact(o.amount)} unitName={unit} glyph={display.phone} />
             </li>
           ))}
         </ul>
