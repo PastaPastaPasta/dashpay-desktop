@@ -358,9 +358,11 @@ export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, p
 
 /** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`
  * says it has something pending or held, and no strip for Core alone with nothing to say. Discreet
- * mode masks these same rows. */
-export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}) {
-  const shown = POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent" && (pools[pool] !== 0 || !!busy[pool]));
+ * mode shows every pool the wallet has. */
+export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}, discreet = false) {
+  const rows = POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+  if (discreet) return rows;
+  const shown = rows.filter(({ pool }) => pools[pool] !== 0 || !!busy[pool]);
   return shown.length === 1 && shown[0].pool === "core" && !busy.core ? [] : shown;
 }
 
