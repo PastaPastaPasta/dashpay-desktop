@@ -18,7 +18,7 @@ import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, RowIcon, SwitchIn
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
-import { AmountText, DashButton, Glyph } from "../components/basics";
+import { AmountText, DashButton, Glyph, drawsGlyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
@@ -542,7 +542,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             <AmountInput
               id={`${id}-amount`}
               data-testid="request-amount"
-              unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+              unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
               value={fiat.value}
               dock
               data-autofocus
@@ -575,7 +575,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           <AmountInput
             id={`${id}-amount`}
             data-testid="request-amount"
-            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+            unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             value={fiat.value}
             placeholder={t("receive.request.amountPlaceholder")}
             autoComplete="off"

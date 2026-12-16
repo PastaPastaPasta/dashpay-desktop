@@ -12,7 +12,7 @@ import { openActivity, ui, useUi } from "../../app/ui";
 import { useFiat } from "../../fiat/rates";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { AmountText, DashButton, Glyph } from "../../components/basics";
+import { AmountText, DashButton, Glyph, drawsGlyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { SwitchInput } from "../../components/adaptive";
 import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
@@ -630,7 +630,7 @@ export function AmountFields({
             {...p}
             inputRef={inputRef}
             dock={dock}
-            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+            unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             data-testid="pay-amount"
             value={fiat.value}
             autoComplete="off"
@@ -716,7 +716,7 @@ export function PhoneAmountRow({
           id={id}
           inputRef={inputRef}
           dock={dock}
-          unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+          unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
           data-testid="pay-amount"
           value={fiat.value}
           autoComplete="off"
