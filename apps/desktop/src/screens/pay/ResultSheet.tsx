@@ -185,7 +185,7 @@ export function ResultSheet({
         )}
         {outcome.kind === "unknown" && (
           <>
-            <DashButton ref={closeButton} variant="tintedGray" size="large" data-testid="pay-result-close" data-autofocus={!canRetry || undefined} data-dismiss disabled={busy} onClick={() => onDone(false)}>
+            <DashButton ref={closeButton} variant="tintedGray" size="large" data-testid="pay-result-close" data-autofocus={!canRetry || undefined} disabled={busy} onClick={() => onDone(false)}>
               {t("pay.result.close")}
             </DashButton>
             {(canRetry || busy) && (

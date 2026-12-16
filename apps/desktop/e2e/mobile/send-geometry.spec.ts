@@ -145,6 +145,16 @@ async function result(page: Page, project: string, broadcast: string | null) {
   await settle(page);
 }
 
+test("Status unknown keeps its Close on a phone, as main: the user does not know if money left", async ({ page }, info) => {
+  await result(page, info.project.name, "unknown");
+  await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+  const close = page.getByTestId("pay-result-close");
+  await expect(close).toBeVisible();
+  await expect(close).toBeEnabled();
+  await close.tap();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+});
+
 test("B-28, D-60: every outcome's mark is one size; the sent actions read top to bottom", async ({ page }, info) => {
   const marks: Record<string, { width: number; height: number }> = {};
   for (const outcome of [null, "rejected", "unknown"]) {
