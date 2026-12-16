@@ -410,3 +410,30 @@ test.describe("a narrow desktop window", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("token transfers at text size 1.5 keep the counterparty ID readable when amounts have 16 decimals (#2453)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light", "&textScale=1.5");
+  await page.evaluate((gem) => {
+    const t = (window as unknown as { __dwFixture: { world: { tokens: { known: Record<string, { decimals: number }>; history: Record<string, { kept: boolean; transfers: { id: string; direction: string; amount: string; counterparty: string; publicNote: string | null; createdAtMs: number | null }[] }> } } } }).__dwFixture.world.tokens;
+    t.known[gem] = { ...t.known[gem], decimals: 16 };
+    t.history[gem] = {
+      kept: true,
+      transfers: [
+        { id: "t-long", direction: "sent", amount: "25000000000", counterparty: "8G7mN9pQ2rS4tU6vW8xY1zA3bC5dE7fG9hJ2CXV2DYiN", publicNote: null, createdAtMs: 1_760_000_000_000 },
+      ],
+    };
+  }, TOKEN.gem);
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  const transfer = page.getByTestId("tokens-transfer").first();
+  await expect(transfer).toBeVisible();
+  const fit = await transfer.evaluate((el) => {
+    const rowBox = el.getBoundingClientRect();
+    const addr = el.querySelector(".address-line")?.getBoundingClientRect();
+    return { rowW: rowBox.width, addrW: addr?.width ?? 0 };
+  });
+  expect(fit.addrW).toBeGreaterThan(fit.rowW * 0.6);
+  expect(errors).toEqual([]);
+});
