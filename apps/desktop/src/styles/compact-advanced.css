@@ -904,10 +904,11 @@
   overflow-wrap: normal;
 }
 
-[data-layout="compact"] .mg-step:has(> .mg-create-credential) .detail-row {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+[data-layout="compact"] [data-testid="create-review-payments"] {
+  container-type: inline-size;
 }
 
-[data-layout="compact"] .mg-step:has(> .mg-create-credential) .detail-label {
+[data-layout="compact"] [data-testid="create-review-payments"] > .detail-label {
+  font-size: min(var(--dw-type-footnote-size), calc((100cqi - var(--dw-space-xxxs)) / 20));
   overflow-wrap: anywhere;
 }
