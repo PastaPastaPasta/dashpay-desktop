@@ -12920,6 +12920,12 @@ html:not([data-layout="compact"]) .compact-only {
 .pin-step-summary-head {
   max-width: 100%;
   font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* An amount in the head is never broken: the line breaks around it. */
+.pin-step-summary-amount {
   white-space: nowrap;
 }
 

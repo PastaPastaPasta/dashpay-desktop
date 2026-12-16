@@ -52,11 +52,27 @@ export function MiddleCut({ text, className }: { text: string; className?: strin
 }
 
 /** A PIN step's summary above its total line: what the PIN approves, at most two lines. */
+/** An amount with its unit, as the app writes one in every language. */
+const AMOUNT = /\d[\d.,\u00a0\u2009\u202f\u066b\u066c]*\s?(?:[mμ]?t?DASH|t?duffs)/u;
+
+/** The head with its amount held on one line, wherever the words around it break. */
+function Head({ text }: { text: string }) {
+  const at = AMOUNT.exec(text);
+  if (!at) return <span className="pin-step-summary-head">{text}</span>;
+  return (
+    <span className="pin-step-summary-head">
+      {text.slice(0, at.index)}
+      <span className="pin-step-summary-amount">{at[0]}</span>
+      {text.slice(at.index + at[0].length)}
+    </span>
+  );
+}
+
 export function PinStepSummary({ summary, testId }: { summary: StepSummary; testId: string }) {
   if (!summary.head) return null;
   return (
     <p className="pin-step-summary" data-testid={testId}>
-      <span className="pin-step-summary-head">{summary.head}</span>
+      <Head text={summary.head} />
       {summary.tail && <MiddleCut className="pin-step-summary-tail" text={summary.tail} />}
     </p>
   );

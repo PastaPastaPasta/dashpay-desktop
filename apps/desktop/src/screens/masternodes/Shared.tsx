@@ -478,7 +478,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: exact(charge) }), t(`${P}.session.title`, { code }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: exact(charge) }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
         {again && <p data-testid={`${testId}-again`}>{t(`${P}.spendBack.again`, { charge: dash(charge) })}</p>}
         <p className="mg-muted">{t(`${P}.abandon.after`)}</p>
         <label className="mg-choice">
@@ -555,7 +555,7 @@ function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: {
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: exact(charge) }), t(`${P}.session.title`, { code }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: exact(charge) }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
         <CredentialField c={credential} busy={busy} testId={testId} />
         <footer className="mg-sheet-footer">
           <span className="mg-actions">
@@ -1142,7 +1142,6 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                     : v.primary === "sendMaintenance"
                       ? t("components.pinStep.shared.sendDissolution")
                       : "",
-              t(`${P}.sessionRow`, { code: s.code }),
             )}
           >
             {v.copy && (
@@ -1383,7 +1382,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   return (
     <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => (!busy || (credential.stepOpen && !credential.answering)) && onDone(null)}>
       <div className="mg-sheet-body form-stack mg-step">
-        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: exact(cap) }), t(`${P}.sessionRow`, { code: s.code }))}>{text}</p>
+        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: exact(cap) }))}>{text}</p>
         {funding && (
           <p className="mg-muted" data-testid={`sh-${action}-funding`}>
             {funding}
