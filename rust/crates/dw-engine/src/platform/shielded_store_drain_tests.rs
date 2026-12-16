@@ -1213,7 +1213,12 @@ fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
         }))
         .unwrap();
     o.engine
-        .block_on(record_presence(&o.session, main_wallet(), [2; 32], SET_HEIGHT))
+        .block_on(record_presence(
+            &o.session,
+            main_wallet(),
+            [2; 32],
+            SET_HEIGHT,
+        ))
         .unwrap();
     // A lower height leaves the stored height unchanged.
     o.engine
@@ -1225,12 +1230,14 @@ fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
         ))
         .unwrap();
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [2; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [2; 32])),
         Some(Some(SET_HEIGHT))
     );
     // Malformed value reads as no height (`Some(None)`), not an error.
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [1; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [1; 32])),
         Some(None)
     );
     o.close();
@@ -1247,7 +1254,8 @@ fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
         ("not_executed".into(), Some("pruned".into()))
     );
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [2; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [2; 32])),
         Some(None),
         "spend 2's anchor height is pruned after settlement"
     );
@@ -1257,7 +1265,8 @@ fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
         .block_on(record_presence(&o.session, main_wallet(), [1; 32], 42))
         .unwrap();
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [1; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [1; 32])),
         Some(Some(42))
     );
     o.engine
@@ -1269,14 +1278,16 @@ fn malformed_anchor_height_holds_only_its_own_spend_and_is_replaced() {
         }))
         .unwrap();
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [1; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [1; 32])),
         Some(None)
     );
     o.engine
         .block_on(record_presence(&o.session, main_wallet(), [1; 32], 55))
         .unwrap();
     assert_eq!(
-        o.engine.block_on(presence(&o.session, main_wallet(), [1; 32])),
+        o.engine
+            .block_on(presence(&o.session, main_wallet(), [1; 32])),
         Some(Some(55))
     );
     drop(c);

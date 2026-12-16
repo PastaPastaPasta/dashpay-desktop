@@ -397,17 +397,19 @@ impl NetworkSession {
         // settles `not_sent` and frees the contact (address stays consumed).
         if matches!(e, ShieldedError::PoolTooSmall { .. })
             && let Some(hash) = named
-        {
-            let _ = self
+            && let Err(err) = self
                 .leases
                 .settle_shielded_artifact(
                     wallet,
                     hash,
                     ArtifactStatus::NotExecuted,
-                    Some(("not_executed", Some("pool_too_small"))),
+                    Some(("not_executed", Some("rejected"))),
                     false,
                 )
-                .await;
+                .await
+        {
+            tracing::warn!(wallet_id = %wallet, %reference, error = %err,
+                "a pool-floor refused payout's artifact was not settled");
         }
         let evidence = match named {
             None => PayoutEvidence::NotSent { give_back: true },
@@ -552,14 +554,14 @@ impl NetworkSession {
             .await
             .unwrap_or_default();
         let w = wallet.to_string();
-        let payout_rows: Vec<(String, String, Option<String>)> =
-            (self.appdb_op(move |db| db.dp_contact_payouts(&w)))
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|r| r.source == "shielded")
-                .filter_map(|r| Some((r.st_hash?, r.reference, r.note)))
-                .collect();
+        let payout_rows: Vec<(String, String, Option<String>)> = (self
+            .appdb_op(move |db| db.dp_contact_payouts(&w)))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.source == "shielded")
+        .filter_map(|r| Some((r.st_hash?, r.reference, r.note)))
+        .collect();
         let Ok(manager) = self.manager() else {
             return;
         };

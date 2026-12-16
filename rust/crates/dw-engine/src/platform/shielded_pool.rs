@@ -448,16 +448,14 @@ pub(crate) trait ShieldedLib: Send + Sync {
     ) -> impl Future<Output = Result<bool, PlatformError>> + Send;
     /// Whether the wallet's Platform payment account can be read, without
     /// deriving a receive address (#552, #553).
-    fn platform_account_readable(
-        &self,
-    ) -> impl Future<Output = Result<(), PlatformError>> + Send;
+    fn platform_account_readable(&self) -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// The wallet's next Platform receive address, derived only when an
     /// unshield or move pays the default destination (`to: None`, #553).
     fn platform_receive_address(
         &self,
     ) -> impl Future<Output = Result<PlatformAddress, PlatformError>> + Send;
     /// Activity ids of this wallet's `FromShieldedRecord` unshields (#637).
-    fn from_shielded_activities(&self) -> impl Future<Output = HashSet<[u8; 32]>> + Send {
+    fn own_platform_unshields(&self) -> impl Future<Output = HashSet<[u8; 32]>> + Send {
         async { HashSet::new() }
     }
     /// The protocol fee of a transition of `notes` notes of `kind` at
@@ -1272,7 +1270,7 @@ pub(crate) async fn history(
         mark_sends_to_self(&mut entries, lib.address().await, notes.as_deref());
     }
     if entries.iter().any(|e| e.kind == Kind::Unshield) {
-        let own_unshields = lib.from_shielded_activities().await;
+        let own_unshields = lib.own_platform_unshields().await;
         mark_unshields_to_self(&mut entries, &own_unshields);
     }
     let recorded: HashSet<[u8; 32]> = (entries.iter())
@@ -1604,9 +1602,7 @@ pub(super) fn platform_address(
         Ok(dw_uri::keyio::PlatformDestination::PubKeyHash(hash)) => {
             Ok(PlatformAddress::P2pkh(hash))
         }
-        Ok(dw_uri::keyio::PlatformDestination::ScriptHash(hash)) => {
-            Ok(PlatformAddress::P2sh(hash))
-        }
+        Ok(dw_uri::keyio::PlatformDestination::ScriptHash(hash)) => Ok(PlatformAddress::P2sh(hash)),
         Err(_) => Err(invalid("not a Platform address")),
     }
 }
@@ -4757,13 +4753,21 @@ impl ShieldedDispatch for EngineDispatch {
         if session.leases.background(&wallet).is_none() {
             return Err(refused("the wallet does not hold its background lease"));
         }
-        // #1610: read only unarchived artifacts so one malformed archived row
-        // cannot block an unrelated re-send.
-        let artifact = (session.leases.unarchived_shielded_artifacts(wallet).await)
+        // #1610: read unarchived artifacts first so one malformed archived row
+        // cannot block an unrelated re-send. Fall back to archived rows only
+        // when the activity is absent from the unarchived set, keeping refusal
+        // semantics intact while still failing closed.
+        let artifact = match (session.leases.unarchived_shielded_artifacts(wallet).await)
             .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
             .into_iter()
             .find(|a| a.activity == activity_id)
-            .ok_or_else(|| refused("the spend has no artifact"))?;
+        {
+            Some(a) => a,
+            None => match session.leases.shielded_artifact(wallet, activity_id).await {
+                Ok(Some(a)) => a,
+                Ok(None) | Err(_) => return Err(refused("the spend has no artifact")),
+            },
+        };
         let accepted = artifact.source_account == account_index
             && artifact.origin == ArtifactOrigin::Dispatched
             && artifact.st_hash == Some(st_hash)
@@ -5722,28 +5726,29 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn core_legs(&self) -> CoreLegs {
+        use key_wallet::account::ManagedAccountTrait;
         // Only match asset locks paying the wallet's `AssetLockShieldedAddressTopUp`
         // account so identity top-ups or Platform-address locks never collide with
         // same-amount shielded receipts after a restore (#1845).
-        let shield_scripts: HashSet<dashcore::ScriptBuf> = crate::wallet_read::info_of(&self.pw.wallet)
-            .await
-            .ok()
-            .and_then(|info| info.core_wallet.accounts.asset_lock_shielded_address_topup)
-            .into_iter()
-            .flat_map(|account| {
-                account
-                    .managed_account_type()
-                    .address_pools()
-                    .into_iter()
-                    .flat_map(|pool| {
-                        pool.addresses()
-                            .values()
-                            .map(|addr| addr.address.script_pubkey())
-                            .collect::<Vec<_>>()
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let shield_scripts: HashSet<dashcore::ScriptBuf> = {
+            let info = crate::wallet_read::info_of(&self.pw.wallet).await.ok();
+            info.as_ref()
+                .and_then(|info| {
+                    info.core_wallet
+                        .accounts
+                        .asset_lock_shielded_address_topup
+                        .as_ref()
+                })
+                .into_iter()
+                .flat_map(|account| account.managed_account_type().address_pools())
+                .flat_map(|pool| {
+                    pool.addresses()
+                        .values()
+                        .map(|addr| addr.address.script_pubkey())
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
         (self.pw.session.hub.history).read(&self.pw.wallet_id, |txs| {
             extract_core_legs(txs, |script| shield_scripts.contains(script))
         })
@@ -5942,12 +5947,21 @@ impl ShieldedLib for PwShielded {
         Ok(receive)
     }
 
-    async fn from_shielded_activities(&self) -> HashSet<[u8; 32]> {
-        super::platform_moves::from_shielded_records(&self.pw.session, self.pw.wallet_id)
+    async fn own_platform_unshields(&self) -> HashSet<[u8; 32]> {
+        const PREFIX: &str = "platform_address/from_shielded/";
+        let scope = dw_appdb::local_scope(&self.pw.wallet_id.to_string());
+        let rows = self
+            .on_appdb(move |db| db.settings_with_prefix(&scope, PREFIX))
             .await
-            .into_iter()
-            .filter_map(|r| {
-                let bytes = hex::decode(&r.activity).ok()?;
+            .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|(key, value)| {
+                let record: super::platform_moves::FromShieldedRecord =
+                    serde_json::from_str(&value).ok()?;
+                if key.strip_prefix(PREFIX) != Some(record.activity.as_str()) {
+                    return None;
+                }
+                let bytes = hex::decode(&record.activity).ok()?;
                 <[u8; 32]>::try_from(bytes).ok()
             })
             .collect()

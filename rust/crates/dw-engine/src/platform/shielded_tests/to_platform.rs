@@ -540,8 +540,15 @@ fn unshield_to_platform_explicit_recipient_and_quote_derive_no_receive_address()
         0,
         "quoting must never derive a receive address"
     );
-    let out = unshield(&fx, &lib, NOTE, Some(platform_text(own_platform(2))), &lease(&fx), false)
-        .unwrap();
+    let out = unshield(
+        &fx,
+        &lib,
+        NOTE,
+        Some(platform_text(own_platform(2))),
+        &lease(&fx),
+        false,
+    )
+    .unwrap();
     assert_eq!(out.to, platform_text(own_platform(2)));
     assert_eq!(
         lib.platform_receive_calls.load(Ordering::SeqCst),
@@ -557,23 +564,17 @@ fn unshield_to_platform_explicit_recipient_and_quote_derive_no_receive_address()
     );
 }
 
-/// Encodes `hrp` and 8-bit `payload` with a legacy BIP-173 Bech32 checksum
-/// (const = 1 instead of Bech32m's 0x2bc830a3).
-fn encode_legacy_bech32(hrp: &str, payload: &[u8]) -> String {
+/// Re-encodes a valid Bech32m string with the legacy BIP-173 Bech32 checksum
+/// (const = 1 instead of Bech32m's 0x2bc830a3), preserving the exact HRP and
+/// 5-bit payload.
+fn reencode_legacy_bech32(bech32m: &str) -> String {
     const CHARSET: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
-    let mut data5 = Vec::new();
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for &b in payload {
-        acc = (acc << 8) | u32::from(b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            data5.push(((acc >> bits) & 31) as u8);
-        }
-    }
-    if bits > 0 {
-        data5.push(((acc << (5 - bits)) & 31) as u8);
-    }
+    let (hrp, rest) = bech32m.split_once('1').expect("valid bech32m");
+    let data_chars = &rest[..rest.len() - 6];
+    let data5: Vec<u8> = data_chars
+        .bytes()
+        .map(|b| CHARSET.iter().position(|&c| c == b).unwrap() as u8)
+        .collect();
     let polymod = |values: &[u8]| -> u32 {
         const GEN: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
         let mut chk = 1u32;
@@ -595,10 +596,7 @@ fn encode_legacy_bech32(hrp: &str, payload: &[u8]) -> String {
     chk_in.extend_from_slice(&data5);
     chk_in.extend_from_slice(&[0; 6]);
     let pm = polymod(&chk_in) ^ 1; // legacy Bech32 constant
-    let mut out = format!("{hrp}1");
-    for v in data5 {
-        out.push(CHARSET[v as usize] as char);
-    }
+    let mut out = format!("{hrp}1{data_chars}");
     for i in 0..6 {
         let v = ((pm >> (5 * (5 - i))) & 31) as usize;
         out.push(CHARSET[v] as char);
@@ -614,21 +612,24 @@ fn unshield_to_platform_refuses_legacy_bech32_checksum() {
     let lib = Arc::new(FakeShielded::default());
     let addr = own_platform(2);
     let bech32m = platform_text(addr);
-    let mut payload = vec![0xb0u8]; // DIP-18 P2PKH type byte
-    let PlatformAddress::P2pkh(hash) = addr else {
-        panic!("expected p2pkh");
-    };
-    payload.extend_from_slice(&hash);
-    let legacy = encode_legacy_bech32("tdash", &payload);
+    let legacy = reencode_legacy_bech32(&bech32m);
     assert_ne!(bech32m, legacy);
-    // Sanity check: dpp's own parser accepts legacy Bech32 (the bug #554 fixes).
-    assert!(PlatformAddress::from_bech32m_string(&legacy).is_ok());
+    // Confirm `legacy` carries a valid legacy Bech32 checksum (not a garbled
+    // string) so this test specifically exercises Bech32 vs Bech32m rejection.
+    assert_eq!(
+        dw_uri::keyio::decode_platform_destination(&legacy, Network::Regtest),
+        Err("DIP-18 Platform addresses require bech32m checksum")
+    );
 
     run(&fx, &lib, {
         let bech32m = bech32m.clone();
         let legacy = legacy.clone();
         move |_, lib| async move {
-            assert!(pool::unshield_to_platform_quote(&*lib, NOTE, Some(&bech32m)).await.is_ok());
+            assert!(
+                pool::unshield_to_platform_quote(&*lib, NOTE, Some(&bech32m))
+                    .await
+                    .is_ok()
+            );
             assert_eq!(
                 code(pool::unshield_to_platform_quote(&*lib, NOTE, Some(&legacy)).await),
                 "shielded.invalid_address"
@@ -653,14 +654,14 @@ fn shielded_history_marks_own_platform_unshield_as_self_transfer() {
     let ext_id = [0x22; 32];
     let make_unshield = |id: [u8; 32], addr: PlatformAddress| ShieldedActivityEntry {
         id,
-        kind: ShieldedActivityKind::Unshield,
-        direction: ShieldedDirection::Out,
+        kind: platform_wallet::wallet::shielded::ShieldedActivityKind::Unshield,
+        direction: platform_wallet::wallet::shielded::ShieldedDirection::Out,
         amount: NOTE,
         fee: Some(1_000),
         counterparty: Some(addr.to_bytes()),
         memo: None,
         block_height: Some(100),
-        status: ShieldedActivityStatus::Confirmed,
+        status: platform_wallet::wallet::shielded::ShieldedActivityStatus::Confirmed,
         created_at_ms: 1_700_000_000_000,
         min_note_position: None,
         note_cmxs: Vec::new(),
@@ -677,6 +678,12 @@ fn shielded_history_marks_own_platform_unshield_as_self_transfer() {
     });
     let own_row = rows.iter().find(|r| r.id == hex::encode(own_id)).unwrap();
     let ext_row = rows.iter().find(|r| r.id == hex::encode(ext_id)).unwrap();
-    assert_eq!(own_row.direction, super::super::shielded::ShieldedDirection::SelfTransfer);
-    assert_eq!(ext_row.direction, super::super::shielded::ShieldedDirection::Out);
+    assert_eq!(
+        own_row.direction,
+        super::super::shielded::ShieldedDirection::SelfTransfer
+    );
+    assert_eq!(
+        ext_row.direction,
+        super::super::shielded::ShieldedDirection::Out
+    );
 }

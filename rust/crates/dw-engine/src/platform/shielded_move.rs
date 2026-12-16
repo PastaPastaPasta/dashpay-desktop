@@ -442,6 +442,8 @@ struct Run {
     change: bool,
 }
 
+type RebalancedPair = ((u64, usize), (u64, usize));
+
 /// When a greedy transition taking `t_prev` notes (`> MIN_ACTIONS`) would leave
 /// the next transition with at most 1 note, checks whether laying those two
 /// transitions out as `(t_prev - 1)` notes followed by `2` notes moves strictly
@@ -456,7 +458,7 @@ fn rebalance_last_two(
     min_moved: u64,
     t_prev: usize,
     greedy_total: u64,
-) -> Result<Option<((u64, usize), (u64, usize))>, ShieldedError> {
+) -> Result<Option<RebalancedPair>, ShieldedError> {
     if t_prev <= MIN_ACTIONS || pool.len() <= t_prev {
         return Ok(None);
     }
@@ -764,40 +766,36 @@ fn lay_out(
             // greedy selection would leave only one note for the last
             // transition, split as `(taken - 1) + 2` to avoid paying a dummy
             // action fee (#2366).
-            let whole = if idx + 2 == *count
-                && taken > MIN_ACTIONS
-                && pool.len() > taken
-                && left > whole
-            {
-                let (next_whole, next_taken) =
-                    most_in_one(&pool[taken..], max, limits.max, kind, version)?;
-                let greedy_total = whole.saturating_add(
-                    if next_taken > 0 && next_whole >= limits.min {
-                        next_whole
+            let whole =
+                if idx + 2 == *count && taken > MIN_ACTIONS && pool.len() > taken && left > whole {
+                    let (next_whole, next_taken) =
+                        most_in_one(&pool[taken..], max, limits.max, kind, version)?;
+                    let greedy_total =
+                        whole.saturating_add(if next_taken > 0 && next_whole >= limits.min {
+                            next_whole
+                        } else {
+                            0
+                        });
+                    if next_taken <= 1
+                        && let Some(((m1, _), _)) = rebalance_last_two(
+                            &pool,
+                            max,
+                            limits,
+                            kind,
+                            version,
+                            limits.min,
+                            taken,
+                            greedy_total,
+                        )?
+                        && left.saturating_sub(m1) >= limits.min
+                    {
+                        m1
                     } else {
-                        0
-                    },
-                );
-                if next_taken <= 1
-                    && let Some(((m1, _), _)) = rebalance_last_two(
-                        &pool,
-                        max,
-                        limits,
-                        kind,
-                        version,
-                        limits.min,
-                        taken,
-                        greedy_total,
-                    )?
-                    && left.saturating_sub(m1) >= limits.min
-                {
-                    m1
+                        whole
+                    }
                 } else {
                     whole
-                }
-            } else {
-                whole
-            };
+                };
             // A note that alone moves more than one withdrawal's limit: only
             // a last transition takes it, leaving change.
             let most = if whole == 0 { limits.max } else { whole };

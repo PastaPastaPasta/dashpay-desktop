@@ -886,7 +886,10 @@ fn a_definitive_pool_floor_refusal_settles_payout_not_sent_and_frees_contact() {
     let rows = f.payout_rows();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].1, "not_sent");
-    assert!(f.lock(BOB).is_none(), "contact is freed after definitive refusal");
+    assert!(
+        f.lock(BOB).is_none(),
+        "contact is freed after definitive refusal"
+    );
     assert!(f.reserved(BOB).is_none(), "address stays consumed (P5)");
 }
 
@@ -907,7 +910,7 @@ fn a_shielded_contact_payment_note_is_returned_on_shielded_activity_and_survives
     let paid = f
         .engine
         .block_on(crate::platform::shielded_payout::pay(
-            &f.session, f.wallet, &lib, call,
+            &f.session, f.wallet, &*lib, call,
         ))
         .unwrap();
     assert_eq!(paid.state, PayoutState::Sent);
@@ -969,7 +972,10 @@ fn a_shielded_contact_payment_note_is_returned_on_shielded_activity_and_survives
     f.engine
         .block_on(f.session.name_shielded_payouts(f.wallet, &mut rows));
     assert_eq!(rows[0].note.as_deref(), Some("Dinner split"));
-    assert_eq!(rows[0].memo, None, "withdrawal payload memo stays unchanged");
+    assert_eq!(
+        rows[0].memo, None,
+        "withdrawal payload memo stays unchanged"
+    );
     assert_eq!(
         rows[1].note, None,
         "note must come from transition match, never address match"

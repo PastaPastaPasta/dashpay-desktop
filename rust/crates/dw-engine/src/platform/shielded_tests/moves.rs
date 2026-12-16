@@ -2405,13 +2405,28 @@ fn max_in_whole_duffs_always_plans() {
         for extra in [0, 1, 998, 999, 1000, 1001] {
             let small = note(50, min + extra + fee(1));
             let twelve: Vec<ShieldedNote> = (10..22).map(|n| note(n, DASH)).collect();
-            let mut one_account = twelve.clone();
-            one_account.push(small.clone());
+            let mut one_account_rebalanced = twelve.clone();
+            one_account_rebalanced.push(small.clone());
+            // Two small notes summing to `min + extra + fee(2)` form a 2-note
+            // third transition on one account (6 + 6 + 2), exercising the exact
+            // `+999` whole-duff floor threshold on a single account without
+            // triggering the 1-note rebalance (#2366).
+            let pair_total = min + extra + fee(2);
+            let mut one_account_pair = twelve.clone();
+            one_account_pair.push(note(51, pair_total - pair_total / 2));
+            one_account_pair.push(note(52, pair_total / 2));
             let mut two = account_0(&twelve);
             two.insert(TIP, vec![small.clone()]);
-            for sources in [account_0(&one_account), two] {
+            let rebalanced_total =
+                (6 * DASH - fee(6)) + (5 * DASH - fee(5)) + (DASH + min + extra + fee(1) - fee(2));
+            let boundary_total =
+                2 * (6 * DASH - fee(6)) + if extra >= 999 { min + extra } else { 0 };
+            for (sources, counted) in [
+                (account_0(&one_account_rebalanced), rebalanced_total),
+                (account_0(&one_account_pair), boundary_total),
+                (two, boundary_total),
+            ] {
                 let (whole, _) = whole_of_sources(&sources, to, v, moves::MAX_TRANSITIONS);
-                let counted = 2 * (6 * DASH - fee(6)) + if extra >= 999 { min + extra } else { 0 };
                 assert_eq!(whole, counted, "{to:?} +{extra}");
                 let floored = whole - whole % 1000;
                 let steps = plan_of_sources(&sources, floored, to, v, moves::MAX_TRANSITIONS);
@@ -2535,8 +2550,9 @@ fn a_one_transition_moves_view_says_its_armed_fee() {
 // MARK: one withdrawal's limit and the ceiling's refusal
 
 /// Platform's limit is for one withdrawal, not for the move: six notes of a
-/// fifth of it move whole in two transitions (five, then one), each under
-/// the limit, and Max is all six less the two fees, as the plan moves.
+/// fifth of it move whole in two transitions (rebalanced to four, then two,
+/// saving one action fee over five-then-one per #2366), each under the limit,
+/// and Max is all six less the two fees, as the plan moves.
 #[test]
 fn notes_over_one_withdrawals_limit_move_whole_in_more_transitions() {
     let v = version(LATEST);
@@ -2544,7 +2560,7 @@ fn notes_over_one_withdrawals_limit_move_whole_in_more_transitions() {
     let cap = Rules::at(v).unwrap().max;
     let each = cap / 5;
     let notes: Vec<ShieldedNote> = (10..16).map(|n| note(n, each)).collect();
-    let max = 6 * each - wfee(5) - wfee(1);
+    let max = 6 * each - wfee(4) - wfee(2);
     assert_eq!(whole_of(&notes, To::Core, v), (max, true));
     let steps = plan_of(&notes, max, To::Core, v).unwrap();
     assert_eq!(
@@ -2552,7 +2568,7 @@ fn notes_over_one_withdrawals_limit_move_whole_in_more_transitions() {
             .iter()
             .map(|s| (s.notes.len(), s.credits))
             .collect::<Vec<_>>(),
-        vec![(5, 5 * each - wfee(5)), (1, each - wfee(1))]
+        vec![(4, 4 * each - wfee(4)), (2, 2 * each - wfee(2))]
     );
     assert!(steps.iter().all(|s| s.credits <= cap));
     let lib = wallet_of(notes);
@@ -2565,7 +2581,7 @@ fn notes_over_one_withdrawals_limit_move_whole_in_more_transitions() {
     assert_eq!((most.whole, most.whole_every), (max, true));
     let floored = max - max % 1000;
     let q = quote(&fx, &lib, To::Core, floored).unwrap();
-    assert_eq!(q.fee_credits, wfee(5) + wfee(1));
+    assert_eq!(q.fee_credits, wfee(4) + wfee(2));
 }
 
 /// The notes each step names, worth exactly its amount and fee: no change.
@@ -3589,10 +3605,7 @@ fn tampered_move_record_totals_and_step_counts_read_as_unreadable() {
                 .collect(),
         ),
         ("step-overflow", vec![step(u64::MAX, 1)]),
-        (
-            "sum-overflow",
-            vec![step(u64::MAX - 10, 5), step(20, 1)],
-        ),
+        ("sum-overflow", vec![step(u64::MAX - 10, 5), step(20, 1)]),
     ];
     for (id, steps) in cases {
         let rec = MoveRecord {
@@ -3610,7 +3623,10 @@ fn tampered_move_record_totals_and_step_counts_read_as_unreadable() {
         fx.engine
             .block_on(async move { write_raw(&s, wallet, id, &raw).await });
     }
-    assert!(records(&fx).is_empty(), "none of the tampered records read as known");
+    assert!(
+        records(&fx).is_empty(),
+        "none of the tampered records read as known"
+    );
     let views = run(&fx, &lib, |s, lib| async move {
         moves::views(&s, fx.wallet, &*lib).await
     })

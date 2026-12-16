@@ -4320,22 +4320,36 @@ fn a_tip_account_spend_stages_its_kept_row_across_restart() {
     h.account = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
     h.lease();
     let payload = h.staged_as(1, &[1], ShieldedDispatchKind::Withdraw);
-    let expected_row = {
-        let store = h.f.engine.block_on(h.coordinator.store().read());
-        store
-            .get_activity_by_entry_id(h.subwallet(), &payload.activity_id)
-            .unwrap()
-            .expect("staged pending row")
+    let expected_row = ShieldedActivityEntry {
+        id: payload.activity_id,
+        kind: ShieldedActivityKind::Withdrawal,
+        direction: ShieldedDirection::Out,
+        amount: NOTE,
+        fee: Some(1_000),
+        counterparty: Some(core_address(3).script_pubkey().to_bytes()),
+        memo: None,
+        block_height: None,
+        status: ShieldedActivityStatus::Pending,
+        created_at_ms: 1_700_000_000_000,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: vec![note(1, NOTE).nullifier],
     };
+    h.f.engine.block_on(async {
+        let mut store = h.coordinator.store().write().await;
+        store.save_activity(h.subwallet(), &expected_row).unwrap();
+    });
     assert_eq!(h.dispatch(payload.clone()), Ok(()));
 
     // Verify `shielded_kept` persisted the tip account's dated row in app.sqlite.
     let wallet = h.f.wallet;
-    let kept = h
-        .f
-        .engine
-        .block_on(h.f.session.appdb_op(move |db| super::super::shielded_kept::read(db, wallet)))
-        .unwrap();
+    let kept =
+        h.f.engine
+            .block_on(
+                h.f.session
+                    .appdb_op(move |db| super::super::shielded_kept::read(db, wallet)),
+            )
+            .unwrap();
     let staged = kept
         .iter()
         .find(|row| row.id == payload.activity_id)
@@ -4347,7 +4361,7 @@ fn a_tip_account_spend_stages_its_kept_row_across_restart() {
     // After restart, the library no longer has the in-memory row and only shows
     // an undated scan row for the spent nullifier; merging kept + executed
     // artifacts restores the dated row.
-    let executed = HashSet::from([payload.activity_id]);
+    let executed = std::collections::HashSet::from([payload.activity_id]);
     let scan_row = ShieldedActivityEntry {
         id: [0x99; 32],
         kind: ShieldedActivityKind::ShieldedSpend,
@@ -4406,9 +4420,10 @@ fn admit_refuses_transition_of_a_settled_not_sent_payout() {
     assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, st_hash), Ok(()));
     // Once the payout row settles `not_sent`, `admit` must refuse re-dispatch.
     h.f.engine
-        .block_on(h.f.session.appdb_op(move |db| {
-            db.set_dp_contact_payout_state_durable(&w, "sh-settled", "not_sent")
-        }))
+        .block_on(
+            h.f.session
+                .appdb_op(move |db| db.settle_dp_contact_payout(&w, "sh-settled", "not_sent")),
+        )
         .unwrap();
     let refused = h.admit(SHIELDED_ACCOUNT, 1, st_hash).unwrap_err();
     assert!(refused.contains("already settled"), "{refused}");
@@ -4440,7 +4455,7 @@ fn armed_payout_refuses_unshield_with_no_artifact_and_no_from_shielded_staged() 
 /// `Failed` on a not-executed artifact.
 #[test]
 fn unshield_broadcast_unknown_has_armed_from_shielded_record_that_settles_on_evidence() {
-    use super::super::platform_moves::PlatformActivityState;
+    use super::super::platform_addresses::PlatformActivityState;
 
     let h = Hooked::new();
     let fee = UNSHIELD_FEE;
@@ -4475,9 +4490,7 @@ fn unshield_broadcast_unknown_has_armed_from_shielded_record_that_settles_on_evi
     let activity = h
         .f
         .engine
-        .block_on(async move {
-            super::super::platform_moves::from_shielded_records(&s, w).await
-        });
+        .block_on(async move { super::super::platform_moves::from_shielded_records(&s, w).await });
     assert_eq!(activity.len(), 1);
     assert!(super::super::shielded_release::proves_execution(
         &h.artifact(1).unwrap()
@@ -4516,6 +4529,25 @@ fn refused_before_delivery_settles_artifact_before_restart() {
     h.lease();
     let payload = h.staged(1, &[1]);
     let activity_id = payload.activity_id;
+    let pending_row = ShieldedActivityEntry {
+        id: activity_id,
+        kind: ShieldedActivityKind::Sent,
+        direction: ShieldedDirection::Out,
+        amount: NOTE,
+        fee: Some(1_000),
+        counterparty: None,
+        memo: None,
+        block_height: None,
+        status: ShieldedActivityStatus::Pending,
+        created_at_ms: 1_700_000_000_000,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: vec![note(1, NOTE).nullifier],
+    };
+    h.f.engine.block_on(async {
+        let mut store = h.coordinator.store().write().await;
+        store.save_activity(h.subwallet(), &pending_row).unwrap();
+    });
     assert_eq!(h.dispatch(payload), Ok(()));
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Registered);
 
@@ -4527,16 +4559,12 @@ fn refused_before_delivery_settles_artifact_before_restart() {
             .clear_pending(h.subwallet(), &note(1, NOTE).nullifier)
             .unwrap();
         store.clear_redrive(h.subwallet(), &activity_id).unwrap();
-        let row = store
-            .get_activity_by_entry_id(h.subwallet(), &activity_id)
-            .unwrap()
-            .unwrap();
         store
             .save_activity(
                 h.subwallet(),
                 &ShieldedActivityEntry {
                     status: ShieldedActivityStatus::Failed,
-                    ..row
+                    ..pending_row
                 },
             )
             .unwrap();
@@ -4544,8 +4572,11 @@ fn refused_before_delivery_settles_artifact_before_restart() {
 
     // `send_armed` calls `settle_outcomes` before returning on
     // `held.is_subset(&held_before)`.
-    h.f.engine
-        .block_on(pool::settle_outcomes(&h.f.session, &h.coordinator, h.f.wallet));
+    h.f.engine.block_on(pool::settle_outcomes(
+        &h.f.session,
+        &h.coordinator,
+        h.f.wallet,
+    ));
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
     assert!(
         !h.f.engine

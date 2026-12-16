@@ -703,10 +703,9 @@ mod tests {
             Some(supported)
         );
 
-        let pause = Arc::new(crate::coins::TestPause::new());
+        let pause = Arc::new(crate::coins::TestPause::default());
         *session.platform.protocol.hold_fetch.lock().unwrap() = Some(Arc::clone(&pause));
-        *session.platform.protocol.fetch_timeout.lock().unwrap() =
-            Some(Duration::from_millis(50));
+        *session.platform.protocol.fetch_timeout.lock().unwrap() = Some(Duration::from_millis(50));
         *session.platform.protocol.test_fetch.lock().unwrap() = Some(verified_fetch(supported + 1));
 
         let started = std::time::Instant::now();

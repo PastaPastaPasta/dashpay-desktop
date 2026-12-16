@@ -1525,7 +1525,7 @@ impl ShieldedLib for FakeShielded {
         Ok(pool.receive)
     }
 
-    async fn from_shielded_activities(&self) -> HashSet<[u8; 32]> {
+    async fn own_platform_unshields(&self) -> HashSet<[u8; 32]> {
         self.from_shielded_ids.lock().unwrap().clone()
     }
 
@@ -2682,6 +2682,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: true,
                 tip: true,
+                progress_id: None,
             },
         )
         .await
@@ -2701,6 +2702,7 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: false,
                 tip: true,
+                progress_id: None,
             },
         )
         .await
@@ -3775,6 +3777,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     crate::platform::ShieldedSendOptions {
                         confirm_unrecorded: true,
                         tip: false,
+                        progress_id: None,
                     },
                 )
                 .await
@@ -3802,6 +3805,7 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
                     tip: false,
+                    progress_id: None,
                 },
             )
             .await,
@@ -5289,7 +5293,8 @@ fn the_spends_off_refusals_wait_for_no_pass() {
                 String::new(),
                 crate::platform::ShieldedSendOptions {
                     confirm_unrecorded: true,
-                    tip: false
+                    tip: false,
+                    progress_id: None,
                 }
             )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
@@ -8428,24 +8433,28 @@ fn hold_passes_preempts_read_only_pass_in_quorum_wait_respecting_redrives_and_fa
         // 2. Fairness: the very next read-only pass after a cancelled pass runs
         //    without a cancellable bound so a stream of sends cannot starve it.
         let s_fair = Arc::clone(&s);
-        let has_bound = pool::with_pass_wait_bound(&s_fair, false, async {
-            WaitBound::current().is_some()
-        })
-        .await;
-        assert!(!has_bound, "pass immediately after a cancel must not be preemptible");
+        let has_bound =
+            pool::with_pass_wait_bound(&s_fair, false, async { WaitBound::current().is_some() })
+                .await;
+        assert!(
+            !has_bound,
+            "pass immediately after a cancel must not be preemptible"
+        );
 
         // 3. After the fairness pass finishes, preemption is re-enabled, except
         //    when `has_redrives == true` (a redrive's broadcast is never cut).
-        let has_bound_redrive = pool::with_pass_wait_bound(&s, true, async {
-            WaitBound::current().is_some()
-        })
-        .await;
-        assert!(!has_bound_redrive, "pass with pending redrives must never be preemptible");
+        let has_bound_redrive =
+            pool::with_pass_wait_bound(&s, true, async { WaitBound::current().is_some() }).await;
+        assert!(
+            !has_bound_redrive,
+            "pass with pending redrives must never be preemptible"
+        );
 
-        let has_bound_again = pool::with_pass_wait_bound(&s, false, async {
-            WaitBound::current().is_some()
-        })
-        .await;
-        assert!(has_bound_again, "subsequent read-only pass is preemptible again");
+        let has_bound_again =
+            pool::with_pass_wait_bound(&s, false, async { WaitBound::current().is_some() }).await;
+        assert!(
+            has_bound_again,
+            "subsequent read-only pass is preemptible again"
+        );
     });
 }
