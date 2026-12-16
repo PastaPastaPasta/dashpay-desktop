@@ -429,3 +429,19 @@ describe("a tapped notification", () => {
     expect(ui.get()).toMatchObject({ walletId: "b", route: "settings" });
   });
 });
+
+describe("Lock Wallet during a network switch (#2072)", () => {
+  it("applies a Lock Wallet request once a refused switch settles", () => {
+    const lock = vi.fn();
+    ui.set({ switching: "testnet" });
+    runCommand({ kind: "lock" }, lock);
+    expect(lock).not.toHaveBeenCalled();
+    // Switch refused: switching returns to null, deferred lock runs immediately.
+    ui.set({ switching: null });
+    expect(lock).toHaveBeenCalledTimes(1);
+    // Subsequent state changes do not re-trigger the already-applied lock.
+    ui.set({ switching: "testnet" });
+    ui.set({ switching: null });
+    expect(lock).toHaveBeenCalledTimes(1);
+  });
+});

@@ -242,10 +242,11 @@ fn a_damaged_index_is_a_lost_key_not_a_passphrase_wallet() {
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(status["protected"], true, "{status}");
     assert_eq!(status["keyLost"], true, "{status}");
+    // While locked the IPC gate refuses `backup_wallet` up front (#139).
     demo.err(
         "backup_wallet",
         json!({ "walletId": "00".repeat(32), "fileName": "x.dwbackup" }),
-        "app.device_protected_backup",
+        "vault.locked",
     );
     let e = unlock_device(&demo).expect_err("damaged index");
     assert_eq!(e["code"], "app.device_unlock_key_lost", "{e}");
@@ -594,6 +595,13 @@ fn a_key_state_that_cannot_be_read_still_offers_the_prompt() {
 fn the_console_takes_no_typed_passphrase_for_a_device_protected_wallet() {
     let store = FakeStore::new();
     let (demo, wallet, _) = protected(&store);
+    // While locked, `console_execute` is refused at the IPC gate (#139).
+    demo.err(
+        "console_execute",
+        json!({ "walletId": wallet, "line": "walletpassphrase guess 60", "grantId": null }),
+        "vault.locked",
+    );
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
     for line in [
         r#"walletpassphrase guess 60"#,
         r#"walletpassphrase("guess", 60)"#,
@@ -616,7 +624,6 @@ fn the_console_takes_no_typed_passphrase_for_a_device_protected_wallet() {
         "console_execute",
         json!({ "walletId": wallet, "line": "help walletpassphrase", "grantId": null }),
     );
-    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
 }
 
 #[test]
@@ -1484,5 +1491,13 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
         seen,
         Some(dw_vault::LockState::Locked),
         "the vault 10 s after a 1 s unlock_for"
+    );
+    assert!(
+        index(&demo).is_none(),
+        "the stale index is removed once the wait ends (#2433)"
+    );
+    assert!(
+        store.entries.lock().unwrap().is_empty(),
+        "the stale store slot is removed once the wait ends (#2433)"
     );
 }

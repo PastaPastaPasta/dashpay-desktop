@@ -1648,12 +1648,15 @@ commands! {
         };
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
-        let status = session
+        let _ = session
             .vault_op(move |v| v.unlock(&passphrase, scope))
             .await?;
         // The timer first: removing a stale index may wait on another command's prompt.
         session.relock_after(Duration::from_secs(timeout_secs.min(MAX_RELOCK_SECS)));
         forget_keyless_mark(&state, &session).await;
+        // Read the status after the cleanup wait so callers see the current
+        // lock state even if the timer elapsed while waiting (#2433).
+        let status = session.vault().status();
         Ok(status.into())
     }
 

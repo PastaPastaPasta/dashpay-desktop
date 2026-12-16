@@ -259,11 +259,33 @@ export function openTarget(target: OpenTarget, walletIds: readonly string[]) {
   else navigate("contacts", { contact: target.contact, addContact: null, contactPrefill: null });
 }
 
+/** A native Lock Wallet request received while a network switch is in progress:
+ * applied as soon as the switch settles (e.g. if the switch is refused) (#2072). */
+let pendingLockWhileSwitching: (() => void) | null = null;
+let pendingLockUnsub: (() => void) | null = null;
+
+function deferLockUntilSwitchSettles(lock: () => void) {
+  pendingLockWhileSwitching = lock;
+  if (pendingLockUnsub) return;
+  pendingLockUnsub = ui.subscribe(() => {
+    if (ui.get().switching) return;
+    const run = pendingLockWhileSwitching;
+    pendingLockWhileSwitching = null;
+    pendingLockUnsub?.();
+    pendingLockUnsub = null;
+    run?.();
+  });
+}
+
 /** Carries out a menu or tray command. A route command closes an open dialog first, as a link
  * does, so the page it opens takes the focus. */
 export function runCommand(command: ShellCommand, lock: () => void) {
   // A network switch runs: the page it would act on is about to go (row 74).
-  if (ui.get().switching) return;
+  // Keep a Lock Wallet request so it still runs if the switch is refused (#2072).
+  if (ui.get().switching) {
+    if (command.kind === "lock") deferLockUntilSwitchSettles(lock);
+    return;
+  }
   // The wipe sheet is open: only lock and discreet mode leave it in place (D38).
   if (ui.get().wiping && command.kind !== "lock" && command.kind !== "toggleDiscreet") return;
   switch (command.kind) {
