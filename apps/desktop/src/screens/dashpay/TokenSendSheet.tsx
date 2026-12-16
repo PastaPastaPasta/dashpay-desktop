@@ -45,7 +45,7 @@ const PROBLEM_COPY = {
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
 
-export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
+export function TokenSendSheet({ walletId, identity, row, token, show, stale = false, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; stale?: boolean; onSendActive?: (active: boolean) => void; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
@@ -101,7 +101,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
 
   const submit = async () => {
     const transfer = review;
-    if (inFlight.current || transfer === null) return;
+    if (inFlight.current || transfer === null || stale) return;
     // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
     // taken for exactly it.
     const sender = transfer.source === "identity" ? identity : null;
@@ -114,16 +114,20 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    onSendActive?.(true);
+    let keepMounted = false;
     try {
       const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
         b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
+        keepMounted = true;
         setOutcome(result.value.state);
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
       }
     } catch (e) {
+      keepMounted = true;
       if (sendMayHaveGone(e)) {
         setOutcome("pending");
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
@@ -134,6 +138,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     } finally {
       inFlight.current = false;
       setBusy(false);
+      if (!keepMounted) onSendActive?.(false);
     }
   };
 
@@ -159,12 +164,14 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
           <TokenSendReview
             token={token}
             source={review.source}
+            identity={review.identity}
             recipient={review.recipient}
             amount={review.amount}
             note={review.note}
             quote={quoted}
             error={error}
             busy={busy}
+            stale={stale}
             locked={grants.lock.working}
             show={show}
             onBack={() => {
@@ -172,6 +179,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               setQuote(null);
               setError(null);
               setReview(null);
+              onSendActive?.(false);
             }}
             onConfirm={() => void submit()}
           />
@@ -267,15 +275,17 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   );
 }
 
-export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, locked = false, show, onBack, onConfirm }: {
+export function TokenSendReview({ token, source, identity = null, recipient, amount, note, quote, error, busy, stale = false, locked = false, show, onBack, onConfirm }: {
   token: TokenInfo;
   source: SendSource;
+  identity?: string | null;
   recipient: string;
   amount: string;
   note: string | null;
   quote: ShieldedSpendQuote | null;
   error: string | null;
   busy: boolean;
+  stale?: boolean;
   locked?: boolean;
   show: TokenShow;
   onBack: () => void;
@@ -291,10 +301,18 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
   return (
     <div className="token-review" data-testid="token-send-review-step">
       <dl className="detail-list">
+        <DetailRow label={t("tokens.detail.sendSheet.source")} testId="token-send-source-review">
+          {source === "shielded" ? t("tokens.detail.sendSheet.shielded") : t("tokens.detail.sendSheet.identity")}
+        </DetailRow>
+        {source === "identity" && identity && (
+          <DetailRow label={t("tokens.detail.sendSheet.identity")} testId="token-send-identity-review">
+            <span className="mono">{identity}</span>
+          </DetailRow>
+        )}
         <DetailRow label={t("tokens.detail.sendSheet.amount")} testId="token-send-amount-review">
           <bdi dir="ltr">{amount}</bdi> {tokenName(token)}
         </DetailRow>
-        <DetailRow label={t("tokens.detail.sendSheet.recipient")}>
+        <DetailRow label={t("tokens.detail.sendSheet.recipient")} testId="token-send-recipient-review">
           <span className="mono">{recipient}</span>
         </DetailRow>
         {note && <DetailRow label={t("tokens.detail.sendSheet.note")}>{note}</DetailRow>}
@@ -315,7 +333,7 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
         <DashButton variant="tintedGray" type="button" disabled={busy} onClick={onBack}>
           {t("tokens.detail.sendSheet.back")}
         </DashButton>
-        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting} onClick={onConfirm}>
+        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting || stale} onClick={onConfirm}>
           {busy ? t("tokens.detail.sendSheet.sending") : t("tokens.detail.sendSheet.confirm")}
         </DashButton>
       </div>

@@ -1,7 +1,8 @@
 // Restore from a file during setup: a backup or a Dash Core file instead of a phrase. The vault's
 // passphrase comes last, as a phrase restore's does, and nothing is read or stored before Restore.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { CoreImportReport, ImportOptions, WalletFileInfo } from "../api/generated/types";
 import type { ImportApi } from "../settings/files";
 import { OnboardingModel } from "./onboarding";
@@ -210,5 +211,33 @@ describe("onboarding: restore from a file", () => {
     expect(model.step).toBe("restoreFile");
     await model.skipEncryption();
     expect(files.restores).toEqual([]);
+  });
+});
+
+// Issue 2398: a wallet restored from a file is never treated as created here, even with an id a
+// Create marked before.
+describe("onboarding: a file restore and the created-here mark", () => {
+  it("drops the mark of every restored wallet", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    try {
+      noteCreatedWallet(WALLET_A);
+      noteCreatedWallet(WALLET_B);
+      const world = new FakeWorld();
+      world.status = status({ walletsWithSecrets: [] });
+      const { model } = make(world);
+      await model.startFileRestore();
+      await model.file!.inspect(BACKUP);
+      await model.restoreFromFile(BACKUP_PASS, "");
+      expect(model.step).toBe("done");
+      expect(isCreatedWallet(WALLET_A)).toBe(false);
+      expect(isCreatedWallet(WALLET_B)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
