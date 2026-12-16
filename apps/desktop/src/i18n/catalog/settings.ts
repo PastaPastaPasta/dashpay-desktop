@@ -169,7 +169,7 @@ export const settings = {
     title: "DashPay",
     joined: "Your DashPay account",
     notJoined: "Not joined",
-    profile: "My Profile",
+    profile: "My profile",
     join: "Join DashPay",
   },
   coinjoin: {

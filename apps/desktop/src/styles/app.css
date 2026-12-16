@@ -1595,6 +1595,11 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
+/* A row's name and what trails it: one stack on a phone, the row's own columns in a window. */
+.contact-row-body {
+  display: contents;
+}
+
 .contact-row-trailing {
   display: flex;
   flex-wrap: wrap;
@@ -6974,26 +6979,26 @@ select.verbatim,
     grid-row: 1 / span 2;
   }
 
-  .contact-row > .contact-row-text,
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-text,
+  .contact-row > .contact-row-body > .contact-row-trailing {
     grid-column: 2 / -1;
   }
 
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-trailing {
     justify-content: flex-start;
   }
 
   /* With no chip and no note there is no second line: the row stays one line, the name level
      with the avatar. */
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-avatar {
     grid-row: auto;
   }
 
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-row-body > .contact-row-text {
     grid-column: auto;
   }
 
-  .contact-row > .contact-row-trailing:empty {
+  .contact-row > .contact-row-body > .contact-row-trailing:empty {
     display: none;
   }
 }
@@ -8207,9 +8212,23 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
-.address-to > bdi {
+.address-to bdi {
   display: flex;
   min-width: 0;
+}
+
+/* Right to left, an untranslated "To" keeps English's order in its own isolate: "To" and the address are
+   laid out inside it as they are here, and the marks around it take no room. */
+.address-to > bdi[dir] {
+  gap: 0.25em;
+}
+
+.address-to:has(> bdi[dir]) {
+  gap: 0;
+}
+
+.address-to:has(> bdi[dir]) > .address-to-state {
+  margin-inline-end: 0.25em;
 }
 
 /* A state before it ("Syncing") keeps its whole word; the address gives way. */
@@ -8860,6 +8879,12 @@ details[open]:not(.row-menu) > summary::before,
 
 .restored-state-panel .history-gap-actions {
   margin-top: 0;
+}
+
+/* In the restored banner's sheet: the sheet is its card. */
+.sheet .restored-state-panel {
+  margin-bottom: 0;
+  padding: 0;
 }
 
 .history-gap-notice {
@@ -11803,6 +11828,10 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.connect-group-name {
+  display: block;
+}
+
 .connect-loading,
 .connect-step {
   display: flex;
@@ -12663,4 +12692,9 @@ html:not([data-layout="compact"]) .compact-only {
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
 :root [data-authorizing] [data-gives-way] {
   display: none;
+}
+
+/* Top-up's review footnote: what the credits buy goes to a line of its own rather than split after a "·". */
+.topup-adds-estimate {
+  display: inline-block;
 }
