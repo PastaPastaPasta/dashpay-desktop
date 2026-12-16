@@ -12,7 +12,7 @@ import { assetLockBalance, shieldedDuffs, shieldedMostShort, useShieldedMost, us
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
-import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
+import { Chip, DashButton, drawsGlyph, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
@@ -672,7 +672,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="transfer-amount"
-            unit={<Glyph factor={0.78} />}
+            unit={drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             data-autofocus
             placeholder={shown.placeholder}
             value={hidden ? mask : text}
