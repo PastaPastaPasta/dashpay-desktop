@@ -294,8 +294,9 @@ export function startVaultLockGuard(
     // A phone app's shell says when the user left it (the page's own `onLeave` never comes there).
     if (event.kind === "presence" && event.state === "away") {
       promptMayStart();
-      // What is leaving on screen goes now too, as when the page itself is hidden (components/sheetExit.ts).
-      appLeft();
+      // What is leaving on screen goes too, as when the page itself is hidden (components/sheetExit.ts): once
+      // every listener has heard the event, so the return cover has marked the app covered before it renders.
+      queueMicrotask(appLeft);
     }
     if (event.kind === "command" && event.command.kind === "lock" && !ui.get().switching) {
       void lockNow("manual");
