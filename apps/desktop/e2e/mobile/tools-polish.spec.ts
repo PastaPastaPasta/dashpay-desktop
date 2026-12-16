@@ -52,6 +52,21 @@ test("Sign/Verify: Sign is the full-width primary, Clear the quieter secondary u
   expect((await box(page.getByTestId("sign-clear"))).y).toBeGreaterThan(sign.y + sign.height - 1);
 });
 
+test("Verify Message picks a sending address and keeps the address field full width", async ({ page }) => {
+  await tool(page, "signVerify", "tools-signVerify");
+  const address = page.getByTestId("verify-address");
+  const choose = page.getByTestId("verify-choose");
+  expect((await box(address)).width).toBeCloseTo((await box(page.getByTestId("verify-message"))).width, 0);
+  expect((await box(choose)).height).toBeGreaterThanOrEqual(44);
+  await choose.tap();
+  const picker = page.getByRole("dialog", { name: "Sending addresses" });
+  const bob = picker.getByTestId(/^address-book-entry-/).filter({ hasText: "Bob's shop" });
+  const entry = (await bob.getAttribute("data-testid"))!.replace("address-book-entry-", "");
+  await bob.getByRole("button", { name: /^Bob's shop/ }).tap();
+  await expect(picker).toHaveCount(0);
+  await expect(address).toHaveValue(entry);
+});
+
 test("Coin Selection's dates read as the app's dates (C-50)", async ({ page }) => {
   await tool(page, "coinSelection", "coin-table");
   const text = await page.getByTestId("coin-table").innerText();

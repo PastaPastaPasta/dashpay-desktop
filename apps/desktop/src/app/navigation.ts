@@ -32,15 +32,42 @@ export function nextStack(from: readonly StackKey[], key: StackKey): StackKey[] 
   return at >= 0 ? from.slice(0, at + 1) : [...from, key];
 }
 
+/** What moves as the page changes (compact.css). */
+const SLIDES = ".app-page > main, .app-page > main .action-bar";
+/** The mark stays at least this long (a page whose code arrives late slides in too), at most the other. */
+const NAV_MARK_MIN_MS = 400;
+const NAV_MARK_MAX_MS = 1500;
+
 /** How the page just changed, for the compact layout's transition: `<html data-nav>`, cleared once
- * the page has drawn in. */
-let navMark: ReturnType<typeof setTimeout> | undefined;
+ * the slides have run. A page drawn again as it shows (a kept tab root, on Back) can hold up its first
+ * frame on a phone until a fixed time would cut the slide it starts. Whether the page slides with its
+ * pinned action bar (`data-nav-bar`) is read once, as it first draws: a bar that comes later changes no
+ * slide, so a page change plays one. */
+let navMark = 0;
 function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   if (typeof document === "undefined") return;
   const kind = to.length === 1 && TAB_ROOTS.includes(to[0]) && from.length === 1 ? "tab" : to.length < from.length ? "pop" : "push";
-  document.documentElement.dataset.nav = kind;
-  clearTimeout(navMark);
-  navMark = setTimeout(() => delete document.documentElement.dataset.nav, 400);
+  const root = document.documentElement;
+  root.dataset.nav = kind;
+  delete root.dataset.navBar;
+  const mark = ++navMark;
+  const start = performance.now();
+  let first = true;
+  const step = (now: number) => {
+    if (mark !== navMark) return;
+    if (first) {
+      first = false;
+      if (document.querySelector(".app-page > main .action-bar")) root.dataset.navBar = "";
+    }
+    const running = [...document.querySelectorAll(SLIDES)].some((el) => el.getAnimations().some((a) => a.playState === "running"));
+    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) {
+      delete root.dataset.nav;
+      delete root.dataset.navBar;
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 let last = stack[0];
