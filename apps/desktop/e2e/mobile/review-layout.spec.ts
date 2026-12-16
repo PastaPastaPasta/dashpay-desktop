@@ -127,10 +127,10 @@ test("Accept and pay: one review layout; its Total unmarked, as a Platform grant
 
 test("the Fees sheet's sum is no second Total: one marked Total on the page", async ({ page }) => {
   await transferReview(page, ROUTES[0], "1");
-  await page.getByTestId("shielded-quote-fees-toggle").tap();
-  await page.getByTestId("shielded-quote-fees-sheet").waitFor();
+  await page.getByTestId("shielded-quote-details").tap();
+  await page.getByTestId("shielded-quote-details-sheet").waitFor();
   await expect(page.locator(".review-summary-total")).toHaveCount(1);
-  await expect(page.getByTestId("shielded-quote-fees-sheet").locator(".review-fee-parts-total")).toHaveCount(1);
+  await expect(page.getByTestId("shielded-quote-details-sheet").locator(".review-fee-parts-total")).toHaveCount(1);
 });
 
 test("right to left: the same review layout, mirrored", async ({ page }) => {

@@ -412,6 +412,7 @@ export function resultTakesFocus(at: Element | null, panel: Element, placed: Ele
 export function placeFocus(panel: HTMLElement, placed: { current: Element | null }) {
   // iOS types only into a field focused while a tap is handled (app/userGesture.ts): a sheet that
   // opened by itself (a background step's grant) starts on the dialog, and the field waits for a tap.
+  // A field typed on the app's own keypad (`inputmode="none"`) takes no keys from iOS: it is focused.
   placed.current = scriptFocus(focusTarget(panel), panel, device.info.os);
   (placed.current as HTMLElement).focus();
 }

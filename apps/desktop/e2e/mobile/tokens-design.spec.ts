@@ -295,12 +295,15 @@ for (const c of LATE)
     await page.getByTestId("token-send-paste").tap();
     await page.getByTestId("token-send-review").tap();
     const review = page.getByTestId("token-send-review-step");
-    await expect(review).toContainText(c.typed);
+    const recipient = review.getByTestId("token-send-recipient-review");
+    await expect(recipient).toContainText(c.typed);
+    if (c.source === "identity") await expect(review.getByTestId("token-send-identity-review")).toContainText(IDENTITY.alice);
     await page.evaluate((text) => (window as unknown as { __paste: (t: string) => void }).__paste(text), c.late);
     if (c.source === "shielded") await expect(page.getByTestId("token-send-fee")).toContainText("tDASH");
     await page.waitForTimeout(300);
-    await expect(review).toContainText(c.typed);
-    await expect(review).not.toContainText(c.late);
+    await expect(recipient).toContainText(c.typed);
+    await expect(recipient).not.toContainText(c.late);
+    if (c.source === "identity") await expect(review.getByTestId("token-send-identity-review")).toContainText(IDENTITY.alice);
     await authorize(page, page.getByTestId("token-send-confirm"));
     await expect(page.getByTestId("token-send-success")).toBeVisible();
     const calls = await page.evaluate(() => (window as unknown as { __ipc: { cmd: string; args: unknown }[] }).__ipc.filter((x) => /^(shielded_token_quote|token_transfer)$/.test(x.cmd)));
@@ -409,4 +412,70 @@ test.describe("a narrow desktop window", () => {
     await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+});
+
+test("phone Back from token Review returns to the filled Send form instead of closing Send (#2447)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  await page.getByTestId("token-send").tap();
+  await page.getByTestId("token-send-source").tap();
+  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Identity" }).tap();
+  await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+  await page.getByTestId("token-send-amount").fill("2.5");
+  await page.getByTestId("token-send-review").tap();
+  await expect(page.getByTestId("token-send-review-step")).toBeVisible();
+  // System Back returns from Review to the filled form instead of closing Send.
+  await page.goBack();
+  await expect(page.getByTestId("token-send-review-step")).toHaveCount(0);
+  await expect(page.getByTestId("token-send-recipient")).toHaveValue(IDENTITY.bob);
+  await expect(page.getByTestId("token-send-amount")).toHaveValue("2.5");
+  expect(errors).toEqual([]);
+});
+
+test("token Review shows the source and sending identity (#2439)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  await page.getByTestId("token-send").tap();
+  await page.getByTestId("token-send-source").tap();
+  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Identity" }).tap();
+  await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+  await page.getByTestId("token-send-amount").fill("2.5");
+  await page.getByTestId("token-send-review").tap();
+  const review = page.getByTestId("token-send-review-step");
+  await expect(review.getByTestId("token-send-source-review")).toContainText("Identity");
+  await expect(review.getByTestId("token-send-identity-review")).toContainText(IDENTITY.alice);
+  expect(errors).toEqual([]);
+});
+
+test("token transfers at text size 1.5 keep the counterparty ID readable when amounts have 16 decimals (#2453)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light", "&textScale=1.5");
+  await page.evaluate((gem) => {
+    const t = (window as unknown as { __dwFixture: { world: { tokens: { known: Record<string, { decimals: number }>; history: Record<string, { kept: boolean; transfers: { id: string; direction: string; amount: string; counterparty: string; publicNote: string | null; createdAtMs: number | null }[] }> } } } }).__dwFixture.world.tokens;
+    t.known[gem] = { ...t.known[gem], decimals: 16 };
+    t.history[gem] = {
+      kept: true,
+      transfers: [
+        { id: "t-long", direction: "sent", amount: "25000000000", counterparty: "8G7mN9pQ2rS4tU6vW8xY1zA3bC5dE7fG9hJ2CXV2DYiN", publicNote: null, createdAtMs: 1_760_000_000_000 },
+      ],
+    };
+  }, TOKEN.gem);
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  const transfer = page.getByTestId("tokens-transfer").first();
+  await expect(transfer).toBeVisible();
+  const fit = await transfer.evaluate((el) => {
+    const rowBox = el.getBoundingClientRect();
+    const addr = el.querySelector(".address-line")?.getBoundingClientRect();
+    return { rowW: rowBox.width, addrW: addr?.width ?? 0 };
+  });
+  expect(fit.addrW).toBeGreaterThan(fit.rowW * 0.6);
+  expect(errors).toEqual([]);
 });

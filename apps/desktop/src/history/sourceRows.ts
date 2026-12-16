@@ -57,43 +57,89 @@ export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => s
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
 
 export const SourceRowText = {
-  platformIncoming: "Received on Platform",
-  platformOutgoing: "Sent from Platform",
-  moveToCore: TxTitle.withdraw,
-  platformSend: "Sent to a Platform address",
+  get platformIncoming() {
+    return t("activity.sourceRow.platformIncoming");
+  },
+  get platformOutgoing() {
+    return t("activity.sourceRow.platformOutgoing");
+  },
+  get moveToCore() {
+    return TxTitle.withdraw;
+  },
+  get platformSend() {
+    return t("activity.sourceRow.platformSend");
+  },
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: TxTitle.topUp,
+  get toIdentity() {
+    return TxTitle.topUp;
+  },
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
-  fromCore: TxTitle.topUp,
+  get fromCore() {
+    return TxTitle.topUp;
+  },
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
-  fromShielded: TxTitle.unshield,
+  get fromShielded() {
+    return TxTitle.unshield;
+  },
   /** A move of the Platform addresses' credits into this wallet's own Shielded balance. */
-  toShielded: TxTitle.shield,
+  get toShielded() {
+    return TxTitle.shield;
+  },
   /** The value left on a transfer to Shielded that Platform refused, recovered to the Platform balance. */
-  recovered: "Recovered from an unfinished transfer",
+  get recovered() {
+    return t("activity.sourceRow.recovered");
+  },
   /** What Platform returned to this wallet's Platform address when it could not create the
    * identity a username paid from Shielded (C-funding F12). */
-  registrationRefund: "Username payment refund",
+  get registrationRefund() {
+    return t("activity.sourceRow.registrationRefund");
+  },
   /** A move the engine superseded with a retry: neither a loss nor a completed move. */
-  replaced: "Replaced by a retry",
+  get replaced() {
+    return t("activity.sourceRow.replaced");
+  },
   /** A move, send or top-up that failed by height but may still execute: not "Not accepted". */
-  mayLand: "May still go through",
+  get mayLand() {
+    return t("activity.sourceRow.mayLand");
+  },
   /** A Shielded spend a scan found whose cost (its fee) it cannot know: never a "0.00". */
-  amountUnknown: "Amount not known",
-  shieldedAdd: TxTitle.shield,
-  shieldedToPlatform: TxTitle.unshield,
-  shieldedSentToPlatform: "Sent to Platform",
-  shieldedReceived: "Received in Shielded",
-  shieldedSent: "Sent from Shielded",
-  shieldedPaid: "Paid from Shielded",
+  get amountUnknown() {
+    return t("activity.sourceRow.amountUnknown");
+  },
+  get shieldedAdd() {
+    return TxTitle.shield;
+  },
+  get shieldedToPlatform() {
+    return TxTitle.unshield;
+  },
+  get shieldedSentToPlatform() {
+    return t("activity.sourceRow.shieldedSentToPlatform");
+  },
+  get shieldedReceived() {
+    return t("activity.sourceRow.shieldedReceived");
+  },
+  get shieldedSent() {
+    return t("activity.sourceRow.shieldedSent");
+  },
+  get shieldedPaid() {
+    return t("activity.sourceRow.shieldedPaid");
+  },
   /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
-  shieldedChange: "Shielded change",
+  get shieldedChange() {
+    return t("activity.sourceRow.shieldedChange");
+  },
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
-  contactPayment: "Paid from Platform",
+  get contactPayment() {
+    return t("activity.sourceRow.contactPayment");
+  },
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
-  cancelMove: "Cancel of an earlier move",
+  get cancelMove() {
+    return t("activity.sourceRow.cancelMove");
+  },
   /** The cancel of a held contact payment from Platform. */
-  cancelPayment: "Cancel of an earlier payment",
+  get cancelPayment() {
+    return t("activity.sourceRow.cancelPayment");
+  },
 };
 
 const REPLACED = ":replaced";

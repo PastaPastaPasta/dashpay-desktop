@@ -4,7 +4,7 @@
 // dashpay/wizard.ts; the passphrase prompt is U-05's GrantSheet.
 
 import { summaryMark } from "../../components/stepSummary";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { RegistrationQuote } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
@@ -57,14 +57,14 @@ import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 import { IdentityTransfer } from "./IdentityTransfer";
 
-export function StepHeader({ n, title, id }: { n: 1 | 2; title: string; id: string }) {
+export function StepHeader({ n, title, id, titleRef }: { n: 1 | 2; title: string; id: string; titleRef?: RefObject<HTMLHeadingElement | null> }) {
   useT();
   return (
     <header className="registration-header">
       <p className="registration-step" data-testid="registration-step">
         {REG_COPY.header(n)}
       </p>
-      <h2 className="registration-title" id={id}>
+      <h2 className="registration-title" id={id} ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
         {title}
       </h2>
     </header>
@@ -317,7 +317,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
  * disabled. When the passphrase was cancelled meanwhile and nothing runs, focus parked there goes
  * back to that control if it is enabled again. A sheet over it does not count; focus the user moved
  * elsewhere, a click on text included, stays. */
-function useFocusFallback(wiz: RegistrationWizard, target: () => HTMLElement | null | undefined, off = false) {
+export function useFocusFallback(wiz: RegistrationWizard, target: () => HTMLElement | null | undefined, off = false) {
   useModel(wiz);
   const { pending } = useModel(wiz.grants);
   const busy = wiz.running !== null;
@@ -614,6 +614,7 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
 function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const [requestedTopUp, setRequestedTopUp] = useState<bigint | null>(null);
   const compact = useCompact();
   const identity = wiz.mode.kind === "credits" ? wiz.mode.identity : null;
@@ -642,6 +643,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount, voteFor).shortfall === null && block === null);
   const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null;
+  useFocusFallback(wiz, () => title.current, wiz.wedge !== null || (identity !== null && shortfall !== null));
   const pay = async () => {
     if (disabled) return;
     if (identity !== null && !pair && credits.data) {
@@ -653,8 +655,8 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
-      {wiz.identityOnly ? <h2 className="registration-title" id={`${id}-title`}>{t("dashpay.identityOnly.confirm")}</h2> : (
-        <StepHeader n={2} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
+      {wiz.identityOnly ? <h2 className="registration-title" id={`${id}-title`} ref={title} tabIndex={-1}>{t("dashpay.identityOnly.confirm")}</h2> : (
+        <StepHeader n={2} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
       )}
       <p className="registration-line verbatim">{wiz.identityOnly ? t("dashpay.identityOnly.message") : REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
