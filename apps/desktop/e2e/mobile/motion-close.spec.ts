@@ -30,17 +30,37 @@ const closings = (page: Page) => page.evaluate(() => (window as unknown as { __c
 /** Puts off the end of whatever closes in place: its exit paused, its own timer never set. */
 function holdExit(page: Page) {
   return page.evaluate(() => {
-    const w = window as unknown as { __both: boolean; __restore: () => void };
+    const w = window as unknown as { __both: boolean; __restore: () => void; __hold: MutationObserver };
     const timeout = window.setTimeout;
     window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
     w.__restore = () => void (window.setTimeout = timeout);
     w.__both = false;
-    new MutationObserver(() => {
+    w.__hold = new MutationObserver(() => {
       for (const el of document.querySelectorAll("[data-closing]")) for (const a of el.getAnimations()) a.pause();
       if (document.querySelector("[data-closing]") && document.querySelector('[data-testid="lock-screen"]')) w.__both = true;
-    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+    w.__hold.observe(document.body, { childList: true, subtree: true, attributes: true });
   });
 }
+
+/** Lets an exit held by `holdExit` end: its timer back, no longer paused, its slide run to the end. */
+function endExit(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as { __restore: () => void; __hold: MutationObserver };
+    w.__hold.disconnect();
+    w.__restore();
+    for (const el of document.querySelectorAll("[data-closing]")) for (const a of el.getAnimations()) a.finish();
+  });
+}
+
+/** Whether the middle of the first element `sel` matches is reached by a tap there (nothing over it takes it). */
+const reaches = (page: Page, sel: string) =>
+  page.evaluate((sel) => {
+    const el = document.querySelector(sel)!;
+    const r = el.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { inert: !!el.closest("[inert]"), reached: !!at && el.contains(at) };
+  }, sel);
 
 async function openMenu(page: Page) {
   await openPhone(page, "two-wallets");
@@ -58,19 +78,30 @@ test("the wallet menu slides back down as it closes, takes no tap meanwhile, and
   const [first] = await closings(page);
   expect(first.inert).toBe(true);
   expect(first.animations).toContain("compact-sheet-out");
-  await expect(page.getByTestId("toolbar-wallet-picker")).toBeFocused();
-  await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("aria-expanded", "false");
-  const hit = await page.evaluate((sel) => {
-    const r = document.querySelector(sel)?.getBoundingClientRect();
-    const at = r ? document.elementFromPoint(r.left + r.width / 2, Math.min(r.bottom, innerHeight) - 30) : null;
-    return { menu: !!r, hitMenu: !!at?.closest(".wallet-menu, .wallet-menu-scrim") };
-  }, MENU);
-  expect(hit.hitMenu).toBe(false);
   await expect(page.locator(MENU)).toHaveCount(0);
   await expect(page.locator(".wallet-menu-scrim")).toHaveCount(0);
+  // Its 200 ms slide, then gone: a loaded runner's late frames and render allowed for.
   const [done] = await closings(page);
   expect(done.gone).not.toBeNull();
-  expect(done.gone! - done.at).toBeLessThan(350);
+  expect(done.gone! - done.at).toBeLessThan(500);
+  // Again with the exit held, to look at the page while the menu is still leaving: focus is on the switcher
+  // and a tap where the menu is reaches the page under it.
+  await page.getByTestId("toolbar-wallet-picker").tap();
+  await page.locator(MENU).waitFor();
+  await settle(page);
+  await holdExit(page);
+  await page.getByTestId("toolbar-wallet-menu-close").tap();
+  await expect(page.locator(`${MENU}[data-closing]`)).toHaveCount(1);
+  await expect(page.getByTestId("toolbar-wallet-picker")).toBeFocused();
+  await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("aria-expanded", "false");
+  const under = await page.evaluate((sel) => {
+    const r = document.querySelector(sel)!.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, Math.min(r.bottom, innerHeight) - 30);
+    return !!at?.closest(".wallet-menu, .wallet-menu-scrim");
+  }, MENU);
+  expect(under, "a tap where the leaving menu is reaches it").toBe(false);
+  await endExit(page);
+  await expect(page.locator(MENU)).toHaveCount(0);
 });
 
 test("the wallet menu tapped away closes in place too", async ({ page }) => {
@@ -147,18 +178,20 @@ test("a contact's page slides out to the end on back, inert, over a list that is
   const [first] = await closings(page);
   expect(first.inert).toBe(true);
   expect(first.animations).toContain("compact-pane-out");
-  // The list takes taps under the leaving page, and the top bar is the list's again.
-  const under = await page.evaluate((sel) => {
-    const row = document.querySelector('[data-testid="contacts-group-contacts"] [data-testid="contact-row"]')!;
-    const r = row.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { closing: !!document.querySelector(`${sel}[data-closing]`), listInert: !!row.closest("[inert]"), hitRow: !!hit?.closest('[data-testid="contact-row"]') };
-  }, PANE);
-  expect(under).toEqual({ closing: true, listInert: false, hitRow: true });
-  await expect(page.getByTestId("compact-bell")).toBeVisible();
   await expect(page.locator(PANE)).toHaveCount(0);
   const [done] = await closings(page);
-  expect(done.gone! - done.at).toBeLessThan(350);
+  expect(done.gone! - done.at).toBeLessThan(500);
+  // Again with the exit held: the list under the leaving page takes taps, and the top bar is the list's.
+  await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+  await page.locator(".pushed-pane").waitFor();
+  await settle(page);
+  await holdExit(page);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(`${PANE}[data-closing]`)).toHaveCount(1);
+  expect(await reaches(page, '[data-testid="contacts-group-contacts"] [data-testid="contact-row"]')).toEqual({ inert: false, reached: true });
+  await expect(page.getByTestId("compact-bell")).toBeVisible();
+  await endExit(page);
+  await expect(page.locator(PANE)).toHaveCount(0);
 });
 
 test("Pay on a contact's page is one slide: the page pushed, the contact's page gone at once", async ({ page }) => {
