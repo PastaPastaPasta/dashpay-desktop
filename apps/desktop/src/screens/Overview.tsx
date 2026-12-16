@@ -18,7 +18,7 @@ import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from 
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
-import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
+import { EmptyState, LoadingState, TxGroups, useLogHistoryFailure, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
@@ -26,12 +26,13 @@ import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
-import { ExactBalances } from "./ExactBalances";
+import { AmountWords, ExactBalances, markAmounts } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
+import { useShieldLocks } from "../history/shieldLocks";
 import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
@@ -81,7 +82,7 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false, pending = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean; pending?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -105,7 +106,6 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       data-dismissed={dismissed || undefined}
       data-syncing={syncing || undefined}
       data-provisional={provisional || undefined}
-      data-pending={pending || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
@@ -121,7 +121,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       </span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
-          <span aria-hidden="true">{amount === null ? "—" : pending ? "" : "…"}</span>
+          <span aria-hidden="true">{amount === null ? "—" : "…"}</span>
           <VisuallyHidden>{amount === null ? tr("home.hero.notAvailable") : tr("home.hero.loading")}</VisuallyHidden>
         </span>
       ) : (
@@ -130,8 +130,14 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
           {fiat}
         </span>
       )}
-      <span className="breakdown-subtitle">{subtitle}</span>
-      {detail && <span className="breakdown-tooltip" role="tooltip" id={detailId}>{detail}</span>}
+      <span className="breakdown-subtitle">
+        <AmountWords text={subtitle} unitName={unitName} />
+      </span>
+      {detail && (
+        <span className="breakdown-tooltip" role="tooltip" id={detailId}>
+          <AmountWords text={detail} unitName={unitName} />
+        </span>
+      )}
     </div>
   );
   // The tile opens its info sheet: its own action sits beside it, not inside it.
@@ -148,7 +154,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
 
 /** The coins a dropped payment holds back, and a link to how to get them back. Shown whenever any
  * coin is held, in discreet mode too (with the amount masked). */
-function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string; awaiting: boolean }) {
+function HeldLine({ text, unitName, walletId, awaiting }: { text: string; unitName: string; walletId: string; awaiting: boolean }) {
   const tr = useT();
   const wallets = useWallets();
   const [open, setOpen] = useState(false);
@@ -159,7 +165,7 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
     <>
       <p className="hero-held" data-testid="hero-held">
         <span className="hero-held-text" id={textId} data-testid="hero-held-text">
-          {text}
+          <AmountWords text={text} unitName={unitName} />
         </span>
         <DashButton variant="tintedWhite" size="small" aria-describedby={textId} data-testid="hero-held-way-out" onClick={() => setOpen(true)}>
           {tr("home.core.heldWhatCanIDo")}
@@ -240,7 +246,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
-  const held = balances ? heldLine(balances, fmt) : "";
+  const captioned = markAmounts(shown.phone, fmt);
+  const held = balances ? heldLine(balances, captioned) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
@@ -327,7 +334,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     }
     if (pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
     if (pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
-    if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
+    if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, shown.phone ? f : (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
     if (!discreet && pool === "platform" && known(reading)) {
       const status = platformHold.activity.isError ? "failed" : platformHold.block;
       subtitle = platformSubtitle(platformHold.activity.data, status);
@@ -341,23 +348,23 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
     const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
-    if (transferPending || stalledAmount > 0)
-      subtitle = [transferPending ? tr("home.core.pending", { amount: f(pendingAmount) }) : "", stalledAmount > 0 ? tr("home.core.unfinished", { amount: f(stalledAmount) }) : ""].filter(Boolean).join(tr("home.core.separator"));
+    // A transfer that stopped on its way is pending too: the wallet finishes it, and its notice says what to do.
+    if (transferPending || stalledAmount > 0) subtitle = tr("home.core.pending", { amount: f(pendingAmount + stalledAmount) });
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
   // The lone balance's caption under the total, unless the line above the total says it already.
-  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, fmt) : null;
-  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
+  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, captioned) : null;
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, captioned, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
-    const exact = (duffs: number) => shown.exact(duffs);
+    const exact = markAmounts(shown.phone, (duffs: number) => shown.exact(duffs));
     const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
-    // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)
-    // is listed too, with what its read says; the total stays the one Home counts.
-    const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool));
+    // A slot the band draws without counting it (zero, "—", a figure the rows leave out) is listed too,
+    // with what its read says; a slot still awaiting its first figure is not. The total stays Home's.
+    const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool && slot.kind !== "room"));
     const inCoinJoin = (() => {
       const money = coinJoinMoney(coinjoin, shown.phone);
       return money?.inHomeDash ? money.duffs : 0;
@@ -429,7 +436,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
         {singlePending && (
           <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
-            {singlePending}
+            <AmountWords text={singlePending} unitName={unit} />
           </button>
         )}
       </div>
@@ -437,6 +444,13 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
+            if (slot.kind === "room")
+              return (
+                <Fragment key={slot.pool}>
+                  {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
+                  <RoomCell className="breakdown-room" loading />
+                </Fragment>
+              );
             if (slot.kind !== "row") {
               const reading = home.pools[row.pool];
               const figure = slot.kind === "zero" ? 0 : slot.kind === "figure" && known(reading) ? reading : null;
@@ -450,9 +464,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                     detail=""
                     amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
-                    testId={slot.kind === "pending" ? `breakdown-${row.pool}-pending` : `breakdown-${row.pool}`}
+                    testId={`breakdown-${row.pool}`}
                     icon={POOL_ICON[row.pool]}
-                    pending={slot.kind === "pending"}
                     fiat={figure !== null && <FiatLine fiat={fiat} duffs={shown.shownDuffs(figure)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
                     onOpen={() => setInfoPool(row.pool)}
                   />
@@ -461,7 +474,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
             }
             const reading = home.pools[row.pool];
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
-            const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, fmt);
+            const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, captioned);
             const part = partOf.get(row.pool);
             return (
               <Fragment key={row.pool}>
@@ -484,18 +497,21 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
               </Fragment>
             );
           })}
+          {Array.from({ length: roomLeft }, (_, i) => (
+            <RoomCell key={`room-${i}`} className="breakdown-room" />
+          ))}
         </div>
       )}
-      {roomLeft > 0 && (
+      {roomLeft > 0 && !(home && balances && slots.length > 0) && (
         <div className="hero-breakdown hero-room" data-testid="hero-room" aria-hidden="true">
           {Array.from({ length: roomLeft }, (_, i) => (
             <RoomCell key={i} />
           ))}
         </div>
       )}
-      {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
+      {held && balances && <HeldLine text={held} unitName={unit} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
-        <Sheet title={home && shown.phone ? tr("home.poolInfo.balances") : info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
+        <Sheet title={home && shown.phone ? tr("home.poolInfo.balances") : info.title} width="small" testId="balance-info-sheet" slideOut onClose={() => setInfoPool(null)}>
           {home && shown.phone && <ExactBalances {...exactBalances(infoPool)} />}
           {home && !shown.phone && (
             <p className="field-hint" data-testid="balance-info-exact">
@@ -524,13 +540,19 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
 }
 
 /** A row's room in Home's band: a row's own build with nothing in it, so it holds a row's height. */
-function RoomCell({ className }: { className?: string }) {
+/** A row's room: as tall as a row, nothing in it; `loading`, a held slot whose balance is still read, draws
+ * its divider and two still bars where its label and figure will be, and no words. */
+function RoomCell({ className, loading = false }: { className?: string; loading?: boolean }) {
+  const fill = loading ? <span className="breakdown-bar" /> : "\u00a0";
   return (
-    <div className={className ? `breakdown-cell ${className}` : "breakdown-cell"} aria-hidden="true">
+    <div className={className ? `breakdown-cell ${className}` : "breakdown-cell"} data-loading={loading || undefined} aria-hidden="true">
       <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
-      <span className="breakdown-title">{"\u00a0"}</span>
+      <span className="breakdown-title">{fill}</span>
       <span className="breakdown-amounts">
-        <span className="breakdown-amount">{"\u00a0"}</span>
+        <span className="breakdown-amount">
+          {loading && <span className="breakdown-bar breakdown-bar-centred" />}
+          {fill}
+        </span>
       </span>
       <span className="breakdown-subtitle">{"\u00a0"}</span>
     </div>
@@ -611,13 +633,16 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       root.style.setProperty("--ph-band-t", t.toFixed(4));
       let mini = false;
       const scrolled = Math.max(0, el.scrollTop);
+      const left = Math.max(0, el.scrollHeight - el.clientHeight - scrolled);
       const card = el.querySelector<HTMLElement>('[data-testid="shortcut-card"]');
       for (const part of [...band.querySelectorAll<HTMLElement>(BAND_PARTS), ...(card ? [card] : [])]) {
         // A part that rests nearer the edge than the fade fades over the distance it has, so at rest
-        // every part is whole.
+        // every part is whole; the card, which the end of the scroll can leave short of the edge,
+        // fades only if the scroll can take it there.
         const gap = part.getBoundingClientRect().top - edge;
         const span = Math.max(1, Math.min(BAND_FADE_PX, gap + scrolled));
-        const opacity = scrolled === 0 ? 1 : Math.min(1, Math.max(0, gap / span));
+        const parked = part === card && gap - left >= 0;
+        const opacity = scrolled === 0 || parked ? 1 : Math.min(1, Math.max(0, gap / span));
         part.style.opacity = opacity >= 1 ? "" : opacity.toFixed(3);
         // A part faded away takes no taps: nothing unseen under the bar acts.
         part.style.pointerEvents = opacity <= 0 ? "none" : "";
@@ -825,7 +850,7 @@ function PhraseBackupRow({ walletId }: { walletId: string }) {
   return (
     <div className="home-join-row card-l1 phrase-backup" data-testid="home-phrase-backup">
       <button type="button" className="home-join-open" data-testid="home-phrase-backup-action" onClick={open}>
-        <VectorBadge name="backup" look="tint" tone="accent" size={32} />
+        <VectorBadge name="key" look="tint" tone="accent" size={32} />
         <span className="home-join-title">{tr("home.phraseBackup.title")}</span>
         <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
       </button>
@@ -1046,7 +1071,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     [pages, shielded.data, shieldedStatus.data, payouts.data],
   );
   const more = !!recent.hasNextPage;
-  const merged = useMemo(() => mergeActivity(withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list), more, extra), [coreRows, more, extra, routes.key, shielded.data]);
+  const shieldLocks = useShieldLocks(walletId);
+  const merged = useMemo(
+    () => mergeActivity(withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list), more, extra, shieldLocks.locks, shieldLocks.pairUnlinked),
+    [coreRows, more, extra, shieldLocks, routes.key, shielded.data],
+  );
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
   const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
@@ -1075,6 +1104,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   });
   const coreSource: ListSource = { pending: recent.isPending, failed: recent.isError, hasSnapshot: recent.data !== undefined, rowCount: coreRows.length };
   const gaps: Retryable[] = [...(sourceGap(coreSource) ? [recent] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  // The log says what the error state shows, and with the balance hidden it shows no message.
+  useLogHistoryFailure(gaps[0]?.error);
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();
   };
@@ -1177,7 +1208,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                   testId="history-error"
                   art={compact ? "error" : undefined}
                   title={tr("home.history.failed")}
-                  message={errorMessage(gaps[0].error)}
                   action={
                     <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
                       {tr("home.history.tryAgain")}
