@@ -736,6 +736,8 @@ export class ReturnToCoreFlow extends Model {
   }
 
   async returnNow() {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { plan } = this;
     if (this.running || !plan || this.step !== "confirm") return;
     this.running = true;
@@ -746,7 +748,7 @@ export class ReturnToCoreFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.returnFromMixing(this.walletId, plan.quoteId, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.result = got.value;
         this.step = "done";

@@ -19,7 +19,7 @@ import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { namedElsewhere, notePressedAction, type GrantModel } from "../tools/grant";
+import { notePressedAction, type GrantModel } from "../tools/grant";
 import type { GrantPurposeSpec } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { useBackHandler } from "../app/navigation";
@@ -88,13 +88,9 @@ function noteAction(el: Element) {
   };
   const sheet = el.closest<HTMLElement>(".sheet");
   if (sheet) atAction.set(sheet, at(sheet));
-  const inHosts = hosts.filter((h) => h.panel.contains(el));
-  // A request no review around the press hosts (a row on a page or in another sheet) is named by
-  // the mark around the press.
-  const near = el.closest<HTMLElement>("[data-step-summary]");
-  notePressedAction(near ? { ...namedElsewhere(markSays(near)), mark: near } : null);
+  notePressedAction();
   // The request the action starts carries what its review said: each model this review hosts is named.
-  for (const host of inHosts) {
+  for (const host of hosts.filter((h) => h.panel.contains(el))) {
     const review = at(host.panel);
     atAction.set(host.panel, review);
     for (const grants of host.grants) grants.name({ ...review, own: true });

@@ -80,11 +80,13 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
     if (sent !== null) return;
     const price = text.trim();
     setSent(price);
+    // What this press named, taken before the price is read.
+    const named = trade.grants.pressed();
     try {
       const duffs = await b.parseAmount(price, fmt.unit).catch(() => null);
       if (typeof duffs !== "number" || duffs <= 0) return setInvalid(true);
       const credits = (BigInt(duffs) * CREDITS_PER_DUFF).toString();
-      await run(() => trade.list(name, credits));
+      await run(() => trade.list(name, credits, named));
     } finally {
       setSent(null);
     }

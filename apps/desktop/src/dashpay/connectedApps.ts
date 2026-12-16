@@ -189,12 +189,13 @@ export class ConnectedAppsModel extends Model {
     this.requoted = false;
     this.changed();
     const epoch = this.grants.epoch;
+    const named = this.grants.pressed();
     let grant;
     try {
       const purpose = q.grant.kind === "appDisconnect" && q.needsLegacyKeyConfirmation
         ? { ...q.grant, confirmedLegacyKeys: true }
         : q.grant;
-      grant = await this.grants.obtain(purpose, this.walletId, epoch);
+      grant = await this.grants.obtain(purpose, this.walletId, epoch, undefined, named);
     } catch (e) {
       if (this.target?.request === app.request) {
         this.disconnectError = e;

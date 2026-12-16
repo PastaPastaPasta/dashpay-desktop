@@ -6,7 +6,7 @@
 // the DOM under it; if what it says changes (a quote read again, a status), the step closes back to
 // the review rather than keep saying what was pressed.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { stepLine } from "./sheet";
 
 /** `head`: the action with its amount or choice ("Send 0.10 tDASH", "Vote Yes"), never cut; `tail`:
@@ -100,12 +100,6 @@ export function reviewChanged(now: Held, pressed: Held): boolean {
   return summary || (now.total !== "" && now.total !== pressed.total);
 }
 
-/** While a PIN step shows over `panel`'s review, what it said at the press (its summary and its
- * total line) must still be what the review says: on a change, `leave` (the step closes back to the
- * review). A summary or total that is gone for a moment (a quote being read again) is not a change;
- * what comes back is compared. A review not yet drawn at the press (a step asked from another
- * sheet's row) holds what it first says, which is returned for the step to show. While `busy` (a
- * PIN or biometric check), leaving waits for its end. */
 /** Whether `panel`'s review still says what it said at its action (`held`); a review never drawn,
  * or gone for a moment, still holds. */
 export function reviewHolds(panel: HTMLElement | null, held: Held | null): boolean {
@@ -113,22 +107,19 @@ export function reviewHolds(panel: HTMLElement | null, held: Held | null): boole
   return !reviewChanged({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text }, held);
 }
 
-export function useReviewHeld(panel: HTMLElement | null, pressed: Held | null, leave: () => void, busy: boolean): StepSummary | null {
+/** While a PIN step shows over `panel`'s review, what it said at the press (its summary and its
+ * total line) must still be what the review says: on a change, `leave` (the step closes back to the
+ * review). A summary or total that is gone for a moment (a quote being read again) is not a change;
+ * what comes back is compared. While `busy` (a PIN or biometric check), leaving waits for its end. */
+export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leave: () => void, busy: boolean): void {
   const leaving = useRef(leave);
   leaving.current = leave;
-  const [first, setFirst] = useState<Held | null>(null);
-  const held = first ?? pressed;
   useEffect(() => {
-    if (!panel || !held || busy) return;
-    const drawn = !!held.summary.head || !!held.total;
-    // True once the step has nothing more to watch for.
+    // A review that said nothing at the press has nothing to be held to.
+    if (!panel || !held || busy || (!held.summary.head && !held.total)) return;
+    // True once the step has left.
     const check = () => {
-      const now = { summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text };
-      if (!drawn) {
-        if (now.summary.head) setFirst(now);
-        return !!now.summary.head;
-      }
-      if (!reviewChanged(now, held)) return false;
+      if (!reviewChanged({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text }, held)) return false;
       leaving.current();
       return true;
     };
@@ -139,5 +130,4 @@ export function useReviewHeld(panel: HTMLElement | null, pressed: Held | null, l
     watch.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "class"] });
     return () => watch.disconnect();
   }, [panel, held, busy]);
-  return first?.summary ?? null;
 }

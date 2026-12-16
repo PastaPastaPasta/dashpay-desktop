@@ -158,8 +158,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   };
   // What the step says is what the review said at the press: a review that says something else
   // meanwhile (a quote read again) takes the step's place back.
-  const drawnLater = useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
-  const summary = before.summary.head ? before.summary : (drawnLater ?? NO_SUMMARY);
+  useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
+  const { summary } = before;
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
   const name = (takesPlace && [before.title, summaryText(summary), line.text].filter(Boolean).join(", ")) || t("tools.grant.title");

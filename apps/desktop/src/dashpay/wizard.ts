@@ -9,7 +9,8 @@ import { hasCode } from "../api/backend";
 import type { AppError } from "../api/generated/commands";
 import type { AuthGrant, FinishReport, GrantRequest, InvitationInviter, NameOutcome, PlatformRegistrationQuote, RegistrationQuote, RegistrationRequest, RegistrationStatus } from "../api/generated/types";
 import { Model } from "../onboarding/model";
-import { GrantModel } from "../tools/grant";
+import { GrantModel, namedElsewhere, type NamedRequest } from "../tools/grant";
+import type { StepSummary } from "../components/stepSummary";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
 import { isExistingNamePair, onlyLocalCompletionRemains } from "./registration";
@@ -119,6 +120,9 @@ export async function finishGrant(api: Pick<Backend, "registrationQuote">, walle
 const platformOp = (g: GrantRequest) => ({ kind: "platformOp" as const, maxDuffs: g.maxDuffs, maxCredits: g.maxCredits });
 
 export class RegistrationWizard extends Model {
+  /** What a request asked from a row, with no review of its own, approves: in the screen's words
+   * and amounts, with the cap read for it (set by the screen that offers the row). */
+  describe: { finish?: (cap: GrantRequest) => StepSummary; resume?: (row: RegistrationStatus, cap: GrantRequest) => StepSummary } = {};
   /** `null` while the wizard is not open: the Join page shows its intro or a row's screen. */
   step: WizardStep | null = null;
   mode: WizardMode = { kind: "core" };
@@ -345,6 +349,8 @@ export class RegistrationWizard extends Model {
   /** Confirm & pay (D8: one start per Confirm). The quote's grant, then `start_registration`. A
    * refusal naming another registration shows that one; one past a wedged funding asks first. */
   async confirm(quote: ConfirmQuote, past: string[] = []): Promise<void> {
+    // What the press that starts this named, taken before anything is awaited.
+    const named = this.grants.pressed();
     if (this.mode.kind === "core" && this.source === null) return;
     // A Platform start takes its numbers from a Platform quote; a quote without them authorizes
     // nothing (F4).
@@ -363,7 +369,7 @@ export class RegistrationWizard extends Model {
               ? this.api.startRegistration(this.walletId, request, g.id)
               : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past);
           return this.fromShielded ? outsideShieldedSpend(this.walletId, () => start().then((d) => (shieldedRegistrationStarted(this.walletId, d), d))) : start();
-        });
+        }, named);
         if (draft !== null) this.#started(draft);
       } catch (e) {
         // The refused quote is never paid again: Pay waits for one read since.
@@ -402,7 +408,8 @@ export class RegistrationWizard extends Model {
       const grant = row.invitation || row.fromPlatform || row.fromShielded || isExistingNamePair(row)
         ? await this.api.registrationResumeGrant(this.walletId, row.draft)
         : (await this.api.registrationQuote(this.walletId, row.identityOnly ? identityRequest("core") : coreRequest(row.label, row.temporaryLabel))).grant;
-      const done = await this.#withGrant(grant, (g) => spend(() => this.api.resumeRegistration(this.walletId, row.draft, g.id)).then(() => true));
+      const said = this.describe.resume?.(row, grant);
+      const done = await this.#withGrant(grant, (g) => spend(() => this.api.resumeRegistration(this.walletId, row.draft, g.id)).then(() => true), said && namedElsewhere(said));
       if (done) this.draft = row.draft;
     });
   }
@@ -460,7 +467,9 @@ export class RegistrationWizard extends Model {
   /** Finish transfers (R5, D10). */
   async finish(): Promise<void> {
     await this.#call("finish", async () => {
-      const report = await this.#withGrant(await finishGrant(this.api, this.walletId), (g) => this.api.finishAssetLocks(this.walletId, g.id));
+      const caps = await finishGrant(this.api, this.walletId);
+      const said = this.describe.finish?.(caps);
+      const report = await this.#withGrant(caps, (g) => this.api.finishAssetLocks(this.walletId, g.id), said && namedElsewhere(said));
       if (report) this.finished = report;
     });
   }
@@ -468,12 +477,14 @@ export class RegistrationWizard extends Model {
   /** The credits path's Confirm (D6): `register_name` under the grant `grant_request` sizes. */
   async registerName(identity: string, confirmed: GrantRequest): Promise<void> {
     const label = this.label;
+    // What the press that starts this named, taken before anything is awaited.
+    const named = this.grants.pressed();
     await this.#call("name", async () => {
       const grant = await this.api.grantRequest(this.walletId, identity, { kind: "registerName", label });
       if (grant.maxDuffs > confirmed.maxDuffs || BigInt(grant.maxCredits) > BigInt(confirmed.maxCredits)) {
         throw { code: "platform.grant_exceeded", message: "The username quote increased", data: null } satisfies AppError;
       }
-      const outcome = await this.#withGrant(grant, (g) => this.api.registerName(this.walletId, identity, label, g.id));
+      const outcome = await this.#withGrant(grant, (g) => this.api.registerName(this.walletId, identity, label, g.id), named);
       if (outcome) {
         this.named = { label, result: outcome };
         this.step = null;
@@ -493,8 +504,8 @@ export class RegistrationWizard extends Model {
   }
 
   /** `run` under a `platformOp` grant of `caps`; `null` when the user cancelled the passphrase. */
-  async #withGrant<T>(caps: GrantRequest, run: (g: AuthGrant) => Promise<T>): Promise<T | null> {
-    const got = await this.grants.withGrant(platformOp(caps), this.walletId, run);
+  async #withGrant<T>(caps: GrantRequest, run: (g: AuthGrant) => Promise<T>, named?: NamedRequest): Promise<T | null> {
+    const got = await this.grants.withGrant(platformOp(caps), this.walletId, run, undefined, undefined, named);
     return got ? got.value : null;
   }
 

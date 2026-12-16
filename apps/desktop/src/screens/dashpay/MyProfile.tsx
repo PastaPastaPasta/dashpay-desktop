@@ -31,7 +31,6 @@ import { withdrawFor } from "../../dashpay/withdraw";
 import { wizardFor } from "../../dashpay/wizard";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { summaryMark } from "../../components/stepSummary";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { Page } from "../Routes";
@@ -334,8 +333,7 @@ function Credits({
         </div>
       )}
       {model.pending.map((p) => (
-        // Its Finish's PIN step names the transfer.
-        <div key={p.txid} className="profile-row" data-testid={`profile-pending-${p.txid}`} {...summaryMark(rows.has(p.txid) ? tr("components.pinStep.finish", { amount: inputs.amount(rows.get(p.txid)!.duffs) }) : "")}>
+        <div key={p.txid} className="profile-row" data-testid={`profile-pending-${p.txid}`}>
           <div>
             <p className="profile-row-title">{p.title}</p>
             <p className="profile-credits-line">{p.line}</p>
@@ -351,7 +349,12 @@ function Credits({
                 {PROFILE_COPY.pending.arrived}
               </DashButton>
             )}
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => {
+                // Its PIN step names the transfer this row finishes.
+                const row = rows.get(p.txid)!;
+                void flow.finish(row, { head: tr("components.pinStep.finish", { amount: inputs.amount(row.duffs) }), tail: "" });
+              }}
+            >
               {PROFILE_COPY.pending.finish}
             </DashButton>
           </div>

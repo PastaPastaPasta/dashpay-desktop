@@ -11,7 +11,7 @@ import type { GrantAction, MarketplaceName } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
-import { PAYMENT_PROMPT, type GrantModel } from "../tools/grant";
+import { PAYMENT_PROMPT, type GrantModel, type NamedRequest } from "../tools/grant";
 
 export type TradeApi = Pick<Backend, "grantRequest" | "marketplaceNameState" | "marketplaceSetPrice" | "marketplaceDelist" | "marketplacePurchase" | "marketplaceTransfer">;
 
@@ -87,10 +87,16 @@ export class MarketplaceTrade extends Model {
     );
   }
 
-  /** Lists `name` (or changes its price) at `price` credits. */
-  list(name: MarketplaceName, price: string): Promise<TradeOutcome | null> {
-    return this.#run("list", name.label, { kind: "marketplaceWrite" }, (g) =>
-      this.api.marketplaceSetPrice(this.walletId, this.identity, name.label, price, g.id),
+  /** Lists `name` (or changes its price) at `price` credits. `named`: what the press that asked
+   * named, taken before the price was read. */
+  list(name: MarketplaceName, price: string, named?: NamedRequest): Promise<TradeOutcome | null> {
+    return this.#run(
+      "list",
+      name.label,
+      { kind: "marketplaceWrite" },
+      (g) => this.api.marketplaceSetPrice(this.walletId, this.identity, name.label, price, g.id),
+      undefined,
+      named,
     );
   }
 
@@ -124,6 +130,8 @@ export class MarketplaceTrade extends Model {
     write: (grant: AuthGrant) => Promise<MarketplaceName>,
     /** After a refusal: the name's state says the write landed after all, or what changed. */
     explain: () => Promise<{ landed: MarketplaceName } | { text: string } | null> = async () => null,
+    // What the press that starts this named, taken before anything is awaited.
+    named = this.grants.pressed(),
   ): Promise<TradeOutcome | null> {
     if (this.busy) return null;
     this.running = kind;
@@ -135,7 +143,7 @@ export class MarketplaceTrade extends Model {
     try {
       const since = this.grants.epoch;
       const { maxDuffs, maxCredits } = await this.api.grantRequest(this.walletId, this.identity, action);
-      const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits }, this.walletId, write, since);
+      const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits }, this.walletId, write, since, undefined, named);
       if (got) {
         outcome = { kind, ok: true, text: DONE[kind](label) };
         this.done(got.value);

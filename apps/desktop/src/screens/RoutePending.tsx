@@ -107,7 +107,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   return (
     <div className="pending-transfers" data-testid="route-finish-part">
       {waiting.map((v) => (
-        <p key={v.id} className="pending-transfer-row" data-testid="route-finish-row" {...summaryMark(tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tr("components.pinStep.tail.send", { who: v.recipient }))}>
+        <p key={v.id} className="pending-transfer-row" data-testid="route-finish-row">
           <span className="route-finish-what">
             <ToRecipient address={v.recipient} whole />
             <bdi dir="ltr" className="route-finish-amount">
@@ -121,7 +121,8 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             disabled={flow.busy !== null}
             onClick={() => {
               onFinishing();
-              void flow.finish(v).then((done) => {
+              // This row is not the flow's review: its PIN step says what the row does.
+              void flow.finish(v, { head: tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tail: tr("components.pinStep.tail.send", { who: v.recipient }) }).then((done) => {
                 if (done) device.haptic("success");
                 return client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
               });

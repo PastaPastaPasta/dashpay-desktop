@@ -997,11 +997,12 @@ for (const [name, flow] of Object.entries(FLOWS)) {
 }
 
 // Every family: what a step names is carried by its request from the press that started it. Each
-// IPC call from the press on is held 800 ms, and the sheet's title is clicked meanwhile, so a read the
-// request waits on lands after a click elsewhere: the step still says what the pressed review said.
+// IPC call from the press on is held 800 ms, and meanwhile a real control is pressed elsewhere: a
+// button outside every review, in a row marked as approving something else. A read the request
+// waits on lands after that press: the step still says what the pressed review said.
 for (const [name, flow] of Object.entries(FLOWS)) {
   if (flow.pad) continue;
-  test(`${name}: a click elsewhere while its request starts leaves its step naming what the press approved`, async ({ page }, info) => {
+  test(`${name}: a press elsewhere while its request starts leaves its step naming what the press approved`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
     test.setTimeout(120_000);
     if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
@@ -1027,7 +1028,18 @@ for (const [name, flow] of Object.entries(FLOWS)) {
             w.__pressSaid = mark ? `${mark.dataset.stepSummary} ${mark.dataset.stepSummaryTail ?? ""}`.trim() : "";
             let open = () => {};
             w.__gate = new Promise<void>((r) => (open = r));
-            setTimeout(() => [...document.querySelectorAll<HTMLElement>(".sheet .sheet-title")].at(-1)?.click(), 300);
+            setTimeout(() => {
+              const row = document.createElement("div");
+              row.setAttribute("data-step-summary", "Finish this transfer of 9.99 tDASH");
+              row.setAttribute("data-step-summary-tail", "");
+              const stray = document.createElement("button");
+              stray.type = "button";
+              stray.textContent = "Copy";
+              row.append(stray);
+              document.body.append(row);
+              stray.click();
+              row.remove();
+            }, 300);
             setTimeout(() => (open(), (w.__gate = undefined)), 800);
           },
           { capture: true, once: true },
@@ -1042,6 +1054,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     const said = await page.getByTestId("grant-sheet-summary").evaluate((p) => `${p.querySelector(".pin-step-summary-head")?.textContent ?? ""} ${p.querySelector(".middle-cut")?.getAttribute("title") ?? ""}`.trim());
     const pressed = await page.evaluate(() => (window as unknown as { __pressSaid: string }).__pressSaid);
     expect(said).not.toBe("");
+    expect(said).not.toContain("9.99");
     // A question that closed (a restore's destination) names its request in the flow's own words.
     if (pressed) expect(said).toBe(pressed);
   });
@@ -1203,6 +1216,66 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
     await expect(summary(page)).toContainText(`Send ${amount}`);
   });
+
+  // A press elsewhere while Finish all's read is held: a Copy in a row marked as finishing another
+  // transfer. Finish all's step names what Finish all approves, never that row.
+  test("Finish all, then a Copy in a marked row before its request is asked: the step names what Finish all approves", async ({ page }) => {
+    await openPhone(page, "paddr-recovery-restored", "light", "&unlock=pin-nobio");
+    await page.evaluate(() => {
+      const r = window.__dwFixture!.world.pending.recovery;
+      r.locks.push({ ...r.locks[0], txid: "ab".repeat(32), duffs: 25_000_000 });
+    });
+    await page.getByTestId("breakdown-platform").tap();
+    await settle(page);
+    const all = page.getByTestId("balance-info-sheet").getByTestId("unfinished-finishAll");
+    await armed(all);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote" as never));
+    await all.tap();
+    await page.evaluate(() => {
+      const row = document.createElement("div");
+      row.setAttribute("data-step-summary", "Finish this transfer of 0.50 tDASH");
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "Copy";
+      row.append(copy);
+      document.body.append(row);
+      copy.click();
+      row.remove();
+    });
+    await release.evaluate((r) => r());
+    await expect(summary(page)).toContainText(/^Finish 2 transfers, up to \d/, { timeout: 20_000 });
+    await expect(summary(page)).not.toContainText("Finish this transfer");
+  });
+
+  for (const [wallet, unlock] of [["a PIN", "&unlock=pin-nobio"], ["a PIN with biometrics, cancelled", "&unlock=pin&prompt=cancel"]] as const) {
+    for (const [what, scenario, action, said] of [
+      ["a registration's Finish transfers", "dashpay-registration-needs-finish", "registration-finish", /^Finish transfers, up to \d/],
+      ["a registration's Continue", "dashpay-registration-paused", "registration-continue", /^Continue registration, up to \d/],
+    ] as const)
+      test(`${what} on ${wallet} wallet: its step opens and names what it approves`, async ({ page }) => {
+        await openPhone(page, scenario, "light", unlock);
+        await tab(page, "contacts");
+        const go = page.getByTestId(action);
+        await expect(go).toBeVisible({ timeout: 30_000 });
+        await armed(go);
+        await go.tap();
+        // A cancelled biometric leaves its step on its button, the PIN a tap away.
+        await expect(summary(page)).toContainText(said, { timeout: 20_000 });
+      });
+    test(`Platform's Finish all on ${wallet} wallet: its step opens and names how many and the most it approves`, async ({ page }) => {
+      await openPhone(page, "paddr-recovery-restored", "light", unlock);
+      await page.evaluate(() => {
+        const r = window.__dwFixture!.world.pending.recovery;
+        r.locks.push({ ...r.locks[0], txid: "ab".repeat(32), duffs: 25_000_000 });
+      });
+      await page.getByTestId("breakdown-platform").tap();
+      await settle(page);
+      const go = page.getByTestId("balance-info-sheet").getByTestId("unfinished-finishAll");
+      await armed(go);
+      await go.tap();
+      await expect(summary(page)).toContainText(/^Finish 2 transfers, up to \d/, { timeout: 20_000 });
+    });
+  }
 
   test("an app's signing request: the step names what the review says it signs", async ({ page }) => {
     await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");

@@ -343,6 +343,8 @@ export class ContactPayFlow extends Model {
    * Shielded payment reads the contact's payments itself). `confirmUnrecorded`: the user chose to
    * send although a Shielded payment from before a restart may still go through. */
   async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     if (this.running || this.unresolved !== null) return;
     let ran = false;
     const shielded = quote.source === "shielded";
@@ -361,7 +363,7 @@ export class ContactPayFlow extends Model {
         this.changed();
         const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded }, g.id);
         return shielded ? outsideShieldedSpend(this.walletId, pay) : pay();
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";

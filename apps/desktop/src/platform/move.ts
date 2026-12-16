@@ -514,6 +514,8 @@ export class PlatformMoveFlow extends Model {
    * wallet's own receiving addresses (one call at a time). Everything, or as the exit of the quote's
    * `exitOf` exactly its planned withdrawal, so the engine moves what Confirm showed or refuses. */
   async move({ grant, to, exitOf, withdrawalCredits }: Pick<MoveToCoreQuote, "grant" | "to" | "exitOf" | "withdrawalCredits">): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const amount: WithdrawAmount = exitOf === null ? { kind: "all" } : { kind: "credits", credits: withdrawalCredits };
     if (this.running) return;
     let ran = false;
@@ -529,7 +531,7 @@ export class PlatformMoveFlow extends Model {
         const progressId = this.progress.start(PLATFORM_TO_CORE_STAGES);
         this.changed();
         return this.api.platformMoveToCore(this.walletId, amount, to, exitOf, g.id, progressId);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";

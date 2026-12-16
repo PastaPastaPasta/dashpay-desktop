@@ -100,7 +100,7 @@ describe("GrantModel", () => {
     const grants = new GrantModel(api);
     grants.name({ ...namedElsewhere({ head: "Shield 1.00 tDASH", tail: "" }), own: true });
     // Another action, elsewhere, starts this request: the earlier review's words are not its.
-    notePressedAction(null);
+    notePressedAction();
     const first = grants.obtain(SPEND, WALLET_A);
     await until(() => grants.pending !== null);
     expect(grants.pending?.named).toBeUndefined();
@@ -109,21 +109,29 @@ describe("GrantModel", () => {
     await first;
   });
 
-  it("names a request started by a press outside any review that hosts it by the mark around that press, once", async () => {
+  it("names a request asked after an await by what its own press named, taken at the press, never a later press's", async () => {
     const { api } = fakeVault();
     const grants = new GrantModel(api);
-    notePressedAction(namedElsewhere({ head: "Send 0.25 tDASH", tail: "to yAddr" }));
-    const first = grants.obtain(SPEND, WALLET_A);
+    const other = new GrantModel(api);
+    notePressedAction();
+    grants.name({ ...namedElsewhere({ head: "Send 0.25 tDASH", tail: "to yAddr" }), own: true });
+    // The action takes what its press named, then awaits a read; meanwhile another press names another model.
+    const named = grants.pressed();
+    notePressedAction();
+    other.name({ ...namedElsewhere({ head: "Finish this transfer of 0.50 tDASH", tail: "" }), own: true });
+    expect(grants.pressed()).toBeUndefined();
+    const first = grants.obtain(SPEND, WALLET_A, grants.epoch, undefined, named);
     await until(() => grants.pending !== null);
     expect(grants.pending?.named?.summary).toEqual({ head: "Send 0.25 tDASH", tail: "to yAddr" });
+    expect(grants.pending?.held?.summary.head).toBe("Send 0.25 tDASH");
     grants.cancel();
     await first;
-    // A request no press started (a retry) names nothing of it.
-    const other = grants.obtain(SPEND, WALLET_A);
+    // A request no press started (a retry) names nothing.
+    const again = grants.obtain(SPEND, WALLET_A);
     await until(() => grants.pending !== null);
     expect(grants.pending?.named).toBeUndefined();
     grants.cancel();
-    await other;
+    await again;
   });
 
   it("holds a review to what it said only where the request is named by it, not by its caller's own words", async () => {

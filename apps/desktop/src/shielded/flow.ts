@@ -871,6 +871,8 @@ export class ShieldedFlow extends Model {
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user
    * confirmed going on while the wallet holds a spend whose record was lost (DEC-1057). */
   async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string, optimistic?: OptimisticShieldedMove | null): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     // A quiet finish of the wallet's own runs first: the call waits for it, never beside it.
     while (this.quiet) await this.quiet.catch(() => undefined);
     const request = this.request;
@@ -899,7 +901,7 @@ export class ShieldedFlow extends Model {
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];
         this.changed();
         return this.call(request, g.id, confirmUnrecorded, coinSet);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.result = got.value;
         this.step = "done";

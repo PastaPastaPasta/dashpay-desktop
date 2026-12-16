@@ -9,7 +9,8 @@ import { RESCAN_TEXT } from "../app/rescan";
 import type { AuthGrant, CostTable, GrantRequest, PendingTopUp, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
-import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../tools/grant";
+import type { StepSummary } from "../components/stepSummary";
 import { messageTable, t } from "../i18n";
 import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
@@ -345,6 +346,8 @@ export class TopUpFlow extends Model {
 
   /** Confirm & pay: the quote's grant, then `top_up` (one call at a time, D14). */
   async pay(grant: GrantRequest): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity, duffs } = this;
     if (this.running || this.rowRunning !== null || identity === null || duffs === null || this.source !== "core") return;
     let ran = false;
@@ -358,7 +361,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.creditsTopUp(this.walletId, identity, duffs, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";
@@ -377,6 +380,8 @@ export class TopUpFlow extends Model {
   /** Confirm & pay from Shielded: step 1 unshields to Platform, step 2 tops up from
    * Platform. The two steps each need a grant. The sheet can close between them. */
   async payFromShielded(grant: GrantRequest): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity, duffs } = this;
     if (this.running || this.rowRunning !== null || identity === null || duffs === null || this.source !== "shielded") return;
     let ran = false;
@@ -391,7 +396,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return outsideShieldedSpend(this.walletId, () => this.api.unshieldToPlatform(this.walletId, credits, null, g.id, false));
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.unshieldOutcome = got.value;
         await this.api.platformAddressesSync(this.walletId).catch(() => {});
@@ -415,6 +420,8 @@ export class TopUpFlow extends Model {
    * credits, Max included, with the quote's input 0 (the fee source and its claim), so the engine
    * credits what Confirm showed and takes the fee as it showed, or refuses. */
   async payFromPlatform({ credits, grant, inputs }: Pick<TopUpFromPlatformQuote, "credits" | "grant" | "inputs">): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity } = this;
     if (this.running || this.rowRunning !== null || identity === null || (this.source !== "platform" && this.shieldedPhase !== "platformTopUp")) return;
     let ran = false;
@@ -428,7 +435,7 @@ export class TopUpFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.creditsTopUpFromPlatform(this.walletId, identity, { kind: "credits", credits }, inputs[0] ?? null, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.platformOutcome = got.value;
         this.step = "done";
@@ -444,10 +451,11 @@ export class TopUpFlow extends Model {
     }
   }
 
-  /** Finish (D15): `resume_top_up` under a one-duff funding budget. */
-  async finish(row: PendingTopUp): Promise<void> {
+  /** Finish (D15): `resume_top_up` under a one-duff funding budget. `said`: what its PIN step names,
+   * in the row's words (no review hosts this request). */
+  async finish(row: PendingTopUp, said?: StepSummary): Promise<void> {
     await this.#row(row.txid, async () => {
-      const got = await this.grants.withGrant(platformOp(FINISH_GRANT), this.walletId, (g) => this.api.creditsResumeTopUp(this.walletId, row.txid, g.id));
+      const got = await this.grants.withGrant(platformOp(FINISH_GRANT), this.walletId, (g) => this.api.creditsResumeTopUp(this.walletId, row.txid, g.id), undefined, undefined, said && namedElsewhere(said));
       return got ? got.value : null;
     });
   }

@@ -218,13 +218,15 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   };
   const start = async () => {
     if (asking.current) return;
+    // What this press named, taken before the routes are read again.
+    const named = flow.grants.pressed();
     asking.current = true;
     authorized.current = false;
     known.current = null;
     setLaunching(true);
     const before = await routes.refetch();
     known.current = before.status === "success" ? new Set(before.data.map((r) => r.id)) : null;
-    const view = gone.current ? null : await flow.start(quote, warning, tip);
+    const view = gone.current ? null : await flow.start(quote, warning, tip, named);
     asking.current = false;
     // The sheet is gone (Done on a payment that had already landed, or the screen left): what
     // Start says now has no reader here, and the payment's card shows the rest.

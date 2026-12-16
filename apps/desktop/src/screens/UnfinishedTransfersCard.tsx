@@ -12,7 +12,7 @@ import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShielded
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
-import { QuestionSheet, Sheet } from "../components/sheet";
+import { grantCapDuffs, QuestionSheet, Sheet } from "../components/sheet";
 import { summaryMark, type StepSummary } from "../components/stepSummary";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
@@ -213,7 +213,10 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   };
   const run: Partial<Record<CardAction, () => void>> = {
     finish: () => view?.lock && reviewed([view.lock], () => view.lock && void model.finish(view.lock).then(() => model.state.kind === "idle" && device.haptic("success"))),
-    finishAll: () => view && reviewed(view.locks.filter((l) => l.state === "ready"), () => void model.finishAll()),
+    finishAll: () => {
+      const ready = view?.locks.filter((l) => l.state === "ready") ?? [];
+      return view && reviewed(ready, () => void model.finishAll(ready.length));
+    },
     checkAgain: () => view && reviewed(view.unanswered, () => void model.checkAgain(view.unanswered)),
     details: () => setDetails(true),
     retry: () => void model.retry(),
@@ -323,7 +326,9 @@ function useRecoveryWords(model: RecoveryModel, network: NetworkInfo) {
   const tr = useT();
   const exact = useFormats(network, "exact");
   model.describe = (ask) =>
-    ask.kind === "recover"
+    ask.kind === "all"
+      ? { head: tr("components.pinStep.finishAll", { count: String(ask.count), amount: exact.duffs(Number(grantCapDuffs([{ kind: "platformOp", ...ask.cap }]))) }), tail: "" }
+      : ask.kind === "recover"
       ? { head: tr("components.pinStep.recover", { amount: exact.duffs(creditsToDuffs(ask.credits)) }), tail: tr("components.pinStep.recoverToPlatform") }
       : ask.lock.recoveryPlan
         ? { head: tr("components.pinStep.recover", { amount: exact.duffs(ask.lock.duffs) }), tail: tr("components.pinStep.recoverTo") }
