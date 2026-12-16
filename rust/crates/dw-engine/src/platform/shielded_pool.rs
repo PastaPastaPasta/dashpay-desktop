@@ -7648,6 +7648,146 @@ const BIND_PASS_WAIT: Duration = Duration::from_secs(5);
 /// earlier move's own pass, which the spend waits out.
 const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 
+/// The background passes a waiting spend may take the turn of (#2295), per
+/// session ([`super::runtime::PlatformRuntime::shielded_pass_preempt`]).
+#[derive(Default)]
+pub(crate) struct PassPreempt {
+    /// The preemptible passes in flight: more than one while passes overlap
+    /// before the library's slot.
+    active: Vec<Arc<super::trust::Preempt>>,
+    /// Spends waiting in [`hold_passes`], and how many of them ask the
+    /// passes for their turn (none while a move's refresh is asked for).
+    waiting: usize,
+    asking: usize,
+    /// A spend ended a wait of a preemptible pass: background passes run
+    /// their waits out until one of them takes the library's slot, so a run
+    /// of spends cannot starve the sync.
+    owed_a_full_pass: bool,
+}
+
+/// A spend waiting in [`hold_passes`]: while it waits, a preemptible pass's
+/// wait for a quorum SPV has not verified ends ([`super::trust::Preempt`]).
+/// Not while a move's background refresh is asked for (#1877): the spend
+/// waits that out as before.
+struct SpendWaits<'a> {
+    session: &'a NetworkSession,
+    asks: bool,
+}
+
+impl<'a> SpendWaits<'a> {
+    fn enter(session: &'a NetworkSession) -> Self {
+        let asks = !session.platform.shielded_refreshes.active();
+        let mut state = super::runtime::guard(&session.platform.shielded_pass_preempt);
+        state.waiting += 1;
+        if asks {
+            state.asking += 1;
+            state.active.iter().for_each(|p| p.ask());
+        }
+        Self { session, asks }
+    }
+}
+
+impl Drop for SpendWaits<'_> {
+    fn drop(&mut self) {
+        let mut state = super::runtime::guard(&self.session.platform.shielded_pass_preempt);
+        state.waiting -= 1;
+        if self.asks {
+            state.asking -= 1;
+            if state.asking == 0 {
+                state.active.iter().for_each(|p| p.withdraw());
+            }
+        }
+    }
+}
+
+/// Tests: the spends waiting in [`hold_passes`].
+#[cfg(test)]
+pub(crate) fn spends_waiting(session: &NetworkSession) -> usize {
+    super::runtime::guard(&session.platform.shielded_pass_preempt).waiting
+}
+
+/// A pass's preemptible read phases (#2295). Only a background pass
+/// (periodic or on a receive) with no stored spend to redrive, while no
+/// move's refresh is asked for, and not owed a full pass, is preemptible.
+struct PassTurn<'a> {
+    session: &'a NetworkSession,
+    preempt: Option<Arc<super::trust::Preempt>>,
+    owed: bool,
+}
+
+impl<'a> PassTurn<'a> {
+    fn enter(session: &'a NetworkSession, preemptible: bool) -> Self {
+        let preemptible = preemptible && !session.platform.shielded_refreshes.active();
+        let mut state = super::runtime::guard(&session.platform.shielded_pass_preempt);
+        let owed = preemptible && state.owed_a_full_pass;
+        let preempt = (preemptible && !owed).then(|| {
+            let preempt = Arc::new(super::trust::Preempt::default());
+            if state.asking > 0 {
+                preempt.ask();
+            }
+            state.active.push(Arc::clone(&preempt));
+            preempt
+        });
+        Self {
+            session,
+            preempt,
+            owed,
+        }
+    }
+
+    /// Right before the library's call, with no await until its slot: an
+    /// owed pass that takes the slot (none holds it) pays the debt. One that
+    /// will lose it to another pass, or never reaches it, leaves the debt.
+    fn takes_the_slot(&self, manager: &Manager) {
+        if self.owed && !manager.shielded_sync().is_syncing() {
+            super::runtime::guard(&self.session.platform.shielded_pass_preempt).owed_a_full_pass =
+                false;
+        }
+    }
+
+    async fn scope<F: Future>(&self, fut: F) -> F::Output {
+        match &self.preempt {
+            Some(preempt) => super::trust::Preempt::scope(Arc::clone(preempt), fut).await,
+            None => fut.await,
+        }
+    }
+}
+
+impl Drop for PassTurn<'_> {
+    fn drop(&mut self) {
+        let Some(preempt) = &self.preempt else {
+            return;
+        };
+        let mut state = super::runtime::guard(&self.session.platform.shielded_pass_preempt);
+        state.active.retain(|p| !Arc::ptr_eq(p, preempt));
+        state.owed_a_full_pass |= preempt.cut_a_wait();
+    }
+}
+
+/// Tests: run at each preemptible phase of [`pass`], inside its scope.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PassPhase {
+    Anchors,
+    Sync,
+}
+
+#[cfg(test)]
+pub(crate) type PassProbe =
+    Box<dyn FnOnce() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
+
+#[cfg(test)]
+async fn run_probe(session: &NetworkSession, phase: PassPhase) {
+    let probe = {
+        let mut probes = super::runtime::guard(&session.platform.pass_probes);
+        let next = probes.iter().position(|(p, _)| *p == phase);
+        next.and_then(|i| probes.remove(i)).map(|(_, probe)| probe)
+    };
+    if let Some(probe) = probe {
+        probe().await;
+    }
+}
+
 /// Holds the shielded passes off, from a spend's library call until the
 /// library's call has returned and its outcome is read; `platform.unavailable`
 /// (retry) when a pass in flight does not end within [`SPEND_PASS_WAIT`], or
@@ -7655,6 +7795,7 @@ const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 pub(super) async fn hold_passes(
     session: &NetworkSession,
 ) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, ShieldedError> {
+    let _waits = SpendWaits::enter(session);
     let spends = session.platform.shielded_spends.write();
     tokio::pin!(spends);
     if let Ok(held) = tokio::time::timeout(SPEND_PASS_WAIT, &mut spends).await {
@@ -8026,15 +8167,28 @@ async fn pass(
         return PassRun::HeldImports;
     }
     phases.keep_rows_ms = lap.next();
+    // #2295: a spend arms a redrive only under its hold, so none is armed
+    // while this pass holds `_spends`: with none now, the pass broadcasts
+    // nothing, and a waiting spend may end its quorum waits.
+    let background = matches!(trigger, PassTrigger::Periodic(_) | PassTrigger::Receive(_));
+    let turn = PassTurn::enter(
+        session,
+        background && no_pending_redrives(&*coordinator.store().read().await, &wallets),
+    );
     let orphaned = orphaned_dispatches(session, &coordinator, &wallets).await;
     let heightless = orphaned
         .iter()
         .filter(|c| c.recorded_at.is_none())
         .map(|c| (c.wallet, c.st_hash, c.anchor))
         .collect();
-    if let Err(e) =
-        super::shielded_release::remember_orphan_anchors(session, manager, heightless).await
-    {
+    let remembered = turn.scope(async {
+        let remembered =
+            super::shielded_release::remember_orphan_anchors(session, manager, heightless).await;
+        #[cfg(test)]
+        run_probe(session, PassPhase::Anchors).await;
+        remembered
+    });
+    if let Err(e) = remembered.await {
         tracing::warn!(error = %e, "the orphaned dispatch anchors could not be recorded");
     }
     if let PassTrigger::Periodic(Some((count, proved_at))) = trigger
@@ -8060,7 +8214,16 @@ async fn pass(
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let force = !matches!(trigger, PassTrigger::Periodic(_));
-    let summary = manager.shielded_sync().sync_now(force).await;
+    turn.takes_the_slot(manager);
+    let summary = turn
+        .scope(async {
+            let summary = manager.shielded_sync().sync_now(force).await;
+            #[cfg(test)]
+            run_probe(session, PassPhase::Sync).await;
+            summary
+        })
+        .await;
+    drop(turn);
     end_unreported_scan(session, manager);
     phases.library_sync_ms = lap.next();
     if summary.error_count() > 0 {
