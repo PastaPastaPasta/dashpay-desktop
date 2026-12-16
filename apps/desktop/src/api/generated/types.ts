@@ -984,7 +984,11 @@ amount: number, height: number | null, timestamp: number | null, source: Payment
 /**
  * The Core transaction, once the wallet has seen it.
  */
-coreTxid: string | null, };
+coreTxid: string | null,
+/**
+ * The note saved with a Shielded or Platform contact payout (#570).
+ */
+note?: string, };
 
 export type ContactActivityPage = { items: Array<ContactActivityItem>,
 /**

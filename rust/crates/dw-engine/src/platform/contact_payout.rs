@@ -213,6 +213,7 @@ impl ContactLeg {
             reference: reference.to_owned(),
             script: Some(address.script_pubkey()),
             expected_duffs: duffs,
+            note: self.note.clone(),
             state,
             since: self.since,
         }

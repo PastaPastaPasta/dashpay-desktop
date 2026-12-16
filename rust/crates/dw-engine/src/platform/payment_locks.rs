@@ -244,6 +244,7 @@ pub(crate) struct Payout {
     /// The paid address's script; `None` if it is not one of this network.
     pub(crate) script: Option<ScriptBuf>,
     pub(crate) expected_duffs: u64,
+    pub(crate) note: Option<String>,
     pub(crate) state: PayoutState,
     pub(crate) since: u64,
 }
@@ -273,6 +274,7 @@ impl Payout {
             reference: row.reference.clone(),
             script,
             expected_duffs: row.expected_duffs,
+            note: row.note.clone(),
             state,
             since: row.since,
         })

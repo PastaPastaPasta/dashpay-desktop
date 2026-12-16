@@ -98,6 +98,10 @@ pub struct ContactActivityItem {
     pub reference: String,
     /// The Core transaction, once the wallet has seen it.
     pub core_txid: Option<String>,
+    /// The note saved with a Shielded or Platform contact payout (#570).
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 impl From<ActivityItem> for ContactActivityItem {
@@ -111,6 +115,7 @@ impl From<ActivityItem> for ContactActivityItem {
             source,
             reference,
             core_txid,
+            note,
         } = i;
         ContactActivityItem {
             txid,
@@ -121,6 +126,7 @@ impl From<ActivityItem> for ContactActivityItem {
             source: source.into(),
             reference,
             core_txid,
+            note,
         }
     }
 }
