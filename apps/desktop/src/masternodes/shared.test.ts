@@ -19,7 +19,6 @@ import {
   operatorKeyProblem,
   parseDash,
   parsePercent,
-  parseSharedFee,
   penaltyError,
   REFUSED_HANDOFF,
   renderSession,
@@ -30,8 +29,6 @@ import {
   setupOff,
   setupServiceError,
   setupSteps,
-  sharedAddressProblem,
-  showsPasteReply,
   sharedErrorText,
   sharedSendsOn,
   shareErrors,
@@ -44,7 +41,6 @@ import {
   spendBackAction,
   spendBackWayOut,
   spendBackLine,
-  wayOutActivityShown,
   wayOutShown,
   wayOutTxids,
 } from "./shared";
@@ -81,29 +77,6 @@ describe("shared masternode setup checks", () => {
     expect(isIpv4Service("203.0.113.7:19999")).toBe(true);
     expect(isIpv4Service("203.0.113.07:19999")).toBe(false);
     expect(isIpv4Service("203.0.113.7")).toBe(false);
-  });
-
-  it("refuses wrong-network voting/reward addresses and P2SH voting addresses (#455)", () => {
-    expect(sharedAddressProblem({ kind: "core", scriptHash: false }, false, "Testnet")).toBeNull();
-    expect(sharedAddressProblem({ kind: "core", scriptHash: true }, true, "Testnet")).toBeNull();
-    expect(sharedAddressProblem({ kind: "core", scriptHash: true }, false, "Testnet")).toContain("P2PKH");
-    expect(sharedAddressProblem({ kind: "invalid", problem: { kind: "invalidBase58Prefix" } }, true, "Testnet")).toContain("Testnet");
-    expect(sharedAddressProblem({ kind: "platform" }, true, "Testnet")).toContain("Dash address");
-  });
-
-  it("accepts valid shared registration fees below DEFAULT_FEE and rejects out-of-range values (#520)", () => {
-    expect(parseSharedFee("10000")).toBe(10_000);
-    expect(parseSharedFee("100000")).toBe(100_000);
-    expect(parseSharedFee("0")).toBeNull();
-    expect(parseSharedFee("10000001")).toBeNull();
-    expect(parseSharedFee("abc")).toBeNull();
-  });
-
-  it("hides the paste-reply input once a stage does not wait on another participant (#714)", () => {
-    expect(showsPasteReply({ next: "copy", stage: { kind: "draft" } }, "waitingReplies")).toBe(true);
-    expect(showsPasteReply({ next: "lock", stage: { kind: "draft" } }, "lock")).toBe(false);
-    expect(showsPasteReply({ next: "send", stage: { kind: "combined" } }, "send")).toBe(false);
-    expect(showsPasteReply({ next: "wait", stage: { kind: "sent" } }, "sent")).toBe(false);
   });
 });
 
@@ -491,25 +464,6 @@ describe("Abandon", () => {
     expect(wayOutShown(spend("legacy"), "abandoning"), "nothing in Activity, no way out").toBeNull();
     expect(wayOutTxids(sentAbandoned, "sent"), "elsewhere the registration").toEqual(["7e".repeat(32)]);
     expect(wayOutShown({ ...sentAbandoned, abandonSpend: null, next: "wait" }, "sent")).toBe("collapsed");
-    const refusedFirstSend = coordinator({ kind: "sent" }, "wait", {
-      txid: "7e".repeat(32),
-      discardable: false,
-      lastError: "send.outpoint_unavailable",
-      abandonable: true,
-      abandonCharge: 193,
-      activityAbandonTxids: [],
-    });
-    expect(wayOutActivityShown(refusedFirstSend, "sent"), "refused first send offers session Abandon without Activity").toBe(false);
-    const recordedSent = {
-      ...coordinator({ kind: "sent" }, "wait", {
-        txid: "7e".repeat(32),
-        discardable: false,
-        abandonable: true,
-      }),
-      abandonCharge: null,
-    };
-    expect(wayOutActivityShown(recordedSent, "sent"), "recorded sent registration points to Activity").toBe(true);
-    expect(wayOutActivityShown({ ...refusedFirstSend, activityAbandonTxids: ["7e".repeat(32)] }, "sent"), "explicit Activity recovery action points to Activity").toBe(true);
     for (const state of ["uncertain", "in_history", "abandoned_in_activity", "legacy"] as const) {
       expect(spendBackLine(spend(state), refused), state).not.toMatch(/didn't go out/);
     }

@@ -2723,12 +2723,6 @@ const SCENARIOS = {
     w.dashpay.identities[0].creditLevel = "empty";
     return w;
   },
-  /** Enough Dash to cover the exact username shortfall (0.02046 tDASH + fee) but not the headroom cushion. */
-  "dashpay-no-username-short-tight": (t) => {
-    const w = buildWorld("dashpay-no-username-short", t);
-    w.wallets[0].coins = [{ ...w.wallets[0].coins[0], amount: 2_500_000 }];
-    return w;
-  },
   "dashpay-short-unfunded": (t) => withAlice(base(t, "empty"), { balance: "4000000", creditLevel: "empty" }),
   "dashpay-short-pending": (t) => {
     const w = buildWorld("dashpay-low-credits", t);

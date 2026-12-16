@@ -40,24 +40,11 @@ export function CopiedLabel() {
   );
 }
 
-/** A text button (DashButton) that copies `text`. `children` is its label; "Copied" replaces it
- * for a moment while keeping the button's width locked so sibling buttons do not shift (#2059). */
-export function CopyDashButton({ text, children, style, ...rest }: { text: string | null; children: ReactNode } & Omit<ComponentProps<typeof DashButton>, "onClick" | "children">) {
+/** A text button (DashButton) that copies `text`. `children` is its label; "Copied" replaces it for a moment. */
+export function CopyDashButton({ text, children, ...rest }: { text: string | null; children: ReactNode } & Omit<ComponentProps<typeof DashButton>, "onClick" | "children">) {
   const { copied, copy } = useCopy();
-  const [lockedWidth, setLockedWidth] = useState<number | null>(null);
-  const lockedStyle: CSSProperties | undefined = copied && lockedWidth !== null ? { ...style, minWidth: `${lockedWidth}px` } : style;
   return (
-    <DashButton
-      {...rest}
-      style={lockedStyle}
-      onClick={(e) => {
-        if (text === null) return;
-        const w = e.currentTarget.getBoundingClientRect().width;
-        if (w > 0) setLockedWidth((prev) => (copied && prev !== null ? Math.max(prev, w) : w));
-        void copy(text);
-      }}
-      data-copied={copied || undefined}
-    >
+    <DashButton {...rest} onClick={() => text !== null && void copy(text)} data-copied={copied || undefined}>
       {copied ? <CopiedLabel /> : children}
     </DashButton>
   );

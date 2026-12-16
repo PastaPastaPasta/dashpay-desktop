@@ -99,7 +99,6 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(model.progressFraction).toBe(0.25);
     await model.cancelRescan();
     expect(model.rescanning).toBe(false);
-    expect(model.state).toEqual({ kind: "done", text: "Rescan cancelled." });
   });
 
   it("resets the displayed sync percentage once when a rescan starts", async () => {

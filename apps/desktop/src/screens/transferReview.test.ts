@@ -308,7 +308,6 @@ it("reads the Return to Core review from the sweep plan", () => {
   value(html, "return-to-core-fee", duffs(712));
   // The plan is what the move runs, exactly: its headline is no estimate.
   expect(html).toContain("You’ll receive</p>");
-  expect(html).toContain("which can link your coins");
   addsUp(html, "return-to-core-plan", shownDuffs);
 });
 

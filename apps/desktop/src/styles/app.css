@@ -3580,35 +3580,6 @@ select.verbatim,
   cursor: progress;
 }
 
-.tx-raw-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  min-width: 0;
-}
-
-.tx-raw-row {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
-  min-width: 0;
-}
-
-.tx-raw-hex {
-  margin: 0;
-  padding: var(--dw-space-s);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 180px;
-  overflow: auto;
-  user-select: text;
-  direction: ltr;
-}
-
 .io-heading {
   margin: 0;
   padding: var(--dw-space-s) var(--dw-layout-card-padding) 0;
@@ -5232,19 +5203,6 @@ select.verbatim,
 .request-qr {
   display: flex;
   justify-content: center;
-}
-
-.request-qr-actions {
-  justify-content: center;
-}
-
-.qr-draggable {
-  display: inline-flex;
-  cursor: grab;
-}
-
-.qr-draggable:active {
-  cursor: grabbing;
 }
 
 .requests .history-title {
@@ -10168,17 +10126,11 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.mg-row-wide .mg-row-sub {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .mg-pane-title {
   margin: 0;
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);
   line-height: var(--dw-type-title3-line);
-  overflow-wrap: anywhere;
 }
 
 .mg-section-title {
@@ -10670,17 +10622,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
-/* The wizard's long steps keep the footer, and the primary action, in view while they scroll.
-   Move the sheet body's bottom padding onto the sticky footer so scrolling content never peeks
-   below the footer. */
-.sheet-body:has(.mg-sheet-footer-sticky) {
-  padding-bottom: 0;
-}
-
+/* The wizard's long steps keep the footer, and the primary action, in view while they scroll. */
 .sheet .mg-sheet-footer-sticky {
   position: sticky;
   bottom: 0;
-  padding-bottom: var(--dw-layout-page-padding-h);
   z-index: var(--z-raised);
   flex-wrap: wrap;
   background: var(--dw-role-card);
@@ -10782,8 +10727,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-node-result {
   text-align: end;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* A username vote's present choice names its contender: "Alice (8ZtW…R97P)". */
@@ -11225,7 +11168,6 @@ details[open]:not(.row-menu) > summary::before,
   flex-direction: column;
   gap: var(--dw-space-xxxs);
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* Change keys or payout: the review card and a gap above each key's choices. */

@@ -164,9 +164,6 @@ export const SEND_COPY = {
   get heldMove() {
     return t("pay.platform.heldMove");
   },
-  get heldTopUp() {
-    return t("pay.platform.heldTopUp");
-  },
   get heldOther() {
     return t("pay.platform.heldOther");
   },
@@ -252,8 +249,6 @@ export function sendErrorText(e: unknown, credits: (c: string) => string, activi
           return SEND_COPY.held;
         case "moveToCore":
           return SEND_COPY.heldMove;
-        case "toIdentity":
-          return SEND_COPY.heldTopUp;
         default:
           return SEND_COPY.heldOther;
       }

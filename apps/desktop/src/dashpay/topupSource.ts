@@ -6,7 +6,7 @@
 
 import { createElement, type ReactNode } from "react";
 import { isAppError } from "../api/backend";
-import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome, TopUpFromPlatformQuote } from "../api/generated/types";
+import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
@@ -61,12 +61,6 @@ export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlat
       fee,
       address: createElement("span", { className: "verbatim" }, address),
     }),
-  feeSource: (address: string, fee: string, keeps: string): ReactNode =>
-    t.rich("dashpay.topUp.fromPlatform.feeSource", {
-      address: createElement("span", { className: "verbatim" }, address),
-      fee,
-      keeps,
-    }),
   pending: from("pending", ["title", "text"]),
   held: withTable(from("held", ["text", "action"]), {
     get title() {
@@ -74,17 +68,10 @@ export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlat
     },
   }),
   failed: from("failed", ["title", "text"]),
-  error: withTable(from("error", ["short", "quoteChanged", "heldMove", "heldPayment", "heldTopUp", "heldOther"]), {
+  error: withTable(from("error", ["short", "quoteChanged"]), {
     below: (min: string) => t("dashpay.topUp.fromPlatform.error.below", { min }),
   }),
 });
-
-/** What the fee address keeps on the quoted plan (`debitCredits - credits`), which Platform's
- * `DeductFromInput(0)` can draw the metered fee from (issue 646). */
-export function feeAddressKeeps(q: Pick<TopUpFromPlatformQuote, "debitCredits" | "credits">): string {
-  const keeps = BigInt(q.debitCredits) - BigInt(q.credits);
-  return String(keeps > 0n ? keeps : 0n);
-}
 
 /** How a move, send or top-up holds the Platform addresses: `pending` while Platform has not
  * answered, `held` once it failed by height and may still execute; `topUp` when only top-ups from
@@ -201,30 +188,13 @@ export function platformOutcomeText(o: TopUpFromPlatformOutcome, balance: (credi
 }
 
 /** A top-up from Platform's refusal, by code; the rest as a top-up's. */
-export function fromPlatformErrorText(
-  e: unknown,
-  amount: (duffs: number) => string,
-  discreet = false,
-  activity?: readonly PlatformActivity[] | null,
-): string {
+export function fromPlatformErrorText(e: unknown, amount: (duffs: number) => string, discreet = false): string {
   const held = platformHoldText(e);
   if (held) return held;
   if (!isAppError(e)) return topUpErrorText(e, amount, discreet);
   switch (e.code) {
-    case "credits.move_pending": {
-      const id = e.data?.kind === "artifact" ? e.data.artifact : null;
-      switch (activity?.find((a) => a.id === id)?.kind) {
-        case "toIdentity":
-          return FROM_PLATFORM_COPY.error.heldTopUp;
-        case "moveToCore":
-          return FROM_PLATFORM_COPY.error.heldMove;
-        case "send":
-        case "contactPayment":
-          return FROM_PLATFORM_COPY.error.heldPayment;
-        default:
-          return FROM_PLATFORM_COPY.error.heldOther;
-      }
-    }
+    case "credits.move_pending":
+      return FROM_PLATFORM_COPY.pending.text;
     case "credits.send_out_of_range":
       return e.data?.kind === "creditMinimum" ? FROM_PLATFORM_COPY.error.below(amount(creditsToDuffs(e.data.min))) : FROM_PLATFORM_COPY.error.short;
     case "platform.insufficient_credits":

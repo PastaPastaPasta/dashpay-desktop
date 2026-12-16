@@ -586,9 +586,6 @@ export const RETURN_COPY = {
     get message() {
       return t("coinjoin.move.returnToCore.confirm.message");
     },
-    get linking() {
-      return t("coinjoin.move.returnToCore.confirm.linking");
-    },
     get heldAmount() {
       return t("coinjoin.move.returnToCore.confirm.heldAmount");
     },

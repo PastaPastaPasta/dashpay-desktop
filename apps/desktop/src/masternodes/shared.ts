@@ -5,7 +5,7 @@
 // every exit and every validity; nothing here infers one.
 
 import { isAppError } from "../api/backend";
-import type { AddressClass, DissolvePreview, MasternodeRow, NetworkInfo, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UnreadableSession } from "../api/generated/types";
+import type { DissolvePreview, MasternodeRow, NetworkInfo, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UnreadableSession } from "../api/generated/types";
 import { t } from "../i18n";
 import { serviceError, type Ports } from "./registration";
 
@@ -439,17 +439,6 @@ export function wayOutTxids(s: SharedSession, row: RowKey): string[] {
   return s.txid ? [s.txid] : [];
 }
 
-/** Whether the way-out panel should instruct the user to abandon in Activity first: under
- * `abandoning` whenever Activity has an exit; on ordinary registration rows whenever Activity
- * holds a recorded registration blocking direct Abandon (`!canAbandon(s)`) or the engine's
- * recovery actions list an Activity transaction (`activityTxids(s)`). A refused first send (or
- * an already-abandoned registration) offers session `Abandon` directly with nothing in Activity. */
-export function wayOutActivityShown(s: SharedSession, row: RowKey): boolean {
-  if (row === "abandoning") return activityTxids(s).length > 0;
-  if (wayOutTxids(s, row).length === 0) return false;
-  return activityTxids(s).length > 0 || !canAbandon(s);
-}
-
 /** The way out's sentence under the spend back's row, by what Activity holds and offers: the spend
  * back itself (abandon, send again, or finish abandoning it), or this wallet's own transaction
  * spending the coins first. `{action}` is the sheet's next button: Try again after a refusal,
@@ -554,64 +543,11 @@ export function dashText(duffs: number): string {
   return frac ? `${whole}.${frac}` : String(whole);
 }
 
-/** An operator public key as typed: 96 hex (48 bytes) is a public key, 64 hex is a pasted secret (D27). */
+/** An operator public key as typed: 96 hex is a key; 64 hex is a pasted secret (D27). */
 export function operatorKeyProblem(text: string): "secret" | "invalid" | null {
   const k = text.trim();
-  if (/^[0-9a-fA-F]{64}$/.test(k)) return "secret";
-  return /^[0-9a-fA-F]{96}$/.test(k) ? null : "invalid";
-}
-
-/** Validates an external voting or reward address classification against the active network (issue 455). */
-export function sharedAddressProblem(
-  cls: AddressClass | undefined,
-  allowScriptHash: boolean,
-  networkName: string,
-): string | null {
-  if (!cls) return null;
-  if (cls.kind === "core") {
-    return !allowScriptHash && cls.scriptHash ? t("masternodes.shared.setup.error.votingP2pkh") : null;
-  }
-  if (cls.kind === "invalid" && cls.problem.kind === "invalidBase58Prefix") {
-    return t("masternodes.shared.setup.error.wrongNetwork", { network: networkName });
-  }
-  return t("masternodes.shared.setup.error.address");
-}
-
-/** A shared registration fee in duffs (1..=MAX_SHARED_FEE), or `null` when invalid (issue 520). */
-export function parseSharedFee(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d{1,9}$/.test(trimmed)) return null;
-  const n = Number(trimmed);
-  return n >= 1 && n <= MAX_SHARED_FEE ? n : null;
-}
-
-/** Whether the session sheet expects another participant's pasted reply in this state (issue 714). */
-const NO_PASTE_ROWS: ReadonlySet<string> = new Set([
-  "join",
-  "lock",
-  "approve",
-  "sign",
-  "send",
-  "sent",
-  "contested",
-  "confirmed",
-  "dead",
-  "abandoning",
-  "togetherApprove",
-  "togetherSend",
-  "togetherSendOff",
-  "dissolved",
-  "keyApprove",
-  "keyApproveOff",
-  "keyConfirmed",
-  "keyDead",
-  "keyStale",
-  "keyStaleOther",
-]);
-
-export function showsPasteReply(s: Pick<SharedSession, "next" | "stage">, row: string): boolean {
-  if (s.next === "join" || s.stage.kind === "confirmed" || s.stage.kind === "dead" || s.stage.kind === "conflicted") return false;
-  return !NO_PASTE_ROWS.has(row);
+  if (/^[0-9a-fA-F]{96}$/.test(k)) return null;
+  return /^[0-9a-fA-F]{64}$/.test(k) ? "secret" : "invalid";
 }
 
 /** The operator's share as typed ("5", "2.5", "12.25") in basis points; `null` past 100 % or two decimals. */

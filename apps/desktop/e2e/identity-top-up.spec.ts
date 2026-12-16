@@ -24,8 +24,8 @@ async function topUp(page: Page, original: string, amount: string) {
 }
 
 for (const { label, outcome, amount } of [
-  { label: "alice-77", outcome: "done", amount: "0.03246001 tDASH" },
-  { label: "dashpal", outcome: "voting", amount: "0.23246001 tDASH" },
+  { label: "alice-77", outcome: "done", amount: "0.02046 tDASH" },
+  { label: "dashpal", outcome: "voting", amount: "0.22046 tDASH" },
 ]) {
   test(`tops up before retrying username registration for ${label}`, async ({ page }) => {
     await open(page, "dashpay-no-username-short", "profile");
@@ -48,7 +48,7 @@ test("tops up before retrying a contact request", async ({ page }) => {
   await page.getByTestId("add-contact-hit").filter({ hasText: "Mallory" }).click();
   const send = page.getByTestId("add-contact-send");
   await authorize(page, send);
-  await topUp(page, "dashpay_send_request", "0.01396001 tDASH");
+  await topUp(page, "dashpay_send_request", "0.01 tDASH");
   await authorize(page, send);
   await expect(page.getByTestId("add-contact-line")).toHaveText("Contact request sent.");
 });
@@ -60,7 +60,7 @@ test("tops up before accepting a contact request from the bell", async ({ page }
   await authorize(page, accept);
   await expect(page.getByTestId("topup-sheet")).toBeVisible();
   await expect(page.getByTestId("bell-popover")).toHaveCount(0);
-  await topUp(page, "dashpay_accept_request", "0.01396001 tDASH");
+  await topUp(page, "dashpay_accept_request", "0.01 tDASH");
   await authorize(page, accept);
   await expect(page.locator(".toast-host")).toContainText("are now contacts.");
 });
@@ -72,7 +72,7 @@ test("tops up before retrying a profile update", async ({ page }) => {
   const save = page.getByTestId("edit-profile-save");
   await name.fill("Alice L.");
   await authorize(page, save);
-  await topUp(page, "dashpay_update_profile", "0.01546001 tDASH");
+  await topUp(page, "dashpay_update_profile", "0.01 tDASH");
   await expect(name).toHaveValue("Alice L.");
   await authorize(page, save);
   await expect(page.getByTestId("profile-name")).toHaveText("Alice L.");
@@ -135,17 +135,4 @@ test("insufficient Dash offers Receive and preserves the profile edits", async (
   await expect(page.getByTestId("edit-profile-discard")).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("edit-profile-name")).toHaveValue("Alice L.");
-});
-
-test("falls back to the exact shortfall when the wallet can cover the operation but not the extra headroom", async ({ page }) => {
-  await open(page, "dashpay-no-username-short-tight", "profile");
-  await page.getByTestId("profile-choose-name").click();
-  await page.getByTestId("registration-name-field").fill("alice-77");
-  await page.getByTestId("registration-next").click();
-  const confirm = page.getByTestId("registration-pay");
-  await authorize(page, confirm);
-  await topUp(page, "register_name", "0.02046 tDASH");
-  await authorize(page, confirm);
-  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "done");
-  expect(await calls(page, "credits_top_up")).toBe(1);
 });

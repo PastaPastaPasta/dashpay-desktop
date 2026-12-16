@@ -54,16 +54,6 @@ export function topUpDuffs(shortfall: bigint, costs: Pick<CostTable, "creditsPer
   return Math.max(minTopUp(costs), Number(duffs));
 }
 
-/** Suggested top-up for a shortfall with headroom above `lowCredits`, so the identity balance does
- * not read as low immediately after the operation spends the shortfall (#1702). */
-export function shortfallTopUpDuffs(
-  shortfall: bigint,
-  costs: Pick<CostTable, "creditsPerDuff" | "topUpFee" | "topUpMinDuffs" | "lowCredits">,
-): number {
-  const headroom = BigInt(costs.lowCredits) + BigInt(costs.creditsPerDuff);
-  return topUpDuffs(shortfall + headroom, costs);
-}
-
 /** Credits to unshield to Platform for a Shielded top-up of `duffs`: the top-up amount in credits
  * plus overhead for the Platform top-up's fee band. */
 export const unshieldCreditsFor = (duffs: number): string => String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);

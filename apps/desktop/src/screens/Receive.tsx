@@ -21,9 +21,6 @@ import { AmountInput } from "../components/AmountInput";
 import { AmountText, DashButton, Glyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
-import { canCopyQrImage, copyQrImage, saveQrImage } from "../components/qrExport";
-import { fileErrorText } from "../app/files";
-import { showToast } from "../components/toast";
 import { Sheet } from "../components/sheet";
 import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
@@ -53,7 +50,7 @@ export function Qr({ text, label, testId }: { text: string | undefined; label: s
   // alignment square (a Shielded address), so every receive code carries the mark (dw-uri's matrix,
   // level L, says whether the text fits a code at all).
   if (qr.data && compact && text) return <MarkedQrCode text={text} label={label} testId={testId} lowerLevel />;
-  if (qr.data) return <QrCode matrix={qr.data} size={QR_SIDE} label={label} testId={testId} dragText={text} />;
+  if (qr.data) return <QrCode matrix={qr.data} size={QR_SIDE} label={label} testId={testId} />;
   if (qr.isError)
     return (
       <p className="qr-problem" role="alert">
@@ -61,65 +58,6 @@ export function Qr({ text, label, testId }: { text: string | undefined; label: s
       </p>
     );
   return <div className="qr-placeholder" style={{ width: QR_SIDE, height: QR_SIDE }} aria-hidden="true" />;
-}
-
-/** Desktop QR image actions (QT-082, QT-084, #1420): Save Image… (native save dialog) and Copy Image. */
-export function QrImageActions({
-  text,
-  address,
-  testIdPrefix,
-  onError,
-}: {
-  text: string | undefined;
-  address: string;
-  testIdPrefix: string;
-  onError?: (message: string | null) => void;
-}) {
-  const t = useT();
-  const b = useBackend();
-  const qr = useQrMatrix(text);
-  const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const matrix = qr.data;
-  const save = async () => {
-    if (!matrix || saving) return;
-    setSaving(true);
-    onError?.(null);
-    try {
-      const path = await saveQrImage(b, matrix, address, address);
-      if (path) showToast(t("receive.qr.imageSaved", { path }));
-    } catch (e) {
-      onError?.(fileErrorText(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const copy = async () => {
-    if (!matrix) return;
-    onError?.(null);
-    try {
-      await copyQrImage(matrix, address);
-      setCopied(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      onError?.(t("receive.qr.imageCopyFailed"));
-    }
-  };
-  return (
-    <>
-      <DashButton variant="tintedGray" data-testid={`${testIdPrefix}-save-image`} disabled={!matrix || saving} onClick={() => void save()}>
-        {t("receive.qr.saveImage")}
-      </DashButton>
-      {canCopyQrImage() && (
-        <DashButton variant="tintedGray" data-testid={`${testIdPrefix}-copy-image`} disabled={!matrix} onClick={() => void copy()}>
-          {t(copied ? "receive.qr.imageCopied" : "receive.qr.copyImage")}
-        </DashButton>
-      )}
-    </>
-  );
 }
 
 /** The name the QR carries: none until the setting has read on (`undefined`: wait). */
@@ -312,7 +250,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
-            <QrImageActions text={uri.data} address={shown.address} testIdPrefix="receive" onError={setProblem} />
             <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           </div>
         </>
@@ -672,23 +609,12 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
   const request = (read.includeUsername ?? allowed) === true ? read : withoutUsername(read);
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
-  const [imageProblem, setImageProblem] = useState<string | null>(null);
   const title = t("receive.sheet.title");
   return (
     <Sheet title={title} width="medium" testId="request-sheet" onClose={onClose}>
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
-      <RegularOnly>
-        <div className="card-actions request-qr-actions">
-          <QrImageActions text={request.uri} address={request.address} testIdPrefix="request" onError={setImageProblem} />
-        </div>
-        {imageProblem && (
-          <p className="form-problem" role="alert" data-testid="request-image-error">
-            {imageProblem}
-          </p>
-        )}
-      </RegularOnly>
       <CompactOnly>
         {request.amount !== null && (
           <p className="request-ask" data-testid="request-ask">

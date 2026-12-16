@@ -31,20 +31,10 @@ export const shortIdentity = (id: string) => (id.length > 12 ? `${id.slice(0, 4)
 /** A contest as far as naming its contenders goes. */
 export type NameContest = Pick<ContestedName, "label" | "contenders">;
 
-const MAX_SUMMARY_NAME = 18;
-
 /** "Alice (8ZtW…R97P)" for a contender whose own spelling of the name Platform sent, else
  * "8ZtW…R97P" (D5, F1). */
 export const contenderText = (identity: string, name?: string | null): string =>
   name ? t(`${P}.contender`, { name, identity: shortIdentity(identity) }) : shortIdentity(identity);
-
-/** Like `contenderText`, but truncates long spellings (up to 63-char DPNS labels) so the shortened
- * identity stays visible in single-line list summaries (issue 597). */
-export const compactContenderText = (identity: string, name?: string | null): string => {
-  if (!name) return shortIdentity(identity);
-  const shown = name.length > MAX_SUMMARY_NAME ? `${name.slice(0, MAX_SUMMARY_NAME - 1)}…` : name;
-  return t(`${P}.contender`, { name: shown, identity: shortIdentity(identity) });
-};
 
 /** The spelling `contest` lists for `identity`, if any. */
 const nameIn = (identity: string, contest?: Pick<ContestedName, "contenders">) => contest?.contenders.find((x) => x.identity === identity)?.name;
@@ -206,12 +196,7 @@ export function youText(voters: NameVoter[], contest: NameContest): string | nul
   const choices = voters.map((v) => voterState(v, contest.label).choice);
   const voted = choices.filter((c) => c !== null);
   if (voted.length === 0) return t(`${P}.you.none`);
-  if (voted.length === voters.length && voted.every((c) => sameChoice(c, voted[0]))) {
-    const choice = voted[0].kind === "towardsIdentity"
-      ? compactContenderText(voted[0].identity, nameIn(voted[0].identity, contest))
-      : choiceText(voted[0], contest);
-    return t(`${P}.you.choice`, { choice });
-  }
+  if (voted.length === voters.length && voted.every((c) => sameChoice(c, voted[0]))) return t(`${P}.you.choice`, { choice: choiceText(voted[0], contest) });
   return t(`${P}.you.some`, { voted: voted.length, count: voters.length });
 }
 

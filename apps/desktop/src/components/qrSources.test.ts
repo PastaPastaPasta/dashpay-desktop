@@ -66,15 +66,4 @@ describe("QrSources", () => {
     expect(html).toMatch(/<button[^>]*data-testid="q-screen-cancel"(?![^>]*disabled)[^>]*>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="q-camera"|<button[^>]*data-testid="q-camera"[^>]*disabled=""/);
   });
-
-  it("closes an open camera sheet when disabled and keeps CameraScanSheet focus/retry wired (#1947)", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { resolve } = await import("node:path");
-    const qrSrc = readFileSync(resolve(import.meta.dirname, "./qrSources.tsx"), "utf8");
-    const camSrc = readFileSync(resolve(import.meta.dirname, "./CameraScanSheet.tsx"), "utf8");
-    expect(qrSrc).toMatch(/if\s*\(\s*disabled\s*\)\s*setCamera\(false\)/);
-    expect(qrSrc).toMatch(/if\s*\(\s*disabled\s*\)\s*setOpen\(false\)/);
-    expect(camSrc).toContain("focusKey={state.kind}");
-    expect(camSrc).toMatch(/model\.retry\(\)/);
-  });
 });

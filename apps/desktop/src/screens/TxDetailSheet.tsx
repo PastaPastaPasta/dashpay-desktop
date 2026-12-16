@@ -880,41 +880,6 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   );
 }
 
-/** Raw transaction hex row: truncated preview + copy button, with an expandable selectable block
- * when the hex exceeds 32 characters (issue 452). */
-export function RawTransactionRow({ rawHex, defaultExpanded = false }: { rawHex: string; defaultExpanded?: boolean }) {
-  const t = useT();
-  const compact = useCompact();
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const expandable = rawHex.length > 32;
-  return (
-    <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-      <div className="tx-raw-detail">
-        <span className="tx-raw-row">
-          <CopyValue value={rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || !expandable ? undefined : `${rawHex.slice(0, 32)}…`} />
-          {expandable && (
-            <DashButton
-              type="button"
-              variant="tintedBlue"
-              size="small"
-              data-testid="tx-detail-raw-toggle"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {t(expanded ? "activity.detail.hideRawTransaction" : "activity.detail.showRawTransaction")}
-            </DashButton>
-          )}
-        </span>
-        {expandable && expanded && (
-          <pre className="tx-raw-hex mono" data-testid="tx-detail-raw-full">
-            {rawHex}
-          </pre>
-        )}
-      </div>
-    </DetailRow>
-  );
-}
-
 /** What a transaction's Details sheet holds: the fee, confirmations, block, id, size, the raw
  * transaction, inputs and outputs, and on a phone Abandon and Resend. */
 export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: NetworkInfo; walletId: string }) {
@@ -938,7 +903,11 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
             <CopyValue value={d.txid} label="transaction ID" mono truncate />
           </DetailRow>
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
-          {d.rawHex && <RawTransactionRow rawHex={d.rawHex} />}
+          {d.rawHex && (
+            <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
+              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || d.rawHex.length <= 32 ? undefined : `${d.rawHex.slice(0, 32)}…`} />
+            </DetailRow>
+          )}
         </dl>
         <p className="io-heading">Inputs ({d.inputs.length})</p>
         <ul role="list" className="io-list" data-testid="tx-detail-inputs">

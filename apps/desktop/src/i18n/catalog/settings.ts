@@ -51,7 +51,6 @@ export const settings = {
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed funds",
     "spendUnconfirmedChange@mobile": "Spend unconfirmed change",
-    keepChangeAddress: "Keep custom change address",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
@@ -178,17 +177,6 @@ export const settings = {
     /** The card of the mixing numbers: rounds, target balance, sessions, inputs. */
     mixing: "Mixing",
     restore: "Restore",
-    recovery: {
-      title: "Mixed-coin recovery",
-      hint: "Scan CoinJoin and BIP44 addresses to recover mixed funds after a restore or from Dash Core.",
-      scan: "Scan for mixed coins",
-      scanning: "Scanning…",
-      found: {
-        one: "Checked {addresses} addresses. Found {count} new transaction; fully mixed balance is {balance}.",
-        other: "Checked {addresses} addresses. Found {count} new transactions; fully mixed balance is {balance}.",
-      },
-      none: "Checked {addresses} addresses. No new transactions found; fully mixed balance is {balance}.",
-    },
   },
   wallets: {
     title: "Wallet",

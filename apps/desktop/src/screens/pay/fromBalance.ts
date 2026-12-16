@@ -165,7 +165,7 @@ export function fromRows(i: FromInputs): FromRow[] {
   };
   const coreRoute = routed("core");
   const mixedRoute = routed("mixed");
-  const coreReason = coreRoute.reason ?? (i.coreDuffs === 0 ? t("pay.contact.from.empty") : null);
+  const coreReason = coreRoute.reason;
   const mixedReason = mixedRoute.reason ?? (i.mixedDuffs === undefined ? null : mixedUnsendable(i.mixedDuffs, i.mixedAvailable, i.mixedFailed, i.mixedHeld));
   const mixedDetail = !mixedReason && !i.discreet && i.mixedAvailable !== undefined && i.mixedAvailable !== i.mixedDuffs
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })

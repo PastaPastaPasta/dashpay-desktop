@@ -267,7 +267,6 @@ export const tools = {
     birthHeightInvalid: "Enter a block height.",
     birthHeightSaved: "The wallet's birth height is now {height}.",
     resetDone: "The chain data was deleted; syncing again.",
-    rescanCancelled: "Rescan cancelled.",
     stuckTitle: "Stuck username funding",
     stuckHint: "These registrations' payments may not have reached the network. Sending every coin to yourself settles it; the registration goes on once that confirms.",
     resolveStuck: "Resolve stuck funding",

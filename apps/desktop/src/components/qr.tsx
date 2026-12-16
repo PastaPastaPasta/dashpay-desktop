@@ -7,7 +7,6 @@ import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 import type { QrMatrix } from "../api/generated/types";
 import { DASH_MARK } from "./icons/dashMark";
-import { encodeQrPng, qrPngDataUrl } from "./qrExport";
 
 const QUIET = 4;
 
@@ -19,37 +18,13 @@ export function qrPath(m: QrMatrix): string {
   return d;
 }
 
-export function QrCode({ matrix, size, label, testId, dragText }: { matrix: QrMatrix; size: number; label: string; testId?: string; dragText?: string }) {
+export function QrCode({ matrix, size, label, testId }: { matrix: QrMatrix; size: number; label: string; testId?: string }) {
   const side = matrix.size + 2 * QUIET;
-  const svg = (
+  return (
     <svg className="qr" width={size} height={size} viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId} shapeRendering="crispEdges">
       <rect className="qr-light" width={side} height={side} />
       <path className="qr-dark" d={qrPath(matrix)} />
     </svg>
-  );
-  if (!dragText) return svg;
-  return (
-    <span
-      className="qr-draggable"
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = "copy";
-        const png = encodeQrPng(matrix);
-        const filename = "dash-qr.png";
-        e.dataTransfer.setData("DownloadURL", `image/png:${filename}:${qrPngDataUrl(matrix)}`);
-        if (typeof File !== "undefined" && e.dataTransfer.items?.add) {
-          try {
-            e.dataTransfer.items.add(new File([png.slice()], filename, { type: "image/png" }));
-          } catch {
-            // Some webviews disallow programmatic File items during dragstart.
-          }
-        }
-        e.dataTransfer.setData("text/uri-list", dragText);
-        e.dataTransfer.setData("text/plain", dragText);
-      }}
-    >
-      {svg}
-    </span>
   );
 }
 

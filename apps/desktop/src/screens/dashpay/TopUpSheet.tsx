@@ -21,10 +21,9 @@ import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useCostTable, usePendingTopUps, useTopUpQuote } from "../../dashpay/profileQueries";
-import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, shortfallTopUpDuffs, TOPUP_COPY, topUpCredits, topUpDuffs, topUpErrorText, unshieldCreditsFor, TopUpFlow } from "../../dashpay/topup";
+import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpDuffs, topUpErrorText, unshieldCreditsFor, TopUpFlow } from "../../dashpay/topup";
 import {
   canPay,
-  feeAddressKeeps,
   FROM_PLATFORM_COPY,
   FROM_SHIELDED_COPY,
   fromPlatformErrorText,
@@ -284,15 +283,10 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
   const quote = useTopUpQuote(walletId, flow.identity, flow.duffs);
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const needsDash = hasCode(quote.error, "credits.funding_insufficient");
-  const canFallbackMin = !!inline?.minDuffs && flow.duffs !== null && inline.minDuffs < flow.duffs;
-  const fallingBack = needsDash && canFallbackMin;
-  useEffect(() => {
-    if (fallingBack && inline?.minDuffs) flow.next(inline.minDuffs);
-  }, [fallingBack, flow, inline]);
   return (
     <>
       {inline && <p className="sheet-text">{t("dashpay.topUp.shortfall.confirm")}</p>}
-      {quote.isError && !fallingBack ? (
+      {quote.isError ? (
         <p className="form-problem" role="alert" data-testid="topup-quote-error">
           {platformHoldText(quote.error, false) ?? topUpErrorText(quote.error, amount, discreet)}
         </p>
@@ -341,7 +335,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => inline ? inline.close(false) : flow.back()}>
           {inline ? TOPUP_COPY.amount.cancel : TOPUP_COPY.confirm.back}
         </DashButton>
-        {inline && quote.isError && !fallingBack ? (
+        {inline && quote.isError ? (
           <DashButton variant="filledBlue" size="large" data-testid={needsDash ? "topup-receive" : "topup-requote"} onClick={needsDash ? inline.receive : () => void quote.refetch()}>
             {needsDash ? t("dashpay.topUp.shortfall.receive") : t("dashpay.topUp.shortfall.refresh")}
           </DashButton>
@@ -359,7 +353,6 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
 function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string; discreet: boolean; masked: string }) {
   const t = useT();
   const b = useBackend();
-  const activity = usePlatformActivity(walletId);
   const asked = platformAmount(flow.duffs);
   const quote = useQuery<TopUpFromPlatformQuote>({
     queryKey: ["dashpay", "topUpFromPlatformQuote", walletId, flow.identity, asked],
@@ -374,12 +367,11 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const hidden = maxMasked(discreet, flow.duffs === null, masked);
   const credits = (c: string) => hidden ?? amount(creditsToDuffs(c));
-  const keeps = (c: string) => (discreet ? masked : amount(creditsToDuffs(c)));
   return (
     <>
       {quote.isError ? (
         <p className="form-problem" role="alert" data-testid="topup-quote-error">
-          {platformHoldText(quote.error, false) ?? fromPlatformErrorText(quote.error, amount, discreet, activity.data)}
+          {platformHoldText(quote.error, false) ?? fromPlatformErrorText(quote.error, amount, discreet)}
         </p>
       ) : !q ? (
         <p className="sheet-text" role="status">
@@ -413,11 +405,6 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
               </div>
             </dl>
           </div>
-          {q.inputs[0]?.address && (
-            <p className="field-hint" data-testid="topup-platform-fee-source">
-              {FROM_PLATFORM_COPY.feeSource(q.inputs[0].address, credits(q.feeCredits), keeps(feeAddressKeeps(q)))}
-            </p>
-          )}
         </>
       )}
       <div className="sheet-actions">
@@ -505,7 +492,7 @@ export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: To
   );
 }
 
-type InlineTopUp = { close: (applied: boolean) => void; receive: () => void; minDuffs?: number };
+type InlineTopUp = { close: (applied: boolean) => void; receive: () => void };
 
 export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { flow: TopUpFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined; name: string; inline?: InlineTopUp }) {
   const t = useT();
@@ -532,7 +519,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
   const done = fromPlatform ?? (step === "done" && outcome ? outcomeText(outcome, balance, amount) : null);
   // Done is the only action once nothing still loading can add Finish or Move to Dash wallet beside it.
   const soleDone = !row && !fromPlatform?.move && !(finishable && pending.isPending) && !(flow.platformOutcome && activity.data === undefined);
-  const errorText = flow.source === "platform" || flow.shieldedPhase === "platformTopUp" ? (e: unknown, a: (d: number) => string, d?: boolean) => fromPlatformErrorText(e, a, d, activity.data) : flow.source === "shielded" ? (e: unknown, a: (d: number) => string, _discreet?: boolean) => shieldedErrorText(e, (c: string) => a(creditsToDuffs(c)), a, "toPlatform") : topUpErrorText;
+  const errorText = flow.source === "platform" || flow.shieldedPhase === "platformTopUp" ? fromPlatformErrorText : flow.source === "shielded" ? (e: unknown, a: (d: number) => string, _discreet?: boolean) => shieldedErrorText(e, (c: string) => a(creditsToDuffs(c)), a, "toPlatform") : topUpErrorText;
   const shieldedUnshield = flow.source === "shielded" && flow.shieldedPhase !== "platformTopUp";
   const shieldedPlatform = flow.source === "shielded" && flow.shieldedPhase === "platformTopUp";
   return (
@@ -598,15 +585,9 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
               </p>
               <div className="sheet-actions">
                 {inline && hasCode(flow.error, "credits.funding_insufficient") ? (
-                  inline.minDuffs && flow.duffs !== null && inline.minDuffs < flow.duffs ? (
-                    <DashButton variant="tintedBlue" size="large" data-testid="topup-refused-back" onClick={() => flow.next(inline.minDuffs!)}>
-                      {t("dashpay.topUp.shortfall.refresh")}
-                    </DashButton>
-                  ) : (
-                    <DashButton variant="tintedBlue" size="large" data-testid="topup-receive" onClick={inline.receive}>
-                      {t("dashpay.topUp.shortfall.receive")}
-                    </DashButton>
-                  )
+                  <DashButton variant="tintedBlue" size="large" data-testid="topup-receive" onClick={inline.receive}>
+                    {t("dashpay.topUp.shortfall.receive")}
+                  </DashButton>
                 ) : amountCanChange(flow.error) && (
                   <DashButton variant="tintedGray" size="large" data-testid="topup-refused-back" onClick={() => inline ? flow.next(flow.duffs) : flow.back()}>
                     {inline ? t("dashpay.topUp.shortfall.refresh") : TOPUP_COPY.confirm.back}
@@ -660,27 +641,14 @@ export function IdentityTopUp({ walletId, identity, network, shortfall, onClose,
       </Sheet>
     );
   }
-  return (
-    <FundShortfall
-      key={`${walletId}:${identity}`}
-      walletId={walletId}
-      identity={identity}
-      network={network}
-      duffs={shortfallTopUpDuffs(shortfall, costs.data)}
-      minDuffs={topUpDuffs(shortfall, costs.data)}
-      costs={costs.data}
-      onClose={onClose}
-      onReceive={onReceive}
-    />
-  );
+  return <FundShortfall key={`${walletId}:${identity}`} walletId={walletId} identity={identity} network={network} duffs={topUpDuffs(shortfall, costs.data)} costs={costs.data} onClose={onClose} onReceive={onReceive} />;
 }
 
-function FundShortfall({ walletId, identity, network, duffs, minDuffs, costs, onClose, onReceive }: {
+function FundShortfall({ walletId, identity, network, duffs, costs, onClose, onReceive }: {
   walletId: string;
   identity: string;
   network: NetworkInfo;
   duffs: number;
-  minDuffs: number;
   costs: CostTable;
   onClose: (applied: boolean) => void;
   onReceive?: () => void;
@@ -698,5 +666,5 @@ function FundShortfall({ walletId, identity, network, duffs, minDuffs, costs, on
     navigate("receive");
     onClose(false);
   };
-  return <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs} name="" inline={{ close: onClose, receive, minDuffs }} />;
+  return <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs} name="" inline={{ close: onClose, receive }} />;
 }

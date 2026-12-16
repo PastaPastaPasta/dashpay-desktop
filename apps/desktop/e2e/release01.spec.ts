@@ -38,17 +38,13 @@ test.describe("copy feedback", () => {
       await page.getByTestId("sidebar-receive").click();
       const button = page.getByTestId("receive-copy-address");
       await expect(button).toHaveText("Copy address");
-      await fontsReady(page);
-      const beforeWidth = (await button.boundingBox())!.width;
       await button.click();
       await expect(button).toHaveText("✓ Copied");
-      expect((await button.boundingBox())!.width).toBeCloseTo(beforeWidth, 0);
       await expect(page.locator(".toast")).toHaveText("Copied");
       await shot(page, `${theme}-copy-button-copied`);
       expect(await contrast(button.locator(".copied-label"))).toBeGreaterThanOrEqual(3);
       // About 1.5 s later it is the label again.
       await expect(button).toHaveText("Copy address", { timeout: 8000 });
-      expect((await button.boundingBox())!.width).toBeCloseTo(beforeWidth, 0);
     });
   }
 

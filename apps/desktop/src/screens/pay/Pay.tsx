@@ -30,7 +30,6 @@ import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adapti
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
-import { initialAdvanced, readCustomChangeAddress, subscribeKeepChangeAddress, useKeepChangeAddress, writeCustomChangeAddress } from "./keepChange";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
 import { FoundUser } from "./FoundUser";
@@ -168,29 +167,7 @@ export function Pay({
   const compact = useCompact();
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
-  const [advanced, setAdvanced] = useState<Advanced>(() =>
-    initialAdvanced(walletId, network.dirName, coins?.length ? { coins: "selected", selected: coins } : undefined),
-  );
-  // Track the remembered change address separately from a deliberate one-payment override so
-  // disabling "Keep custom change address" (e.g. in Settings or Reset) clears a remembered
-  // destination on a retained Pay form without wiping a manual one-payment override.
-  const keepChange = useKeepChangeAddress();
-  const rememberedChange = useRef<string | null>(readCustomChangeAddress(walletId, network.dirName));
-  useEffect(() => {
-    const syncRemembered = () => {
-      const stored = readCustomChangeAddress(walletId, network.dirName);
-      if (stored !== null) rememberedChange.current = stored;
-    };
-    syncRemembered();
-    return subscribeKeepChangeAddress(syncRemembered);
-  }, [walletId, network.dirName]);
-  useEffect(() => {
-    if (keepChange) return;
-    const prev = rememberedChange.current;
-    rememberedChange.current = null;
-    if (prev === null) return;
-    setAdvanced((cur) => (cur.changeAddress !== null && cur.changeAddress.trim() === prev ? { ...cur, changeAddress: null } : cur));
-  }, [keepChange]);
+  const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
   const [more, setMore] = useState<MoreRow[]>([]);
   const multi = !tip && contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
@@ -245,7 +222,7 @@ export function Pay({
     if (contact !== null) {
       setNote("");
       resetSource();
-      setAdvanced(initialAdvanced(walletId, network.dirName));
+      setAdvanced(DEFAULT_ADVANCED);
       setSubtractFee(subtractFeeByDefault());
     }
     ui.set({ payContact: null, payPrefill: null });
@@ -262,22 +239,14 @@ export function Pay({
     setMore([]);
     ui.set({ payPrefill: null });
   };
-  const resetForm = (clearRemembered: boolean) => {
+  const clearAll = () => {
     clearAddressForm();
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
-    if (clearRemembered) {
-      writeCustomChangeAddress(walletId, network.dirName, null);
-      rememberedChange.current = null;
-      setAdvanced(DEFAULT_ADVANCED);
-    } else {
-      setAdvanced(initialAdvanced(walletId, network.dirName));
-      rememberedChange.current = readCustomChangeAddress(walletId, network.dirName);
-    }
+    setAdvanced(DEFAULT_ADVANCED);
     resetSource();
     focusRecipient();
   };
-  const clearAll = () => resetForm(true);
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const chooseSaved = (address: string, name: string) => {
     changeRecipient(address);
@@ -288,7 +257,7 @@ export function Pay({
     if (owner.kind !== "identity") return;
     clearAddress();
     setMore([]);
-    setAdvanced(initialAdvanced(walletId, network.dirName));
+    setAdvanced(DEFAULT_ADVANCED);
     setSubtractFee(subtractFeeByDefault());
     setShownAs(picked);
     ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payCoins: null });
@@ -328,7 +297,7 @@ export function Pay({
   const sheets = usePaySheets(payFormKey(walletId, contact ?? undefined), walletId, draft, () => {
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
-    setAdvanced(initialAdvanced(walletId, network.dirName));
+    setAdvanced(DEFAULT_ADVANCED);
     resetSource();
     if (contact !== null) setNote("");
     else clearAddressForm();
@@ -442,7 +411,7 @@ export function Pay({
   // To a Platform address Shielded pays through Transfer's move first: no figure of one transition there.
   const shieldedMost = useShieldedMost(walletId, shieldedMostKind(contact !== null, address?.route), typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff && address?.route !== "platform");
   const rows = fromRows({
-    coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core && (coinjoin !== undefined || coinjoinRead.isError) ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     tip: !!tip, directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
@@ -737,8 +706,8 @@ export function Pay({
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
-    // The payment is Swap's now: Send, kept, must not offer it again, without discarding a remembered change address.
-    resetForm(false);
+    // The payment is Swap's now: Send, kept, must not offer it again.
+    clearAll();
   };
 
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.

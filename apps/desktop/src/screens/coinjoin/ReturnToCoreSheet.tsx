@@ -71,9 +71,9 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 duffs={exact}
                 fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
               />
-              {(plan.fullyMixed > 0 || plan.chunks.reduce((n, c) => n + c.inputs, 0) > 1) && (
+              {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
-                  {RETURN_COPY.confirm.linking}
+                  {MOVE_COPY.confirm.combined}
                 </p>
               )}
               <p className="sheet-text" data-testid="return-to-core-transactions">

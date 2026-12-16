@@ -455,7 +455,6 @@ export class IpcBackend implements Backend {
   coinjoinStatus = cmd.coinjoinStatus;
   startMixing = cmd.startMixing;
   stopMixing = cmd.stopMixing;
-  coinjoinRecoveryScan = cmd.coinjoinRecoveryScan;
   mixedCoinsSweepPlan = cmd.mixedCoinsSweepPlan;
   moveMixedCoins = cmd.moveMixedCoins;
   returnFromMixingPlan = cmd.returnFromMixingPlan;
