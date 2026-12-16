@@ -211,6 +211,9 @@ export function PhraseInput({
   const typing = partialWord(text) !== "" && !blurred && (!compact || entry.pending || !deadEndWord(text));
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
+  // A finished phrase needs no suggestions on a phone: nothing floats over what follows it, and
+  // nothing completes a word the screen did not offer.
+  const offered = entry.suggestions.length > 0 && !(compact && entry.valid);
   const [pasteNote, setPasteNote] = useState(false);
   const count = text.split(/\s+/u).filter(Boolean).length;
   const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);
@@ -282,7 +285,7 @@ export function PhraseInput({
             if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Tab" && !e.shiftKey && entry.suggestions.length > 0) {
+            if (e.key === "Tab" && !e.shiftKey && offered) {
               e.preventDefault();
               complete(entry.suggestions[0]);
             }
@@ -295,8 +298,7 @@ export function PhraseInput({
         )}
         </div>
       </div>
-      {/* A finished phrase needs no suggestions on a phone: nothing floats over what follows it. */}
-      {entry.suggestions.length > 0 && !(compact && entry.valid) && (
+      {offered && (
         <div className="phrase-suggestions" role="group" aria-label={t("components.phrase.suggestions")}>
           {entry.suggestions.map((word) => (
             <button
