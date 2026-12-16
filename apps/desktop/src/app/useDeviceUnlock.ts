@@ -2,11 +2,14 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
+import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
 import { monotonicMs } from "./monotonic";
+
+export const deviceUnlockKey = (lock: LockStatus | undefined) =>
+  [...keys.deviceUnlock, lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0] as const;
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
@@ -14,7 +17,7 @@ export function useDeviceUnlockQuery(enabled = true) {
   const backend = useBackend();
   const lock = useLockStatus(enabled).data;
   return useQuery({
-    queryKey: [keys.deviceUnlock[0], lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
+    queryKey: deviceUnlockKey(lock),
     queryFn: async (): Promise<DeviceUnlockStatus | null> => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.

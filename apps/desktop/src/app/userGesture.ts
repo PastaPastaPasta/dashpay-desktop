@@ -34,7 +34,8 @@ export const takesText = (el: Element) => el.matches(TEXT_ENTRY);
 
 /** Where a script's focus should go instead of `target` on `os`: on iOS, away from a text field
  * when no tap or key is being handled (to `fallback`, which a screen reader reads), so no field
- * ever reads as focused while it takes no keys; elsewhere, `target` itself. */
+ * ever reads as focused while it takes no keys; elsewhere, `target` itself. A field typed on the
+ * app's own keypad (`inputmode="none"`) takes its keys from that keypad, not iOS: it is focused. */
 export function scriptFocus<T extends Element>(target: T, fallback: T, os: string, gesture = handlingUserEvent()): T {
-  return os === "ios" && !gesture && takesText(target) ? fallback : target;
+  return os === "ios" && !gesture && takesText(target) && target.getAttribute("inputmode") !== "none" ? fallback : target;
 }

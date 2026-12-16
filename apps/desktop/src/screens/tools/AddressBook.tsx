@@ -313,12 +313,14 @@ export function AddressBookPicker({
   walletId,
   network,
   purpose,
+  title,
   onChoose,
   onClose,
 }: {
   walletId: string;
   network: NetworkInfo;
   purpose: AddressPurposeName;
+  title?: string;
   onChoose: (address: string, label: string) => void;
   onClose: () => void;
 }) {
@@ -331,9 +333,9 @@ export function AddressBookPicker({
   useEffect(() => {
     if (model.chosen) onChoose(model.chosen.address, model.chosen.label);
   }, [model.chosen, onChoose]);
+  const heading = title ?? (compact && purpose === "send" ? t("pay.recipient.addressBookRow") : purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign"));
   return (
-    // A phone's title is the row's name that opened it: one line under the grabber.
-    <Sheet title={compact && purpose === "send" ? t("pay.recipient.addressBookRow") : purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
+    <Sheet title={heading} width="medium" testId="address-book-picker" onClose={onClose}>
       <div className="tool-stack">
         <Outcome ok={false} text={model.error} testId="address-book-problem" />
         <AddressList
