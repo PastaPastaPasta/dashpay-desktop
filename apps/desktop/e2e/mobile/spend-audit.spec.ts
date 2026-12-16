@@ -740,7 +740,8 @@ async function openMix(page: Page, place: "page" | "transfer") {
   return page.locator(".mix-amount-slot");
 }
 
-for (const place of ["page", "transfer"] as const)
+// CoinJoin's page only: Transfer's sheet draws Mix's form as main does (its own line, no held cell), box for box.
+for (const place of ["page"] as const)
   for (const textScale of ["1", "1.3"])
     for (const wallet of ["funded", "odd"] as const)
       test(`B-24: Mix's line keeps its place empty, typed, at an 8-decimal cap and refused (${place}, ${wallet} wallet, text size ${textScale})`, async ({ page }) => {
@@ -887,7 +888,8 @@ const logFrames = (page: Page) =>
   });
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { __mixFrames: { h: number; text: string }[] }).__mixFrames.splice(0));
 
-for (const place of ["page", "transfer"] as const)
+// CoinJoin's page only: Transfer's sheet draws Mix's form as main does (its own line, no held cell), box for box.
+for (const place of ["page"] as const)
   for (const textScale of ["1", "1.3"])
     test(`B-24: Mix's cell has its final height from its first frame, and the line never blanks between keys (${place}, text size ${textScale})`, async ({ page }) => {
       await logFrames(page);
@@ -925,63 +927,6 @@ test("B-24: while mixing, the stop note is in the line's place, no blank band ab
   expect(Math.abs(n.top - c.top), "the note starts at the cell's top").toBeLessThanOrEqual(1);
 });
 
-/** One plain coin of `duffs` (confirmed, or still confirming), or none. */
-async function coinsOnly(page: Page, duffs: number, confirming = false) {
-  await page.evaluate(
-    ({ duffs, confirming }) => {
-      const fixture = window.__dwFixture!;
-      const wallet = fixture.world.wallets[0];
-      const coin = wallet.coins.find((c) => c.spendable && !c.coinjoinDenominated && c.coinjoinRounds === null)!;
-      wallet.coins = duffs === 0 ? [] : [{ ...coin, amount: duffs, ...(confirming ? { confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, isChange: false } : {}) }];
-      const balances = { ...wallet.summary.balances!, confirmed: confirming ? 0 : duffs, unconfirmed: confirming ? duffs : 0, total: duffs, coinjoin: 0 };
-      wallet.summary = { ...wallet.summary, balances };
-      fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
-    },
-    { duffs, confirming },
-  );
-}
-
-test("B-24: Transfer ▸ To Mixing at rest says the most its form takes, the figure Max fills; that figure is accepted, one more is not", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&coinjoin=on", os());
-  await openMix(page, "transfer");
-  const line = page.getByTestId("mix-amount-line");
-  await expect(line).toHaveText("Mix up to 30.00 tDASH.");
-  const field = page.getByTestId("mix-amount-amount");
-  await page.getByTestId("mix-amount-max").tap();
-  await expect(field).toHaveValue(/^30(\.0+)?$/);
-  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
-  await field.fill("30");
-  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
-  await field.fill("31");
-  await expect(line).toHaveClass(/form-problem/);
-  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
-});
-
-for (const [name, setUp, said] of [
-  ["below the minimum", (p: Page) => coinsOnly(p, 150_000_000), "You need at least 2.00 tDASH to mix."],
-  ["no Dash", (p: Page) => coinsOnly(p, 0), "No Dash to mix yet."],
-  ["only coins still confirming", (p: Page) => coinsOnly(p, 500_000_000, true), "No Dash to mix yet."],
-] as const)
-  test(`B-24: Transfer ▸ To Mixing at rest with ${name} gives the form's own reason, never "Mix up to 0"`, async ({ page }) => {
-    await openPhone(page, "funded", "light", "&coinjoin=on", os());
-    await setUp(page);
-    await openMix(page, "transfer");
-    await expect(page.getByTestId("mix-amount-line")).toHaveText(said);
-    await expect(page.getByTestId("mix-amount-line")).not.toContainText("Mix up to");
-  });
-
-test("B-24: Transfer ▸ To Mixing while the balances are read says so, at the cell's own height", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&coinjoin=on&hold=coinjoin_limits", os());
-  await openMix(page, "transfer");
-  const line = page.getByTestId("mix-amount-line");
-  await expect(line).toHaveText("Reading your balances…");
-  const reading = await boxOf(page.locator(".mix-amount-slot"));
-  await page.evaluate(() => window.__dwFixture!.release("coinjoin_limits"));
-  await expect(line).toHaveText("Mix up to 30.00 tDASH.");
-  await settle(page);
-  expectSameBox({ ...reading, top: 0 }, { ...(await boxOf(page.locator(".mix-amount-slot"))), top: 0 }, "the cell");
-});
-
 test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Transfer, μDASH, text size 1.3)", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
@@ -1003,6 +948,30 @@ test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Trans
   await page.keyboard.type("30196982.87");
   await settle(page);
   expect(await wholeAmount(page)).toMatchObject({ text: "30196982.87", field: true, sizer: true });
+});
+
+// In Transfer's sheet Mix's field is main's (no written unit, its box the figure's width): 30196982.8 in μDASH at text
+// size 1.3 keeps main's size, 30 px, at 412, 360 and 375 wide and back at 412, whole each time.
+test("B2-09: in Transfer's sheet Mix's amount keeps main's size as the room narrows and widens (Transfer, μDASH, text size 1.3)", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
+  await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId("settings-unit-microDash").tap();
+  await page.getByTestId("compact-back").tap();
+  await openMix(page, "transfer");
+  await expect(page.getByTestId("mix-amount-max")).toBeVisible();
+  await page.getByTestId("mix-amount-amount").tap();
+  await page.keyboard.type("30196982.8");
+  const field = page.getByTestId("mix-amount-amount");
+  await expect(field.locator("xpath=..").locator(".amount-unit")).toHaveCount(0);
+  for (const [width, height] of [[412, 800], [360, 740], [375, 667], [412, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await settle(page);
+    await settle(page);
+    expect(await field.evaluate((el) => getComputedStyle(el).fontSize), `${width} wide: main's size`).toBe("30px");
+    expect(await wholeAmount(page), `${width} wide: whole`).toMatchObject({ text: "30196982.8", field: true, sizer: true });
+  }
 });
 
 // Transfer's sheet fits itself round the Mix amount row as round its own: in the sheet that row is one height at every
@@ -1050,6 +1019,9 @@ test("B2-09: CoinJoin's page draws Mix's amount as the app's amount row with its
   await page.keyboard.type("2");
   await expect(sheet.getByTestId("mix-amount-amount")).toHaveValue("2");
   await expect(sheet.getByTestId("mix-amount-fiat")).toHaveCount(0);
+  // Main's form in the sheet: no held cell round the line, no written unit in the field.
+  await expect(sheet.locator(".mix-amount-slot")).toHaveCount(0);
+  await expect(sheet.locator(".transfer-amount-row .amount-unit")).toHaveCount(0);
 });
 
 // On CoinJoin's page, the app's amount row: the figure takes a smaller size at 360 than at 412 in every engine; at
@@ -1124,7 +1096,8 @@ for (const [typed, counted] of [["30196982.8", "s"]] as const)
     expect(await wholeAmount(page)).toMatchObject({ text: typed, field: true, sizer: true });
   });
 
-for (const place of ["page", "transfer"] as const)
+// CoinJoin's page only: Transfer's sheet draws Mix's form as main does (its own line, no held cell), box for box.
+for (const place of ["page"] as const)
   for (const textScale of ["1", "1.3"])
     test(`B-24: Mix's button shows no hint of its own: at rest and across four keys its top and the sheet's stay put (${place}, text size ${textScale})`, async ({ page }) => {
       await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());

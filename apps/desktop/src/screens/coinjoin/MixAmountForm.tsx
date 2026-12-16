@@ -76,7 +76,10 @@ export function MixAmountForm({
   const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefLine(duffs));
   // A phone's target and cap ("up to"), every duff: a cap never reads below itself.
   const capText = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
-  const compact = useCompact();
+  // The phone's form (its amount row, the line cell sized for the widest figures, the money line, the button's words)
+  // is CoinJoin's page's. Transfer's sheet (`onCancel`) fits itself round its own form: there the form is drawn as in a
+  // window, box for box.
+  const phone = useCompact() && !onCancel;
   const fiat = useFiat();
   const id = useId();
   // Max fills the amount without closing the keypad under it.
@@ -127,29 +130,29 @@ export function MixAmountForm({
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const startWhy = problem ?? (amount == null ? T.why.amount : null);
   // A phone's line under the amount says the problem when there is one; otherwise Start's reason is apart.
-  const whyApart = compact && !ready && !problem && startWhy !== null;
+  const whyApart = phone && !ready && !problem && startWhy !== null;
   const phoneLine = (p: { targetDash: number; maxCoreDuffs: number }) => MIX_AMOUNT_COPY.phoneLine(p, capText);
   // A phone's line sits over two sentences kept hidden in the same cell: the one for the most it can mix,
   // and the same sentence at the widest figures that keep an ordinary wallet's line count (mixLineWidest),
   // there from the first frame before anything is read. The cell is as tall as the tallest at any text size, so a
   // first read, a key or a refusal moves nothing. A wallet past that bound sees the cell grow by a line
   // once its balance is read.
-  const restCheck = compact && most !== null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
+  const restCheck = phone && most !== null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const rest = restCheck && "ok" in restCheck ? phoneLine(restCheck.ok) : "";
   // At rest, empty: the page mixes the most it can (its sentence); Transfer, whose Start needs an amount,
   // says the most it takes; nothing to mix, the check's own reason; not read yet, that it is reading.
   // While mixing (the page's Stop is there) the cell keeps the stop note instead.
-  const resting = !compact || text !== "" || idleAction ? null : most === null ? T.loading : restCheck && !("ok" in restCheck) ? restCheck.text : upTo ? null : MIX_AMOUNT_COPY.restUpTo(capText(most));
+  const resting = !phone || text !== "" || idleAction ? null : most === null ? T.loading : restCheck && !("ok" in restCheck) ? restCheck.text : upTo ? null : MIX_AMOUNT_COPY.restUpTo(capText(most));
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
-      ? saysStarted || !compact
+      ? saysStarted || !phone
         ? MIX_AMOUNT_COPY.started
         : ""
-      : !compact && upTo && text === ""
+      : !phone && upTo && text === ""
         ? ""
         : plan
-        ? compact
+        ? phone
           ? phoneLine(plan)
           : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
         : most === null
@@ -157,10 +160,10 @@ export function MixAmountForm({
           : "");
   // Between keys the typed text is read again: the line keeps the last sentence rather than blank out.
   const lastLine = useRef("");
-  const settledLine = compact && typed === undefined ? lastLine.current : (resting ?? line);
+  const settledLine = phone && typed === undefined ? lastLine.current : (resting ?? line);
   lastLine.current = settledLine;
   // While mixing with nothing to say, the stop note takes the line's place, not a blank band above it.
-  const caveatInCell = compact && settledLine === "" && caveat ? caveat : null;
+  const caveatInCell = phone && settledLine === "" && caveat ? caveat : null;
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     if (text === "") flow.setText(fieldAmount(shown, amount), true);
@@ -174,15 +177,12 @@ export function MixAmountForm({
   // said with what it may take in the line under it). A window's names it: empty, the most it may take; typed, the amount.
   const startLabel = !upTo
     ? MIX_AMOUNT_COPY.start
-    : compact || amount == null || !plan
+    : phone || amount == null || !plan
       ? MIX_AMOUNT_COPY.mix
       : text === ""
         ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs))
         : MIX_AMOUNT_COPY.mixAmount(discreet ? shown.masked() : `${shown.brief(amount)} ${shown.name}`);
   const Actions = onCancel ? PlainActions : ActionBar;
-  // The app's one amount row is CoinJoin's page's. In Transfer's sheet (`onCancel`) the row keeps its own geometry,
-  // one height at every size: the sheet fits itself round it.
-  const phoneRow = compact && !onCancel;
   return (
     <div className="topup-form">
     <form
@@ -215,14 +215,14 @@ export function MixAmountForm({
           {intro}
         </p>
       )}
-      <div className={phoneRow ? "transfer-amount-row ph-amount-row" : "transfer-amount-row"}>
-        <label className={phoneRow ? "form-field ph-amount-track" : "form-field"}>
+      <div className={phone ? "transfer-amount-row ph-amount-row" : "transfer-amount-row"}>
+        <label className={phone ? "form-field ph-amount-track" : "form-field"}>
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="mix-amount-amount"
-            unit={compact ? (drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name) : undefined}
+            unit={phone ? (drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name) : undefined}
             data-autofocus
-            placeholder={compact && upTo && most !== null && most > 0 ? (discreet ? shown.masked() : fieldAmount(shown, most)) : shown.placeholder}
+            placeholder={phone && upTo && most !== null && most > 0 ? (discreet ? shown.masked() : fieldAmount(shown, most)) : shown.placeholder}
             value={hidden ? mask : flow.text}
             disabled={flow.busy}
             aria-invalid={problem !== null}
@@ -239,8 +239,8 @@ export function MixAmountForm({
             {...keepsKeypad}
             variant="tintedBlue"
             size="medium"
-            className={phoneRow ? "ph-amount-max" : undefined}
-            aria-pressed={compact ? flow.text !== "" && flow.maxText === flow.text : undefined}
+            className={phone ? "ph-amount-max" : undefined}
+            aria-pressed={phone ? flow.text !== "" && flow.maxText === flow.text : undefined}
             data-testid="mix-amount-max"
             disabled={flow.busy || most === null || coreDuffs === 0}
             why={most === null ? T.loading : null}
@@ -250,9 +250,9 @@ export function MixAmountForm({
             {T.max}
           </DashButton>
         )}
-        {phoneRow && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
+        {phone && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
       </div>
-      {compact ? (
+      {phone ? (
         <div className="mix-amount-slot">
           <p className="field-hint mix-amount-sizer" aria-hidden="true">
             {MIX_AMOUNT_COPY.phoneLine(mixLineWidest(shown.unit), capText)}
@@ -290,7 +290,7 @@ export function MixAmountForm({
             screen): it is described by the line under the amount, and by its reason, unseen, where that
             line says something else. */}
         {showStart && (
-          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={startWhy} whyId={problem ? `${id}-line` : compact ? (whyApart ? `${id}-why ${id}-line` : `${id}-line`) : undefined}>
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={startWhy} whyId={problem ? `${id}-line` : phone ? (whyApart ? `${id}-why ${id}-line` : `${id}-line`) : undefined}>
             {startLabel}
           </DashButton>
         )}
@@ -301,7 +301,7 @@ export function MixAmountForm({
         )}
       </Actions>
       {!showStart && idleNote}
-      {!compact && caveat}
+      {!phone && caveat}
     </div>
   );
 }
