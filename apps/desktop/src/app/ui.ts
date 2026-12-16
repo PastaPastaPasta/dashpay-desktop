@@ -115,6 +115,10 @@ export interface UiState {
   appConnect: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin } | null;
   /** Requests that arrived while one was shown, in order: never swapped in under the user. */
   appConnectQueue: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin }[];
+  /** The `dashpay://sign` request "Sign for an app" shows: its inbox id and optional return host. */
+  appSign: { linkId: string; returnsTo: string | null } | null;
+  /** Signing requests that arrived while one was shown, in order. */
+  appSignQueue: { linkId: string; returnsTo: string | null }[];
   /** The wallet the window shows; `null` = the first. */
   walletId: string | null;
   /** Txid whose detail sheet is open. */
@@ -224,6 +228,8 @@ let state: UiState = {
   invitation: null,
   appConnect: null,
   appConnectQueue: [],
+  appSign: null,
+  appSignQueue: [],
   walletId: null,
   detail: null,
   dialog: null,

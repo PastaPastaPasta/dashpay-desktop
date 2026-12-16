@@ -66,6 +66,7 @@ export const MasternodesPage = screen(() => import("../screens/masternodes/Maste
 export const MasternodeKeysSheet = screen(() => import("../screens/masternodes/KeysSheet"), "MasternodeKeysSheet");
 export const GovernanceStatusItem = screen(() => import("../screens/masternodes/StatusItem"), "GovernanceStatusItem");
 export const AppConnectSheet = screen(() => import("../screens/dashpay/AppConnectSheet"), "AppConnectSheet");
+export const AppSignSheet = screen(() => import("../screens/dashpay/AppSignSheet"), "AppSignSheet");
 export const RecoveryPhraseSheet = screen(() => import("../screens/RecoveryPhrase"), "RecoveryPhraseSheet");
 export const SavedLinksSheet = screen(() => import("../screens/SavedLinks"), "SavedLinksSheet");
 export const ForgotPassphraseSheet = screen(() => import("../screens/ForgotPassphrase"), "ForgotPassphraseSheet");

@@ -52,7 +52,8 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   // the person large in its header; once that has scrolled under the top bar, the bar names them.
   const [nameGone, setNameGone] = useState(false);
   const title = adding ? t("contacts.addContact.title") : selected && nameGone ? shownName(selected) : "";
-  const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
+  const open = !!adding || (selected !== null && pane !== null);
+  const pushed = usePushedPane<HTMLElement>(open, title, closePane);
   useEffect(() => {
     setNameGone(false);
     const heading = pushed.ref.current?.querySelector("#contact-detail-name");
@@ -63,10 +64,13 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
     watch.observe(heading);
     return () => watch.disconnect();
   }, [selected?.contact, adding, pushed.className]);
+  // Closing, the pane keeps what it showed while open as it slides out.
+  const shownSlot = useRef(slot);
+  if (open) shownSlot.current = slot;
   if (!pushed.shown) return null;
   return (
-    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
-      {slot}
+    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
+      {pushed.closing ? shownSlot.current : slot}
     </aside>
   );
 }

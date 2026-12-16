@@ -201,32 +201,31 @@ impl WideScan {
     }
 }
 
-/// Tests: wallets whose CoinJoin pools [`ensure_coinjoin_scan_gap`] fails to
-/// widen.
 #[cfg(test)]
-pub(crate) static FAIL_WIDEN: std::sync::Mutex<Vec<[u8; 32]>> = std::sync::Mutex::new(Vec::new());
+pub(crate) type WalletFaults = std::sync::Mutex<Vec<(std::path::PathBuf, [u8; 32])>>;
 
-/// Tests: wallets whose [`WIDE_SCAN_SETTING`] cannot be read or durably
-/// written.
+/// Tests: wallets whose CoinJoin pools cannot widen.
 #[cfg(test)]
-pub(crate) static FAIL_WIDE_SCAN_IO: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_WIDEN: WalletFaults = std::sync::Mutex::new(Vec::new());
 
-/// Tests: wallets whose [`WIDE_SCAN_SETTING`] cannot be read (it can be
-/// written).
+/// Tests: `(data_dir, wallet_id)` pairs whose [`WIDE_SCAN_SETTING`] cannot be
+/// read or durably written.
 #[cfg(test)]
-pub(crate) static FAIL_WIDE_SCAN_READ: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_WIDE_SCAN_IO: WalletFaults = std::sync::Mutex::new(Vec::new());
 
-/// Tests: wallets whose refused attach cannot put its birth back.
+/// Tests: `(data_dir, wallet_id)` pairs whose [`WIDE_SCAN_SETTING`] cannot be
+/// read (it can be written).
 #[cfg(test)]
-pub(crate) static FAIL_BIRTH_PUT_BACK: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_WIDE_SCAN_READ: WalletFaults = std::sync::Mutex::new(Vec::new());
 
-/// Tests: wallets whose lookahead cannot be stored.
+/// Tests: `(data_dir, wallet_id)` pairs whose refused attach cannot put its
+/// birth back.
 #[cfg(test)]
-pub(crate) static FAIL_LOOKAHEAD_WRITE: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_BIRTH_PUT_BACK: WalletFaults = std::sync::Mutex::new(Vec::new());
+
+/// Tests: `(data_dir, wallet_id)` pairs whose lookahead cannot be stored.
+#[cfg(test)]
+pub(crate) static FAIL_LOOKAHEAD_WRITE: WalletFaults = std::sync::Mutex::new(Vec::new());
 
 /// Tests: data dirs whose next stored-range apply fails.
 #[cfg(test)]
@@ -239,14 +238,17 @@ pub(crate) static FAIL_RANGES_IN: std::sync::Mutex<Vec<std::path::PathBuf>> =
 pub(crate) static REACH_BEFORE_PUBLISH_IN: std::sync::Mutex<Vec<std::path::PathBuf>> =
     std::sync::Mutex::new(Vec::new());
 
-/// Tests: wallets whose stored range and lookahead cannot be read.
+/// Tests: `(data_dir, wallet_id)` pairs whose stored range and lookahead
+/// cannot be read.
 #[cfg(test)]
-pub(crate) static FAIL_RESTORE_READ: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_RESTORE_READ: WalletFaults = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
-pub(crate) fn fails_for(list: &std::sync::Mutex<Vec<[u8; 32]>>, id: WalletId) -> bool {
-    list.lock().unwrap().contains(&id.0)
+pub(crate) fn fails_for(list: &WalletFaults, data_dir: &std::path::Path, id: WalletId) -> bool {
+    list.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(dir, w)| dir == data_dir && *w == id.0)
 }
 
 /// app.sqlite setting of "ask for my passphrase for every payment", one
@@ -492,48 +494,51 @@ pub(crate) async fn apply_lookahead(
     first_error.map_or(Ok(()), |e| Err(e.into()))
 }
 
-/// Raises each CoinJoin account of open wallet `id` to [`COINJOIN_SCAN_GAP`]
-/// when a pool of it is narrower, so a restore or rescan derives index 100
-/// and beyond. BIP44 is untouched. A wallet no longer open is skipped.
-pub(crate) async fn ensure_coinjoin_scan_gap(
-    manager: &crate::session::Manager,
-    id: WalletId,
-) -> Result<(), EngineError> {
-    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
-    #[cfg(test)]
-    if FAIL_WIDEN.lock().unwrap().contains(&id.0) {
-        return Err(EngineError::Internal("test: widening refused".into()));
-    }
-    let narrow: Vec<u32> = {
-        let wm = manager.wallet_manager_arc();
-        let wm = wm.read().await;
-        let Some(info) = wm.get_wallet_info(&id.0) else {
+impl NetworkSession {
+    /// Raises each CoinJoin account of open wallet `id` to [`COINJOIN_SCAN_GAP`]
+    /// when a pool of it is narrower, so a restore or rescan derives index 100
+    /// and beyond. BIP44 is untouched. A wallet no longer open is skipped.
+    pub(crate) async fn ensure_coinjoin_scan_gap(
+        &self,
+        manager: &crate::session::Manager,
+        id: WalletId,
+    ) -> Result<(), EngineError> {
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+        #[cfg(test)]
+        if fails_for(&FAIL_WIDEN, self.data_dir(), id) {
+            return Err(EngineError::Internal("test: widening refused".into()));
+        }
+        let narrow: Vec<u32> = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            let Some(info) = wm.get_wallet_info(&id.0) else {
+                return Ok(());
+            };
+            (info.core_wallet.accounts.coinjoin_accounts.iter())
+                .filter(|(_, account)| {
+                    (account.managed_account_type().address_pools().iter())
+                        .any(|pool| pool.gap_limit() < COINJOIN_SCAN_GAP)
+                })
+                .map(|(index, _)| *index)
+                .collect()
+        };
+        if narrow.is_empty() {
+            return Ok(());
+        }
+        let Some(wallet) = manager.get_wallet(&id.0).await else {
             return Ok(());
         };
-        (info.core_wallet.accounts.coinjoin_accounts.iter())
-            .filter(|(_, account)| {
-                (account.managed_account_type().address_pools().iter())
-                    .any(|pool| pool.gap_limit() < COINJOIN_SCAN_GAP)
-            })
-            .map(|(index, _)| *index)
-            .collect()
-    };
-    if narrow.is_empty() {
-        return Ok(());
-    }
-    let Some(wallet) = manager.get_wallet(&id.0).await else {
-        return Ok(());
-    };
-    let mut first_error = None;
-    for index in narrow {
-        if let Err(e) = (wallet.core())
-            .set_gap_limit(AccountTypePreference::CoinJoin, index, COINJOIN_SCAN_GAP)
-            .await
-        {
-            first_error.get_or_insert(e);
+        let mut first_error = None;
+        for index in narrow {
+            if let Err(e) = (wallet.core())
+                .set_gap_limit(AccountTypePreference::CoinJoin, index, COINJOIN_SCAN_GAP)
+                .await
+            {
+                first_error.get_or_insert(e);
+            }
         }
+        first_error.map_or(Ok(()), |e| Err(e.into()))
     }
-    first_error.map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// The filter checkpoint open wallet `id` starts its scan from: one below
@@ -1556,7 +1561,7 @@ impl NetworkSession {
     /// before a wallet is published, so a load after a crash scans with it.
     pub(crate) async fn write_lookahead(&self, id: WalletId, gap: u32) -> Result<(), EngineError> {
         #[cfg(test)]
-        if fails_for(&FAIL_LOOKAHEAD_WRITE, id) {
+        if fails_for(&FAIL_LOOKAHEAD_WRITE, self.data_dir(), id) {
             return Err(EngineError::Storage("test: lookahead not stored".into()));
         }
         let key = id.to_string();
@@ -1581,7 +1586,7 @@ impl NetworkSession {
     /// Wallet `id`'s lookahead row as stored; `Err` when it cannot be read.
     pub(crate) async fn lookahead_row(&self, id: WalletId) -> Result<Option<String>, EngineError> {
         #[cfg(test)]
-        if fails_for(&FAIL_RESTORE_READ, id) {
+        if fails_for(&FAIL_RESTORE_READ, self.data_dir(), id) {
             return Err(EngineError::Storage("test: lookahead not read".into()));
         }
         let key = id.to_string();
@@ -1640,7 +1645,7 @@ impl NetworkSession {
             if current == Some(lowered) {
                 let put_back = async {
                     #[cfg(test)]
-                    if fails_for(&FAIL_BIRTH_PUT_BACK, id) {
+                    if fails_for(&FAIL_BIRTH_PUT_BACK, self.data_dir(), id) {
                         return Err(EngineError::Storage("test: birth not put back".into()));
                     }
                     self.store_birth_height(id, old).await
@@ -1850,7 +1855,7 @@ impl NetworkSession {
         };
         let widened = match from {
             Some(checkpoint) => self.widen_published_wallet(manager, id, checkpoint).await,
-            None => ensure_coinjoin_scan_gap(manager, id)
+            None => self.ensure_coinjoin_scan_gap(manager, id)
                 .await
                 .inspect_err(|e| tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap"))
                 .is_ok(),
@@ -1938,7 +1943,9 @@ impl NetworkSession {
     /// Wallet `id`'s [`WIDE_SCAN_SETTING`].
     pub(crate) async fn wide_scan(&self, id: WalletId) -> Result<Option<WideScan>, EngineError> {
         #[cfg(test)]
-        if fails_for(&FAIL_WIDE_SCAN_IO, id) || fails_for(&FAIL_WIDE_SCAN_READ, id) {
+        if fails_for(&FAIL_WIDE_SCAN_IO, self.data_dir(), id)
+            || fails_for(&FAIL_WIDE_SCAN_READ, self.data_dir(), id)
+        {
             return Err(EngineError::Storage("test: marker not read".into()));
         }
         let scope = dw_appdb::local_scope(&id.to_string());
@@ -1985,7 +1992,7 @@ impl NetworkSession {
         start: Option<u32>,
     ) -> Result<(), EngineError> {
         let (_, ranges) = self.apply_stored_ranges(manager, id, true).await;
-        let widened = ensure_coinjoin_scan_gap(manager, id).await;
+        let widened = self.ensure_coinjoin_scan_gap(manager, id).await;
         if let Err(e) = &widened {
             tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap before the rescan");
         }
@@ -2036,7 +2043,7 @@ impl NetworkSession {
         marker: WideScan,
     ) -> Result<(), EngineError> {
         #[cfg(test)]
-        if fails_for(&FAIL_WIDE_SCAN_IO, id) {
+        if fails_for(&FAIL_WIDE_SCAN_IO, self.data_dir(), id) {
             return Err(EngineError::Storage("test: marker not stored".into()));
         }
         let scope = dw_appdb::local_scope(&id.to_string());
@@ -2061,11 +2068,11 @@ impl NetworkSession {
         gap: u32,
     ) -> Result<(), EngineError> {
         #[cfg(test)]
-        if marker.is_some() && fails_for(&FAIL_WIDE_SCAN_IO, id) {
+        if marker.is_some() && fails_for(&FAIL_WIDE_SCAN_IO, self.data_dir(), id) {
             return Err(EngineError::Storage("test: marker not stored".into()));
         }
         #[cfg(test)]
-        if fails_for(&FAIL_LOOKAHEAD_WRITE, id) {
+        if fails_for(&FAIL_LOOKAHEAD_WRITE, self.data_dir(), id) {
             return Err(EngineError::Storage("test: lookahead not stored".into()));
         }
         let wallet = id.to_string();
@@ -2113,7 +2120,7 @@ impl NetworkSession {
         id: WalletId,
         published_at: u32,
     ) -> bool {
-        let widened = ensure_coinjoin_scan_gap(manager, id).await;
+        let widened = self.ensure_coinjoin_scan_gap(manager, id).await;
         if let Err(e) = &widened {
             tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap");
         }

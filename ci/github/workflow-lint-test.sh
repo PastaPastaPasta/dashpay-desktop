@@ -224,7 +224,16 @@ expect fail "a keyed job that installs packages" "$rel" "${sign[@]}" "      - ru
 expect fail "a keyed job that runs xcodebuild" "$rel" "${sign[@]}" "      - run: xcodebuild archive"
 expect fail "a keyed job with another action" "$rel" "${sign[@]}" "      - uses: actions/setup-node@$sha"
 expect fail "a reusable workflow handed every secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets: inherit"
-expect fail "a reusable workflow handed one secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: \${{ secrets.K }}"
+# A mapping whose value names no `secrets.` fails ONLY for the job-level `secrets:` rule, not the older secret-outside-env check.
+tree
+printf '%s\n' "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: literal" >> "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: a reusable workflow with a secrets mapping: expected fail"; fail=1
+elif grep -q 'hands secrets to a reusable workflow' "$work/err" && ! grep -q 'names a secret outside' "$work/err"; then
+  echo "ok: a reusable workflow with a secrets mapping"
+else
+  echo "FAIL: a reusable workflow with a secrets mapping: wrong error"; cat "$work/err"; fail=1
+fi
 expect fail "a build job that writes" "$rel" "    permissions:" "      contents: write"
 expect pass "the publish job writes" "$rel" "  publish:" "    permissions:" "      contents: write" "    steps:" \
   "      - uses: actions/checkout@$sha"

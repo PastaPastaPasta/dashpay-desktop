@@ -258,6 +258,41 @@ mod tests {
         assert!(matches!(decode(bmp), Err(DesktopError::ImageUnreadable(_))));
     }
 
+    /// A BMP the nightly fuzzer found (H-02): its capstones give rqrr 0.11.0's
+    /// search for the alignment pattern a size estimate that sent the spiral
+    /// around for about 25 s a scan, almost all of it off the image. The
+    /// vendored rqrr skips the steps that cannot match.
+    #[test]
+    fn an_image_that_stalls_the_alignment_search_returns_quickly() {
+        let bmp = include_bytes!("../../../../testdata/qr/rqrr_alignment_search_timeout.bmp");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(decode(bmp));
+        });
+        let decoded = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the scan ends within 10 s");
+        assert_eq!(decoded, Err(DesktopError::NoQrCode));
+    }
+
+    /// A payment QR in a 12 MP phone photo (4032 × 3024, JPEG) still decodes.
+    #[test]
+    fn a_payment_qr_in_a_phone_photo_decodes() {
+        let code = render_codes(&[PAYMENT_URI]);
+        let code = image::imageops::resize(
+            &code,
+            code.width() * 3 / 2,
+            code.height() * 3 / 2,
+            image::imageops::FilterType::Triangle,
+        );
+        let mut photo = GrayImage::from_pixel(4032, 3024, Luma([170]));
+        image::imageops::overlay(&mut photo, &code, 1700, 1100);
+        assert_eq!(
+            decode(&encode(&photo, ImageFormat::Jpeg)).unwrap(),
+            [PAYMENT_URI]
+        );
+    }
+
     /// A panic in the `image` decode, as in rqrr's, is a refusal.
     #[test]
     fn an_image_decode_that_panics_is_refused() {

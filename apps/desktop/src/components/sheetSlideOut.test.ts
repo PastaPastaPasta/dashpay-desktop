@@ -109,6 +109,12 @@ function optIns(text: string): string[] {
   });
 }
 
+/** Ways to render a sheet that the tag reader would not see: an alias, `createElement`, the component kept
+ * under another name. */
+function renderedUnseen(text: string): string[] {
+  return [/\bSheet as \w/g, /createElement\(\s*Sheet\b/g, /=\s*Sheet\s*[;,)]/g].flatMap((re) => [...text.matchAll(re)].map((m) => m[0]));
+}
+
 describe("sheets that slide out on a phone", () => {
   const found = files(SRC).flatMap((path) => optIns(readFileSync(path, "utf8")).map((id) => [relative(SRC, path).replace(/\\/g, "/"), id] as const));
 
@@ -133,6 +139,14 @@ describe("sheets that slide out on a phone", () => {
     expect(tags.filter(([, tag]) => tag === null).map(([path]) => path)).toEqual([]);
     expect(tags.filter(([, tag]) => tag !== null)).toHaveLength(written);
     expect(written).toBeGreaterThan(100);
+  });
+
+  it("sees every sheet: none is rendered under another name or by createElement", () => {
+    for (const path of files(SRC)) expect(renderedUnseen(readFileSync(path, "utf8")), relative(SRC, path)).toEqual([]);
+    expect(renderedUnseen('import { Sheet as S } from "./sheet";')).toHaveLength(1);
+    expect(renderedUnseen("createElement(Sheet, { slideOut: true })")).toHaveLength(1);
+    expect(renderedUnseen("const Panel = Sheet;")).toHaveLength(1);
+    expect(renderedUnseen('import { QuestionSheet, Sheet } from "./sheet";\n<Sheet title="x">')).toEqual([]);
   });
 
   it("finds an opt-in and a forbidden field when a file has them", () => {

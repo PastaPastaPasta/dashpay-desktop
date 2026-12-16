@@ -209,6 +209,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_list",
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
+    // DIP pasta-app-connect: dashpay://sign transition signing.
+    "DashPay.app_sign_sheet",
+    "DashPay.app_sign_approve",
+    "DashPay.app_sign_retry_broadcast",
     // #1386: marketplace browse.
     "DashPay.refresh_usernames",
     "DashPay.search_marketplace_names",
@@ -234,6 +238,8 @@ const IMPLEMENTED: &[&str] = &[
 /// file there must join this list or `NOT_FACADE`.
 const FACADE: &[&str] = &[
     "app_connect.rs",
+    "app_sign.rs",
+    "app_sign_describe.rs",
     "contacts.rs",
     "credits.rs",
     "dashpay.rs",
@@ -291,6 +297,8 @@ const NOT_FACADE: &[&str] = &[
     "app_connect_net.rs",
     "app_connect_plan.rs",
     "app_connect_tests.rs",
+    "app_sign_net.rs",
+    "app_sign_tests.rs",
     "attribution.rs",
     "avatar.rs",
     "avatar_cache.rs",
@@ -1307,6 +1315,35 @@ fn error_codes_match_the_contract() {
         ShieldedError::code,
     );
 
+    check_domain(
+        &enums,
+        "SignError",
+        &[
+            SignError::Network,
+            SignError::Unsupported,
+            SignError::Invalid,
+            SignError::Stale,
+            SignError::UnknownIdentity { identity: s() },
+            SignError::WrongWallet {
+                wallet_id: s(),
+                wallet_name: s(),
+                identity: s(),
+                username: None,
+            },
+            SignError::NoEligibleKey,
+            SignError::Answered,
+            SignError::Credits {
+                needed: 0,
+                available: 0,
+            },
+            SignError::BroadcastFailed,
+            SignError::OutcomeUnknown,
+            SignError::NothingToRetry,
+            SignError::Rejected,
+        ],
+        SignError::code,
+    );
+
     let mut checked = [
         "AvatarError",
         "ConnectError",
@@ -1319,6 +1356,7 @@ fn error_codes_match_the_contract() {
         "ProfileError",
         "RegistrationError",
         "ShieldedError",
+        "SignError",
     ]
     .to_vec();
     checked.sort_unstable();

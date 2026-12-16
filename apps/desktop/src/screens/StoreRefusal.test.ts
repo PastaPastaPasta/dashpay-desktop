@@ -31,7 +31,7 @@ import {
   UPGRADE_NOTICES,
 } from "../fixture/errors";
 import { HANDLERS } from "../fixture/handlers";
-import { PENDING_HANDLERS } from "../fixture/pending";
+import { pendingHandlers } from "../fixture/pending";
 import { buildWorld } from "../fixture/scenarios";
 import { t } from "../i18n";
 import { flatten } from "../i18n/core";
@@ -63,6 +63,8 @@ vi.mock("react", async (importOriginal) => {
   const useSyncExternalStore: typeof real.useSyncExternalStore = (subscribe, get, server) => real.useSyncExternalStore(subscribe, get, server ?? get);
   return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
 });
+
+const PENDING_HANDLERS = pendingHandlers();
 
 const FOLDER = "/home/user/.local/share/dashwallet/testnet";
 const THEMES = ["light", "dark"] as const;
