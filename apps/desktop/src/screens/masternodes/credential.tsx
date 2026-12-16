@@ -82,6 +82,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     setPinHeld(marker !== "");
   }, []);
   useEffect(() => () => void (heldPin.current = ""), []);
+  // If the phone reports device- or PIN-unlock while the sheet is open, clear any passphrase typed
+  // before that answer arrived so it does not linger in React state (#2431).
+  useEffect(() => {
+    if (device || pin) setPassphrase("");
+  }, [device, pin]);
   const [error, setError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);

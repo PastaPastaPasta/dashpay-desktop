@@ -2,6 +2,8 @@
 // signal names exactly the queries to refetch (events.ts).
 
 import { mark } from "../app/startup";
+import { effectiveDashPayStatus, forgetCreatedWallet } from "../app/createdWallet";
+import { isSyncing } from "../format/sync";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
@@ -1050,7 +1052,13 @@ export function useDashPayShell(walletId: string | undefined) {
     queryFn: () => b.dashpayStatus(walletId!),
     enabled: !!walletId,
   });
-  const main = mainIdentityOf(status.data);
+  const sync = useSyncStatus().data;
+  const syncing = !!sync && isSyncing(sync);
+  useEffect(() => {
+    if (walletId && status.data && status.data.kind !== "startupIncomplete") forgetCreatedWallet(walletId);
+  }, [walletId, status.data]);
+  const effective = effectiveDashPayStatus(walletId, status.data, syncing);
+  const main = mainIdentityOf(effective);
   const identities = useQuery({
     queryKey: keys.identities(walletId ?? ""),
     queryFn: () => b.identities(walletId!),
@@ -1070,7 +1078,7 @@ export function useDashPayShell(walletId: string | undefined) {
     enabled: !!walletId && main !== null,
   });
   return {
-    status: status.isError ? undefined : status.data,
+    status: status.isError ? undefined : effective,
     main: mainSummaryOf(identities, main),
     unread: unread.data ?? null,
     requests: requests.data ?? 0,

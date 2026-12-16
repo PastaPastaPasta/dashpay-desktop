@@ -87,4 +87,21 @@ describe("masternode credential on a phone", () => {
     expect(calls).toContain("authorize");
     expect(calls.filter((c) => c === "deviceUnlockStatus").length).toBeGreaterThan(reads);
   });
+
+  it.each([
+    ["device-protected", { ...status, protected: true, pin: false }],
+    ["PIN", { ...status, protected: false, pin: true }],
+  ])("clears a typed passphrase once the phone reports a %s wallet (#2431)", async (_, answerStatus) => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    let answer: (v: unknown) => void = () => {};
+    deviceAnswer = new Promise((r) => (answer = r));
+    await show(true);
+    await tick();
+    await act(async () => seen!.setPassphrase("secret-pass"));
+    expect(seen?.passphrase).toBe("secret-pass");
+    await act(async () => answer(answerStatus));
+    await tick();
+    await tick();
+    expect(seen?.passphrase).toBe("");
+  });
 });

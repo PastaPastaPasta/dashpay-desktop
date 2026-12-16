@@ -420,4 +420,47 @@ describe("PSBT (QT-076…079)", () => {
     expect(m.step).toBe("ready");
     expect(m.psbt).toBe(UNSIGNED);
   });
+
+  it("ignores new PSBTs and load errors while signing or broadcasting (#2446)", async () => {
+    const OTHER = "cHNidP8BAHUCAAAAAw==";
+    const { m, api, byPsbt } = psbt();
+    byPsbt[OTHER] = analysis({ unsignedTxid: "ef".repeat(32) });
+
+    // Signing in flight: late paste, unsigned handoff, file open and file error do nothing.
+    await m.loadText(UNSIGNED);
+    let finishSign: ((v: string) => void) | null = null;
+    api.signPsbt.mockImplementationOnce(() => new Promise<string>((r) => (finishSign = r)));
+    const signing = m.sign();
+    expect(m.step).toBe("signing");
+    const analyzeBefore = api.analyzePsbt.mock.calls.length;
+    await m.loadText(OTHER);
+    await m.loadUnsigned(OTHER, true);
+    await m.loadFile({ name: "other.psbt", data: OTHER });
+    m.fileFailed(appError("app.file_read"));
+    expect(m.psbt).toBe(UNSIGNED);
+    expect(m.step).toBe("signing");
+    expect(m.error).toBeNull();
+    expect(api.analyzePsbt.mock.calls.length).toBe(analyzeBefore);
+    await vi.waitFor(() => expect(finishSign).not.toBeNull());
+    finishSign!(SIGNED);
+    await signing;
+    expect(m.psbt).toBe(SIGNED);
+    expect(m.step).toBe("ready");
+
+    // Broadcasting in flight: late loads do nothing either.
+    let finishBroadcast: ((txid: string) => void) | null = null;
+    api.broadcastPsbt.mockImplementationOnce(() => new Promise<string>((r) => (finishBroadcast = r)));
+    const broadcasting = m.broadcast();
+    expect(m.step).toBe("broadcasting");
+    await m.loadText(OTHER);
+    await m.loadUnsigned(OTHER, false);
+    m.fileFailed(appError("app.file_read"));
+    expect(m.psbt).toBe(SIGNED);
+    expect(m.step).toBe("broadcasting");
+    expect(m.error).toBeNull();
+    await vi.waitFor(() => expect(finishBroadcast).not.toBeNull());
+    finishBroadcast!(TXID);
+    await broadcasting;
+    expect(m.step).toBe("broadcast");
+  });
 });
