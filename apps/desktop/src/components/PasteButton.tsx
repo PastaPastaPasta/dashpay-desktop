@@ -37,6 +37,9 @@ export function pressAnswers() {
   };
 }
 
+const STILL_FRAMES = 6;
+const MOTION_ENDS = ["transitionend", "transitioncancel", "animationend", "animationcancel"] as const;
+
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
 let owner: symbol | null = null;
 
@@ -158,19 +161,21 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     let unsupported = false;
     let everShown = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
-    // holds still (or for two seconds at most).
+    // has held still for a few frames (one still frame can be a stall mid-motion), for two seconds at most.
     let seen = "";
+    let still = 0;
     let following = 0;
     const place = () => {
       frame = 0;
       const el = ref.current;
       const box = el && !off ? tappableBox(el) : null;
       const now = JSON.stringify(box);
-      if (now !== seen && following < 120) {
-        seen = now;
+      still = now === seen ? still + 1 : 0;
+      seen = now;
+      if (!unsupported && still < STILL_FRAMES && following < 120) {
         following++;
         frame = requestAnimationFrame(place);
-      } else following = 0;
+      } else following = still = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
         if (owner === me) owner = null;
@@ -197,6 +202,7 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       });
     };
     const soon = () => {
+      still = 0;
       if (!frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
@@ -217,8 +223,8 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     window.addEventListener("resize", soon);
     view?.addEventListener("resize", soon);
     view?.addEventListener("scroll", soon);
-    document.addEventListener("transitionend", soon, true);
-    document.addEventListener("animationend", soon, true);
+    // A slide cut short (its `data-nav` cleared before it ends) jumps into place with only a cancel.
+    for (const type of MOTION_ENDS) document.addEventListener(type, soon, true);
     document.addEventListener("click", soon, true);
     soon();
     return () => {
@@ -230,8 +236,7 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       window.removeEventListener("resize", soon);
       view?.removeEventListener("resize", soon);
       view?.removeEventListener("scroll", soon);
-      document.removeEventListener("transitionend", soon, true);
-      document.removeEventListener("animationend", soon, true);
+      for (const type of MOTION_ENDS) document.removeEventListener(type, soon, true);
       document.removeEventListener("click", soon, true);
       if (owner === me) {
         owner = null;
