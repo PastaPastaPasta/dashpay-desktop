@@ -3,7 +3,7 @@ import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { fromMore, openPhone, settle } from "./phone";
 
 // A coin table whose units are written out (mDASH, μDASH, duffs) decides once whether every unit
-// sits beside its figure or under it (components/coins.tsx `useUnitsUnder`). It decides as the table
+// sits beside its figure or under it (components/coins.tsx `useCrampedRows`). It decides as the table
 // is drawn and again when the screen's width or the text size changes, and never at rest: no page
 // error (a ResizeObserver that resizes what it watches reports one), no re-check while nothing
 // changes, and no figure drawn over its date, its label or the next row after any of those changes.
@@ -14,7 +14,7 @@ const UNITS = [
   { unit: "duffs", name: "tduffs" },
 ] as const;
 
-/** Page errors and every decision the table makes (a decision clears and sets `data-unit-under`). */
+/** Page errors and every decision the table makes (a decision clears and sets `data-cramped`). */
 async function watch(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { __errors: string[]; __decided: number };
@@ -22,8 +22,8 @@ async function watch(page: Page) {
     w.__decided = 0;
     window.addEventListener("error", (e) => w.__errors.push(e.message));
     new MutationObserver((records) => {
-      if (records.some((r) => r.attributeName === "data-unit-under")) w.__decided += 1;
-    }).observe(document, { attributes: true, attributeFilter: ["data-unit-under"], subtree: true });
+      if (records.some((r) => r.attributeName === "data-cramped")) w.__decided += 1;
+    }).observe(document, { attributes: true, attributeFilter: ["data-cramped"], subtree: true });
   });
 }
 const errors = (page: Page) => page.evaluate(() => (window as unknown as { __errors: string[] }).__errors);
@@ -81,7 +81,7 @@ async function coinSelection(page: Page, unit: string, size: { width: number; he
   await page.getByTestId("coin-table").first().waitFor();
 }
 
-const under = (page: Page) => page.locator(".coin-figure[data-unit-under]").count();
+const under = (page: Page) => page.locator(".coin-figure[data-cramped]").count();
 
 for (const { unit, name } of UNITS) {
   test(`${name}: drawn cramped, and on a 390-wide phone, no page error, no decision at rest, nothing drawn over`, async ({ page }) => {
@@ -134,7 +134,7 @@ for (const { unit, name } of UNITS) {
     test.setTimeout(120_000);
     await coinSelection(page, unit, { width: 360, height: 740 }, 1.3);
     await atRest(page);
-    const decided = () => page.locator(".coin-figure").evaluateAll((els) => ({ figures: els.length, under: els.filter((e) => e.hasAttribute("data-unit-under")).length }));
+    const decided = () => page.locator(".coin-figure").evaluateAll((els) => ({ figures: els.length, under: els.filter((e) => e.hasAttribute("data-cramped")).length }));
     const list = await decided();
     expect(list.under).toBe(list.figures);
     await page.getByTestId("coins-mode-tree").tap();

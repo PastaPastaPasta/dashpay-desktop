@@ -50,45 +50,55 @@ export function longestFigure(coins: readonly Utxo[], full: (duffs: number) => s
   return full(most).length;
 }
 
-/** A table's figures that write their unit out (mDASH, μDASH, duffs): where any row is too narrow for
- * its figure, its unit and its date side by side, every row writes its unit under its figure
- * (`data-unit-under`), so the figures keep one column, left to right and right to left. Checked as
- * the table is drawn, and again when the screen's width or the text size changes: what it watches
- * (the window's width and a figure's box) never changes by the rows growing, so a check never sets
- * off another, and nothing is checked at rest. `key` is what else changes the answer (the unit, the longest
- * figure, the number of rows). */
-function useUnitsUnder(figures: string, on: boolean, key: string) {
+/** Where any row of a table is too narrow for its figure, its unit, its date and its chevron side by
+ * side, every row is drawn cramped (`data-cramped`): a written-out unit (mDASH, μDASH, duffs) goes
+ * under its figure and the date takes a line of its own, so the figures keep one column, left to right
+ * and right to left, and every row stays inside its card. Checked as the table is drawn, when its
+ * figures are drawn anew, and when the list's width or the text size changes, a frame later: what it
+ * watches (the list's width and a figure's height) never changes by the rows growing, so a check never
+ * sets off another, and nothing is checked at rest. `key` is what else changes the answer (the unit,
+ * the longest figure, the number of rows). */
+function useCrampedRows(figures: string, on: boolean, key: string) {
   useLayoutEffect(() => {
     if (!on || typeof ResizeObserver === "undefined") return;
     const all = () => [...document.querySelectorAll<HTMLElement>(`[data-figures="${figures}"]`)];
     const check = () => {
       const each = all();
-      for (const f of each) f.removeAttribute("data-unit-under");
+      for (const f of each) f.removeAttribute("data-cramped");
       const cramped = each.some((f) => {
-        const row = f.closest<HTMLElement>(".data-list-main");
-        const date = row?.querySelector(".data-list-trailing")?.getBoundingClientRect();
-        if (!row || !date) return false;
+        const main = f.closest<HTMLElement>(".data-list-main");
+        const row = f.closest<HTMLElement>(".data-list-row");
+        const date = main?.querySelector(".data-list-trailing")?.getBoundingClientRect();
+        if (!main || !row || !date) return false;
         const amount = f.getBoundingClientRect();
-        return row.scrollWidth > row.clientWidth + 0.5 || (amount.left < date.right - 0.5 && date.left < amount.right - 0.5);
+        const over = (e: HTMLElement) => e.scrollWidth > e.clientWidth + 0.5;
+        return over(main) || over(row) || (amount.left < date.right - 0.5 && date.left < amount.right - 0.5);
       });
-      for (const f of each) f.toggleAttribute("data-unit-under", cramped);
+      for (const f of each) f.toggleAttribute("data-cramped", cramped);
     };
     check();
-    // The screen's width (a turn, a window resized) and the text size (a figure's height): checked
-    // again only when either is not what the last check saw.
-    const now = () => `${document.documentElement.clientWidth} ${all()[0]?.querySelector(".amount-number")?.getBoundingClientRect().height ?? 0}`;
-    let seen = now();
-    const again = () => {
-      const at = now();
-      if (at === seen) return;
-      seen = at;
-      check();
+    const now = () => {
+      const first = all()[0];
+      return `${first?.closest(".data-list")?.clientWidth ?? 0} ${first?.querySelector(".amount-number")?.getBoundingClientRect().height ?? 0}`;
     };
-    window.addEventListener("resize", again);
+    let seen = now();
+    let frame = 0;
+    const again = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const at = now();
+        if (at === seen) return;
+        seen = at;
+        check();
+      });
+    };
     const watch = new ResizeObserver(again);
     const observeFirst = () => {
       watch.disconnect();
-      const number = all()[0]?.querySelector(".amount-number");
+      const first = all()[0];
+      const list = first?.closest(".data-list");
+      const number = first?.querySelector(".amount-number");
+      if (list) watch.observe(list);
       if (number) watch.observe(number);
     };
     observeFirst();
@@ -108,7 +118,7 @@ function useUnitsUnder(figures: string, on: boolean, key: string) {
     void document.fonts?.ready.then(() => live && check());
     return () => {
       live = false;
-      window.removeEventListener("resize", again);
+      cancelAnimationFrame(frame);
       watch.disconnect();
       redrawn.disconnect();
     };
@@ -239,7 +249,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const longest = useMemo(() => (compact ? longestFigure(coins, shown.full) : 0), [compact, coins, shown]);
   const figure = useMemo(() => ({ "--coin-figure": `${longest}ch` }) as CSSProperties, [longest]);
   const figures = useId();
-  useUnitsUnder(figures, compact && !drawsGlyph(shown.name), `${shown.name} ${longest} ${coins.length}`);
+  useCrampedRows(figures, compact, `${shown.name} ${longest} ${coins.length}`);
   const phoneAmount = (u: Utxo) => (
     <span className="coin-figure" data-figures={figures} style={figure}>
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
