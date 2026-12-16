@@ -188,6 +188,9 @@ test("a contact's page slides out to the end on back, inert, over a list that is
   await holdExit(page);
   await page.getByTestId("compact-back").tap();
   await expect(page.locator(`${PANE}[data-closing]`)).toHaveCount(1);
+  // It slides out as it was: the contact, not the empty pane.
+  await expect(page.locator(`${PANE}[data-closing] [data-testid="contact-detail"]`)).toHaveCount(1);
+  await expect(page.locator(`${PANE}[data-closing] [data-testid="contact-pane-empty"]`)).toHaveCount(0);
   expect(await reaches(page, '[data-testid="contacts-group-contacts"] [data-testid="contact-row"]')).toEqual({ inert: false, reached: true });
   await expect(page.getByTestId("compact-bell")).toBeVisible();
   await endExit(page);
