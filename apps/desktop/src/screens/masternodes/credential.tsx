@@ -427,9 +427,11 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
           verifying
         />
       </div>
-      <DashButton variant="tintedGray" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={holding} onClick={back}>
-        {t("shell.mobile.back")}
-      </DashButton>
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid={`${testId}-pin-back`} disabled={holding} onClick={back}>
+          {t("shell.mobile.back")}
+        </DashButton>
+      </div>
     </div>
   );
 }

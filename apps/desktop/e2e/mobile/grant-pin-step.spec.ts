@@ -492,6 +492,45 @@ for (const [name, flow] of Object.entries(FLOWS)) {
   });
 }
 
+// One PIN step: a masternode operation's (masternodes/credential.tsx `PinStep`) and a grant's draw the
+// same pad at the same height in their sheet, over one leave control of one shape in one place.
+for (const c of CASES)
+  for (const scale of SCALES)
+    test(`a masternode step and a grant step draw one pad over one leave control, ${c.w}×${c.h}, text ×${scale}`, async ({ page }, info) => {
+      test.skip(info.project.name !== c.project, `${c.project} only`);
+      test.setTimeout(120_000);
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      if (c.w !== 390 && c.os === "ios") await page.setViewportSize({ width: c.w, height: c.h });
+      const extra = `&unlock=pin-nobio${c.extra}${scale !== 1 ? `&textScale=${scale}` : ""}`;
+      const measure = (pad: string, leave: string) =>
+        page.locator(".sheet").filter({ has: page.getByTestId(`${pad}-keys`) }).evaluate(
+          (s, [pad, leave]) => {
+            const sheet = s.getBoundingClientRect();
+            const box = (id: string) => {
+              const r = s.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+              return { left: Math.round(r.left - sheet.left), fromBottom: Math.round(sheet.bottom - r.bottom), width: Math.round(r.width), height: Math.round(r.height) };
+            };
+            return { keys: box(`${pad}-keys`), dots: box(`${pad}-dots`), leave: box(leave) };
+          },
+          [pad, leave],
+        );
+      await openPhone(page, "dashpay-registered", "light", extra, c.os);
+      await FLOWS["Marketplace-buy"].go(page);
+      await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+      await settle(page);
+      const grant = await measure("grant-sheet-pin", "grant-sheet-cancel");
+      await openPhone(page, "governance", "light", extra, c.os);
+      await fromMore(page, "masternodes");
+      await page.getByTestId("masternodes-tabs-governance").tap();
+      await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await page.getByTestId("proposal-vote").tap();
+      await page.getByTestId("vote-outcome-yes").tap();
+      await page.getByTestId("vote-send").tap();
+      await expect(page.getByTestId("vote-pin-key-1")).toBeEnabled({ timeout: 20_000 });
+      await settle(page);
+      expect(await measure("vote-pin", "vote-pin-back")).toEqual(grant);
+    });
+
 /** Which comes first, left to right, in `el`'s drawing: its figure's number or its unit. */
 const drawnOrder = (el: Element) => {
   const at = (re: RegExp) => {

@@ -11416,7 +11416,8 @@ details[open]:not(.row-menu) > summary::before,
   flex: 1 0 auto;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--dw-space-xs);
+  /* A grant's step's (.grant-in-place): one PIN step, its pad at one height over one leave control. */
+  gap: var(--dw-space-l);
   outline: none;
 }
 
@@ -11425,11 +11426,6 @@ details[open]:not(.row-menu) > summary::before,
   flex: 1 0 auto;
   flex-direction: column;
   justify-content: flex-end;
-}
-
-.cred-step-back {
-  align-self: center;
-  min-width: 120px;
 }
 
 /* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
