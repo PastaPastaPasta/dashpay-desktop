@@ -89,6 +89,18 @@ export function scaleDown(px: number, field: Widths, sizer: Widths, passes = 0):
 /** The digits' type `fit` scaled them to, for its own text and unit; `null` at the size's own type. */
 export const fittedPx = (fit: AmountFit | null, text: string, unit: string | null, room: number) => (holds(fit, text, unit, room) ? (fit.px ?? null) : null);
 
+/** A resize observer's callback for the amount's box: only a new width re-fits, at once. A notification that
+ * brings none (the first one, a change of height) draws nothing, so it never commits other pending work in
+ * the middle of the browser's delivery, which would leave a "ResizeObserver loop" notification undelivered. */
+export function onRoom(read: () => number, last: { current: number }, apply: (width: number) => void) {
+  return () => {
+    const width = read();
+    if (width === last.current) return;
+    last.current = width;
+    apply(width);
+  };
+}
+
 export function amountSize(chars: number): "l" | "s" | "xs" {
   return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
 }
@@ -175,6 +187,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   // The width of the box the amount is drawn in: a fit is measured again when it changes (a sheet settling,
   // Max appearing beside the field, a font arriving), before the browser paints it.
   const [room, setRoom] = useState(0);
+  const measured = useRef(0);
   const size = fittedSize(amountSize(sized.length), fit, sized, unitName, room);
   const px = fittedPx(fit, sized, unitName, room);
   useLayoutEffect(() => {
@@ -183,9 +196,10 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
     if (!keypad || !box) return;
     const read = () => Math.round(box.getBoundingClientRect().width * 4) / 4;
-    setRoom(read());
+    measured.current = read();
+    setRoom(measured.current);
     if (typeof ResizeObserver === "undefined") return;
-    const seen = new ResizeObserver(() => flushSync(() => setRoom(read())));
+    const seen = new ResizeObserver(onRoom(read, measured, (width) => flushSync(() => setRoom(width))));
     seen.observe(box);
     return () => seen.disconnect();
   }, [keypad]);
