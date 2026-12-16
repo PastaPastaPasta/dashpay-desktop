@@ -35,6 +35,24 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  * their own clip: the end in view while the field has focus, the start once it has not. */
 export const AMOUNT_STEP_AT = 6;
 export const AMOUNT_SECOND_STEP_AT = 10;
+const STEPS = ["l", "s", "xs"] as const;
+type AmountSize = (typeof STEPS)[number];
+
+/** A size the text took because it did not fit at its count's: kept for that text and unit only. */
+export type AmountFit = { text: string; unit: string | null; size: "s" | "xs" };
+
+/** The size `text` is drawn at: its count's, or the smaller one it stepped to for this text and unit. */
+export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: string, unit: string | null): AmountSize {
+  return fit && fit.text === text && fit.unit === unit && STEPS.indexOf(fit.size) > STEPS.indexOf(counted) ? fit.size : counted;
+}
+
+/** The next size for a text drawn at `size` that runs past its room: the field's own text, or the sizer's
+ * copy of it (which reports a cut placeholder the field does not); `null` when it fits or is at the smallest. */
+export function stepDown(size: AmountSize, field: { scrollWidth: number; clientWidth: number }, sizer: { scrollWidth: number; clientWidth: number }): "s" | "xs" | null {
+  if (size === "xs") return null;
+  return field.scrollWidth > field.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5 ? (size === "l" ? "s" : "xs") : null;
+}
+
 export function amountSize(chars: number): "l" | "s" | "xs" {
   return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
 }
@@ -113,14 +131,20 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   const shown = keypad && active && host !== null && !disabled;
   // A phone sizes the field to its text, so the unit sits right after the digits.
   const sized = value || (typeof rest.placeholder === "string" ? rest.placeholder : "");
-  // The large size's text that did not fit its track: it takes the first step.
-  const [overflowed, setOverflowed] = useState<string | null>(null);
-  const counted = amountSize(sized.length);
-  const size = counted === "l" && overflowed === sized ? "s" : counted;
+  // Text (typed or the placeholder) that did not fit the room left after the unit, which may be a
+  // written name ("mtDASH", "tduffs") far wider than the glyph: it takes the next step down, then the
+  // one after, before a digit is ever cut.
+  const unitName = typeof unit === "string" ? unit : null;
+  const [fit, setFit] = useState<AmountFit | null>(null);
+  const size = fittedSize(amountSize(sized.length), fit, sized, unitName);
   useLayoutEffect(() => {
     const el = own.current;
-    if (keypad && el && size === "l" && el.scrollWidth > el.clientWidth) setOverflowed(sized);
-  }, [keypad, sized, size]);
+    const sizer = el?.parentElement;
+    if (!keypad || !el || !sizer) return;
+    // Set inside a layout effect: React draws the next size before the browser paints this one.
+    const next = stepDown(size, el, sizer);
+    if (next) setFit({ text: sized, unit: unitName, size: next });
+  }, [keypad, sized, size, unitName]);
   // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
   // digit just typed) and its start otherwise (the leading digits say what it is).
   useLayoutEffect(() => {
