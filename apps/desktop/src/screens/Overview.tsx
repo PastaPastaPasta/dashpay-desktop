@@ -362,8 +362,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     const exact = markAmounts(shown.phone, (duffs: number) => shown.exact(duffs));
     const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
-    // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)
-    // is listed too, with what its read says; the total stays the one Home counts.
+    // A slot the band draws without counting it (zero, "—", a figure the rows leave out) is listed too,
+    // with what its read says; a slot still awaiting its first figure is not. The total stays Home's.
     const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool && slot.kind !== "room"));
     const inCoinJoin = (() => {
       const money = coinJoinMoney(coinjoin, shown.phone);
