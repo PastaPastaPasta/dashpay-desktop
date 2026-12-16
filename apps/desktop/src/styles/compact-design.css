@@ -1165,6 +1165,12 @@
   transition: transform 120ms var(--compact-ease);
 }
 
+/* A total with its unit written out has the most characters: it tracks a little tighter to keep
+   within a 360 px screen. */
+[data-layout="compact"] .page-overview .hero-amount:has(.amount-unit) {
+  letter-spacing: -1px;
+}
+
 [data-layout="compact"] .page-overview .hero-amount[data-pressed] {
   transform: scale(0.97);
 }
@@ -1278,6 +1284,20 @@
   grid-column: 3;
   align-items: flex-end;
   text-align: end;
+}
+
+/* With a unit written out a caption's figure and unit are wider than the label's column: the caption
+   takes the row's width on its own line, under the label and the figure. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-amounts {
+  grid-row: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-title {
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-subtitle {
+  grid-column: 2 / -1;
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
