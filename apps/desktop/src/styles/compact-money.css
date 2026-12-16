@@ -1320,6 +1320,12 @@
   border-top: 0;
 }
 
+/* The pad's room while the policy is read is the pad's: the same edge as the pad it holds a place for (B-19). */
+[data-layout="compact"] .confirm-credential:has(> .confirm-pad-ahead) {
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* The pad's room while the policy is read (B-19): the unseen pad holds it, the policy line sits in
    its middle. */
 [data-layout="compact"] .confirm-pad-ahead {

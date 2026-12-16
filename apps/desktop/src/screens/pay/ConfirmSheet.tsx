@@ -1053,7 +1053,8 @@ export function ConfirmSheet({
               {creatingUnsigned ? t("pay.confirm.creatingUnsigned") : t("pay.confirm.createUnsigned")}
             </DashButton>
           )}
-          {actions.send && !pinPad && !(pinGone && prompt === "passphrase") && (
+          {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
+          {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
             <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" busy={busy && !creatingUnsigned} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
