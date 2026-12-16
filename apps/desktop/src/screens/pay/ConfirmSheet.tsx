@@ -301,9 +301,11 @@ export function ConfirmSheet({
   // edge things scroll under stops between two blocks or rows, never across one, the room that takes added
   // under the pad. Where they do not (three people paid or more on a short phone), the review opens at its top
   // as it would without the pad: every payee is read on the way down, and the fee and Total stay pinned while
-  // they scroll away, down to the whole pad. Which of the two is decided once, before the pad's first frame. Fitted before the pad's first frame, again when what lies above the pad changes size (a
-  // note arriving), and while the sheet settles (the form's keypad going): checked each frame, and on a timer
-  // in case frames stall, until three quarters of a second pass with nothing changed. Nothing runs at rest.
+  // they scroll away, down to the whole pad. Which of the two is decided before the pad's first frame, and again
+  // only when the screen changes size. Fitted before the pad's first frame, again when what lies above the pad
+  // changes size (a note arriving), and while the sheet settles (the form's keypad going): checked each frame,
+  // and on a timer in case frames stall, until three quarters of a second pass with nothing changed. Nothing runs
+  // at rest.
   const credential = useRef<HTMLDivElement>(null);
   const padShown = compact && pinPad;
   useLayoutEffect(() => {
@@ -393,7 +395,23 @@ export function ConfirmSheet({
       frame = requestAnimationFrame(loop);
     };
     wake();
-    window.addEventListener("resize", wake);
+    // The screen changing size (a rotation, a split screen): whether the card and the pad fit is decided again,
+    // before the new size is painted (the scrim covers the screen, so it is resized with it and by nothing the fit
+    // does). Only then: the sheet settling and what lies above the pad changing size keep the decision.
+    let viewport = `${window.innerWidth} ${window.innerHeight}`;
+    const resized = () => {
+      const now = `${window.innerWidth} ${window.innerHeight}`;
+      if (now !== viewport) {
+        viewport = now;
+        whole = null;
+        fit();
+      }
+      wake();
+    };
+    window.addEventListener("resize", resized);
+    const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
+    const scrim = body.closest(".sheet-scrim");
+    if (scrim) screen?.observe(scrim);
     // What lies above the pad changing size (a note arriving): fitted again, then watched while it settles. The
     // fit writes only the body's scroll and the pad's own padding, never a size these report.
     const above = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
@@ -405,7 +423,8 @@ export function ConfirmSheet({
       cancelAnimationFrame(frame);
       window.clearInterval(timer);
       above?.disconnect();
-      window.removeEventListener("resize", wake);
+      screen?.disconnect();
+      window.removeEventListener("resize", resized);
       block.style.paddingBottom = "";
       form.removeAttribute("data-facts-pinned");
       form.style.removeProperty("--facts-pinned-top");

@@ -48,10 +48,11 @@ const padState = (page: Page, safe: { top: number; bottom: number }) =>
 /** Every painted frame from the first one the pad (or the pad's held room) is drawn in, once the sheet has stopped
  * sliding: read at the start of the next frame (what the last one painted), and on a timer too, in case an engine
  * stops calling frames back. Each read: the body's scroll; whether every key lies whole inside what the body shows
- * of it and inside the safe area; whether Total and who is paid are whole on screen; and what lies across the edge
- * the review scrolls under (the facts card's foot while it is pinned, else the body's top). */
+ * of it and inside the safe area; whether Total and the fee (money), and with them who is paid (facts), are whole
+ * on screen; and what lies across the edge the review scrolls under (the facts card's foot while it is pinned, else
+ * the body's top). */
 const watchPad = (safe: { top: number; bottom: number }) => {
-  const w = window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; cut: string[]; size: string; painted: boolean; at: number }[] };
+  const w = window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; money: boolean; someKey: boolean; tail: boolean; cut: string[]; size: string; painted: boolean; at: number }[] };
   w.__padFrames = [];
   // A layout no resize observer has seen yet (changed since the last frame, its observers still to run in the
   // coming one) was never painted: a frame is read only while the body has the size they last saw.
@@ -91,7 +92,14 @@ const watchPad = (safe: { top: number; bottom: number }) => {
       return r.top < edge - 1 && r.bottom > edge + 1;
     }).map((el) => `${el.getAttribute("data-testid") ?? el.className} ${Math.round(el.getBoundingClientRect().top - edge)}..${Math.round(el.getBoundingClientRect().bottom - edge)}`);
     const payees = [...body.querySelectorAll('[data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"]')];
-    w.__padFrames.push({ scroll: body.scrollTop, whole: keys.every(inside), facts: inside(body.querySelector('[data-testid="pay-confirm-total"]')) && payees.length > 0 && payees.every(inside), cut, size: size(body), painted, at: Math.round(sheet.getBoundingClientRect().top) });
+    const money = inside(body.querySelector('[data-testid="pay-confirm-total"]')) && inside(body.querySelector('[data-testid="pay-confirm-fee"]'));
+    // A key some of which shows can take a tap.
+    const someKey = keys.some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > top + 0.5 && r.top < bottom - 0.5;
+    });
+    const tail = parseFloat(factsCard?.parentElement?.style.getPropertyValue("--facts-pinned-top") || "0") < 0;
+    w.__padFrames.push({ scroll: body.scrollTop, whole: keys.every(inside), facts: money && payees.length > 0 && payees.every(inside), money, someKey, tail, cut, size: size(body), painted, at: Math.round(sheet.getBoundingClientRect().top) });
   };
   const tick = () => {
     read(true);
@@ -107,7 +115,7 @@ const watchPad = (safe: { top: number; bottom: number }) => {
 /** The review's Total: whole between the sheet's header and its body's bottom edge, and nothing drawn over it. */
 const padFrames = (page: Page) =>
   page.evaluate(() => {
-    const all = (window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; cut: string[]; size: string; painted: boolean; at: number }[] }).__padFrames;
+    const all = (window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; money: boolean; someKey: boolean; tail: boolean; cut: string[]; size: string; painted: boolean; at: number }[] }).__padFrames;
     const painted = all.filter((f) => f.painted);
     if (painted.length > 0) return painted;
     const body = document.querySelector('[data-testid="pay-confirm-credential"]')?.closest(".sheet-body");
@@ -193,6 +201,11 @@ for (const [width, height, insets] of SIZES)
       await expect(page.getByTestId("pay-confirm-pin")).toContainText(/Try again in|wait/i, { timeout: 15_000 });
       await settle(page);
       states.push(["the wait", await padState(page, safeArea(insets))]);
+      // Through the digits, Wrong PIN and the wait too: in every painted frame the keys, who is paid, the fee and Total whole.
+      const through = await padFrames(page);
+      expect(through.length, "frames through the PIN states").toBeGreaterThan(frames.length);
+      expect(through.filter((f) => !f.whole || !f.facts).length, `frames through the PIN states without every key, who is paid, the fee and Total whole (${JSON.stringify(through.filter((f) => !f.whole || !f.facts).slice(0, 2))})`).toBe(0);
+      expect([...new Set(through.flatMap((f) => f.cut))], "nothing cut at the review's top edge through the PIN states").toEqual([]);
       const first = states[0][1];
       for (const [name, state] of states)
         for (const [id, s] of Object.entries(state)) {
@@ -243,10 +256,10 @@ test("at the PIN step the review closes by its ×, the scrim and system back; Se
 
 /** A payment's review on a PIN wallet without biometrics, at text size 1.3, with these coins: the mixed-coin
  * payment's (one 0.5 coin and twelve fully mixed ones), paid from mixed coins, gives the longest review. */
-async function longReview(page: Page, width: number, height: number, insets: string, system: "ios" | "android", how: { mixed?: boolean; payees?: string[]; amount?: string }) {
+async function longReview(page: Page, width: number, height: number, insets: string, system: "ios" | "android", how: { mixed?: boolean; payees?: string[]; amount?: string; payeeAmount?: string; scale?: string }) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(watchPad, safeArea(insets));
-  await openPhone(page, "funded", "light", `&unlock=pin-nobio${insets}&textScale=1.3`, system);
+  await openPhone(page, "funded", "light", `&unlock=pin-nobio${insets}&textScale=${how.scale ?? "1.3"}`, system);
   if (how.mixed) {
     await page.evaluate(`(() => {
       const f = window.__dwFixture;
@@ -289,7 +302,7 @@ async function longReview(page: Page, width: number, height: number, insets: str
     await page.getByTestId("pay-add-recipient").tap();
     await page.getByTestId(`pay-more-${i + 2}-address`).fill(payee);
     await page.getByTestId(`pay-more-${i + 2}-amount`).tap();
-    await page.getByTestId("amount-key-1").tap();
+    for (const k of how.payeeAmount ?? "1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
     await page.getByTestId("compact-title").tap();
     await settle(page);
   }
@@ -367,3 +380,39 @@ test("three people paid on a 360 × 640 phone at text size 1.3: the review opens
   expect(await seen(page, ["pay-confirm-total", "pay-confirm-fee"])).toEqual({ "pay-confirm-total": true, "pay-confirm-fee": true });
   expect(await ALL_KEYS(page, safeArea(insets)), "keys not whole or covered").toEqual([]);
 });
+
+// The screen changing size with the review open (a rotation, a split screen): whether the facts card and the pad
+// fit is decided again. In every painted frame after the change, while a key shows: with the card and the pad
+// fitting, who is paid, the fee and Total whole; else the fee and Total whole, pinned. Three reviews: three people
+// paid from mixed coins (the coin count and the privacy warning between Total and the pad), and two and three
+// people paid with nothing between; each opened on a tall phone and shrunk, or opened short and grown.
+const MIXED_THREE = { mixed: true, amount: "0.95", payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"], payeeAmount: "0.05", scale: "1" };
+const REVIEWS = {
+  "three paid from mixed coins": MIXED_THREE,
+  "two paid": { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV"], scale: "1" },
+  "three paid": { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"], scale: "1" },
+};
+for (const [name, how] of Object.entries(REVIEWS))
+  for (const [from, to] of [[844, 640], [844, 560], [915, 640], [640, 844]] as const)
+    test(`${name}, the screen ${from} → ${to} tall with the review open: what the review keeps on screen stays whole while a key shows`, async ({ page }, info) => {
+      const insets = "&safeTop=24&safeBottom=16";
+      await longReview(page, 390, from, insets, os(info.project.name), how);
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => void ((window as unknown as { __padFrames: unknown[] }).__padFrames.length = 0));
+      await page.setViewportSize({ width: 390, height: to });
+      await page.waitForTimeout(1200);
+      const state = JSON.stringify(await fitState(page));
+      const frames = await padFrames(page);
+      expect(frames.length, `frames at ${to}`).toBeGreaterThan(0);
+      const off = frames.filter((f) => f.someKey && !(f.tail ? f.money : f.facts));
+      expect(off.length, `frames with a key showing and what the review keeps not whole: ${JSON.stringify(off.slice(0, 2))}; ${state}`).toBe(0);
+      const last = frames[frames.length - 1];
+      if (!last.tail) {
+        const payees = Array.from({ length: how.payees.length + 1 }, (_, i) => `pay-confirm-recipient-${i}`);
+        const all = await seen(page, [...payees, "pay-confirm-fee", "pay-confirm-total"]);
+        expect(Object.values(all).every(Boolean), `whole card at ${to}: ${JSON.stringify(all)}; ${state}`).toBe(true);
+        expect(await ALL_KEYS(page, safeArea(insets)), `keys at ${to}`).toEqual([]);
+      } else if (last.someKey) {
+        expect(await seen(page, ["pay-confirm-fee", "pay-confirm-total"]), `at ${to}: ${state}`).toEqual({ "pay-confirm-fee": true, "pay-confirm-total": true });
+      }
+    });
