@@ -3499,6 +3499,15 @@ fn pin_to_passphrase_refuses_unfinished_recovery_before_pin_attempt() {
     std::fs::write(&path, serde_json::to_string_pretty(&pending).unwrap()).unwrap();
     let wrong = if PIN == "000000" { "111111" } else { "000000" };
     demo.err(
+        "authorize",
+        json!({
+            "purpose": { "kind": "changeCredential" },
+            "walletId": null,
+            "credential": { "kind": "pin", "pin": wrong, "forPassphrase": true },
+        }),
+        "app.device_unlock_recovery_unfinished",
+    );
+    demo.err(
         "pin_to_passphrase",
         json!({ "pin": wrong, "newPassphrase": "stronger" }),
         "app.device_unlock_recovery_unfinished",

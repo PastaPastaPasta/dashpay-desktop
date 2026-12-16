@@ -1,8 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { fromMore, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 const message = "Finish restoring this wallet. Start recovery from the lock screen and enter your recovery phrase again.";
+
+async function interruptRecovery(page: Page) {
+  await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { recoveryUnfinished: true }));
+}
 
 for (const unlock of ["device", "pin-nobio"] as const) {
   test(`an unfinished recovery explains the passphrase refusal on a ${unlock} wallet`, async ({ page }, info) => {
@@ -12,7 +16,6 @@ for (const unlock of ["device", "pin-nobio"] as const) {
       const { phone } = window.__dwFixture!.world;
       return { prompts: phone!.prompts, pinFailed: phone!.pinFailed };
     });
-    await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { recoveryUnfinished: true }));
     await fromMore(page, "settings-security");
     let form = "settings-change";
     if (unlock === "device") {
@@ -23,6 +26,7 @@ for (const unlock of ["device", "pin-nobio"] as const) {
       await enterPin(page, "settings-pin", FIXTURE_PIN_DIGITS);
       form = "settings-pin-passphrase";
     }
+    await interruptRecovery(page);
     await page.getByTestId(`${form}-new`).fill("Fixture pass 42!");
     await page.getByTestId(`${form}-repeat`).fill("Fixture pass 42!");
     const before = await state();
@@ -31,3 +35,15 @@ for (const unlock of ["device", "pin-nobio"] as const) {
     expect(await state()).toEqual(before);
   });
 }
+
+test("Use a passphrase refuses unfinished recovery before counting the current PIN", async ({ page }, info) => {
+  const os = info.project.name === "android-chromium" ? "android" : "ios";
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio", os);
+  await interruptRecovery(page);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-protection-advanced").tap();
+  await page.getByTestId("settings-use-passphrase").tap();
+  await enterPin(page, "settings-pin", "000000");
+  await expect(page.getByTestId("settings-pin-status")).toHaveText(message);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.pinFailed)).toBe(0);
+});

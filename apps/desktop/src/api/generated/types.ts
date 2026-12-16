@@ -1209,7 +1209,7 @@ mnemonic: string, };
 /**
  * The credential presented to `authorize`.
  */
-export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock" } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, } | { "kind": "pin", pin: string, } | { "kind": "biometric", prompt: DevicePrompt, };
+export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock" } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, } | { "kind": "pin", pin: string, forPassphrase?: boolean, } | { "kind": "biometric", prompt: DevicePrompt, };
 
 /**
  * Where an identity's credit balance stands against the cost table.

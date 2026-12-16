@@ -310,6 +310,14 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
     case "pin":
+      if (credential.forPassphrase) {
+        if (purposes.length !== 1 || purposes[0]?.kind !== "changeCredential") {
+          throw fail("invalid_argument", "the PIN conversion check requires a changeCredential grant");
+        }
+        if (w.phone?.recoveryUnfinished) {
+          throw fail("app.device_unlock_recovery_unfinished", "finish restoring this wallet before changing its unlock method");
+        }
+      }
       checkPin(w, credential.pin);
       w.lock = { ...w.lock, failedAttempts: 0 };
       return;
