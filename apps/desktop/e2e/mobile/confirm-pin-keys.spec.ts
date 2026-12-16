@@ -71,7 +71,7 @@ const watchPad = (safe: { top: number; bottom: number }) => {
       sizes.disconnect();
       sizes.observe(body);
     }
-    if (body && sheet && keys.length > 0 && seen === size(body) && sheet.getAnimations({ subtree: true }).every((a) => a.playState !== "running")) {
+    if (body && sheet && keys.length > 0 && seen === size(body) && sheet.getAnimations({ subtree: true }).every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)) {
       const b = body.getBoundingClientRect();
       const top = Math.max(b.top, safe.top);
       const bottom = Math.min(b.bottom, window.innerHeight - safe.bottom);
