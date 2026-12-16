@@ -643,6 +643,12 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
  * (dw-vault `install_key`): every grant goes, and every live lease needs a grant again, its key
  * dropped (the lease table's `epoch_changed`). */
 /** `biometric`: the PIN wallet's biometric item (or slot B) released the secret: no PIN counted. */
+/** dw-app `refuse_typed`: a device-protected wallet takes no typed passphrase, and counts none. */
+function refuseTypedForDevice(world: World, passphrase: string): string {
+  if (world.phone?.protected && !world.phone.pin && world.lock.encrypted) throw fail("app.device_unlock_required", "fixture: this wallet unlocks with the device lock");
+  return passphrase;
+}
+
 function unlock(ctx: Ctx, passphrase: string, state: "unlocked" | "unlockedMixingOnly", biometric = false) {
   const { world } = ctx;
   if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
@@ -976,8 +982,8 @@ export const HANDLERS: Handlers = {
     const left = (world.throttledUntil ?? 0) - Date.now();
     return left > 0 ? { ...world.lock, retryAfterSecs: Math.ceil(left / 1000) } : world.lock;
   },
-  unlock: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlocked"),
-  unlock_mixing_only: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlockedMixingOnly"),
+  unlock: ({ passphrase }, ctx) => unlock(ctx, refuseTypedForDevice(ctx.world, passphrase), "unlocked"),
+  unlock_mixing_only: ({ passphrase }, ctx) => unlock(ctx, refuseTypedForDevice(ctx.world, passphrase), "unlockedMixingOnly"),
   // The phone's device unlock and biometric unlock (docs/design/MOBILE-UNLOCK.md, fixture/phone.ts):
   // the fixture keeps slot B as `quickUnlockEnrolled`; fixture/index.ts shows the system prompt
   // before these run and ends the call there when the prompt fails.

@@ -1563,31 +1563,127 @@
   font-size: var(--dw-type-headline-size);
 }
 
-/* Tokens: an empty list is one row, the title and "No tokens" beside Add token. */
-[data-layout="compact"] .profile-tokens[data-state="empty"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--dw-space-m);
-  row-gap: var(--dw-space-xxs);
+/* Tokens: the list, a token's facts and its transfers are grouped lists (compact-list.css), Add token
+   the list's last row; a failed read is one line and one Try again the sheet's width. */
+/* Their sheets are the canvas the cards stand on, as a balance's sheet (A-50). */
+[data-layout="compact"] .sheet:is([data-testid="profile-tokens-row-sheet"], [data-testid="wallet-tokens"], [data-testid="token-sheet"]) {
+  background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .card-title,
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .tokens-empty {
-  grid-column: 1;
+/* The list in a sheet stands on the sheet's own gutter, as Profile's does (the card's padding is a
+   window's). */
+[data-layout="compact"] .profile-tokens:not(.card-l1) {
+  padding: 0;
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] .tokens-empty > .profile-row-title {
+[data-layout="compact"] .tokens-group .tokens-row {
+  justify-content: flex-start;
+}
+
+[data-layout="compact"] .tokens-group .tokens-row .tokens-balances {
+  flex: none;
+  max-width: 60%;
+}
+
+[data-layout="compact"] .tokens-group > .tokens-note,
+[data-layout="compact"] .tokens-group > .tokens-empty .ph-item-title {
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  font-weight: 400;
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .profile-credits-actions {
-  display: block;
-  grid-column: 2;
-  grid-row: 1 / span 2;
+[data-layout="compact"] .tokens-retry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .tokens-retry > .dash-button {
+  width: 100%;
+}
+
+[data-layout="compact"] .tokens-history-title.ph-group-title {
+  margin: 0 0 calc(var(--dw-space-s) - var(--dw-space-l));
+}
+
+[data-layout="compact"] .tokens-history .ph-group-footer {
   margin: 0;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item {
+  align-items: flex-start;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-main {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .tokens-transfer.ph-item > .tokens-transfer-side {
+  flex: none;
+}
+
+[data-layout="compact"] .tokens-transfer-main > .profile-credits-line:has(> .address-line) {
+  display: flex;
+  min-width: 0;
+}
+
+/* A balance is never cut: every fact row is its label over its figure in normal flow, so the row grows
+   with a figure that wraps (TokensCard's Figure picks where; compact-list.css, imported later, makes rows flex). */
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item {
+  display: block;
+}
+
+/* A sheet's body is a scrolling flex column, and a card clips its overflow, so a card may shrink below
+   its rows and a row (min-height 52) below its text. In every token sheet nothing in those columns
+   shrinks: each keeps its content's height and the body scrolls. */
+[data-layout="compact"] .sheet:is([data-testid="wallet-tokens"], [data-testid="profile-tokens-row-sheet"], [data-testid="token-sheet"], [data-testid="token-details-sheet"], [data-testid="token-send-sheet"], [data-testid="token-add-sheet"]) :is(.sheet-body, .fold-sheet, .profile-tokens, .tokens-history, .tokens-add-form) > * {
+  flex-shrink: 0;
+}
+
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item > .ph-item-title {
+  display: block;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .tokens-facts.ph-group > .tokens-fact.ph-item > .tokens-fact-figure {
+  display: block;
+  margin-top: var(--dw-space-xxxs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Send's source row stands with the fields under it: their edge and their stroke. */
+[data-layout="compact"] .token-send-source.ph-group {
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--ph-radius-field);
+}
+
+/* Send's and Add's field is Send's recipient field: Paste in it, at its end. Out of focus, a long ID shows
+   on one line with its middle elided over the field's own text. */
+[data-layout="compact"] .tokens-field-control {
+  position: relative;
+}
+
+[data-layout="compact"] .tokens-field-control:has(> .tokens-field-shown) > input {
+  color: transparent;
+}
+
+[data-layout="compact"] .tokens-field-shown {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0 calc(var(--ph-tap) + 2 * var(--dw-space-xxs));
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--dw-space-m);
+  pointer-events: none;
+}
+
+[data-layout="compact"] .tokens-field-shown > .address-line {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--dw-role-text-primary);
+  font-size: max(16px, var(--dw-type-callout-size));
 }
 
 /* ------------------------------------------------------------------ Notifications */

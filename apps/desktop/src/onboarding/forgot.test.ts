@@ -74,6 +74,18 @@ describe("forgot passphrase view model", () => {
     expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([DEVICE_CREDENTIAL, DEVICE_CREDENTIAL]);
   });
 
+  it("a phone-lock recovery that needs a restart first says so, and does not send the user back to the phrase", async () => {
+    const w = world([WALLET_A]);
+    const model = await loaded(w);
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    expect(model.step).toBe("newPassphrase");
+    w.recoverErrors.push(appError("app.device_unlock_restart"));
+    await model.useDeviceLock();
+    expect(model.step).toBe("failed");
+    expect(model.entry.phrase).toBeFalsy();
+  });
+
   it("a PIN recovery sends the PIN's marker, then turns the biometric on with it; a refused biometric leaves the PIN", async () => {
     const enrolled: [string, boolean][] = [];
     const w = world([WALLET_A]);

@@ -321,11 +321,46 @@ shared `open_slot_b`, so there is one implementation.
   asks for its passphrase from then on. An unmarked one is kept, as the only
   key to any copy of the vault, and the answer is
   `app.device_unlock_key_lost`.
+- A marked slot whose key is gone is no slot. "Add a passphrase" re-seals the
+  vault, then removes the index and deletes the key; if the index comes back
+  after a crash, or the key is invalidated while the mark is set, a device
+  slot that is the index's own, marked `superseding`, and whose key the store
+  reports exactly `Missing` or `Invalidated` resolves to none (a key state it
+  can't read is not gone). The wallet is then a passphrase wallet: the
+  status reports `protected: false`, and a typed passphrase is offered.
+- After a typed passphrase has just opened the vault (`unlock`,
+  `unlock_mixing_only`, `unlock_for`), dw-app removes such a stale index
+  (`forget_keyless_mark`). Without the change lock it first reads the device
+  index and stops unless it is marked, so an unmarked wallet's unlock never
+  waits behind another command. Then, under the change lock and only in a
+  settled session, with the vault's id known, it reads the index again and
+  goes on only if it is still marked `superseding`, its own slot is the one
+  that resolves for this vault id, and the store reports that slot's key
+  exactly `Missing` or `Invalidated`. It removes the index, written through
+  (the directory synced), and then deletes that one label. A `previous` slot
+  the index names stays in the store as an orphan that opens nothing. So does
+  the slot of such an index when a recovery onto the device lock replaces it
+  before any typed unlock: the slot no longer resolves, so the recovery
+  records no `previous`, and the old label stays in the store, opening
+  nothing.
+- On Unix-family targets (Android, iOS, and the desktop's Linux and macOS)
+  every index removal is written through (the directory synced) before the
+  keys it named are deleted, so a crash can't bring back an index that names
+  deleted keys. Windows has no device store, so no index there to remove.
+- Disclosed limit: if the app stops inside "Add a passphrase" before the vault
+  is re-sealed, and the screen lock is then removed before the app is opened
+  again, the key is invalidated while the vault still takes the device's
+  secret. The wallet then shows the passphrase screen, though no passphrase
+  opens it; wrong guesses count under the vault's throttle, and "Forgot
+  passphrase?" restores it from the recovery phrase, as the key-lost screen
+  would have. A fingerprint of the vault's salt recorded with the mark would
+  let dw-app tell this case from a re-seal that landed.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.
 - `device_unlock_status` reports `keyLost` only when the store says the key
-  is missing, invalidated or lost. A state it can't read leaves the prompt
-  offered, and the read reports what went wrong.
+  is missing, invalidated or lost, except for a marked slot whose key is gone,
+  which is no slot (above). A state it can't read leaves the prompt offered,
+  and the read reports what went wrong.
 - A corrupt index, or one naming a label that is not ours, is reported as
   `key lost`. A recovery onto the device lock over such an index puts its
   bytes back if the recovery doesn't happen. Disclosed limit: if the app is
@@ -615,6 +650,13 @@ have none.
 
 #### When the vault's secret changes: the slots that hold the old one
 
+No vault or slot is ever sealed under one of the app's own credential markers (`\0dw:device-lock`,
+`\0dw:biometric`, `\0dw:pin:…`): they are public text that stands for a prompt. `create_vault`,
+`encrypt_vault`, `change_passphrase`, `recover_with_mnemonic`, `add_passphrase` and
+`pin_to_passphrase` refuse one as the new passphrase (`invalid_argument`) as their first step,
+before any prompt, PIN attempt or old-passphrase check, so nothing is counted. The renderer
+refuses one there too, before any call. No flow sends one today.
+
 A slot holding a secret the vault no longer takes must never be read as "a credential exists,
 so refuse the typed passphrase". At the moment each change writes the vault:
 
@@ -624,7 +666,7 @@ so refuse the typed passphrase". At the moment each change writes the vault:
 | `pin_to_passphrase` after a "Set a PIN" that never committed (its PIN slot marked from the device lock) | S | the PIN slot; its biometric item; the device slot it came from | S is checked against the vault before any write (a refusal forgets the marked slots, as above); the device slot goes next (abort on failure), and only then is the mark made plain: the device origin kept the last attempt's clear from falling back to that slot, and once it is gone the origin would only let that clear turn the superseded PIN slot live again. A change refused without a write clears the mark, as S still opens the vault |
 | `passphrase_to_pin` | the typed passphrase | none (a passphrase wallet keeps no device or PIN slot; slot B holds its own key, not the passphrase, and goes after) | the new PIN slot is written marked before the change, so one stopped before it reads as no PIN |
 | `change_passphrase` (typed → typed) | the typed passphrase | none (slot B as above) | — |
-| `add_passphrase` (device lock → typed) | S | the device slot | marked before the change; the vault's refusal of S forgets a marked slot |
+| `add_passphrase` (device lock → typed) | S | the device slot | marked before the change; the vault's refusal of S forgets a marked slot; once the change lands, the index goes (written through) and then the key; a marked slot whose key is gone is no slot, and the typed unlock that opens the vault removes its index |
 | `recover_with_pin`, `recover_with_device`, `recover_with_mnemonic` | the old vault's | every slot of the old vault | a new vault id: every slot is looked up by vault id, so the old vault's resolve to nothing, and they are forgotten once the new vault exists |
 | `reset_pin_with_biometric`, `device_to_pin`, `change_pin`, `set_pin_biometric` | — | — | the vault's secret does not change |
 
