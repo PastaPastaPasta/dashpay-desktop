@@ -73,6 +73,9 @@ adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>
     domain from Auto Backup and device-to-device transfer. A wallet moves
     by its recovery phrase.
   - The template's FileProvider and Android TV entries are removed.
+  - `app/proguard-rules.pro` keeps the component registrars' no-argument
+    constructors for the release build's R8; `ci/github/android-registrar-check.py`
+    fails the release job if one is missing.
 - `tauri.android.conf.json` and `tauri.ios.conf.json` set the product name
   "DashPay", the identifier `org.dash.wallet.mobile`, and a main window
   without the desktop's size limits.
