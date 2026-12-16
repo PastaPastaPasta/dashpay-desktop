@@ -38,8 +38,6 @@ type Props = {
   inputRef: RefObject<HTMLInputElement | null>;
   text: string;
   address: AddressRecipient | null;
-  /** The address's name (a pay link's label, or one typed): said on the picked row under the address. */
-  label?: string | null;
   external?: ExternalCryptoMatch | null;
   contact: PickedPayee | null;
   found: FoundHit | null;
@@ -62,7 +60,7 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, label = null, external = null, contact, found, disabled,
+  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
   addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
@@ -379,8 +377,7 @@ export function RecipientField({
                     {middleTruncate(text.trim(), 10)}
                   </bdi>
                   <span className="pay-recipient-kind" data-testid="pay-recipient-kind">
-                    {/* Who is paid, when the address has a name (B-90); else what kind of address it is. */}
-                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : label ? <bdi>{label}</bdi> : t(`pay.recipient.kind.${address!.route}`)}
+                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : t(`pay.recipient.kind.${address!.route}`)}
                   </span>
                 </span>
               </span>

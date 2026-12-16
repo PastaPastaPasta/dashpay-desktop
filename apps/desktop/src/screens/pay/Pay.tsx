@@ -723,7 +723,7 @@ export function Pay({
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
     subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
-    // The note itself, not the word for it (B-90); the chip above names who is paid.
+    // The note itself, not the word for it (B-90).
     (contact ? note.trim() : message.trim()) || null,
     more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
     advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
@@ -796,7 +796,6 @@ export function Pay({
             inputRef={recipientField}
             text={entry.text}
             address={address}
-            label={label.trim() || null}
             external={external}
             contact={payee}
             found={found}

@@ -123,10 +123,11 @@ test("B-69: the scanner's Close and title sit where every screen's back button a
   }
 });
 
-test("B-90: a pay link's label names who is paid; Options says the note itself", async ({ page }, info) => {
+test("B-90: Options says a pay link's note itself; the chip keeps the wallet's own word for the recipient, never the link's label", async ({ page }, info) => {
   await openPhone(page, "fiat-testnet-dashpay", "light", "", os(info.project.name));
   await page.evaluate(`window.__dwFixture.deliverLinks([{kind:'pay',uri:{address:'${ADDRESS}',amount:50000000,label:'Corner Shop',message:'Invoice 12',memo:null},username:null}])`);
-  await expect(page.getByTestId("pay-recipient-kind")).toHaveText("Corner Shop");
+  await expect(page.getByTestId("pay-recipient-kind")).toHaveText("Dash address");
+  await expect(page.getByTestId("pay-recipient-chip")).not.toContainText("Corner Shop");
   await expect(page.getByTestId("pay-options-fold")).toContainText("Invoice 12");
 });
 
