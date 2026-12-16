@@ -408,11 +408,11 @@ impl ConnectNet for FakeConnect {
         &self,
         wallet: &PlatformWallet,
         id: Identifier,
-    ) -> Result<Identity, PlatformError> {
+    ) -> Result<(Identity, u64), PlatformError> {
         if self.fail_cache_refresh.load(Ordering::SeqCst) {
             return Err(PlatformError::Unavailable);
         }
-        self.refresh(wallet, id).await.map(|(identity, _)| identity)
+        self.refresh(wallet, id).await
     }
 
     async fn refresh(
@@ -479,6 +479,10 @@ impl ConnectNet for FakeConnect {
             return Err(e);
         }
         if !self.lose_updates.load(Ordering::SeqCst) {
+            let mut nonces = self.nonces.lock().unwrap();
+            let cur_nonce = *nonces.get(&id).unwrap_or(&0);
+            nonces.insert(id, merge_fake_nonce(cur_nonce, nonce));
+            drop(nonces);
             let mut all = self.identities.lock().unwrap();
             let me = all.get_mut(&id).unwrap();
             for k in &add {
@@ -3206,6 +3210,7 @@ fn confirmed_legacy_keys_can_be_disconnected() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        pending_approval_nonce: None,
     };
 
     f.put_record(record.clone());
@@ -3303,6 +3308,7 @@ fn assert_disconnect_refused_for_key(f: &Fixture, key: IdentityPublicKey, record
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        pending_approval_nonce: None,
     });
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
@@ -3378,6 +3384,7 @@ fn disconnect_refuses_master_key() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        pending_approval_nonce: None,
     });
     assert_eq!(
         f.disconnect_quote(&me_b58, &req_hex),
@@ -3527,6 +3534,7 @@ fn disconnect_refuses_key_outside_grant() {
         pending_disconnect: None,
         response_delivery: ResponseDelivery::Delivered,
         last_conflict: None,
+        pending_approval_nonce: None,
     };
     assert_eq!(
         check_disconnect_key(&record, &key),
@@ -3672,6 +3680,7 @@ fn put_record_never_evicts_active_records_past_max_records() {
             pending_disconnect: None,
             response_delivery: ResponseDelivery::Delivered,
             last_conflict: None,
+            pending_approval_nonce: None,
         };
         f.engine.block_on(put_record(&f.s, f.wallet, rec)).unwrap();
     }
@@ -3696,6 +3705,10 @@ fn put_record_never_evicts_active_records_past_max_records() {
         })
     );
     f.net.lose_updates.store(false, Ordering::SeqCst);
+    // Confirm the 65th approval so its unconfirmed nonce reservation (#1068)
+    // does not block disconnecting App #1 below.
+    let g65_retry = f.quoted_grant(&l65, &c65);
+    f.approve(&l65, &c65, &g65_retry).unwrap();
 
     // App #1 must still appear in Connected apps and remain disconnectable.
     let listed = f.list_apps(&me_b58).unwrap();
@@ -3730,6 +3743,7 @@ fn put_record_never_evicts_active_records_past_max_records() {
             pending_disconnect: None,
             response_delivery: ResponseDelivery::Delivered,
             last_conflict: None,
+            pending_approval_nonce: None,
         };
         f.engine.block_on(put_record(&f.s, f.wallet, rec)).unwrap();
     }
@@ -5458,10 +5472,10 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
         other => panic!("expected BroadcastUnknown, got {other:?}"),
     };
     f.net.transfer_timeout.store(false, Ordering::SeqCst);
-    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 0);
+    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 1);
 
     // 2. Disconnect on the SAME identity MUST refuse (PendingWrite), MUST NOT
-    //    sign or consume nonce 1, and MUST leave the disconnect grant unused.
+    //    sign or consume nonce 2, and MUST leave the disconnect grant unused.
     let dq = f.disconnect_quote(&me_b58, &req_hex).unwrap();
     let g_disc = f.disconnect_grant(dq.request, dq.max_credits);
     assert_eq!(
@@ -5472,7 +5486,7 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
     );
     assert!(f.net.signed_disables.lock().unwrap().is_empty());
     assert!(f.disconnect_grant_unused(&g_disc));
-    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 0);
+    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 1);
 
     // 3. Next transfer MUST see the first transfer as MovePending — NEVER
     //    falsely reporting WithdrawalLanded for a transfer that never landed!
@@ -5484,14 +5498,14 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
         })
     );
 
-    // 4. Once the timed-out transfer genuinely lands on Platform (nonce 1 used),
-    //    Disconnect proceeds cleanly at nonce 2 without clobbering withdrawal_nonces,
+    // 4. Once the timed-out transfer genuinely lands on Platform (nonce 2 used),
+    //    Disconnect proceeds cleanly at nonce 3 without clobbering withdrawal_nonces,
     //    and the next transfer accurately reports WithdrawalLanded ONCE.
     f.net.land_first_transfer();
     f.net.refreshed.store(false, Ordering::SeqCst);
     let done = f.disconnect(&me_b58, &req_hex, &g_disc).unwrap();
     assert_eq!(done.keys_disabled, dq.keys);
-    assert_eq!(f.net.signed_disables.lock().unwrap()[0].1, 2);
+    assert_eq!(f.net.signed_disables.lock().unwrap()[0].1, 3);
     assert_eq!(
         f.transfer_to_platform(&me_b58, &tq.to, amount, &w_grant2),
         Err(CreditsError::WithdrawalLanded { artifact: t1_hash })
@@ -5638,12 +5652,12 @@ fn e1_disconnect_timeout_blocks_transfer_from_stranding_pending_disconnect() {
     assert_eq!(f.net.signed_disables.lock().unwrap().len(), 1);
     assert!(f.disconnect_grant_unused(&g_disc2));
 
-    // 4. Now that Disconnect resolved, transfer succeeds cleanly at nonce 2.
+    // 4. Now that Disconnect resolved, transfer succeeds cleanly at nonce 3.
     let out = f
         .transfer_to_platform(&me_b58, &tq.to, amount, &w_grant)
         .unwrap();
     assert!(!out.transition.is_empty());
-    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 2);
+    assert_eq!(*f.net.nonces.lock().unwrap().get(&id(ME)).unwrap_or(&0), 3);
 }
 
 #[test]
@@ -7514,7 +7528,7 @@ fn disconnect_nothing_to_disable_reservation_never_blocks_transfer_or_other_app_
         ));
         assert_eq!(
             f.s.withdrawal_nonces.floor(id(ME)),
-            0,
+            2,
             "skipping reserved k must compute max locally, never calling advance_floor(k)"
         );
         // App A's own re-quote still signs AT k = 30.
@@ -7670,9 +7684,10 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
         );
 
         // 5. A's dead bytes land at 30 on live Platform while a lagging node
-        //    still reads tip 29: the transfer skips reserved 30 and is sent at
-        //    31, the nonce the transfer before the restart used. The fake
-        //    refuses the used nonce, so the call ends Unavailable, not landed.
+        //    still reads tip 29: with #994's persisted floor (32), the transfer
+        //    skips BOTH reserved 30 and already-used 31 and signs at 32 (never
+        //    reusing 30 or 31, and never reporting WithdrawalLanded while
+        //    reads lag at 29).
         *f.net.paid_conflict_fee.lock().unwrap() = 500_000;
         let pw = f.wallet();
         assert!(
@@ -7685,10 +7700,14 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
         let tq2 = f.transfer_quote(&me_b58, amount).unwrap();
         let w_grant2 = f.withdraw_grant(amount + tq2.fee_credits);
         let res2 = f.transfer_to_platform(&me_b58, &tq2.to, amount, &w_grant2);
-        assert_eq!(
-            res2,
-            Err(CreditsError::Platform(PlatformError::Unavailable)),
-            "lagging read at tip 29 after restart must refuse Unavailable instead of reusing 30"
+        assert!(
+            matches!(
+                res2,
+                Err(CreditsError::Platform(
+                    PlatformError::BroadcastUnknown { .. }
+                ))
+            ),
+            "lagging read at tip 29 after restart must not claim landed; got {res2:?}"
         );
         assert!(
             !matches!(res2, Err(CreditsError::WithdrawalLanded { .. })),
@@ -7704,8 +7723,8 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
             .collect();
         assert_eq!(
             nonces,
-            vec![31, 31],
-            "after the restart the lagging transfer is sent once, at 31 (not reserved 30)"
+            vec![31, 32],
+            "after the restart persisted floor skips both reserved 30 and used 31, signing at 32"
         );
     }
 
@@ -8238,7 +8257,7 @@ fn foreign_disable_leaves_an_admissible_nonce_reserved_without_raising_the_floor
     let grant = f.disconnect_grant(quote.request, quote.max_credits);
     f.disconnect(&me, &request, &grant).unwrap();
     let record = first_record(&f);
-    assert_eq!(f.s.withdrawal_nonces.floor(id(ME)), 0);
+    assert_eq!(f.s.withdrawal_nonces.floor(id(ME)), 2);
     assert_eq!(record.state, RecordState::Disconnected);
     assert_eq!(record.last_conflict.unwrap().nonce, Some(30));
 
@@ -9509,4 +9528,73 @@ fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
     f_max.approve(&l_max, &max_choice, &max_grant).unwrap();
     let max_listed = f_max.list_apps(&b58(&id(ME))).unwrap();
     assert_eq!(max_listed.apps[0].expires_at_ms, Some(max_expiry));
+}
+
+/// #1068:
+/// 1. An unconfirmed approval (`NotConfirmed`) reserves its signed nonce so a
+///    subsequent credit transfer refuses `credits.move_pending` instead of
+///    signing at the same nonce; once the nonce is proved spent, the
+///    reservation clears and a transfer signs at the next nonce.
+/// 2. A confirmed approval raises the identity nonce floor so a lagging read
+///    cannot reuse the confirmed approval's nonce.
+#[test]
+fn approval_reserves_unconfirmed_nonce_and_raises_confirmed_floor() {
+    let f = Fixture::new();
+    let me = b58(&id(ME));
+    let l = devnet(request());
+    let c = Fixture::choice();
+    let g = f.quoted_grant(&l, &c);
+
+    // Lose updates -> NotConfirmed reserves nonce 1.
+    f.net.lose_updates.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.approve(&l, &c, &g).unwrap_err(),
+        ConnectError::Failed {
+            failure: ConnectFailure::NotConfirmed,
+        }
+    );
+    let req_hex = hex::encode(l.request.request_hash());
+    let rec = f
+        .engine
+        .block_on(records(&f.s, f.wallet))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.request == req_hex)
+        .unwrap();
+    assert_eq!(rec.pending_approval_nonce, Some(1));
+
+    // Case 1: credit transfer refuses MovePending while nonce 1 is reserved.
+    let amount = 100_000_000;
+    let tq = f.transfer_quote(&me, amount).unwrap();
+    let wg = f.withdraw_grant(amount + tq.fee_credits);
+    let err = f
+        .transfer_to_platform(&me, &tq.to, amount, &wg)
+        .unwrap_err();
+    assert_eq!(err.code(), "credits.move_pending");
+    assert!(f.net.transfers_sent.lock().unwrap().is_empty());
+
+    // Once Platform proves nonce 1 spent (tip = 1), transfer clears the
+    // reservation and signs at nonce 2.
+    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.transfer_to_platform(&me, &tq.to, amount, &wg).unwrap();
+    assert_eq!(f.net.transfers_sent.lock().unwrap().len(), 1);
+    let rec_after = f
+        .engine
+        .block_on(records(&f.s, f.wallet))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.request == req_hex)
+        .unwrap();
+    assert_eq!(rec_after.pending_approval_nonce, None);
+
+    // Case 2: a confirmed approval raises the session/persisted nonce floor.
+    let f2 = Fixture::new();
+    let l2 = devnet(request());
+    let c2 = Fixture::choice();
+    let g2 = f2.quoted_grant(&l2, &c2);
+    f2.approve(&l2, &c2, &g2).unwrap();
+    assert!(
+        f2.s.withdrawal_nonces.floor(id(ME)) >= 2,
+        "confirmed approval must raise the identity nonce floor past its signed nonce"
+    );
 }

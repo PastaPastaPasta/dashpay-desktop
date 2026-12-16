@@ -115,7 +115,7 @@ pub(crate) trait ConnectNet: Send + Sync {
         &self,
         wallet: &PlatformWallet,
         id: Identifier,
-    ) -> impl Future<Output = Result<Identity, PlatformError>> + Send;
+    ) -> impl Future<Output = Result<(Identity, u64), PlatformError>> + Send;
     /// Fetches the identity with its proved block height (used by Disconnect,
     /// which signs directly from the returned identity).
     fn refresh(
@@ -356,8 +356,12 @@ impl ConnectNet for SdkConnect {
         &self,
         wallet: &PlatformWallet,
         id: Identifier,
-    ) -> Result<Identity, PlatformError> {
-        Ok(wallet.identity().refresh_identity(&id).await?)
+    ) -> Result<(Identity, u64), PlatformError> {
+        let _ = wallet.identity().refresh_identity(&id).await?;
+        let (identity, metadata) = Identity::fetch_with_metadata(&self.0, id, None).await?;
+        let identity =
+            identity.ok_or_else(|| PlatformError::from(super::errors::IdentityError::NotFound))?;
+        Ok((identity, metadata.height))
     }
 
     async fn refresh(
