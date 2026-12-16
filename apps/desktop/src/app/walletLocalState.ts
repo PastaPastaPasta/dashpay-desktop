@@ -4,6 +4,7 @@ import { forgetBip39Restore } from "./bip39Restore";
 import { forgetJoinRow } from "./homeJoinRow";
 import { forgetLegacyPools } from "./lastPools";
 import { forgetPhraseBackup } from "./phraseBackup";
+import { forgetWalletCustomChangeAddress } from "../screens/pay/keepChange";
 
 const LAST_WALLET_PREFIX = "dashpay.last-wallet:";
 const COINJOIN_EXPLAINER_PREFIX = "dashpay.coinjoin.explainer.seen:";
@@ -52,6 +53,7 @@ export function forgetWalletLocalState(walletId: string): void {
   forgetBip39Restore(walletId);
   forgetJoinRow(walletId);
   forgetPhraseBackup(walletId);
+  forgetWalletCustomChangeAddress(walletId);
   forgetLegacyPools(walletId, storageKeys());
   try {
     localStorage.removeItem(`${COINJOIN_EXPLAINER_PREFIX}${walletId}`);

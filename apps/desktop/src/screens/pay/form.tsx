@@ -424,7 +424,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null, sync?.caughtUp !== true));
   else if (advanced.coins === "selected" && advanced.selected.length === 0) general = t("pay.form.chooseCoins");
   else if (!feeMode(advanced)) general = t("pay.form.enterRate");
-  else if (advanced.changeAddress !== null && advanced.changeAddress.trim() === "") general = t("pay.form.enterChangeAddress");
+  else if (advanced.coins !== "mixed" && advanced.changeAddress !== null && advanced.changeAddress.trim() === "") general = t("pay.form.enterChangeAddress");
   // The engine names which recipient it refused (`{kind: "recipient", index}`); without, the first.
   const data = estimate.isError ? (estimate.error as { data?: { kind?: string; index?: number } | null }).data : null;
   const refusedIndex = data?.kind === "recipient" && typeof data.index === "number" ? data.index : 0;

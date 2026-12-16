@@ -51,6 +51,7 @@ export const settings = {
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed funds",
     "spendUnconfirmedChange@mobile": "Spend unconfirmed change",
+    keepChangeAddress: "Keep custom change address",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",

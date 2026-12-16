@@ -109,9 +109,9 @@ export function feeMode(a: Advanced): FeeMode | null {
 }
 
 /** The draft's change: automatic, or the custom address (trimmed); `null` holds the payment
- * while the custom address is empty. */
+ * while the custom address is empty. Fully mixed CoinJoin sends never create a change output. */
 export function changePolicy(a: Advanced): ChangePolicy | null {
-  if (a.changeAddress === null) return { kind: "auto" };
+  if (a.coins === "mixed" || a.changeAddress === null) return { kind: "auto" };
   const address = a.changeAddress.trim();
   return address === "" ? null : { kind: "address", address };
 }

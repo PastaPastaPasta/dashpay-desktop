@@ -24,6 +24,7 @@ import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
+import { useKeepChangeAddress, writeCustomChangeAddress, writeKeepChangeAddress } from "./keepChange";
 import { SelectMenu } from "../../components/SelectMenu";
 import { PasteButton } from "../../components/PasteButton";
 
@@ -202,17 +203,24 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
   );
 }
 
-function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: boolean }) {
+function ChangeFields({ walletId, network, advanced, onChange, paste = false }: Props & { paste?: boolean }) {
   const t = useT();
   const id = useId();
-  const custom = advanced.changeAddress !== null;
+  const mixed = advanced.coins === "mixed";
+  const custom = !mixed && advanced.changeAddress !== null;
+  const keep = useKeepChangeAddress();
+  const setChangeAddress = (changeAddress: string | null) => {
+    writeCustomChangeAddress(walletId, network.dirName, changeAddress);
+    onChange({ ...advanced, changeAddress });
+  };
   return (
     <div className="change-choice">
       <label className="checkbox-row">
         <SwitchInput
           data-testid="change-custom"
+          disabled={mixed}
           checked={custom}
-          onChange={(e) => onChange({ ...advanced, changeAddress: e.target.checked ? "" : null })}
+          onChange={(e) => setChangeAddress(e.target.checked ? "" : null)}
         />
         {t("pay.coins.customChange")}
       </label>
@@ -228,7 +236,7 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
           value={advanced.changeAddress ?? ""}
           placeholder={t("pay.coins.changePlaceholder")}
           spellCheck={false}
-          onChange={(e) => onChange({ ...advanced, changeAddress: e.target.value })}
+          onChange={(e) => setChangeAddress(e.target.value)}
         />
         {paste && (device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
           <PasteButton
@@ -236,10 +244,22 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
             data-testid="change-paste"
             disabled={!custom}
             label={t("pay.coins.paste")}
-            onText={(text) => text && onChange({ ...advanced, changeAddress: text })}
+            onText={(text) => text && setChangeAddress(text)}
           />
         )}
       </span>
+      <label className="checkbox-row">
+        <SwitchInput
+          data-testid="change-keep"
+          checked={keep}
+          onChange={(e) => {
+            const on = e.target.checked;
+            writeKeepChangeAddress(on);
+            if (on && advanced.changeAddress !== null) writeCustomChangeAddress(walletId, network.dirName, advanced.changeAddress);
+          }}
+        />
+        {t("pay.coins.keepChange")}
+      </label>
     </div>
   );
 }

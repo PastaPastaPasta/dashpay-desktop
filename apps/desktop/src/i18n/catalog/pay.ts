@@ -236,6 +236,7 @@ export const pay = {
     custom: "Custom",
     rate: "Fee rate ({unit}/kB)",
     customChange: "Custom change address",
+    keepChange: "Keep custom change address",
     changeAddress: "Change address",
     changePlaceholder: "Dash address for the change",
     /** The coin list's own sheet, and the button that opens it. */

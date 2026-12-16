@@ -30,6 +30,7 @@ import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
+import { resetKeepChangeSettings, useKeepChangeAddress, writeKeepChangeAddress } from "../pay/keepChange";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -303,6 +304,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
   const reset = () =>
     void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
+      resetKeepChangeSettings();
       setResetting(false);
       setResetDone(true);
     });
@@ -346,6 +348,7 @@ function WalletCard({ children }: { children?: ReactNode }) {
   const backend = useBackend();
   const client = useQueryClient();
   const setting = useSpendUnconfirmedChange();
+  const keepChange = useKeepChangeAddress();
   const [turning, setTurning] = useState<boolean | null>(null);
   if (setting.isPending) return null;
   const on = turning ?? (setting.data !== false);
@@ -370,6 +373,15 @@ function WalletCard({ children }: { children?: ReactNode }) {
         }}
       >
         {t("settings.general.spendUnconfirmedChange")}
+      </SwitchRow>
+      <SwitchRow
+        icon="coins"
+        tone="gray"
+        data-testid="settings-keep-change"
+        checked={keepChange}
+        onChange={(e) => writeKeepChangeAddress(e.target.checked)}
+      >
+        {t("settings.general.keepChangeAddress")}
       </SwitchRow>
     </SettingsCard>
   );

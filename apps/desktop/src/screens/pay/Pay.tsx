@@ -30,6 +30,7 @@ import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adapti
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
+import { initialAdvanced, writeCustomChangeAddress } from "./keepChange";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
 import { FoundUser } from "./FoundUser";
@@ -167,7 +168,9 @@ export function Pay({
   const compact = useCompact();
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
-  const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
+  const [advanced, setAdvanced] = useState<Advanced>(() =>
+    initialAdvanced(walletId, network.dirName, coins?.length ? { coins: "selected", selected: coins } : undefined),
+  );
   const [more, setMore] = useState<MoreRow[]>([]);
   const multi = !tip && contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
@@ -222,7 +225,7 @@ export function Pay({
     if (contact !== null) {
       setNote("");
       resetSource();
-      setAdvanced(DEFAULT_ADVANCED);
+      setAdvanced(initialAdvanced(walletId, network.dirName));
       setSubtractFee(subtractFeeByDefault());
     }
     ui.set({ payContact: null, payPrefill: null });
@@ -243,6 +246,7 @@ export function Pay({
     clearAddressForm();
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
+    writeCustomChangeAddress(walletId, network.dirName, null);
     setAdvanced(DEFAULT_ADVANCED);
     resetSource();
     focusRecipient();
@@ -257,7 +261,7 @@ export function Pay({
     if (owner.kind !== "identity") return;
     clearAddress();
     setMore([]);
-    setAdvanced(DEFAULT_ADVANCED);
+    setAdvanced(initialAdvanced(walletId, network.dirName));
     setSubtractFee(subtractFeeByDefault());
     setShownAs(picked);
     ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payCoins: null });
@@ -297,7 +301,7 @@ export function Pay({
   const sheets = usePaySheets(payFormKey(walletId, contact ?? undefined), walletId, draft, () => {
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
-    setAdvanced(DEFAULT_ADVANCED);
+    setAdvanced(initialAdvanced(walletId, network.dirName));
     resetSource();
     if (contact !== null) setNote("");
     else clearAddressForm();
