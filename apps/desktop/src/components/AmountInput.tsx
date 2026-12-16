@@ -44,6 +44,11 @@ export type AmountFit = { text: string; unit: string | null; size: "s" | "xs"; p
 
 /** The smallest the digits' type goes, in px; a text that does not fit even so scrolls in its own clip. */
 export const AMOUNT_FIT_FLOOR = 11;
+/** The characters of the largest valid amount in any unit (21 million DASH less a duff: 20999999.99999999,
+ * 20999999999.99999 mDASH, 2099999999999999 duffs), group separators aside: a longer text, which no form
+ * accepts, keeps the field's own clip at the smallest size. */
+export const AMOUNT_LONGEST = 17;
+export const scalable = (text: string) => text.replace(/[\s\u00a0\u202f,']/g, "").length <= AMOUNT_LONGEST;
 
 /** The size `text` is drawn at: its count's, or the smaller one it stepped to for this text and unit. */
 export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: string, unit: string | null): AmountSize {
@@ -163,7 +168,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     // Set inside a layout effect: React draws the next size before the browser paints this one; past the
     // smallest size, the digits' type scales to their room (the unit keeps its size).
     const next = stepDown(size, el, sizer);
-    const scaled = next === null && size === "xs" ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer) : null;
+    const scaled = next === null && size === "xs" && scalable(sized) ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer) : null;
     if (next) setFit({ text: sized, unit: unitName, size: next });
     else if (scaled !== null) setFit({ text: sized, unit: unitName, size: "xs", px: scaled });
   }, [keypad, sized, size, px, unitName]);

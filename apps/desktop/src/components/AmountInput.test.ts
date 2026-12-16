@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMOUNT_FIT_FLOOR, fittedPx, fittedSize, keyed, scaleDown, stepDown } from "./AmountInput";
+import { AMOUNT_FIT_FLOOR, fittedPx, fittedSize, keyed, scalable, scaleDown, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -70,5 +70,13 @@ describe("an amount that runs past its room at the smallest size", () => {
     expect(fittedPx(fit, "209999999999999", "tduffs")).toBeNull();
     expect(fittedPx(fit, "2099999999999999", "mtDASH")).toBeNull();
     expect(fittedPx(null, "1", null)).toBeNull();
+  });
+});
+
+describe("which texts scale past the smallest size", () => {
+  it("every valid amount, group separators aside; never a longer text", () => {
+    for (const text of ["20999999.99999999", "20999999999.99999", "20999999999999.99", "2099999999999999", "20 999 999 999.99999"]) expect(scalable(text), text).toBe(true);
+    expect(scalable("123456789012345678901234")).toBe(false);
+    expect(scalable("209999999.99999999")).toBe(false);
   });
 });
