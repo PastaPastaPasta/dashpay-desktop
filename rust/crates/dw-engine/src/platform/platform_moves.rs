@@ -1251,13 +1251,22 @@ pub(crate) async fn arm_fund(
         }
         Some(_) => return Ok(Arming::Unchanged),
         None => {
-            let r = FundRecord {
+            let lock_at = session
+                .hub
+                .history
+                .read(&wallet, |txs| {
+                    txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
+                });
+            let mut r = FundRecord {
                 armed: true,
                 restored: true,
                 recovered: remainder_credits.is_some(),
                 remainder_credits,
                 ..FundRecord::pending(lock, address, credits)
             };
+            if let Some(at) = lock_at {
+                r.at = at;
+            }
             (r, Arming::Made)
         }
     };
@@ -1340,10 +1349,22 @@ pub(crate) async fn fund_applied(
     let mut record = match store.fund(&lock.0.txid.to_string()).await? {
         Some(r) if r.state == PlatformActivityState::Done => return Ok(()),
         Some(r) => r,
-        None => FundRecord {
-            armed: true,
-            ..FundRecord::pending(lock, address, credited)
-        },
+        None => {
+            let lock_at = session
+                .hub
+                .history
+                .read(&wallet, |txs| {
+                    txs.get(&lock.0.txid).and_then(crate::history::timestamp_of)
+                });
+            let mut r = FundRecord {
+                armed: true,
+                ..FundRecord::pending(lock, address, credited)
+            };
+            if let Some(at) = lock_at {
+                r.at = at;
+            }
+            r
+        }
     };
     record.complete(credited, estimated);
     commit_outcome(&store, vec![fund_write(&record)?]).await
@@ -3465,10 +3486,113 @@ pub(crate) async fn sync(
     Ok(())
 }
 
+/// Core `LockFamily::PlatformTopUp` asset locks of `wallet_id` with a known
+/// block/transaction timestamp: `(txid, locked_credits, timestamp_secs)`.
+async fn platform_top_up_locks(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+) -> Vec<(dashcore::Txid, u64, u64)> {
+    use crate::history::LockFamily;
+    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let Ok(w) = session.wallet(&wallet_id).await else {
+        return Vec::new();
+    };
+    let Ok(info) = crate::wallet_read::info_of(&w).await else {
+        return Vec::new();
+    };
+    let funding = crate::history_ops::funding_scripts(&info);
+    if funding.is_empty() {
+        return Vec::new();
+    }
+    let mut locks: Vec<(dashcore::Txid, u64, u64)> =
+        (session.hub.history).read(&wallet_id, |txs| {
+            (txs.iter())
+                .filter_map(|(txid, e)| {
+                    let at = crate::history::timestamp_of(e)?;
+                    let Some(TransactionPayload::AssetLockPayloadType(p)) =
+                        &e.tx.special_transaction_payload
+                    else {
+                        return None;
+                    };
+                    let is_top_up = (p.credit_outputs.iter())
+                        .any(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::PlatformTopUp));
+                    if !is_top_up {
+                        return None;
+                    }
+                    let credits = (p.credit_outputs.iter())
+                        .map(|o| o.value)
+                        .sum::<u64>()
+                        .saturating_mul(CREDITS_PER_DUFF);
+                    Some((*txid, credits, at))
+                })
+                .collect()
+        });
+    locks.sort_by_key(|(txid, _, at)| (*at, *txid));
+    locks
+}
+
+/// On a fresh restore (`baseline.is_none()`), dates `Incoming` Platform rows
+/// from the wallet's Core `PlatformTopUp` asset locks instead of the restore
+/// time (#109): each lock whose credit value matches `row.credits` within
+/// Platform's address-funding fee band (`<= max_fee`) dates that row when the
+/// match is unambiguous.
+pub(crate) fn date_restored_incoming(
+    rows: &mut [PlatformActivity],
+    locks: &[(dashcore::Txid, u64, u64)],
+    min_fee: u64,
+) {
+    if locks.is_empty() {
+        return;
+    }
+    let max_fee = min_fee.saturating_mul(10).max(50_000_000);
+    let mut used = vec![false; locks.len()];
+    // Pass 1: match incoming rows that have a single candidate lock.
+    for row in rows.iter_mut() {
+        if row.kind != PlatformActivityKind::Incoming {
+            continue;
+        }
+        let mut matches = locks.iter().enumerate().filter(|&(i, &(_, locked, _))| {
+            !used[i] && locked >= row.credits && locked - row.credits <= max_fee
+        });
+        if let (Some((i, &(_, _, at))), None) = (matches.next(), matches.next()) {
+            used[i] = true;
+            row.at = at;
+        }
+    }
+    // Pass 2: if remaining incoming rows and remaining candidate locks of the
+    // same credit band have equal counts, pair them chronologically.
+    let remaining_rows: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind == PlatformActivityKind::Incoming)
+        .filter(|(_, r)| {
+            locks
+                .iter()
+                .enumerate()
+                .any(|(i, &(_, locked, _))| !used[i] && locked >= r.credits && locked - r.credits <= max_fee)
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+    let remaining_locks: Vec<usize> = (0..locks.len()).filter(|&i| !used[i]).collect();
+    if !remaining_rows.is_empty() && remaining_rows.len() == remaining_locks.len() {
+        let all_fit = remaining_rows.iter().zip(&remaining_locks).all(|(&r, &l)| {
+            let locked = locks[l].1;
+            locked >= rows[r].credits && locked - rows[r].credits <= max_fee
+        });
+        if all_fit {
+            for (&r, &l) in remaining_rows.iter().zip(&remaining_locks) {
+                rows[r].at = locks[l].2;
+            }
+        }
+    }
+}
+
 /// Settles `moves` against `seen` and records the activity it shows, all
 /// in one durable write (module doc), the addresses of `held_funds` not
 /// compared. Whether anything changed.
 async fn observe(
+    session: &NetworkSession,
+    wallet_id: WalletId,
     store: &Store,
     (moves, funds, shielded): (
         &mut [MoveRecord],
@@ -3594,6 +3718,17 @@ async fn observe(
             }
         }
         found.retain(|row| row.credits > 0);
+        if baseline.is_none()
+            && found
+                .iter()
+                .any(|row| row.kind == PlatformActivityKind::Incoming)
+        {
+            let top_up_locks = platform_top_up_locks(session, wallet_id).await;
+            let min_fee = (session.platform.protocol.observed())
+                .and_then(|v| dpp::version::PlatformVersion::get(v).ok())
+                .map_or(0, super::platform_fund::fee_credits);
+            date_restored_incoming(&mut found, &top_up_locks, min_fee);
+        }
         for row in &found {
             let address = row.address.as_deref().unwrap_or("");
             let key = format!("{ROW_PREFIX}{:020}/{:020}/{address}", row.at, seen.height);
@@ -3727,7 +3862,7 @@ pub(crate) async fn activity(
             let exits = exits(session, net, &moves, &seen).await;
             let docs = documents(session, net, &moves, &seen).await;
             let records = (&mut moves[..], &mut funds[..], &mut shielded[..]);
-            observe(&store, records, held, (&seen, &exits, &docs)).await?
+            observe(session, wallet_id, &store, records, held, (&seen, &exits, &docs)).await?
         }
         Err(e) => {
             // Nothing is known: what is stored stands.
@@ -4855,7 +4990,7 @@ pub(crate) async fn run(
     let evidence = exits(session, net, &moves, &seen).await;
     let docs = documents(session, net, &moves, &seen).await;
     let records = (&mut moves[..], &mut funds[..], &mut shielded[..]);
-    if observe(&store, records, held, (&seen, &evidence, &docs)).await? {
+    if observe(session, wallet_id, &store, records, held, (&seen, &evidence, &docs)).await? {
         session
             .hub
             .pump
