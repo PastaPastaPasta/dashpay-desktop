@@ -21,8 +21,20 @@ const PARTS = {
   go: '[data-testid="transfer-continue"]',
 };
 
+/** The safe areas the re-audit measured with (an iPhone's notch and home indicator, Android's status and gesture
+ * bars), unless a test gives its own (an SE: 20 and 0). */
+const insets = (extra: string) => (/safeTop=/.test(extra) ? extra : `${extra}${os(test.info().project.name) === "ios" ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`);
+
+const PHONES = [
+  [375, 667, "SE", "ios", "&safeTop=20&safeBottom=0"],
+  [390, 844, "390×844", "ios", "&safeTop=47&safeBottom=34"],
+  [360, 740, "360×740", "android", "&safeTop=24&safeBottom=16"],
+  [360, 640, "360×640", "android", "&safeTop=24&safeBottom=16"],
+] as const;
+const mayStopOnARow = (device: string, scale: string) => device === "360×640" || (scale === "1.3" && (device === "SE" || device === "360×740"));
+
 async function open(page: Page, extra = "", theme: "light" | "dark" = "light") {
-  await openPhone(page, "funded", theme, extra, os(test.info().project.name));
+  await openPhone(page, "funded", theme, insets(extra), os(test.info().project.name));
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("amount-keypad").waitFor();
   await settle(page);
@@ -66,8 +78,9 @@ async function expectEndsCentred(page: Page) {
     expect(Math.abs((e.top + e.bottom) / 2 - rowMid), `${id}: words on the row's centre`).toBeLessThanOrEqual(1);
   }
   const [fromHeight, toHeight] = [m.from.row.bottom - m.from.row.top, m.to.row.bottom - m.to.row.top];
-  // One height on a tall phone; a short one (under 760 px) gives To its own two lines' height, never more than From's.
-  if (page.viewportSize()!.height >= 760) expect(Math.abs(fromHeight - toHeight), "From and To one height").toBeLessThanOrEqual(0.5);
+  // One height while everything fits; a sheet laid out tighter (`data-tight`) gives To its own two lines' height, never
+  // more than From's.
+  if ((await page.getByTestId("transfer-sheet").getAttribute("data-tight")) === null) expect(Math.abs(fromHeight - toHeight), "From and To one height").toBeLessThanOrEqual(0.5);
   else expect(toHeight, "To no taller than From").toBeLessThanOrEqual(fromHeight + 0.5);
   expect(Math.abs((m.swap.top + m.swap.bottom) / 2 - m.from.row.bottom), "the swap on the line between them").toBeLessThanOrEqual(0.5);
   if (m.clear !== null) expect(m.clear, "From's caption clear of the swap").toBeGreaterThanOrEqual(3.5);
@@ -187,13 +200,37 @@ for (const scale of ["1", "1.3"])
 
 // Move money's Transfer opens as Home's shortcut does: the keypad comes up with the sheet, without a tap on the
 // field, from Home or from another tab, so the first key moves nothing (B2-06: it opened without the keypad and
-// leapt 258 px on the first tap).
+// leapt 258 px on the first tap). Frame by frame from the tap, the sheet's height (its slide is a transform) and
+// whether the keypad is up are the shortcut's: the keypad waits for the slide to end on both, and where the sheet
+// cannot hold everything over it (a 360×740 with its system bars) the sheet takes its height then, as the shortcut's.
+async function openFrames(page: Page, tap: () => Promise<void>) {
+  await page.evaluate(() => {
+    const w = window as unknown as { frames_: string[] };
+    w.frames_ = [];
+    // From the tap until 30 frames after the keypad came up (a busy machine slides slowly).
+    let after = 0;
+    const until = performance.now() + 8000;
+    const sample = () => {
+      const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]');
+      const keypad = document.querySelector('[data-testid="amount-keypad"]') !== null;
+      if (sheet) w.frames_.push(`${sheet.offsetHeight}${keypad ? " keypad" : ""}`);
+      if (keypad) after++;
+      if (after < 30 && performance.now() < until) requestAnimationFrame(sample);
+      else w.frames_.push("done");
+    };
+    requestAnimationFrame(sample);
+  });
+  await tap();
+  await page.waitForFunction(() => (window as unknown as { frames_: string[] }).frames_.at(-1) === "done", undefined, { timeout: 10_000 });
+  await settle(page);
+  // Each state once, in order: how many frames a slide takes is the machine's.
+  return (await page.evaluate(() => (window as unknown as { frames_: string[] }).frames_)).filter((f, i, all) => f !== all[i - 1] && f !== "done");
+}
+
 for (const tab of ["home", "activity"])
-  test(`Move money's Transfer from ${tab}: the keypad up as from Home's shortcut, one height, the first key moves nothing`, async ({ page }) => {
-    await openPhone(page, "funded", "light", "", os(test.info().project.name));
-    await page.getByTestId("shortcut-transfer").tap();
-    await page.getByTestId("amount-keypad").waitFor();
-    await settle(page);
+  test(`Move money's Transfer from ${tab}: the keypad up as from Home's shortcut, frame by frame, the first key moves nothing`, async ({ page }) => {
+    await openPhone(page, "funded", "light", insets(""), os(test.info().project.name));
+    const byShortcut = await openFrames(page, () => page.getByTestId("shortcut-transfer").tap());
     const shortcut = await parts(page);
     await page.getByTestId("transfer-cancel").evaluate((b: HTMLElement) => b.click());
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -203,24 +240,9 @@ for (const tab of ["home", "activity"])
     }
     await page.getByTestId("tab-money").tap();
     await settle(page);
-    // Every frame from the tap: the sheet's own height (its slide is a transform).
-    await page.evaluate(() => {
-      const w = window as unknown as { frames_: string[] };
-      w.frames_ = [];
-      const until = performance.now() + 1200;
-      const sample = () => {
-        const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]');
-        if (sheet) w.frames_.push(String(sheet.offsetHeight));
-        if (performance.now() < until) requestAnimationFrame(sample);
-      };
-      requestAnimationFrame(sample);
-    });
-    await page.getByTestId("money-transfer").tap();
-    await page.getByTestId("amount-keypad").waitFor();
-    await page.waitForTimeout(1300);
-    await settle(page);
-    const frames = await page.evaluate(() => (window as unknown as { frames_: string[] }).frames_);
-    expect(new Set(frames), "one height in every frame").toEqual(new Set([frames.at(-1)]));
+    const byMoveMoney = await openFrames(page, () => page.getByTestId("money-transfer").tap());
+    expect(byMoveMoney, "the sheet's height and the keypad, frame by frame, as from the shortcut").toEqual(byShortcut);
+    expect(byMoveMoney.at(-1), "the keypad up at the end").toMatch(/ keypad$/);
     await expect(page.getByTestId("transfer-amount")).toBeFocused();
     const opened = await parts(page);
     expectSameParts(shortcut, opened);
@@ -258,7 +280,7 @@ for (const [from, to] of [["core", "shielded"], ["shielded", "core"], ["platform
 // From Platform, From's figure is what a withdrawal can take; a Shield keeps back less, so its Max can come to more.
 // Max is never refused as "more than your balance": it reaches the review (the funds review's M1).
 test("Platform to Shielded: Max above Platform's figure is no refusal; To says it, Continue reaches the review", async ({ page }) => {
-  await openPhone(page, "platform-withdrawal-keeps-more", "light", "", os(test.info().project.name));
+  await openPhone(page, "platform-withdrawal-keeps-more", "light", insets(""), os(test.info().project.name));
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("amount-keypad").waitFor();
   await settle(page);
@@ -337,65 +359,111 @@ for (const how of ["×", "Escape"] as const)
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   });
 
-// The Mixing step with the keypad up, whatever height the Mix form holds for its line under the amount (stubbed here at
-// one, two and three lines; the CoinJoin form holds it): Start is pinned over the keypad as Continue is, From and To
-// are in view at open, and the first key moves nothing.
-for (const [width, height, device, extra, scale] of [
-  [375, 667, "SE", "&safeTop=20&safeBottom=0", "1"],
-  [375, 667, "SE", "&safeTop=20&safeBottom=0", "1.3"],
-  [360, 740, "360×740", "", "1.3"],
-  [360, 640, "360×640", "", "1"],
-] as const)
-  for (const lines of [1, 2, 3])
-    test(`Mixing, ${device} at text size ${scale}, a ${lines}-line line under the amount: Start over the keypad, From and To in view, the first key moves nothing`, async ({ page }) => {
-      test.skip(device === "SE" && os(test.info().project.name) !== "ios");
+// Picking Mixing for To leaves the sheet where it stood on the amount route: its step keeps that route's height (the
+// room over Start, which its line takes as it grows), so the sheet's top does not move, with the keypad up as the
+// field is tapped too.
+for (const [width, height, device, system, extra] of PHONES)
+  for (const scale of ["1", "1.3"])
+    test(`Mixing, ${device} at text size ${scale}: picked, the sheet stays where the amount route had it`, async ({ page }) => {
+      test.skip(os(test.info().project.name) !== system);
       await page.setViewportSize({ width, height });
       await open(page, `&textScale=${scale}${extra}`);
-      await page.addStyleTag({ content: `[data-testid="mix-amount-line"] { min-height: calc(${lines} * var(--dw-type-footnote-line)); }` });
+      const top = () => page.getByTestId("transfer-sheet").evaluate((el) => el.getBoundingClientRect().top);
+      const before = await top();
       await pick(page, "to", "mixing");
+      expect(Math.abs((await top()) - before), "the sheet's top, Mixing picked").toBeLessThanOrEqual(0.5);
       await page.getByTestId("mix-amount-amount").tap();
-      await page.getByTestId("amount-keypad").waitFor();
       await settle(page);
-      const measure = () =>
-        page.evaluate(() => {
-          const r = (sel: string) => {
-            const b = document.querySelector(sel)!.getBoundingClientRect();
-            return { top: b.top, bottom: b.bottom };
-          };
-          const line = document.querySelector('[data-testid="mix-amount-line"]')!;
-          return {
-            header: r('[data-testid="transfer-sheet-header"]').bottom,
-            ends: r(".transfer-ends"),
-            amount: r('[data-testid="mix-amount-amount"]'),
-            start: r('[data-testid="mix-amount-start"]'),
-            pad: r('[data-testid="amount-keypad"]').top,
-            // Whether the line's text fits the height held for it (a stub shorter than the plan sentence grows).
-            held: line.scrollHeight <= parseFloat(getComputedStyle(line).minHeight) + 0.5,
-          };
-        });
-      const first = await measure();
-      expect(first.start.bottom, "Start over the keypad").toBeLessThanOrEqual(first.pad + 0.5);
-      expect(first.ends.top, "From under the header").toBeGreaterThanOrEqual(first.header - 0.5);
-      expect(first.ends.bottom, "To over the keypad").toBeLessThanOrEqual(first.pad + 0.5);
-      await key(page, "3");
-      await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
-      await settle(page);
-      const keyed = await measure();
-      // Start is pinned: it never moves. With the plan sentence inside the height held for it, nothing else does.
-      for (const part of keyed.held ? (["ends", "amount", "start"] as const) : (["start"] as const))
-        for (const edge of ["top", "bottom"] as const) expect(Math.abs(keyed[part][edge] - first[part][edge]), `${part} ${edge} on the first key`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((await top()) - before), "the sheet's top, the field tapped").toBeLessThanOrEqual(0.5);
     });
 
-// A phone with the keypad up (B2-06): at text size 1 on every phone (an SE and up), and at 1.3 on a 360×740 and up,
-// From and To are both whole between the header and the keypad at open. Only an SE at 1.3 may not fit: there the
-// header's edge lies on a row's edge (the card's top, the line between From and To, or the card's bottom), never
-// through a row, and the amount row stands centred between the card and the fee line. Either way the amount row,
-// the limit's line, both fee lines and Continue are whole over the keypad, and the first key moves nothing.
-for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safeBottom=0"], [360, 740, "360×740", ""], [390, 844, "390×844", ""]] as const)
+// The Mixing step with the keypad up, with the re-audit's safe areas, whatever height the Mix form holds for its line
+// under the amount (as it is, and held at one, two and three lines; the CoinJoin form holds it). In this order, what
+// must be in view: Start, pinned over the keypad as Continue is; the line under the amount, whole over Start (what the
+// mix may take, or why it cannot); the amount; To; From. Where all of them cannot be (text size 1.3 on an SE or a
+// 360×740, a 360×640), the header lies on a row's edge, From out first, never through a row. At rest, after the first
+// key and for a refusal; the first key moves nothing while the line's text fits the height held for it.
+for (const [width, height, device, system, extra] of PHONES)
   for (const scale of ["1", "1.3"])
-    test(`${device}, text size ${scale}: From and To in view at open (or, SE at 1.3 only, the header on a row's edge); the amount to Continue whole over the keypad`, async ({ page }) => {
-      // An SE is an iPhone: its size on Android's keypad and header is no phone.
-      test.skip(device === "SE" && os(test.info().project.name) !== "ios");
+    for (const lines of [0, 1, 2, 3])
+      test(`Mixing, ${device} at text size ${scale}, ${lines ? `the line held at ${lines}` : "the line as it is"}: Start, the line, the amount, To and From in that order`, async ({ page }) => {
+        test.skip(os(test.info().project.name) !== system);
+        await page.setViewportSize({ width, height });
+        await open(page, `&textScale=${scale}${extra}`);
+        if (lines) await page.addStyleTag({ content: `[data-testid="mix-amount-line"] { min-height: calc(${lines} * var(--dw-type-footnote-line)); }` });
+        await pick(page, "to", "mixing");
+        await page.getByTestId("mix-amount-amount").tap();
+        await page.getByTestId("amount-keypad").waitFor();
+        await settle(page);
+        // Read after two frames: the step brings the line up as its size changes, in the frame it changes, before paint.
+        const measure = () =>
+          page.evaluate(async () => {
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const r = (sel: string) => {
+              const b = document.querySelector(sel)!.getBoundingClientRect();
+              return { top: b.top, bottom: b.bottom };
+            };
+            const line = document.querySelector('[data-testid="mix-amount-line"]')!;
+            const ends = r(".transfer-ends");
+            return {
+              header: r('[data-testid="transfer-sheet-header"]').bottom,
+              ends,
+              from: r('[data-testid="transfer-from"]'),
+              to: r('[data-testid="transfer-to"]'),
+              amount: r('[data-testid="mix-amount-amount"]'),
+              start: r('[data-testid="mix-amount-start"]'),
+              line: r('[data-testid="mix-amount-line"]'),
+              pad: r('[data-testid="amount-keypad"]').top,
+              // Whether the line's text fits the height held for it (a stub shorter than the plan sentence grows).
+              held: line.scrollHeight <= parseFloat(getComputedStyle(line).minHeight) + 0.5,
+            };
+          });
+        const inOrder = (m: Awaited<ReturnType<typeof measure>>, when: string) => {
+          const at = `header ${m.header} from ${m.from.top}..${m.from.bottom} to ${m.to.top}..${m.to.bottom} amount ${m.amount.top}..${m.amount.bottom} line ${m.line.top}..${m.line.bottom} start ${m.start.top}`;
+          const shows = (b: { top: number; bottom: number }) => b.top >= m.header - 0.5 && b.bottom <= m.start.top + 0.5;
+          expect(m.start.bottom, `${when}: Start over the keypad`).toBeLessThanOrEqual(m.pad + 0.5);
+          expect(shows(m.line), `${when}: the line whole between the header and Start (${at})`).toBe(true);
+          expect(shows(m.amount), `${when}: the amount in view`).toBe(true);
+          if (mayStopOnARow(device, scale) && !shows(m.from)) {
+            // From out first, To next: the header on the line between them or on the card's foot, never through a row.
+            const edge = Math.min(Math.abs(m.from.bottom - m.header), Math.abs(m.ends.bottom - m.header), Math.abs(m.ends.top - m.header));
+            expect(edge, `${when}: the header's edge on a row's edge (${at})`).toBeLessThanOrEqual(1);
+            if (Math.abs(m.from.bottom - m.header) <= 1) expect(shows(m.to), `${when}: To in view`).toBe(true);
+          } else {
+            expect(shows(m.to), `${when}: To in view`).toBe(true);
+            expect(shows(m.from), `${when}: From in view`).toBe(true);
+          }
+        };
+        const first = await measure();
+        if (lines) inOrder(first, "at rest");
+        else expect(first.start.bottom, "at rest: Start over the keypad").toBeLessThanOrEqual(first.pad + 0.5);
+        await key(page, "3");
+        await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+        await expect(page.getByTestId("mix-amount-line")).toHaveText(/\S/);
+        await settle(page);
+        const keyed = await measure();
+        inOrder(keyed, "the plan");
+        // Start is pinned: it never moves. With the plan sentence inside the height held for it, nothing else does.
+        for (const part of lines && keyed.held ? (["ends", "amount", "start"] as const) : (["start"] as const))
+          for (const edge of ["top", "bottom"] as const) expect(Math.abs(keyed[part][edge] - first[part][edge]), `${part} ${edge} on the first key`).toBeLessThanOrEqual(0.5);
+        await page.getByTestId("mix-amount-amount").fill("");
+        await key(page, "9000");
+        await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+        await expect(page.getByTestId("mix-amount-line")).toHaveText(/\S/);
+        await settle(page);
+        inOrder(await measure(), "a refusal");
+      });
+
+// A phone with the keypad up (B2-06), with the safe areas the re-audit measured with: at text size 1 on every phone (an
+// SE and up), and at 1.3 on a 390×844 iPhone, From and To are both whole between the header and the keypad at open.
+// Where they cannot be (an SE and a 360×740 Android at 1.3, a 360×640 Android), the header's edge lies on a row's edge
+// (the card's top, the line between From and To, or the card's bottom), never through a row, From out first, and the
+// amount row stands centred between the card and the fee line. Either way the amount row, the limit's line, both fee
+// lines and Continue are whole over the keypad, and the first key moves nothing.
+for (const [width, height, device, system, extra] of PHONES)
+  for (const scale of ["1", "1.3"])
+    test(`${device}, text size ${scale}: ${mayStopOnARow(device, scale) ? "the header on a row's edge" : "From and To in view at open"}; the amount to Continue whole over the keypad`, async ({ page }) => {
+      test.skip(os(test.info().project.name) !== system);
       await page.setViewportSize({ width, height });
       await open(page, `&textScale=${scale}${extra}`);
       const measure = () =>
@@ -430,7 +498,7 @@ for (const [width, height, device, extra] of [[375, 667, "SE", "&safeTop=20&safe
           };
         });
       const first = await measure();
-      if (device === "SE" && scale === "1.3") {
+      if (mayStopOnARow(device, scale)) {
         if (first.fromTop < first.header - 1) {
           expect(Math.min(...first.edges.map((e) => Math.abs(e - first.header))), "the header's edge on a row's edge").toBeLessThanOrEqual(1);
           // The room round the amount row centres it between the card and the fee line; room too small to centre it

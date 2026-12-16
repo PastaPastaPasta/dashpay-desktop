@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
 import { handlingUserEvent } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
@@ -480,6 +480,21 @@ const HOW: Partial<Record<RouteId, () => string>> = {
   coreToPlatform: () => t("transfer.how.coreToPlatform"),
 };
 
+/** A phone sheet that cannot show everything over the keypad lays out tighter, one step at a time (CSS `data-tight`): 1
+ * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
+ * need; 3 also closes the form's gaps and the space over Continue to 6 px. Raised, never
+ * lowered, while the sheet is open, so nothing goes back and forth. `false`: no tighter step left. */
+function tighten(body: HTMLElement): boolean {
+  const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
+  const level = Number(sheet?.dataset.tight ?? 0);
+  if (!sheet || level >= 3) return false;
+  sheet.dataset.tight = String(level + 1);
+  return true;
+}
+
+/** The height each phone sheet's body last had on an amount route: Mixing's step, picked from one, keeps it. */
+const formHeights = new WeakMap<HTMLElement, number>();
+
 /** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
  * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
  * that takes goes round the amount row, centring it between the card and the fee line, so the limit, the fee and
@@ -492,25 +507,34 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
     const ends = body?.querySelector<HTMLElement>(".transfer-ends");
     const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
     if (!on || !el || !amount || !body || !ends || !from) return;
-    const limit = el.querySelector<HTMLElement>('[data-testid="transfer-limit"]');
+    const fee = el.querySelector<HTMLElement>('[data-testid="transfer-fee"]');
     const fit = () => {
-      const slack = (parseFloat(el.style.getPropertyValue("--transfer-slack-above")) || 0) + (parseFloat(el.style.getPropertyValue("--transfer-slack-below")) || 0);
+      const added = (name: string) => parseFloat(el.style.getPropertyValue(name)) || 0;
+      const slack = added("--transfer-slack-above") + added("--transfer-slack-below");
       const at = (n: Element) => n.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
-      const margin = parseFloat(getComputedStyle(amount).scrollMarginBlockEnd) || 0;
-      // How far the body scrolls to show the amount row and what is under it over the keypad, without the room added.
-      const need = Math.max(0, at(amount) + amount.offsetHeight + margin - slack - body.clientHeight);
+      // How far the body can scroll, without the room added: any reveal (the amount row's, the keypad's) stops there at
+      // most, so with the room added that is a row's edge, never a row cut. The foot under pinned Continue counts: a
+      // foot scrolled into would pull Continue up over it, and drop it back as the keypad goes.
+      const reach = Math.max(0, body.scrollHeight - body.clientHeight - slack);
+      const fits = reach <= 1;
       const card = at(ends);
-      // Within a pixel is in view: layout rounds, and a fraction of a pixel under the header shows nothing.
-      const stop = need <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= need) ?? need);
-      const room = stop === null ? 0 : stop - need;
-      // The amount row centred between the card and the fee line: the limit's line and its gap are under it.
-      const under = limit ? limit.offsetHeight + parseFloat(getComputedStyle(el).rowGap || "0") : 0;
-      const above = Math.min(room, (room + under) / 2);
+      // Not in view: tighter first, and only then a row's edge.
+      if (!fits && reach > card + 1 && tighten(body)) return fit();
+      const stop = fits || reach <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= reach) ?? reach);
+      const room = stop === null ? 0 : stop - reach;
+      // A reveal made before the sheet tightened may have scrolled into the foot: everything fits, so back to the top.
+      if (fits && body.scrollTop > 0) body.scrollTop = 0;
+      // The amount row centred between the card and the fee line, as laid out now less the room added round it.
+      const box = amount.getBoundingClientRect();
+      const over = box.top - ends.getBoundingClientRect().bottom - added("--transfer-slack-above");
+      const under = fee ? fee.getBoundingClientRect().top - box.bottom - added("--transfer-slack-below") : over;
+      const above = Math.min(room, Math.max(0, (room + under - over) / 2));
       if (Math.abs(room - slack) > 0.5) {
         el.style.setProperty("--transfer-slack-above", `${above}px`);
         el.style.setProperty("--transfer-slack-below", `${room - above}px`);
       }
       if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
+      formHeights.set(body, body.getBoundingClientRect().height);
     };
     // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
     const swap = ends.querySelector<HTMLElement>(".transfer-swap");
@@ -916,11 +940,94 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
+        <MixingStep>
+          <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
+        </MixingStep>
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
     </>
+  );
+}
+
+/** The Mixing step. On a phone its Start is pinned over the keypad, as Continue is, so the Mix form's line under the
+ * amount (what the mix may take, or why it cannot) is brought up over Start whenever it would be under it: as the step
+ * lays out, as the keypad comes up and as the line changes, whatever height the line takes. */
+function MixingStep({ children }: { children: ReactNode }) {
+
+  const host = useRef<HTMLDivElement>(null);
+  const keypad = useKeypad();
+  useLayoutEffect(() => {
+    const root = host.current;
+    const body = root?.closest<HTMLElement>(".sheet-body");
+    const line = root?.querySelector<HTMLElement>('[data-testid="mix-amount-line"]');
+    const actions = root?.querySelector<HTMLElement>(".topup-form > .sheet-actions");
+    const ends = root?.closest('[data-testid="transfer-body"]')?.querySelector<HTMLElement>(".transfer-ends");
+    const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
+    if (!keypad || !root || !body || !line || !actions || !ends || !from) return;
+    // Picked from an amount route, the sheet keeps that route's height: the room left goes over Start, and the line
+    // takes it as it grows, before the sheet grows.
+    const was = formHeights.get(body) ?? 0;
+    const fit = () => {
+      const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
+      const held = added("--transfer-mix-hold");
+      const over = body.scrollHeight - body.clientHeight;
+      const hold = Math.max(0, over > 1 ? held - over : held + was - body.getBoundingClientRect().height);
+      if (Math.abs(hold - held) > 0.01) root.style.setProperty("--transfer-mix-hold", `${hold}px`);
+      const slack = added("--transfer-slack-above");
+      const top = body.getBoundingClientRect().top;
+      const at = (n: Element) => n.getBoundingClientRect().top - top + body.scrollTop;
+      // How far the body scrolls for the line to end over pinned Start (the room between the body's top and Start's),
+      // without the room added: as on the amount routes it stops only on a row's edge, never through From or To, and
+      // the room that takes goes over the amount row.
+      const want = Math.max(0, at(line) + line.offsetHeight - slack - (actions.getBoundingClientRect().top - top));
+      const card = at(ends);
+      if (want > card + 1 && tighten(body)) return fit();
+      const stop = want <= card + 1 ? want : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= want) ?? want);
+      const room = stop - want;
+      if (Math.abs(room - slack) > 0.5) root.style.setProperty("--transfer-slack-above", `${room}px`);
+      if (Math.abs(body.scrollTop - stop) > 0.5) {
+        body.scrollTop = stop;
+        // Not laid out that far yet (a refusal's words still arriving): again on the next frame.
+        if (Math.abs(body.scrollTop - stop) > 0.5) frame = requestAnimationFrame(fit);
+      }
+    };
+    let frame = 0;
+    // A line that empties and refills within a frame (a new amount's words) can pull the body back with no size
+    // change left to see: a scroll the user did not make fits again. One they make stands until something resizes.
+    let user = false;
+    const resized = () => {
+      user = false;
+      fit();
+    };
+    const touched = () => {
+      user = true;
+    };
+    const scrolled = () => {
+      if (user) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const inputs = ["pointerdown", "wheel", "keydown"] as const;
+    fit();
+    const sizes = new ResizeObserver(resized);
+    for (const el of [line, actions, actions.parentElement!, body, ends]) sizes.observe(el);
+    for (const type of inputs) body.addEventListener(type, touched, { passive: true });
+    body.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      for (const type of inputs) body.removeEventListener(type, touched);
+      body.removeEventListener("scroll", scrolled);
+      root.style.removeProperty("--transfer-slack-above");
+      root.style.removeProperty("--transfer-mix-hold");
+    };
+  }, [keypad]);
+  if (!keypad) return children;
+  return (
+    <div ref={host} className="transfer-mixing-step">
+      {children}
+    </div>
   );
 }
 

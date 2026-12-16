@@ -1988,36 +1988,42 @@
   );
 }
 
-/* A short phone (an SE, a 360×740 Android) keeps From in view with the keypad up where it can (B2-06): To takes its own
-   two lines' height, not From's three, the swap still on the line between them, and the sheet's gaps close to 8 px.
-   No line is shared or cut: the limit, the fee and a refusal keep their own. */
-@media (max-height: 759px) {
-  [data-layout="compact"] [data-testid="transfer-sheet"] {
-    --transfer-foot: var(--dw-space-s);
-  }
+/* A sheet that cannot show everything over the keypad (TransferSheet's `useWholeRows`, `data-tight`; an SE, a 360×740
+   Android, a 390×844 iPhone at text size 1.3) keeps From in view where it can (B2-06). Tight: To takes its own two lines'
+   height, not From's three, the swap still on the line between them, the sheet's gaps close to 8 px, Continue sits 8 px
+   over the keypad and Android's header keeps only the grabber's band. No line is shared or cut: the limit, the fee and a
+   refusal keep their own. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] {
+  --transfer-foot: var(--dw-space-s);
+}
 
-  /* Continue 8 px over the keypad, not 16. */
-  [data-layout="compact"] [data-testid="transfer-sheet"] > .sheet-body {
-    padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
-  }
+/* The body's scroll position is Transfer's own (`useWholeRows`, `MixingStep`): the browser does not shift it to keep a
+   row in place as the room over the amount changes. */
+[data-layout="compact"] [data-testid="transfer-sheet"] > .sheet-body {
+  overflow-anchor: none;
+}
 
-  /* Android's header keeps the grabber's band (it ends 9 px down) and gives the rest to the sheet. */
-  [data-layout="compact"][data-os="android"] [data-testid="transfer-sheet"] > .sheet-header {
-    padding-top: 10px;
-  }
+/* Continue 8 px over the keypad, not 16. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] > .sheet-body {
+  padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
+}
 
-  [data-layout="compact"] [data-testid="transfer-body"] {
-    --transfer-form-gap: var(--dw-space-s);
-    gap: var(--dw-space-s);
-  }
+/* Android's header keeps the grabber's band (it ends 9 px down) and gives the rest to the sheet. */
+[data-layout="compact"][data-os="android"] [data-testid="transfer-sheet"][data-tight] > .sheet-header {
+  padding-top: 10px;
+}
 
-  [data-layout="compact"] [data-testid="transfer-body"] .topup-form {
-    gap: var(--transfer-form-gap);
-  }
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] [data-testid="transfer-body"] {
+  --transfer-form-gap: var(--dw-space-s);
+  gap: var(--dw-space-s);
+}
 
-  [data-layout="compact"] .transfer-ends > .transfer-end-menu-to .transfer-end {
-    min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
-  }
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] [data-testid="transfer-body"] .topup-form {
+  gap: var(--transfer-form-gap);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] .transfer-ends > .transfer-end-menu-to .transfer-end {
+  min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
 /* Scrolled so the header's edge is on the line between From and To, the swap would show half a button under it:
@@ -2032,16 +2038,25 @@
   margin-block: var(--transfer-slack-above, 0px) var(--transfer-slack-below, 0px);
 }
 
-/* Under 700 px of height (an SE) the amount's box gives up the room round its digits it does not need: 50 px for
+/* Tighter still (`data-tight="2"`), the amount's box gives up the room round its digits it does not need: 50 px for
    48 px digits whose ink is some 35 px tall, the digits' size and Max's 44 px press unchanged. */
-@media (max-height: 699px) {
-  [data-layout="compact"] [data-testid="transfer-body"] .ph-amount-row {
-    --ph-amount-box: 50px;
-  }
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"]) [data-testid="transfer-body"] .ph-amount-row {
+  --ph-amount-box: 50px;
+}
 
-  [data-layout="compact"] [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
-    line-height: var(--ph-amount-box);
-  }
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"]) [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
+  line-height: var(--ph-amount-box);
+}
+
+/* Tightest (`data-tight="3"`; an SE at text size 1 with its status bar), the form's gaps and the space over Continue close
+   to 6 px: the amount row, the limit's line, the fee's line and Continue's row, each whole. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="3"] [data-testid="transfer-body"] {
+  --transfer-form-gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="3"] .topup-form > .transfer-amount-actions,
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="3"] [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
+  padding-top: var(--dw-space-xs);
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */
@@ -2339,6 +2354,22 @@
 [data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why,
 [data-layout="compact"] [data-testid="transfer-body"] .topup-form > .sheet-actions > .dash-button-why {
   display: none;
+}
+
+/* The Mixing step's wrapper (TransferSheet's `MixingStep`, a phone's only) lays out nothing of its own. Where the line under the amount
+   would be under pinned Start and From cannot stay in view, the room that keeps the body's scroll on a row's edge goes
+   over the amount row. */
+[data-layout="compact"] .transfer-mixing-step {
+  display: contents;
+}
+
+/* The height of the amount route Mixing was picked from, held over Start (TransferSheet's `MixingStep`). */
+[data-layout="compact"] [data-testid="transfer-body"] .transfer-mixing-step .topup-form > .sheet-actions {
+  margin-top: var(--transfer-mix-hold, 0px);
+}
+
+[data-layout="compact"] .transfer-mixing-step .mix-amount-fields > .transfer-amount-row {
+  margin-top: var(--transfer-slack-above, 0px);
 }
 
 /* The Mixing step's Cancel is the sheet's ×, as on every other Transfer step (the same handler closes it); and its
