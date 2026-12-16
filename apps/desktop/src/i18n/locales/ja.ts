@@ -133,7 +133,7 @@ export const ja: Record<string, Message> = {
   "activity.tx.withdraw": "出金",
   "activity.tx.identityRegistration": "ID作成済み",
   "activity.tx.invitation": "招待",
-  "activity.tx.usernameRegistration": "ユーザー名 @{username}",
+  "activity.tx.usernameRegistration": "ユーザー名 {username}",
   "activity.tx.chipPending": "保留中",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "競合",

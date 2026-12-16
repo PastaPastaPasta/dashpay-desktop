@@ -133,7 +133,7 @@ export const tr: Record<string, Message> = {
   "activity.tx.withdraw": "Çek",
   "activity.tx.identityRegistration": "Kimlik oluşturuldu",
   "activity.tx.invitation": "Davet",
-  "activity.tx.usernameRegistration": "Kullanıcı adı @{username}",
+  "activity.tx.usernameRegistration": "Kullanıcı adı {username}",
   "activity.tx.chipPending": "Beklemede",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "Çakışan",

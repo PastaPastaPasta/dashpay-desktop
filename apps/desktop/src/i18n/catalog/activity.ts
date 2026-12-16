@@ -230,7 +230,7 @@ export const activity = {
     withdraw: "Withdraw",
     identityRegistration: "Identity created",
     invitation: "Invitation",
-    usernameRegistration: "Username @{username}",
+    usernameRegistration: "Username {username}",
     chipPending: "Pending",
     chipInstantSend: "InstantSend",
     chipConflicted: "Conflicted",

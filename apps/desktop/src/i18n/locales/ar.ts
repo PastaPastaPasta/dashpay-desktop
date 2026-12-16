@@ -133,7 +133,7 @@ export const ar: Record<string, Message> = {
   "activity.tx.withdraw": "سحب",
   "activity.tx.identityRegistration": "تم إنشاء الهوية",
   "activity.tx.invitation": "دعوة",
-  "activity.tx.usernameRegistration": "اسم المستخدم @{username}",
+  "activity.tx.usernameRegistration": "اسم المستخدم {username}",
   "activity.tx.chipPending": "قيد الانتظار",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "متعارض",

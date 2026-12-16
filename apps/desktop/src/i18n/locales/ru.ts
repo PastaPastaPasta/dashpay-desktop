@@ -133,7 +133,7 @@ export const ru: Record<string, Message> = {
   "activity.tx.withdraw": "Вывод",
   "activity.tx.identityRegistration": "Идентификатор создан",
   "activity.tx.invitation": "Приглашение",
-  "activity.tx.usernameRegistration": "Имя пользователя @{username}",
+  "activity.tx.usernameRegistration": "Имя пользователя {username}",
   "activity.tx.chipPending": "В ожидании",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "Конфликт",

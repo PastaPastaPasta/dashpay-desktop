@@ -133,7 +133,7 @@ export const fr: Record<string, Message> = {
   "activity.tx.withdraw": "Retirer",
   "activity.tx.identityRegistration": "Identité créée",
   "activity.tx.invitation": "Invitation",
-  "activity.tx.usernameRegistration": "Nom d’utilisateur @{username}",
+  "activity.tx.usernameRegistration": "Nom d’utilisateur {username}",
   "activity.tx.chipPending": "En attente",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "En conflit",

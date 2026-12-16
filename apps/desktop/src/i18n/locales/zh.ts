@@ -132,7 +132,7 @@ export const zh: Record<string, Message> = {
   "activity.tx.withdraw": "提取",
   "activity.tx.identityRegistration": "身份已创建",
   "activity.tx.invitation": "邀请",
-  "activity.tx.usernameRegistration": "用户名 @{username}",
+  "activity.tx.usernameRegistration": "用户名 {username}",
   "activity.tx.chipPending": "待确认",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "冲突",

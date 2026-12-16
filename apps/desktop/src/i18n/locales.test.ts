@@ -48,6 +48,11 @@ describe("shipped locales", () => {
       key.startsWith("activity.tx.") || key.startsWith("activity.sourceRow."));
     expect(required.length).toBeGreaterThan(40);
     expect(required.filter((key) => !overrides[key])).toEqual([]);
+    // Username keys pass the full `@username` as one placeholder so RTL never detaches `@`.
+    expect(overrides["activity.tx.usernameRegistration"]).toContain("{username}");
+    expect(overrides["activity.tx.usernameRegistration"]).not.toContain("@");
+    expect(overrides["activity.tx.contactTo"]).not.toContain("@");
+    expect(overrides["activity.tx.contactFrom"]).not.toContain("@");
   });
 
   it.each(SHIPPED_LOCALES)("translates the lock-screen device unlock unsupported message in $tag", ({ overrides }) => {

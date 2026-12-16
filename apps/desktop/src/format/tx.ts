@@ -2,6 +2,7 @@
 // Sources/WalletFeatures/Common/Presentation.swift so both stacks title, chip and group
 // transactions the same way.
 
+import { createElement, type ReactNode } from "react";
 import type { TxCategoryName, TxCounterparty, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
 import { initials } from "../contacts/model";
 import { t } from "../i18n";
@@ -119,12 +120,14 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
   }
 }
 
+const usernameHandle = (username: string) => `@${username.replace(/^@/, "")}`;
+
 /** What a Platform funding paid for, when the engine's registration or shield records say. */
 export function purposeTitle(purpose: TxPurpose | undefined): string | null {
   if (!purpose) return null;
   switch (purpose.kind) {
     case "usernameRegistration":
-      return t("activity.tx.usernameRegistration", { username: purpose.username.replace(/^@/, "") });
+      return t("activity.tx.usernameRegistration", { username: usernameHandle(purpose.username) });
     case "shield":
       return TxTitle.shield;
     case "shieldPayment":
@@ -143,6 +146,18 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
     default:
       return null;
   }
+}
+
+/** Rich form of `purposeTitle`: keeps a `@username` handle in a bidi-isolated LTR run so RTL
+ * layouts never move `@` after the name. */
+export function purposeTitleNode(purpose: TxPurpose | undefined): ReactNode | null {
+  if (!purpose) return null;
+  if (purpose.kind === "usernameRegistration") {
+    return t.rich("activity.tx.usernameRegistration", {
+      username: createElement("bdi", { dir: "ltr" }, usernameHandle(purpose.username)),
+    });
+  }
+  return purposeTitle(purpose);
 }
 
 /** How a DashPay counterparty (DP3-02) is named: its display name (trimmed; the contact chose
@@ -169,6 +184,13 @@ export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "lab
   return (contactFirst && contact) || row.label || contact || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
 }
 
+/** Rich form of `txTitle` for rendered titles, isolating `@username` handles as LTR runs. */
+export function txTitleNode(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">, contactFirst = false): ReactNode {
+  const contact = contactName(row.counterparty);
+  const contactNode = contact && contact.startsWith("@") ? createElement("bdi", { dir: "ltr" }, contact) : contact;
+  return (contactFirst && contactNode) || row.label || contactNode || purposeTitleNode(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+}
+
 export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string | null {
   const note = row.label?.trim() || null;
   return note !== null && contactName(row.counterparty) !== null ? note : null;
@@ -187,6 +209,11 @@ export function detailWhat(row: Pick<TxRow, "txType" | "category" | "amount" | "
   return purposeTitle(row.purpose) ?? typeTitle(row.txType, row.category, row.amount);
 }
 
+/** Rich form of `detailWhat` for rendered detail headings, isolating `@username` handles as LTR runs. */
+export function detailWhatNode(row: Pick<TxRow, "txType" | "category" | "amount" | "purpose">): ReactNode {
+  return purposeTitleNode(row.purpose) ?? typeTitle(row.txType, row.category, row.amount);
+}
+
 /** What a row says aloud about its contact when the title is something else, a label
  * (DP3-07 D13): the avatar is decoration, so "from Bob Builder" / "to Bob Builder"; `null` when the
  * title already names the contact or the row has no named contact. */
@@ -194,6 +221,14 @@ export function contactAside(row: Pick<TxRow, "amount" | "counterparty">, title:
   const name = contactName(row.counterparty);
   if (name === null || title === name) return null;
   return t(row.amount < 0 ? "activity.tx.contactTo" : "activity.tx.contactFrom", { name });
+}
+
+/** Rich form of `contactAside`, isolating `@username` handles as LTR runs. */
+export function contactAsideNode(row: Pick<TxRow, "amount" | "counterparty">, title: string): ReactNode | null {
+  const name = contactName(row.counterparty);
+  if (name === null || title === name) return null;
+  const key = row.amount < 0 ? "activity.tx.contactTo" : "activity.tx.contactFrom";
+  return name.startsWith("@") ? t.rich(key, { name: createElement("bdi", { dir: "ltr" }, name) }) : t(key, { name });
 }
 
 /** dash-qt `TransactionTableModel::formatTxType`: the Type column of table mode. */

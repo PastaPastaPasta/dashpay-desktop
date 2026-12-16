@@ -133,7 +133,7 @@ export const ko: Record<string, Message> = {
   "activity.tx.withdraw": "출금",
   "activity.tx.identityRegistration": "신원 생성됨",
   "activity.tx.invitation": "초대",
-  "activity.tx.usernameRegistration": "사용자 이름 @{username}",
+  "activity.tx.usernameRegistration": "사용자 이름 {username}",
   "activity.tx.chipPending": "대기 중",
   "activity.tx.chipInstantSend": "InstantSend",
   "activity.tx.chipConflicted": "충돌됨",
