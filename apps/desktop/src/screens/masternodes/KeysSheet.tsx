@@ -13,7 +13,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { noCopy, ProtectionPending, ProtectionText } from "../../components/phrase";
+import { noCopy, ProtectionPending } from "../../components/phrase";
 import { focusIsLost, Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -266,7 +266,7 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
             {t(`${P}.noSeed`)}
           </span>
         ) : protection !== "on" && protection !== "unavailable" ? (
-          <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
+          <ProtectionPending protection={protection} failedText={t(`${P}.protectionFailed`)} />
         ) : (
           <>
             <Reveal walletId={walletId} k={k} />

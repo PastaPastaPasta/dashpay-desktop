@@ -432,10 +432,10 @@ describe("fixture backend", () => {
   });
 
   it("reports coins_changed before below_minimum when the last quoted Core Max input disappears (#1115)", async () => {
-    const { b, fixture } = backend({ scenario: "shielded-ready" });
+    const { b, fixture } = backend({ scenario: "funded" });
     const shieldQ = await b.shieldQuote(FIXTURE_WALLET_ID, { kind: "all" });
     const fundQ = await b.platformFundQuote(FIXTURE_WALLET_ID, { kind: "all" });
-    const grant = (await b.authorize({ kind: "platformOp", maxDuffs: shieldQ.totalDuffs, maxCredits: "0" }, FIXTURE_WALLET_ID, { kind: "passphrase", passphrase: PASS })).id;
+    const grant = (await b.authorize({ kind: "platformOp", maxDuffs: shieldQ.totalDuffs, maxCredits: "0" }, FIXTURE_WALLET_ID, { kind: "passphrase", passphrase: FIXTURE_PASSPHRASE })).id;
     // Remove every coin so duffs drops below minimum.
     fixture.world.wallets[0].coins = [];
     await expect(b.shieldFromCore(FIXTURE_WALLET_ID, { kind: "quotedAll", coinSet: shieldQ.max!.coinSet }, grant)).rejects.toMatchObject({ code: "shielded.coins_changed" });

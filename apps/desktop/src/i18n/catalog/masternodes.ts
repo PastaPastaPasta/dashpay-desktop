@@ -1741,6 +1741,7 @@ export const masternodes = {
     nodeId: "Node ID",
     copyNodeId: "Copy node ID",
     privateKey: "Private key",
+    protectionFailed: "Private keys can't be shown right now. Try again.",
     hidden: "Hidden",
     reveal: "Reveal…",
     revealShow: "Show private key",

@@ -5,9 +5,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import { BackendContext, keys } from "../../api/queries";
-import { dashpayKeys } from "../../dashpay/queries";
+import { BackendContext } from "../../api/queries";
 import { MyQrTab } from "./AddContact";
+
+const qrState = vi.hoisted(() => ({ data: undefined as unknown, isError: false, error: null as unknown }));
 
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
@@ -15,13 +16,19 @@ vi.mock("react", async (original) => {
   return { ...react, default: { ...react, useSyncExternalStore }, useSyncExternalStore };
 });
 
+vi.mock("../../api/queries", async (original) => ({
+  ...(await original<typeof import("../../api/queries")>()),
+  useQrMatrix: () => qrState,
+}));
+
 const LINK = "dashpay://user?id=abc&u=alice";
 
 function renderMyQr(qrError: unknown): string {
+  qrState.data = undefined;
+  qrState.isError = true;
+  qrState.error = qrError;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(dashpayKeys.myUserLink("w1", "id1"), LINK);
-  const query = client.getQueryCache().build(client, { queryKey: keys.qr(LINK) });
-  query.setState({ status: "error", error: qrError, fetchStatus: "idle" });
+  client.setQueryData(["dashpay", "myUserLink", "w1", "id1"], LINK);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
   return renderToStaticMarkup(
     createElement(
@@ -36,10 +43,10 @@ describe("MyQrTab QR encoder failure (#1194)", () => {
   it("shows tooLong error inside the fixed-size slot and keeps Copy Link available", () => {
     const html = renderMyQr({ code: "uri.too_long_for_qr", message: "too long", data: null });
     expect(html).toContain('data-testid="add-contact-qr-error"');
-    expect(html).toContain("too long for a QR code");
+    expect(html).toContain("Too much text for a QR code");
     expect(html).not.toContain('data-testid="add-contact-qr-loading"');
     expect(html).toContain('data-testid="add-contact-copy-link"');
-    expect(html).toContain(LINK);
+    expect(html).toContain(LINK.replaceAll("&", "&amp;"));
   });
 
   it("shows generic QR encoder failure and keeps Copy Link available", () => {

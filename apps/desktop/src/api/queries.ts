@@ -946,7 +946,7 @@ export function useReceiveRequests(walletId: string) {
 /** The QR modules of `text` (dw-uri; level L). */
 export function useQrMatrix(text: string | undefined) {
   const b = useBackend();
-  return useQuery({ queryKey: ["qr", text ?? ""] as const, queryFn: () => b.qrMatrix(text!), enabled: !!text, staleTime: Infinity });
+  return useQuery({ queryKey: ["qr", text ?? ""] as const, queryFn: () => b.qrMatrix(text!), enabled: !!text, retry: false, staleTime: Infinity });
 }
 
 /** Every coin of the wallet, the locked and reserved ones too (coin control, U-03 D7). */
