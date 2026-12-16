@@ -1054,6 +1054,13 @@
   background: var(--ph-hero-top);
 }
 
+/* WebKit's scrolled layer holds only what can be scrolled to, so a pull shows the scroller's own
+   background, not the band above it: at its top, Home's scroller paints the band's top colour where
+   the band's solid part rests (`--ph-band-solid`, measured with the band). */
+[data-layout="compact"] .page-overview:not([data-scrolled]) {
+  box-shadow: inset 0 var(--ph-band-solid, 0px) var(--ph-hero-top);
+}
+
 /* Once the balance has gone under the bar, the bar shows it, small, where the brand was. */
 [data-layout="compact"] .compact-topbar-centre:has(> .compact-topbar-total) {
   display: grid;

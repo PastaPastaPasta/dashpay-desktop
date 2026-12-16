@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
 import { openActivity, openPhone, settle, tab } from "./phone";
 
@@ -69,3 +69,65 @@ test("A33: Activity's minimum-amount note is out of the accessibility tree until
   await expect(note).not.toHaveAttribute("aria-hidden");
   await expect(field).toHaveAccessibleDescription(/^Not an amount in /);
 });
+
+/** A screenshot's first pixel, decoded by the page itself. */
+async function rgb(page: Page, png: Buffer): Promise<number[]> {
+  return page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }, png.toString("base64"));
+}
+
+/** Two pixels read alike: gradients are dithered, and a layer drawn again may land a level apart. */
+const alike = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+
+for (const hidden of [false, true])
+  test(`L03: at its top, Home's scroller paints the band's colour where a pull past the top would show it, and nowhere else${hidden ? " (balances hidden)" : ""}`, async ({ page }) => {
+    await openPhone(page, "fiat-testnet-dash-only");
+    await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling");
+    if (hidden) await page.getByTestId("compact-discreet").tap();
+    await settle(page);
+    // At rest nothing of it shows: beside the action card, under the band's solid part, the page reads
+    // the same with it and without it.
+    const rest = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[data-testid="page-home"]')!;
+      const band = document.querySelector<HTMLElement>('[data-testid="hero-band"]')!.getBoundingClientRect();
+      const overlap = parseFloat(getComputedStyle(scroller).getPropertyValue("--ph-card-overlap"));
+      return { y: Math.round(band.bottom - overlap / 2), bottom: Math.floor(band.bottom - overlap), top: scroller.getBoundingClientRect().top };
+    });
+    const gutter = (y: number) => page.screenshot({ clip: { x: 2, y, width: 1, height: 1 } });
+    const shown = await rgb(page, await gutter(rest.y));
+    await page.getByTestId("page-home").evaluate((el) => (el.style.boxShadow = "none"));
+    const without = await rgb(page, await gutter(rest.y));
+    expect(alike(shown, without), `the band's foot at rest: ${shown} against ${without}`).toBe(true);
+    await page.getByTestId("page-home").evaluate((el) => (el.style.boxShadow = ""));
+    // What a rubber band reveals is the scroller's own background (WebKit paints nothing scrolled above
+    // the top): take what scrolls away and read that background where the band's solid part rests,
+    // against the same spots with the scroller painted the band's top colour.
+    const spots = await page.evaluate(({ bottom, top }) => {
+      const scroller = document.querySelector<HTMLElement>('[data-testid="page-home"]')!;
+      const bar = document.querySelector('[data-testid="compact-topbar"]')!.getBoundingClientRect();
+      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="hero-band"], [data-testid="shortcut-card"], .home-notices, .page-column')) el.style.visibility = "hidden";
+      return { x: Math.round(scroller.getBoundingClientRect().width / 2), ys: [Math.ceil(Math.max(top, bar.bottom)) + 2, bottom - 3] };
+    }, rest);
+    const pixels = async () => {
+      const out: number[][] = [];
+      for (const y of spots.ys) out.push(await rgb(page, await page.screenshot({ clip: { x: spots.x, y, width: 1, height: 1 } })));
+      return out;
+    };
+    const drawn = await pixels();
+    await page.getByTestId("page-home").evaluate((el) => {
+      el.style.boxShadow = "none";
+      el.style.background = "var(--ph-hero-top)";
+    });
+    const blue = await pixels();
+    spots.ys.forEach((y, i) => expect(alike(drawn[i], blue[i]), `the scroller's background at y ${y}: ${drawn[i]} against ${blue[i]}`).toBe(true));
+  });
+

@@ -604,6 +604,9 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       const box = band.getBoundingClientRect();
       const t = Math.min(1, Math.max(0, (edge - box.top) / (box.height * 0.72)));
       root.style.setProperty("--ph-band-t", t.toFixed(4));
+      // How far the band's solid part reaches into the scroller: what a pull past the top shows (compact-design.css).
+      const overlap = parseFloat(getComputedStyle(el).getPropertyValue("--ph-card-overlap")) || 0;
+      el.style.setProperty("--ph-band-solid", `${Math.max(0, Math.floor(box.bottom - overlap - edge))}px`);
       let mini = false;
       const scrolled = Math.max(0, el.scrollTop);
       const card = el.querySelector<HTMLElement>('[data-testid="shortcut-card"]');
@@ -635,6 +638,7 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       redrawn.disconnect();
       cancelAnimationFrame(frame);
       root.style.removeProperty("--ph-band-t");
+      el.style.removeProperty("--ph-band-solid");
       // A window widened out of the phone layout keeps its balance whole and pressable.
       for (const part of el.querySelectorAll<HTMLElement>(`${BAND_PARTS}, [data-testid="shortcut-card"]`)) {
         part.style.opacity = "";
