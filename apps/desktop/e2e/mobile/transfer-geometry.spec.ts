@@ -694,6 +694,68 @@ for (const [width, height, device, system, extra] of PHONES)
       else expect((await size()).tight, "a route picked: the same step").toBe(typed.tight);
     });
 
+// An amount over the balance, typed on, moves nothing: the refusal's words take the lines held for the fee, and while a
+// new amount is being read the line keeps the words it had, never the quote's refusal of the amount before (three lines
+// at text size 1.3: it once scrolled From under the header). The reading is held open here, so the moment it lost the
+// race in is there every time. Straight away and after Max then emptied on the keypad.
+for (const [width, height, device, system, extra] of [[390, 844, "390×844", "ios", "&safeTop=47&safeBottom=34"], [360, 740, "360×740", "android", "&safeTop=24&safeBottom=16"]] as const)
+  for (const scale of ["1", "1.3"])
+    for (const pre of ["straight away", "after Max, cleared"] as const)
+      test(`${device} at text size ${scale}: a refused amount typed ${pre} moves nothing`, async ({ page }) => {
+        test.skip(os(test.info().project.name) !== system);
+        await page.setViewportSize({ width, height });
+        const state = () =>
+          page.evaluate(() => {
+            const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]')!;
+            const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+            return {
+              scroll: sheet.querySelector(".sheet-body")!.scrollTop,
+              sheet: sheet.getBoundingClientRect().top,
+              from: r('[data-testid="transfer-from"]').top,
+              amount: r('[data-testid="transfer-amount"]').bottom,
+              tight: sheet.dataset.tight ?? "0",
+            };
+          });
+        const same = (now: Awaited<ReturnType<typeof state>>, was: Awaited<ReturnType<typeof state>>, when: string) => {
+          expect(now.tight, `${when}: the sheet's step`).toBe(was.tight);
+          for (const k of ["scroll", "sheet", "from", "amount"] as const) expect(Math.abs(now[k] - was[k]), `${when}: ${k} (${was[k]} → ${now[k]})`).toBeLessThanOrEqual(0.05);
+        };
+        const fee = page.getByTestId("transfer-fee");
+        await open(page, `&textScale=${scale}${extra}`);
+        if (pre !== "straight away") {
+          await page.getByTestId("transfer-max").tap();
+          await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true");
+          await expect(fee).toHaveText(/\S/);
+          // Emptied as a person does, on the keypad's Delete.
+          for (let i = 0; i < 20 && (await page.getByTestId("transfer-amount").inputValue()) !== ""; i++) await page.getByTestId("amount-key-delete").tap();
+          await settle(page);
+        }
+        await key(page, "9");
+        await expect(fee).toHaveText(/\S/);
+        await settle(page);
+        const valid = await state();
+        // 90: over the balance, and quoted (the quote refuses it in its own, longer words).
+        await key(page, "0");
+        await expect(fee).toHaveText(/^More than your /);
+        await settle(page);
+        same(await state(), valid, "90, refused");
+        // 900, held while it is read.
+        await page.evaluate(() => {
+          (window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("parse_amount");
+        });
+        await key(page, "0");
+        await expect(page.getByTestId("transfer-amount")).toHaveValue("900");
+        await page.waitForTimeout(300);
+        await settle(page);
+        await expect(fee).toHaveText(/^More than your /);
+        same(await state(), valid, "900, being read");
+        await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+        await settle(page);
+        await page.waitForTimeout(300);
+        await expect(fee).toHaveText(/^More than your /);
+        same(await state(), valid, "900, read");
+      });
+
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
   await walk(page);

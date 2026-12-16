@@ -669,7 +669,12 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
   const ready = !blocked && amount != null && amountProblem === null && !refusedHere;
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
-  const problem = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
+  const read = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
+  // While a new amount is being read, the line says what it said for the last one read: no refusal of an earlier
+  // amount shows under this one, so the line keeps its words and its height until this amount's own come.
+  const said = useRef<string | null>(null);
+  if (amount !== undefined) said.current = read;
+  const problem = amount === undefined ? said.current : read;
   const continueWhy = why ?? problem ?? (amount == null ? T.why.amount : null);
   // A reason longer than the fee line's two held lines grows the sheet: up above the pinned actions as it lands.
   const feeLine = useRef<HTMLParagraphElement>(null);
