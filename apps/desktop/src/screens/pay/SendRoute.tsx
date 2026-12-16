@@ -19,11 +19,11 @@ import { Sheet } from "../../components/sheet";
 import { WalletName } from "../../components/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { Avatar } from "../contacts/Avatar";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
-import { walletChipSubtitle, type WalletPayee } from "./wallet";
+import { type WalletPayee } from "./wallet";
+import { ReviewedWalletPayee } from "./WalletPayeeView";
 
 function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
   return (
@@ -271,13 +271,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
             {wallet ? (
-              <span className="pay-payee">
-                <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
-                <span className="pay-payee-names">
-                  <span className="confirm-label verbatim"><WalletName name={wallet.name} /></span>
-                  <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
-                </span>
-              </span>
+              <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
             ) : compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">

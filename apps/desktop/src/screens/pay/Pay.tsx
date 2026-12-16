@@ -53,7 +53,7 @@ import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit, type AddressRecipient } from "./recipient";
-import { otherWalletPayees, type WalletPayee } from "./wallet";
+import { otherWalletPayees, type ReviewedWallet, type WalletPayee } from "./wallet";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft, type DraftApi } from "./useDraft";
 import { RouteConfirmSheet, useRouteSourceBalance } from "./SendRoute";
@@ -340,19 +340,19 @@ export function Pay({
   useEffect(() => () => scanner.dispose(), [scanner]);
 
   const walletSendMeta = useRef(new Map<number, { toWalletId: string; toName: string; fromName: string | null; note: string }>());
-  const targetWalletNow = useRef<{ wallet: WalletPayee | null; fromName: string | null; note: string }>({ wallet: null, fromName: null, note: "" });
-  targetWalletNow.current = { wallet: targetWallet, fromName: currentWalletName, note: note.trim() };
+  const [reviewedWallet, setReviewedWallet] = useState<ReviewedWallet | null>(null);
+  const reviewedWalletNow = useRef<ReviewedWallet | null>(null);
   const payDraft: DraftApi = useMemo(() => ({
     ...draft,
     prepare: async (spec, grantId) => {
       const prepared = await draft.prepare(spec, grantId);
-      const { wallet: target, fromName, note: sendNote } = targetWalletNow.current;
-      if (target !== null && !isContact(spec.recipient)) {
+      const reviewed = reviewedWalletNow.current;
+      if (reviewed !== null && !isContact(spec.recipient) && spec.recipient.address === reviewed.address) {
         walletSendMeta.current.set(prepared.prepared.handle, {
-          toWalletId: target.walletId,
-          toName: target.name,
-          fromName,
-          note: sendNote,
+          toWalletId: reviewed.wallet.walletId,
+          toName: reviewed.wallet.name,
+          fromName: reviewed.fromName,
+          note: reviewed.note,
         });
       }
       return prepared;
@@ -690,11 +690,16 @@ export function Pay({
   const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
+    const walletReviewed = targetWallet !== null && !isContact(spec.recipient)
+      ? { wallet: targetWallet, address: spec.recipient.address, fromName: currentWalletName, note: spec.recipient.message ?? "" }
+      : null;
+    reviewedWalletNow.current = walletReviewed;
+    setReviewedWallet(walletReviewed);
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? (payee?.payee.name ?? null)
-      : targetWallet !== null
-        ? targetWallet.name
+      : walletReviewed !== null
+        ? walletReviewed.wallet.name
         : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
@@ -1097,7 +1102,7 @@ export function Pay({
                 </div>
                 <div className="pay-options-panel" id={`${instance}-note`} role="group" aria-labelledby={`${instance}-note-toggle`} data-testid="pay-add-note" hidden={!noteShown}>
                   {simpleNote ? (
-                    <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
+                    <FormField label={t("pay.contact.note")} hint={t(targetWalletId !== null ? "pay.recipient.walletNoteHint" : "pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
                     </FormField>
                   ) : (
@@ -1214,7 +1219,7 @@ export function Pay({
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}
           onSend={sheets.begin}
-          wallet={targetWallet ?? undefined}
+          wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
             identity, payee: payee.payee, acceptsToo: accepts,
             onAccepted: () => {

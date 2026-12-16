@@ -69,8 +69,10 @@ describe("wallet recipient model", () => {
   });
 
   it("formats chip subtitle and watch-only row note", () => {
-    expect(walletChipSubtitle({ sub: null })).toBe("My wallet");
-    expect(walletChipSubtitle({ sub: "@alice" })).toBe("My wallet · @alice");
+    expect(walletChipSubtitle({ sub: null, watchOnly: false })).toBe("My wallet");
+    expect(walletChipSubtitle({ sub: "@alice", watchOnly: false })).toBe("My wallet · @alice");
+    expect(walletChipSubtitle({ sub: null, watchOnly: true })).toBe("My wallet · Watch-only");
+    expect(walletChipSubtitle({ sub: "@alice", watchOnly: true })).toBe("My wallet · Watch-only · @alice");
     expect(walletRowReason({ watchOnly: false })).toBeNull();
     expect(walletRowReason({ watchOnly: true })).toBe("Watch-only");
   });

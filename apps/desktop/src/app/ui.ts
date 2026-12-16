@@ -311,11 +311,6 @@ export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
   navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
-/** Opens a fresh Pay form addressed to another open wallet. */
-export function openPayWallet(payWallet: NonNullable<UiState["payWallet"]>) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet, payLinks: ui.get().payLinks + 1 });
-}
-
 /** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
  * the user left on it; `detail` opens a transaction over it. */
 export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityFilter"> = {}) {

@@ -21,6 +21,14 @@ export interface WalletPayee {
 const cleanUsername = (username: string | null | undefined): string | null =>
   username?.trim().replace(/^@+/, "").replace(/\.dash$/i, "") || null;
 
+/** The wallet payee and receive address as Review showed them, kept for the send that follows. */
+export interface ReviewedWallet {
+  wallet: WalletPayee;
+  address: string;
+  fromName: string | null;
+  note: string;
+}
+
 /** Builds a `WalletPayee` using the same display-name and avatar rules as the wallet switcher. */
 export function walletPayeeOf(wallet: WalletSummary, dashPay?: WalletDashPayInfo): WalletPayee {
   const name = walletDisplayName(wallet, dashPay?.mainName);
@@ -66,9 +74,10 @@ export function walletMatches(wallets: readonly WalletPayee[], query: string): W
   return hits.sort((a, b) => rank(a) - rank(b));
 }
 
-/** Subtitle shown on the picked wallet chip and confirm row: "My wallet", plus `@username` when set. */
-export function walletChipSubtitle(wallet: Pick<WalletPayee, "sub">): string {
-  return wallet.sub ? `${t("pay.recipient.myWallet")} · ${wallet.sub}` : t("pay.recipient.myWallet");
+/** Subtitle shown on the picked wallet chip and confirm row: "My wallet", "Watch-only" for a wallet
+ * this app cannot spend from, and `@username` when set. */
+export function walletChipSubtitle(wallet: Pick<WalletPayee, "sub" | "watchOnly">): string {
+  return [t("pay.recipient.myWallet"), wallet.watchOnly ? t("pay.recipient.watchOnly") : null, wallet.sub].filter(Boolean).join(" · ");
 }
 
 /** Optional quiet right-side label in the picker row (never a blocker: watch-only wallets can receive). */

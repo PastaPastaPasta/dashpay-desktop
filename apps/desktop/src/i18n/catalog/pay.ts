@@ -174,6 +174,8 @@ export const pay = {
     myWallet: "My wallet",
     watchOnly: "Watch-only",
     walletClosed: "This wallet is no longer open.",
+    /** The note on a payment to another open wallet: it is copied to that wallet too. */
+    walletNoteHint: "Kept with the transaction in this wallet and the wallet it pays.",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
     /** The phone's suggestion rows, under the field on focus. */

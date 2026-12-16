@@ -185,6 +185,57 @@ test("watch-only wallet can receive funds and a watch-only sender can review an 
   await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
 });
 
+test("Review keeps the wallet it showed when the target is renamed or made watch-only while Review is open", async ({ page }) => {
+  await openPay(page, "two-wallets");
+  await page.getByTestId("pay-wallets").click();
+  await page.getByTestId("pay-wallet-row").click();
+  await expect(page.getByTestId("pay-wallet-payee-name")).toHaveText("Savings");
+  await page.getByTestId("pay-amount").fill("0.1");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("list_wallets"));
+  await page.getByTestId("pay-continue").click();
+  const reviewed = page.getByTestId("pay-confirm-wallet");
+  await expect(reviewed).toContainText("Savings");
+  await expect(reviewed).not.toContainText("Watch-only");
+  const addressShown = await page.getByTestId("pay-confirm-wallet-address").textContent();
+
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.wallets[1].summary = { ...f.world.wallets[1].summary, name: "Renamed", customName: "Renamed", watchOnly: true, hasMnemonic: false };
+    f.emit({ kind: "walletCreated", network: f.world.launch.network.dirName, walletId: f.world.wallets[1].summary.walletId });
+  });
+  await release.evaluate((r) => r());
+
+  // The form under the sheet reads the wallet live: it shows the change, so the list has landed.
+  await expect(page.getByTestId("pay-wallet-payee-name")).toHaveText("Renamed");
+  await expect(page.getByTestId("pay-recipient-chip")).toContainText("Watch-only");
+  await expect(reviewed).toContainText("Savings");
+  await expect(reviewed).not.toContainText("Renamed");
+  await expect(reviewed).not.toContainText("Watch-only");
+  await expect(page.getByTestId("pay-confirm-wallet-address")).toHaveText(addressShown!);
+});
+
+test("a watch-only target says Watch-only on the chip and on Review, and Review shows the address's ends", async ({ page }) => {
+  await openPay(page, "two-wallets");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.wallets[1].summary = { ...f.world.wallets[1].summary, name: "Main", customName: "Main", watchOnly: true, hasMnemonic: false };
+    f.emit({ kind: "walletCreated", network: f.world.launch.network.dirName, walletId: f.world.wallets[1].summary.walletId });
+  });
+  await page.getByTestId("pay-wallets").click();
+  await expect(page.getByTestId("pay-wallet-row")).toContainText("Watch-only");
+  await page.getByTestId("pay-wallet-row").click();
+  await expect(page.getByTestId("pay-recipient-chip")).toContainText("My wallet · Watch-only");
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm-wallet")).toContainText("My wallet · Watch-only");
+  const line = page.getByTestId("pay-confirm-wallet-address");
+  const address = (await line.getAttribute("title"))!;
+  expect(address).toMatch(/^[1-9A-HJ-NP-Za-km-z]{26,35}$/);
+  await expect(line).toHaveText(`${address.slice(0, 10)}…${address.slice(-9)}`);
+});
+
 test("closing the target wallet while selected shows an inline error and disables Review", async ({ page }) => {
   await openPay(page, "two-wallets");
   await page.getByTestId("pay-wallets").click();

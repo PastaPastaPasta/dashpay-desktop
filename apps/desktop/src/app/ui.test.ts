@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { navigate, openActivity, openPayContact, openPayWallet, switchWallet, ui } from "./ui";
+import { navigate, openActivity, openPayContact, openPayForm, switchWallet, ui } from "./ui";
 
 describe("the masternode Activity filter", () => {
   it("ends on a wallet switch, and stays while other pages are visited", () => {
@@ -45,13 +45,18 @@ describe("Pay across navigation", () => {
   });
 
   it("keeps a picked target wallet across page navigation and clears it on wallet switch or fresh pay", () => {
-    const links = ui.get().payLinks;
-    openPayWallet({ walletId: "a", targetWalletId: "b" });
-    expect(ui.get()).toMatchObject({ route: "pay", payLinks: links + 1, payWallet: { walletId: "a", targetWalletId: "b" }, payContact: null, payPrefill: null, payCoins: null });
+    ui.set({ walletId: "a" });
+    navigate("pay", { payWallet: { walletId: "a", targetWalletId: "b" } });
     navigate("receive");
     navigate("pay");
     expect(ui.get().payWallet).toEqual({ walletId: "a", targetWalletId: "b" });
     switchWallet("b");
+    expect(ui.get().payWallet).toBeNull();
+    ui.set({ walletId: "a", payWallet: { walletId: "a", targetWalletId: "b" } });
+    openPayForm();
+    expect(ui.get().payWallet).toBeNull();
+    ui.set({ payWallet: { walletId: "a", targetWalletId: "b" } });
+    openPayContact({ walletId: "a", identity: "i", contact: "c" });
     expect(ui.get().payWallet).toBeNull();
   });
 });

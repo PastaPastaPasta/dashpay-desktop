@@ -40,11 +40,11 @@ import { full } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
 import { expiryText, paymentRequestRefused, requestErrorText, requestLive, requestUnconfirmed, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
-import { WalletName } from "../../components/walletName";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
-import { walletChipSubtitle, type WalletPayee } from "./wallet";
+import { type WalletPayee } from "./wallet";
+import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
 import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import {
@@ -821,13 +821,7 @@ export function ConfirmSheet({
             </DetailRow>
           ) : wallet ? (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-wallet">
-              <span className="pay-payee">
-                <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
-                <span className="pay-payee-names">
-                  <span className="confirm-label verbatim"><WalletName name={wallet.name} /></span>
-                  <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
-                </span>
-              </span>
+              <ReviewedWalletPayee wallet={wallet} address={recipient.address} testId="pay-confirm-wallet-address" />
             </DetailRow>
           ) : many && received ? (
             many.map((r, i) => (
