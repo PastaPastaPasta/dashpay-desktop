@@ -31,7 +31,7 @@ const PHONES = [
   [360, 740, "360×740", "android", "&safeTop=24&safeBottom=16"],
   [360, 640, "360×640", "android", "&safeTop=24&safeBottom=16"],
 ] as const;
-const mayStopOnARow = (device: string, scale: string) => device === "360×640" || (scale === "1.3" && (device === "SE" || device === "360×740"));
+const mayStopOnARow = (device: string, scale: string) => device === "360×640" || (scale === "1.3" && device === "SE");
 
 async function open(page: Page, extra = "", theme: "light" | "dark" = "light") {
   await openPhone(page, "funded", theme, insets(extra), os(test.info().project.name));
@@ -549,6 +549,99 @@ for (const [width, height, device, system, extra] of PHONES)
       }
       expect(Math.abs(keyed.fromTop - first.fromTop), "From does not move on the first key").toBeLessThanOrEqual(0.05);
     });
+
+// Where the sheet fits over the keypad (every phone at text size 1 but a 360×640; at 1.3 a 390×844 and, at its tightest
+// step, a 360×740), every amount route lays out alike: picking one moves nothing, and on each, From, To, the amount row,
+// the limit's line, the fee line and Continue are whole at open with nothing scrolled. On one route, empty, typed,
+// refused and Max keep one sheet top. The amount's value in money shows wherever the sheet is not at its tightest step;
+// at it, it is gone on every route, as is From's caption, and neither comes back as routes change or digits are typed.
+const FITS = PHONES.flatMap(([width, height, device, system, extra]) => (["1", "1.3"] as const).filter((scale) => !mayStopOnARow(device, scale)).map((scale) => [width, height, device, system, extra, scale] as const));
+const PICKED_ROUTES = [
+  ["core", "shielded", "coreToShielded"],
+  ["shielded", "core", "shieldedToCore"],
+  ["core", "platform", "coreToPlatform"],
+  ["shielded", "platform", "shieldedToPlatform"],
+  ["platform", "shielded", "platformToShielded"],
+] as const;
+for (const [width, height, device, system, extra, scale] of FITS)
+  test(`${device} at text size ${scale}: every amount route whole at open, picked without a move, one layout as it is typed`, async ({ page }) => {
+    test.skip(os(test.info().project.name) !== system);
+    await page.setViewportSize({ width, height });
+    await open(page, `&textScale=${scale}${extra}`);
+    const state = () =>
+      page.evaluate(() => {
+        const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]')!;
+        const header = document.querySelector('[data-testid="transfer-sheet-header"]')!.getBoundingClientRect().bottom;
+        const pad = document.querySelector('[data-testid="amount-keypad"]')!.getBoundingClientRect().top;
+        const shown = (sel: string) => {
+          const el = document.querySelector<HTMLElement>(sel);
+          return !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
+        };
+        const whole = Object.fromEntries(
+          Object.entries({ from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: ".ph-amount-row", limit: '[data-testid="transfer-limit"]', fee: '[data-testid="transfer-fee"]', go: '[data-testid="transfer-continue"]' }).map(([name, sel]) => {
+            const r = document.querySelector(sel)!.getBoundingClientRect();
+            return [name, r.top >= header - 0.5 && r.bottom <= pad + 0.5];
+          }),
+        );
+        return {
+          route: document.querySelector('[data-testid="transfer-body"]')!.getAttribute("data-route"),
+          top: sheet.getBoundingClientRect().top,
+          scroll: sheet.querySelector(".sheet-body")!.scrollTop,
+          tight: sheet.dataset.tight ?? "0",
+          // The value in money's line under the digits, held while empty: the amount row's second row.
+          fiat: getComputedStyle(document.querySelector(".ph-amount-row")!).gridTemplateRows.trim().split(/\s+/).length === 2,
+          caption: shown('[data-testid="transfer-from-gap"]'),
+          whole,
+        };
+      });
+    const first = await state();
+    expect(first.fiat, `the value in money at step ${first.tight}`).toBe(first.tight !== "4");
+    expect(first.caption, `From's caption at step ${first.tight}`).toBe(first.tight !== "4");
+    const same = (now: Awaited<ReturnType<typeof state>>, when: string) => {
+      expect(Math.abs(now.top - first.top), `${when}: the sheet's top`).toBeLessThanOrEqual(0.5);
+      expect(now.scroll, `${when}: nothing scrolled`).toBe(0);
+      for (const [name, inView] of Object.entries(now.whole)) expect(inView, `${when}: ${name} whole between the header and the keypad`).toBe(true);
+      expect(now.tight, `${when}: the same step`).toBe(first.tight);
+      expect(now.fiat, `${when}: the value in money as at open`).toBe(first.fiat);
+    };
+    for (const [from, to, route] of PICKED_ROUTES) {
+      await pick(page, "from", from);
+      await pick(page, "to", to);
+      const now = await state();
+      expect(now.route).toBe(route);
+      same(now, route);
+    }
+    await pick(page, "from", "core");
+    await pick(page, "to", "shielded");
+    for (const [when, act] of [
+      ["typed", () => key(page, "1")],
+      ["refused", async () => (await clear(page), await key(page, "99999"), await expect(page.getByTestId("transfer-fee")).toHaveClass(/form-problem/))],
+      ["Max", async () => (await clear(page), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page))],
+      ["empty", () => clear(page)],
+    ] as const) {
+      await act();
+      await settle(page);
+      const now = await state();
+      same(now, when);
+      expect(now.caption, `${when}: From's caption as at open`).toBe(first.caption);
+    }
+  });
+
+// With prices, the value in money under the digits says the typed amount wherever the sheet is not at its tightest
+// step (a 360×740 at 1), and is not drawn at it (a 360×740 at 1.3).
+for (const scale of ["1", "1.3"])
+  test(`the value in money under the amount, 360×740 at text size ${scale}: ${scale === "1" ? "shown" : "gone at the tightest step"}`, async ({ page }) => {
+    test.skip(os(test.info().project.name) !== "android");
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openPhone(page, "fiat-testnet", "light", `&textScale=${scale}&safeTop=24&safeBottom=16`, "android");
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await key(page, "1");
+    const fiat = page.getByTestId("transfer-amount-fiat");
+    await expect(page.getByTestId("transfer-sheet")).toHaveAttribute("data-tight", scale === "1" ? "2" : "4");
+    if (scale === "1") await expect(fiat).toHaveText(/\d/);
+    else await expect(fiat).toBeHidden();
+  });
 
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");

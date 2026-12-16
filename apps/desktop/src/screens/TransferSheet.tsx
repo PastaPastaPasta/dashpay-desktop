@@ -482,12 +482,14 @@ const HOW: Partial<Record<RouteId, () => string>> = {
 
 /** A phone sheet that cannot show everything over the keypad lays out tighter, one step at a time (CSS `data-tight`): 1
  * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
- * need; 3 also closes the form's gaps and the space over Continue to 6 px. Raised, never
- * lowered, while the sheet is open, so nothing goes back and forth. `false`: no tighter step left. */
-function tighten(body: HTMLElement): boolean {
+ * need; 3 also closes the form's gaps and the space over Continue to 6 px; 4 also drops From's caption (what of Home's
+ * Dash it leaves out: a refusal still says it) and the amount's value in money under its digits (the fee line and the
+ * review still say money). Every amount route lays out alike, so the step the first one takes holds for all of them.
+ * Raised, never lowered, while the sheet is open, so nothing goes back and forth. `false`: no tighter step left. */
+function tighten(body: HTMLElement, most = 4): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   const level = Number(sheet?.dataset.tight ?? 0);
-  if (!sheet || level >= 3) return false;
+  if (!sheet || level >= most) return false;
   sheet.dataset.tight = String(level + 1);
   return true;
 }
@@ -508,6 +510,7 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
     const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
     if (!on || !el || !amount || !body || !ends || !from) return;
     const fee = el.querySelector<HTMLElement>('[data-testid="transfer-fee"]');
+    const limit = el.querySelector<HTMLElement>('[data-testid="transfer-limit"]');
     const fit = () => {
       const added = (name: string) => parseFloat(el.style.getPropertyValue(name)) || 0;
       const slack = added("--transfer-slack-above") + added("--transfer-slack-below");
@@ -518,8 +521,10 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
       const reach = Math.max(0, body.scrollHeight - body.clientHeight - slack);
       const fits = reach <= 1;
       const card = at(ends);
-      // Not in view: tighter first, and only then a row's edge.
-      if (!fits && reach > card + 1 && tighten(body)) return fit();
+      // Not in view: tighter first, and only then a row's edge. Tighter for the sheet's own rows and held lines, not for
+      // a reason longer than the lines held for it: what is typed never takes a line away.
+      const grown = [fee, limit].reduce((sum, line) => sum + (line ? Math.max(0, line.offsetHeight - (parseFloat(getComputedStyle(line).minHeight) || 0)) : 0), 0);
+      if (reach - grown > 1 && reach - grown > card + 1 && tighten(body)) return fit();
       const stop = fits || reach <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= reach) ?? reach);
       const room = stop === null ? 0 : stop - reach;
       // A reveal made before the sheet tightened may have scrolled into the foot: everything fits, so back to the top.
@@ -988,7 +993,9 @@ function MixingStep({ children }: { children: ReactNode }) {
       // the room that takes goes over the amount row.
       const want = Math.max(0, at(line) + line.offsetHeight - slack - (actions.getBoundingClientRect().top - top));
       const card = at(ends);
-      if (want > card + 1 && tighten(body)) return fit();
+      // Tighter only as far as the amount routes go before their last step: the last takes From's caption, which must not
+      // go as the Mix form's line grows.
+      if (want > card + 1 && tighten(body, 3)) return fit();
       const stop = want <= card + 1 ? want : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= want) ?? want);
       const room = stop - want;
       if (Math.abs(room - slack) > 0.5) root.style.setProperty("--transfer-slack-above", `${room}px`);
