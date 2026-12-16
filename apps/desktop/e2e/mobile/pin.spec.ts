@@ -1243,14 +1243,15 @@ test.describe("a second refusal in a row is said again", () => {
     await page.getByTestId("proposal-vote").tap();
     await page.getByTestId("vote-sheet").waitFor();
     await page.getByTestId("vote-outcome-yes").tap();
+    // The choice first; Vote opens the PIN step, whose last digit votes.
+    await page.getByTestId("vote-send").tap();
+    await expect(page.getByTestId("vote-pin-key-0")).toBeEnabled();
     const line = page.getByTestId("vote-pin-status");
     const said = () => line.evaluate((el) => (el as HTMLElement & { __said?: boolean }).__said === true);
     await enterPin(page, "vote-pin", "000000");
-    await page.getByTestId("vote-send").tap();
     await expect(line).toHaveText("Wrong PIN");
     await line.evaluate((el) => void ((el as HTMLElement & { __said?: boolean }).__said = true));
     await enterPin(page, "vote-pin", "000000");
-    await page.getByTestId("vote-send").tap();
     await expect.poll(said).toBe(false);
     await expect(line).toHaveText("Wrong PIN");
     await expect(line).toHaveAttribute("role", "alert");
