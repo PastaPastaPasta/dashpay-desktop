@@ -37,7 +37,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -807,6 +807,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
     : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
+  const whatNode = fund && !isProblem(d.status) && !d.status.dropped
+    ? what
+    : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -822,14 +825,14 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const exact = display.full(shown.duffs, shown.signed);
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   const summaryRef = useRef<HTMLDivElement>(null);
-  useHeadingFits(summaryRef, `${estimatedCredit ? "≈ " : ""}${exact} ${unit}`);
+  useHeadingFits(summaryRef, `${discreet ? display.masked() : `${estimatedCredit ? "≈ " : ""}${exact}`} ${unit}`);
   return (
     <>
       <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || figureHeld || undefined} data-figure-held={figureHeld || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
-            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : what}
+            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : whatNode}
           </h3>
           {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
           {who && who !== what && !(compact && d.label && who === d.label) && (
@@ -840,7 +843,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           )}
         </div>
         <span className="tx-detail-room" aria-hidden="true" />
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={discreet ? display.masked() : estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={discreet ? "" : digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>
@@ -874,7 +877,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
+            <AmountText text={discreet ? display.masked() : `${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -943,12 +946,50 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   );
 }
 
+/** Raw transaction hex row: truncated preview + copy button, with an expandable selectable block
+ * when the hex exceeds 32 characters (issue 452). */
+export function RawTransactionRow({ rawHex, defaultExpanded = false }: { rawHex: string; defaultExpanded?: boolean }) {
+  const t = useT();
+  const compact = useCompact();
+  const fullId = useId();
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const expandable = rawHex.length > 32;
+  return (
+    <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
+      <div className="tx-raw-detail">
+        <span className="tx-raw-row">
+          <CopyValue value={rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || !expandable ? undefined : `${rawHex.slice(0, 32)}…`} />
+          {expandable && (
+            <DashButton
+              type="button"
+              variant="tintedBlue"
+              size="small"
+              data-testid="tx-detail-raw-toggle"
+              aria-expanded={expanded}
+              aria-controls={expanded ? fullId : undefined}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {t(expanded ? "activity.detail.hideRawTransaction" : "activity.detail.showRawTransaction")}
+            </DashButton>
+          )}
+        </span>
+        {expandable && expanded && (
+          <pre id={fullId} className="tx-raw-hex mono" data-testid="tx-detail-raw-full">
+            {rawHex}
+          </pre>
+        )}
+      </div>
+    </DetailRow>
+  );
+}
+
 /** What a transaction's Details sheet holds: the fee, confirmations, block, id, size, the raw
  * transaction, inputs and outputs, and on a phone Abandon and Resend. */
 export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: NetworkInfo; walletId: string }) {
   const t = useT();
   const backend = useBackend();
   const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
   const compact = useCompact();
   const unit = display.name;
   const confirmations = confirmationDetail(d.status);
@@ -957,7 +998,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={display.phone} />
+              <AmountText text={discreet ? display.masked() : display.exact(d.fee)} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -966,11 +1007,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
             <CopyValue value={d.txid} label="transaction ID" mono truncate />
           </DetailRow>
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
-          {d.rawHex && (
-            <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || d.rawHex.length <= 32 ? undefined : `${d.rawHex.slice(0, 32)}…`} />
-            </DetailRow>
-          )}
+          {d.rawHex && <RawTransactionRow key={d.txid} rawHex={d.rawHex} />}
         </dl>
         <p className="io-heading">Inputs ({d.inputs.length})</p>
         <ul role="list" className="io-list" data-testid="tx-detail-inputs">
@@ -980,7 +1017,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={discreet ? display.masked() : display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -1000,7 +1037,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                   {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
                 </span>
               )}
-              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={display.phone} />
+              <AmountText text={discreet ? display.masked() : display.exact(o.amount)} unitName={unit} glyph={display.phone} />
             </li>
           ))}
         </ul>

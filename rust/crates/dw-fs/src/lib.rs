@@ -899,12 +899,23 @@ mod unix {
         let create = flags | OFlags::CREATE | OFlags::EXCL;
         let (fd, created) = match rustix::fs::openat(&dir.fd, name, create, raw_mode(0o600)) {
             Ok(fd) => (fd, true),
-            Err(Errno::EXIST) => match rustix::fs::openat(&dir.fd, name, flags, Mode::empty()) {
-                Ok(fd) => (fd, false),
-                // A symlink: whoever put it there chose its target.
-                Err(Errno::LOOP | Errno::MLINK) => return Ok(()),
-                Err(e) => return Err(at(&path, e)),
-            },
+            Err(Errno::EXIST) => {
+                // Closing another descriptor on a SQLite database drops the
+                // process's POSIX record locks. Inspect private files in place.
+                if rustix::fs::statat(&dir.fd, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|stat| {
+                    file_type(&stat) == FileType::RegularFile
+                        && uid(&stat) == walk.euid
+                        && mode(&stat) == 0o600
+                }) {
+                    return Ok(());
+                }
+                match rustix::fs::openat(&dir.fd, name, flags, Mode::empty()) {
+                    Ok(fd) => (fd, false),
+                    // A symlink: whoever put it there chose its target.
+                    Err(Errno::LOOP | Errno::MLINK) => return Ok(()),
+                    Err(e) => return Err(at(&path, e)),
+                }
+            }
             Err(e) => return Err(at(&path, e)),
         };
         let stat = rustix::fs::fstat(&fd)?;
@@ -1922,6 +1933,59 @@ mod tests {
 
         let missing = open_owner_only(&tmp.path().join("missing")).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn checking_a_private_database_file_preserves_process_record_locks() {
+        use rustix::fs::{FlockOperation, fcntl_lock};
+        use rustix::io::Errno;
+        use std::fs::OpenOptions;
+        use std::process::Command;
+
+        const CHILD_FILE: &str = "DW_FS_RECORD_LOCK_TEST_FILE";
+        let open = |path: &Path| {
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+                .unwrap()
+        };
+        let try_lock =
+            |file: &std::fs::File| fcntl_lock(file, FlockOperation::NonBlockingLockExclusive);
+        if let Some(path) = std::env::var_os(CHILD_FILE) {
+            let result = try_lock(&open(Path::new(&path)));
+            assert!(
+                matches!(result, Err(Errno::AGAIN | Errno::ACCESS)),
+                "{result:?}"
+            );
+            return;
+        }
+
+        let tmp = private_tempdir();
+        let base = tmp.path().canonicalize().unwrap();
+        for name in ["app.sqlite", "dispatch.sqlite"] {
+            let name = Path::new(name);
+            create_owned_file(&base, name).unwrap();
+            let path = base.join(name);
+            let file = open(&path);
+            try_lock(&file).unwrap();
+            create_owned_file(&base, name).unwrap();
+
+            let result = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::checking_a_private_database_file_preserves_process_record_locks",
+                    "--nocapture",
+                ])
+                .env(CHILD_FILE, &path)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{name:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
     }
 
     #[test]
