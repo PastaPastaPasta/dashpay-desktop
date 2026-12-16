@@ -71,8 +71,9 @@ export interface FixtureOptions {
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
    * wait: dw-app answers it from its launch options, before the window shows anything. */
   delayMs?: number;
-  /** Commands whose first call is held from the page's start (`hold=<command>`): a read that is still
-   * out when the screen shows. `release(command)` lets it answer. A relaunch holds them again. */
+  /** Commands held from the page's start (`hold=<command>`): every call to `command` waits until
+   * `release(command)` is called, so a refetch under load cannot overtake the held first read (#2351).
+   * A relaunch holds them again. */
   holds?: CommandName[];
   /** The saved language (`lang=<tag>`, MP-14): a shipped one or a pseudo-locale (`en-XA` long,
    * `ar-XB` right to left). Applied on every load, a relaunch's included. */
@@ -365,14 +366,18 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
-  const held = new Map<string, { promise: Promise<void>; atMoveStage?: MoveStage }>();
-  const startHold = (command: string, atMoveStage?: MoveStage) => {
+  const held = new Map<string, { promise: Promise<void>; atMoveStage?: MoveStage; untilReleased?: boolean }>();
+  const startHold = (command: string, atMoveStage?: MoveStage, untilReleased = false) => {
     let release = () => {};
-    held.set(command, { promise: new Promise<void>((r) => (release = r)), atMoveStage });
-    return () => release();
+    const entry = { promise: new Promise<void>((r) => (release = r)), atMoveStage, untilReleased };
+    held.set(command, entry);
+    return () => {
+      if (held.get(command) === entry) held.delete(command);
+      release();
+    };
   };
   const startReleases = new Map<string, () => void>();
-  for (const c of opts.holds ?? []) startReleases.set(c, startHold(c));
+  for (const c of opts.holds ?? []) startReleases.set(c, startHold(c, undefined, true));
   const relaunch = () => {
     sessionStorage.setItem(RELAUNCH_KEY, JSON.stringify(world));
     location.reload();
@@ -420,7 +425,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       const last = stages[stages.length - 1];
       const release = held.get(key);
       if (release) {
-        held.delete(key);
+        if (!release.untilReleased) held.delete(key);
         const pause = release.atMoveStage ? stages.indexOf(release.atMoveStage) : Math.min(1, stages.length - 1);
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;

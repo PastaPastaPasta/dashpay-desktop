@@ -286,7 +286,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing Activity's filters focuses the search (${theme})`, async ({ page }) => {
     await open(page, "funded", theme);
     await page.getByTestId("sidebar-activity").click();
-    await page.getByTestId("tx-search").locator("input").fill("zzzz-no-such-tx");
+    await fillSearch(page.getByTestId("tx-search").locator("input"), "zzzz-no-such-tx");
     await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
     await page.getByTestId("tx-empty-clear").click();
     await expect(page.getByTestId("tx-search").locator("input")).toBeFocused();
@@ -296,6 +296,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing a contact search focuses the search (${theme})`, async ({ page }) => {
     await open(page, "dashpay-registered", theme);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await expect(page.getByTestId("contact-row").first()).toBeVisible();
     await fillSearch(page.getByTestId("contacts-search").locator("input"), "zzz");
     await expect(page.getByTestId("contacts-no-match")).toBeVisible();
     await page.getByTestId("contacts-no-match-clear").click();
@@ -326,7 +327,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`clearing an address-book search focuses the search (${theme})`, async ({ page }) => {
     await open(page, "funded", theme);
     await tools(page, "addressBook");
-    await page.getByTestId("address-book-search").fill("zzzz-no-such");
+    await fillSearch(page.getByTestId("address-book-search"), "zzzz-no-such");
     await expect(page.getByTestId("address-book-none")).toContainText("No entry matches the search");
     await page.getByTestId("address-book-empty-clear").click();
     await expect(page.getByTestId("address-book-search")).toBeFocused();

@@ -732,7 +732,7 @@ function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 
-export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
+const OWN_PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   recover_in_fresh_folder: ({ network }: CommandArgs["recover_in_fresh_folder"], { world }: Ctx) => {
     const refused = network == null ? world.openRefusal !== undefined : world.networkSwitch?.damaged === network;
     if (!refused) throw fail("invalid_argument", "the last open of the network was not refused", { kind: "reason", reason: "not refused" });
@@ -910,10 +910,6 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
-  ...SHIELDED_HANDLERS,
-  ...SEND_ROUTE_HANDLERS,
-  ...RECOVERY_HANDLERS,
-  ...REMAINDER_HANDLERS,
   platform_addresses: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
     return balance(world, platformOf(world, "platform_addresses"));
@@ -1248,3 +1244,34 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     return { id, credits: q.credits, amountCredits: q.credits, feeFromAmount: true, to: q.to, state, mayLand: state === "pending", feeCredits: row.feeCredits, estimated: false };
   },
 };
+
+// Merged lazily on first access so importing any fixture module first (shielded, sendRoute,
+// recovery, registration, topup) never evaluates these handler tables during a cycle (#2387).
+let mergedPendingHandlers: Record<string, (args: never, ctx: Ctx) => unknown> | null = null;
+function resolvePendingHandlers(): Record<string, (args: never, ctx: Ctx) => unknown> {
+  return (mergedPendingHandlers ??= {
+    ...SHIELDED_HANDLERS,
+    ...SEND_ROUTE_HANDLERS,
+    ...RECOVERY_HANDLERS,
+    ...REMAINDER_HANDLERS,
+    ...OWN_PENDING_HANDLERS,
+  });
+}
+
+export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = new Proxy(
+  {} as Record<string, (args: never, ctx: Ctx) => unknown>,
+  {
+    get(_target, prop) {
+      return typeof prop === "string" ? resolvePendingHandlers()[prop] : undefined;
+    },
+    has(_target, prop) {
+      return typeof prop === "string" && prop in resolvePendingHandlers();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(resolvePendingHandlers());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(resolvePendingHandlers(), prop);
+    },
+  },
+);

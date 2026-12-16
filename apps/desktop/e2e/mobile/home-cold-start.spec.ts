@@ -185,7 +185,7 @@ test("what is on its way between balances is waited for one second at most", asy
   // one-second wait is measured on it whatever the load.
   const start = new Date("2026-06-01T09:00:00Z").getTime();
   await page.clock.install({ time: start });
-  await page.clock.pauseAt(start + 10);
+  await pauseSoon(page);
   await page.goto(fixtureUrl("funded", "light", "&device=ios&hold=incoming_transfers"));
   const hero = page.getByTestId("hero-amount");
   const core = page.getByTestId("breakdown-core");

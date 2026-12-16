@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl } from "../helpers";
+import { fixtureUrl, pauseSoon } from "../helpers";
 import { openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
@@ -131,7 +131,7 @@ test("a wallet created here: its first Home holds no room and nothing moves once
 async function pausedHome(page: Page, scenario: string, extra: string) {
   const start = new Date("2026-06-01T09:00:00Z").getTime();
   await page.clock.install({ time: start });
-  await page.clock.pauseAt(start + 10);
+  await pauseSoon(page);
   await page.goto(fixtureUrl(scenario, "light", `&device=ios${extra}`));
   const amount = page.getByTestId("hero-amount");
   let stepped = 0;
