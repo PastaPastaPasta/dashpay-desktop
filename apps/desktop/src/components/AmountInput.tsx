@@ -46,11 +46,10 @@ export type AmountFit = { text: string; unit: string | null; size: "s" | "xs"; p
 
 /** The smallest the digits' type goes, in px; a text that does not fit even so scrolls in its own clip. */
 export const AMOUNT_FIT_FLOOR = 11;
-/** The digits of the largest valid amount in any unit (21 million DASH less a duff: 20999999.99999999,
- * 20999999999.99999 mDASH, 20999999999999.99 μDASH, 2099999999999999 duffs): a text with more, which no form
- * accepts, keeps the field's own clip at the smallest size. Separators of any locale do not count. */
+/** Any numeric amount scales down past the smallest size to fit its room (including 18-decimal Swap
+ * assets and long token amounts, not only 16-digit Dash figures; #2475). */
 export const AMOUNT_LONGEST = 16;
-export const scalable = (text: string) => text.replace(/\D/g, "").length <= AMOUNT_LONGEST;
+export const scalable = (text: string) => /\d/.test(text);
 /** How many times the digits' type is scaled before it goes to the floor: the room's ratio, then corrections. */
 export const AMOUNT_SCALE_PASSES = 3;
 

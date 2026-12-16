@@ -93,11 +93,21 @@ describe("an amount that runs past its room at the smallest size", () => {
 });
 
 describe("which texts scale past the smallest size", () => {
-  it("every valid amount (16 digits), whatever its locale's separators; never a text with more digits", () => {
-    for (const text of ["20999999.99999999", "20999999999.99999", "20999999999999.99", "2099999999999999", "20 999 999 999.99999", "20.999.999.999,99999", "20,999,999.99999999", "20'999'999.99999999"])
+  it("scales every numeric amount including 18-decimal Swap and long token amounts (#2475)", () => {
+    for (const text of [
+      "20999999.99999999",
+      "20999999999.99999",
+      "20999999999999.99",
+      "2099999999999999",
+      "20 999 999 999.99999",
+      "20.999.999.999,99999",
+      "20,999,999.99999999",
+      "20'999'999.99999999",
+      "0.123456789012345678",
+      "123456789012345678901234",
+    ])
       expect(scalable(text), text).toBe(true);
-    expect(scalable("123456789012345678901234")).toBe(false);
-    expect(scalable("209999999.99999999")).toBe(false);
+    expect(scalable("")).toBe(false);
   });
 });
 

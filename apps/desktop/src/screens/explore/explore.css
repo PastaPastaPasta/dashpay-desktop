@@ -382,38 +382,38 @@ button.explore-row:hover {
 }
 
 .explore-logo.tone-0,
-.explore-pin.tone-0,
+.explore-pin.tone-0 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-0 {
   background: var(--dw-c-blue);
 }
 
 /* Tones that hold white text in either theme. */
 .explore-logo.tone-1,
-.explore-pin.tone-1,
+.explore-pin.tone-1 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-1 {
   background: color-mix(in srgb, var(--dw-c-green) 70%, var(--dw-c-black));
 }
 
 .explore-logo.tone-2,
-.explore-pin.tone-2,
+.explore-pin.tone-2 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-2 {
   background: var(--dw-role-network-capsule);
 }
 
 .explore-logo.tone-3,
-.explore-pin.tone-3,
+.explore-pin.tone-3 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-3 {
   background: var(--dw-role-hero);
 }
 
 .explore-logo.tone-4,
-.explore-pin.tone-4,
+.explore-pin.tone-4 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-4 {
   background: var(--dw-c-gray400);
 }
 
 .explore-logo.tone-5,
-.explore-pin.tone-5,
+.explore-pin.tone-5 > .explore-pin-disc,
 .gift-logo-tile.is-fallback.tone-5 {
   background: var(--dw-role-accent);
 }
@@ -1123,22 +1123,38 @@ button.explore-row:hover {
   filter: invert(1);
 }
 
+/* The button is the unclipped press target (expanded to --compact-tap on a phone); the inner disc
+   is the clipped circle (#2475). */
 .explore-pin {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-c-white);
+  font: 700 11px/1 inherit;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.explore-pin-disc {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   overflow: hidden;
   border: 2px solid var(--dw-c-white);
   border-radius: 50%;
   background: var(--dw-c-blue);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-c-black) 35%, transparent);
-  color: var(--dw-c-white);
-  font: 700 11px/1 inherit;
-  letter-spacing: 0.02em;
-  cursor: pointer;
   transition: width 0.15s, height 0.15s;
+}
+
+[data-layout="compact"] .explore-pin {
+  width: var(--compact-tap, 44px);
+  height: var(--compact-tap, 44px);
 }
 
 .explore-pin img {
@@ -1148,11 +1164,11 @@ button.explore-row:hover {
   pointer-events: none;
 }
 
-.explore-pin.has-image {
+.explore-pin.has-image > .explore-pin-disc {
   background: var(--dw-c-white);
 }
 
-.explore-pin.is-atm {
+.explore-pin.is-atm > .explore-pin-disc {
   background: var(--dw-c-blue);
 }
 
@@ -1166,22 +1182,37 @@ button.explore-row:hover {
   stroke-linejoin: round;
 }
 
-
-
-
-
-
 .explore-pin.is-group {
   width: 36px;
   height: 36px;
-  border-color: var(--dw-c-blue);
-  background: var(--dw-c-white);
   color: var(--dw-c-blue);
   font-size: 13px;
 }
 
+[data-layout="compact"] .explore-pin.is-group {
+  width: var(--compact-tap, 44px);
+  height: var(--compact-tap, 44px);
+}
+
+.explore-pin.is-group > .explore-pin-disc {
+  width: 36px;
+  height: 36px;
+  border-color: var(--dw-c-blue);
+  background: var(--dw-c-white);
+}
+
 .explore-pin.is-selected {
   z-index: var(--z-raised);
+  width: 42px;
+  height: 42px;
+}
+
+[data-layout="compact"] .explore-pin.is-selected {
+  width: var(--compact-tap, 44px);
+  height: var(--compact-tap, 44px);
+}
+
+.explore-pin.is-selected > .explore-pin-disc {
   width: 42px;
   height: 42px;
   border-width: 3px;
@@ -1191,6 +1222,10 @@ button.explore-row:hover {
 }
 
 .explore-pin:focus-visible {
+  outline: none;
+}
+
+.explore-pin:focus-visible > .explore-pin-disc {
   outline: 2px solid var(--dw-role-accent);
   outline-offset: 2px;
 }

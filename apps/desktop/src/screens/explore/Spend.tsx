@@ -299,18 +299,21 @@ export function SpendTab({
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
-  if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
+  // Keep `buyPane` at a stable child slot across the phone-width threshold (700 px) so React never
+  // unmounts an open purchase when a tablet turns or window resizes (#2475).
   return (
-    <div className={split ? "explore-split" : "explore-stack"}>
-      <div className="explore-list-pane">
-        {split ? header : map}
-        <div className={map && !split ? "explore-sheet" : "explore-sheet-off"}>
-          {split ? map : header}
-          {body}
+    <div className={split ? "explore-split" : buyPane ? "explore-buying" : "explore-stack"}>
+      {(split || !buyPane) && (
+        <div className="explore-list-pane">
+          {split ? header : map}
+          <div className={map && !split ? "explore-sheet" : "explore-sheet-off"}>
+            {split ? map : header}
+            {body}
+          </div>
         </div>
-      </div>
-      {split &&
-        (buyPane ?? (
+      )}
+      {buyPane ??
+        (split ? (
           <aside className="explore-detail-pane card-l1" aria-label={t("explore.tabs.spend")} data-testid="explore-detail-pane">
             {selectedRow?.directory ? (
               <MerchantDetailView key={selectedRow.key} net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} />
@@ -320,8 +323,8 @@ export function SpendTab({
               </div>
             )}
           </aside>
-        ))}
-      {!split && selectedRow?.directory && (
+        ) : null)}
+      {!split && !buyPane && selectedRow?.directory && (
         <Sheet title={selectedRow.name} onClose={() => setChosen(null)} width="large" testId="explore-merchant-sheet">
           <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} inSheet />
         </Sheet>

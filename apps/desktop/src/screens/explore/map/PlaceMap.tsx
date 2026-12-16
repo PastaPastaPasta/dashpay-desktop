@@ -18,6 +18,13 @@ export const MAP_STYLES = {
 } as const;
 
 const PIN_RADIUS = 36;
+/** Grouping radius in CSS px: matches the phone's full tap target (44 pt iOS / 48 dp Android) on
+ * compact so adjacent map pins' press areas never overlap (#2475). */
+function pinRadius(): number {
+  if (typeof document === "undefined" || document.documentElement.dataset.layout !== "compact") return PIN_RADIUS;
+  const tap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--compact-tap"));
+  return Number.isFinite(tap) && tap >= PIN_RADIUS ? tap : 44;
+}
 const PADDING = 44;
 /** On a phone the list's sheet overlaps the map's foot. */
 const FIT_PADDING = { top: PADDING, right: PADDING, bottom: PADDING + 24, left: PADDING };
@@ -70,9 +77,12 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
       const s = m.project([p.at.lon, p.at.lat]);
       return { id: p.id, x: s.x, y: s.y };
     });
-    for (const g of groupPins(screen, PIN_RADIUS, sel)) {
+    for (const g of groupPins(screen, pinRadius(), sel)) {
       const el = document.createElement("button");
       el.type = "button";
+      const disc = document.createElement("span");
+      disc.className = "explore-pin-disc";
+      el.append(disc);
       if (g.ids.length === 1) {
         const p = byId.get(g.ids[0])!;
         el.className = `explore-pin is-${p.kind}${p.tone !== null ? ` tone-${p.tone}` : ""}${p.id === sel ? " is-selected" : ""}`;
@@ -80,15 +90,15 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
         el.dataset.id = p.id;
         el.setAttribute("aria-label", p.label);
         if (p.id === sel) el.setAttribute("aria-current", "true");
-        if (p.kind === "atm") el.innerHTML = ATM_GLYPH;
+        if (p.kind === "atm") disc.innerHTML = ATM_GLYPH;
         else if (p.logo) {
           const img = document.createElement("img");
           img.src = p.logo;
           img.alt = "";
           img.draggable = false;
-          el.append(img);
+          disc.append(img);
           el.classList.add("has-image");
-        } else el.textContent = p.text;
+        } else disc.textContent = p.text;
         el.addEventListener("click", (e) => {
           e.stopPropagation();
           pick(p.id);
@@ -99,7 +109,7 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
         el.className = "explore-pin is-group";
         el.dataset.testid = "explore-map-group";
         el.dataset.ids = g.ids.join(",");
-        el.textContent = String(g.ids.length);
+        disc.textContent = String(g.ids.length);
         el.setAttribute("aria-label", many(g.ids.length));
         el.addEventListener("click", (e) => {
           e.stopPropagation();

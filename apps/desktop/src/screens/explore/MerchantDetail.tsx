@@ -126,6 +126,22 @@ export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territ
   return parts.length === 0 ? [name, ""] : [parts[0], parts.slice(1).join(", ")];
 }
 
+/** Accessible description for a place's Directions and Call buttons so each place can be told apart
+ * by ear, with street and city read as two parts (#2475). */
+export function placeDescription(
+  l: Pick<ExploreLocation, "address" | "city" | "territory">,
+  name: string,
+  distanceText: string | null | undefined,
+  index: number,
+  total: number,
+): string {
+  const [street, place] = placeLines(l, name);
+  const parts = [street, place, distanceText ?? ""].filter((p) => p !== "");
+  const hasAddress = Boolean(addressLines(l.address)[0]?.trim() || l.city?.trim() || l.territory?.trim());
+  if (!hasAddress && !distanceText && total > 1) return `${name}, ${index + 1}`;
+  return parts.join(", ");
+}
+
 /** The merchant's places, nearest first, each with its distance, directions and a call. */
 function Locations({ m, locations }: { m: MerchantSummary; locations: readonly ExploreLocation[] }) {
   const t = useT();
@@ -135,16 +151,23 @@ function Locations({ m, locations }: { m: MerchantSummary; locations: readonly E
     <section className="explore-detail-section">
       <h3>{locations[0].distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
       <ul className="explore-locations" role="list" data-testid="explore-locations">
-        {locations.map((l) => {
+        {locations.map((l, index) => {
           const [street, place] = placeLines(l, m.name);
+          const distText = l.distanceKm != null ? distance(l.distanceKm) : null;
+          const desc = placeDescription(l, m.name, distText, index, locations.length);
           return (
             <li key={l.id} className="explore-location-row">
               <span className="explore-location-address">
                 <span>{street}</span>
-                {place && <span className="explore-muted">{place}</span>}
+                {place && (
+                  <>
+                    <span className="sr-only">, </span>
+                    <span className="explore-muted">{place}</span>
+                  </>
+                )}
               </span>
-              {l.distanceKm != null && <span className="explore-row-distance">{distance(l.distanceKm)}</span>}
-              <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />
+              {distText && <span className="explore-row-distance">{distText}</span>}
+              <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} actionContext={desc} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />
             </li>
           );
         })}
