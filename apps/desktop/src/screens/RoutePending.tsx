@@ -191,7 +191,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
     // A result the user has now seen is put away: a payment sent, or cancelled by them.
     if (refusal === null && (v.state.kind === "sent" || v.state.kind === "cancelled")) void flow.dismiss(v).then(after);
   };
-  const asReview = (facts: ReactNode) => (compact ? <div className="confirm">{facts}</div> : facts);
+  const asReview = (facts: ReactNode) => (compact ? <div className="review-rows">{facts}</div> : facts);
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" grants={flow.grants} onClose={close}>
       {/* A phone draws it as every review: one card of rows, Pending as history's chip (B2-24). */}
@@ -206,7 +206,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.amount")}</dt>
           <dd className="detail-value" data-testid="route-sheet-amount">
-            <bdi dir="ltr" className="review-summary-amount">{fmt.duffs(v.amountDuffs)}</bdi>
+            <bdi dir="ltr" data-headline="">{fmt.duffs(v.amountDuffs)}</bdi>
             {onItsWay && (
               <>
                 {" "}

@@ -3190,16 +3190,6 @@ select.verbatim,
   }
 }
 
-/* A review's headline amount that is a row's value (a routed payment's Amount): drawn as the row's other values. */
-.detail-value > bdi.review-summary-amount {
-  max-width: none;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  font-variant-numeric: inherit;
-  text-wrap: inherit;
-}
-
 /* A button busy with what it started: the spinner before its label, in the label's colour. */
 .dash-button[data-busy] {
   gap: var(--dw-space-s);
@@ -5028,6 +5018,17 @@ select.verbatim,
 
 .result-failed .result-text {
   color: var(--dw-role-text-primary);
+}
+
+/* Its Details open in place, under the sentence, across the sheet (never over what happened). */
+.result-error-details {
+  align-self: stretch;
+  text-align: start;
+}
+
+.result-error-details .result-error {
+  margin: 0;
+  padding: 0 var(--dw-layout-card-padding) var(--dw-space-s);
 }
 
 /* The engine's code under a payment that was not sent (B-29): whole, never hyphenated. */

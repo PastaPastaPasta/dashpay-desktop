@@ -33,11 +33,18 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
     const rtl = getComputedStyle(root).direction === "rtl";
     const start = (r: DOMRect) => (rtl ? r.right : r.left);
     const end = (r: DOMRect) => (rtl ? r.left : r.right);
-    // The vertical centre of everything an element draws (its text on all its lines, or a box such as an avatar).
+    // The vertical centre of the text an element draws, on all its lines (a person's avatar is taken apart
+    // below); a button's tap box around an icon is not drawn and does not count.
     const drawnCentre = (el: Element) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+      const rects: DOMRect[] = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        // Words for a screen reader only are not drawn.
+        if (node.parentElement?.closest(".sr-only") || getComputedStyle(node.parentElement!).visibility === "hidden") continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...[...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+      }
       const own = el.getBoundingClientRect();
       const top = rects.length ? Math.min(...rects.map((r) => r.top)) : own.top;
       const bottom = rects.length ? Math.max(...rects.map((r) => r.bottom)) : own.bottom;
@@ -54,7 +61,7 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
     };
     const box = root.getBoundingClientRect();
     const hero = root.querySelector(".review-summary-amount, .confirm-amount");
-    const card = root.querySelector(".review-summary-rows, [data-testid='pay-confirm-facts'], [data-testid='route-sheet-facts'], [data-testid='pay-result-facts']")!;
+    const card = root.querySelector(".review-summary-rows, [data-testid='pay-confirm-facts'], [data-testid='route-sheet-facts'], [data-testid='pay-result-facts'], .result-error, [data-testid='pay-route-confirm']")!;
     const cardBox = card.getBoundingClientRect();
     const pad = getComputedStyle(card);
     const padStart = parseFloat(rtl ? pad.paddingRight : pad.paddingLeft);

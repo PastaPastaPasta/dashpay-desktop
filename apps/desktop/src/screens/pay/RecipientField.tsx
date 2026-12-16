@@ -264,7 +264,7 @@ export function RecipientField({
       if (!device.info.mobile) inputRef.current?.focus();
     }
   };
-  const popover = useMoreBelow(open);
+  const popover = usePopoverMoreBelow(open);
   const title = t("pay.toAddress.payTo");
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const joinButton = (
@@ -566,9 +566,10 @@ function ShortcutIcon({ kind }: { kind: "book" | "myself" }) {
   );
 }
 
-/** Marks a scrolling box whose content runs past its foot (`data-more-below`), so it fades there
- * rather than cutting a row. */
-function useMoreBelow(open: boolean) {
+/** Marks the suggestions popover itself (`data-more-below`) while its rows run past its foot, so it fades
+ * there rather than cutting a row. Not sheet.tsx's useMoreBelow, which marks a sheet's footers over its
+ * scrolled body. */
+function usePopoverMoreBelow(open: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;

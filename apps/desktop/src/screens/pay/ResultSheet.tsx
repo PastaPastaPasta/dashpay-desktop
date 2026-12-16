@@ -2,7 +2,7 @@
 // prepared transaction, so Try again repeats the broadcast), or not sent. Once unknown, a
 // payment never becomes "not sent": a retry's failure stays unknown.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
@@ -165,14 +165,8 @@ export function ResultSheet({
           </div>
         </DetailsPanel>
       ) : outcome.kind === "failed" && outcome.error ? (
-        <DetailsPanel testId="pay-result-error" summary={t("transfer.outcome.details")}>
-          <dl className="detail-list result-error">
-            <DetailRow label={t("pay.result.errorCode")} testId="pay-result-error-code">
-              <CopyValue value={outcome.error} action={t("pay.result.copyError")} mono ltr />
-            </DetailRow>
-          </dl>
-        </DetailsPanel>
-      ) : compact && facts ? <div className="result-facts">{facts}</div> : facts}
+        <ErrorDetails error={outcome.error} />
+      ) : compact && facts ? <div className="result-facts review-rows">{facts}</div> : facts}
       {/* A phone's actions stay while a retry runs: Try again says it is sending, in its place (B-03);
           its sent actions are in reading order, View details over Done (D-60). The window keeps its
           status line in place of the actions. */}
@@ -240,5 +234,28 @@ export function SendingSheet({ sending, network, onClose }: { sending: Sending; 
         <p className="result-text">{t("pay.result.sendingText")}</p>
       </div>
     </Sheet>
+  );
+}
+
+/** A refusal's code, opened in place under the sentence that says what happened, which it never covers. */
+function ErrorDetails({ error }: { error: string }) {
+  const t = useT();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="disclosure card-l1 result-error-details" data-testid="pay-result-error">
+      <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={`${id}-panel`} data-testid="pay-result-error-toggle" onClick={() => setOpen(!open)}>
+        {t("transfer.outcome.details")}
+      </button>
+      {open && (
+        <div id={`${id}-panel`} className="review-rows" data-testid="pay-result-error-panel">
+          <dl className="detail-list result-error">
+            <DetailRow label={t("pay.result.errorCode")} testId="pay-result-error-code">
+              <CopyValue value={error} action={t("pay.result.copyError")} mono ltr />
+            </DetailRow>
+          </dl>
+        </div>
+      )}
+    </div>
   );
 }

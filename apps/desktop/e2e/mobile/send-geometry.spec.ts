@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
-import { openPhone, settle } from "./phone";
+import { openPhone, raiseKeyboard, settle } from "./phone";
 import { box, expectSameBox } from "./stateGeometry";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
-import { reviewLayout } from "./reviewGeometry";
+import { expectOneReviewLayout, reviewLayout } from "./reviewGeometry";
 
 // Send on a phone (audit B): the recipient field draws one ring; its suggestions list each person
 // once, in one column, at body size, over the form; Options and Advanced are grouped lists on the
@@ -159,6 +159,27 @@ test("B-28, D-60: every outcome's mark is one size; the sent actions read top to
   for (const m of Object.values(marks)) expect(m).toEqual({ width: 64, height: 64 });
 });
 
+test("a refusal's Details open under its reason, never over it, inside the gutters; the code reads as a review row", async ({ page }, info) => {
+  await result(page, info.project.name, "rejected");
+  await page.getByTestId("pay-result-error-toggle").tap();
+  await expect(page.getByTestId("pay-result-error-code")).toContainText("bad-txns-inputs-missingorspent");
+  await settle(page);
+  const said = await box(page.getByTestId("pay-result-text"));
+  const panel = await box(page.getByTestId("pay-result-error"));
+  expect(said.y + said.height, "the reason above its Details").toBeLessThanOrEqual(panel.y);
+  await expect(page.getByTestId("pay-result-text")).toBeInViewport({ ratio: 1 });
+  const width = page.viewportSize()!.width;
+  expect(panel.x, "inside the start gutter").toBeGreaterThanOrEqual(16 - 0.5);
+  expect(panel.x + panel.width, "inside the end gutter").toBeLessThanOrEqual(width - 16 + 0.5);
+  const m = await reviewLayout(page.getByTestId("pay-result-error-panel"));
+  expect(m.rows.map((r) => r.label)).toEqual(["Error code"]);
+  for (const row of m.rows) {
+    expect(Math.abs(row.labelStart - m.card.textStart), "label on the card's start").toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueEnd - m.card.textEnd), "value on the card's end").toBeLessThanOrEqual(0.5);
+    expect(Math.abs(row.valueCentre - row.labelCentre), `label on its value's centre ${JSON.stringify(row)}`).toBeLessThanOrEqual(1);
+  }
+});
+
 test("B2-29: a result's facts read as the review's rows", async ({ page }, info) => {
   await result(page, info.project.name, "unknown");
   const m = await reviewLayout(page.locator(".result-facts"));
@@ -246,13 +267,13 @@ test("B-09: From alone on the Shielded route keeps its four corners", async ({ p
   for (const r of radii) expect(r, `corners ${radii}`).toBeGreaterThan(0);
 });
 
-// A routed payment's review and its pending sheet mark their one amount (`.review-summary-amount`),
+// A routed payment's review and its pending sheet mark their one amount (`data-headline`),
 // drawn as the row's other values.
 async function expectHeadline(sheet: import("@playwright/test").Locator, amountTestId: string) {
-  const headline = sheet.locator(".review-summary-amount");
+  const headline = sheet.locator("[data-headline]");
   await expect(headline).toHaveCount(1);
   await expect(headline).toHaveText((await sheet.getByTestId(amountTestId).locator("bdi").first().innerText()).trim());
-  const sizes = await sheet.getByTestId(amountTestId).evaluate((dd) => [getComputedStyle(dd).fontSize, getComputedStyle(dd.querySelector(".review-summary-amount")!).fontSize]);
+  const sizes = await sheet.getByTestId(amountTestId).evaluate((dd) => [getComputedStyle(dd).fontSize, getComputedStyle(dd.querySelector("[data-headline]")!).fontSize]);
   expect(sizes[1], "drawn as the row's values").toBe(sizes[0]);
 }
 
@@ -277,6 +298,29 @@ test("a routed payment's review marks its headline amount", async ({ page }, inf
   const sum = (await figure("pay-route-confirm-amount")) + (await figure("pay-route-fee"));
   expect(Math.abs(Number((await total.locator("dd.detail-value > bdi").innerText()).replace(/[^\d.]/g, "")) - sum), "Total = amount + fee").toBeLessThan(1e-9);
 });
+
+for (const scale of ["1", "1.3"])
+  test(`the Shielded route's review at text size ${scale}: one review layout, who is paid whole, no Back under the ×`, async ({ page }, info) => {
+    await openPhone(page, "fiat-testnet-dashpay", "light", `&textScale=${scale}`, os(info.project.name));
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-send").tap();
+    await page.getByTestId("pay-from-fold").tap();
+    await page.getByTestId("pay-from-fold-sheet").waitFor();
+    await page.getByText("Shielded balance", { exact: true }).first().tap();
+    await page.getByTestId("pay-address").fill(ADDRESS);
+    await page.getByTestId("pay-amount").tap();
+    for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+    await page.getByTestId("pay-continue").tap();
+    const sheet = page.getByTestId("pay-route-sheet");
+    await expect(sheet.getByTestId("pay-route-confirm-amount")).toBeVisible();
+    await settle(page);
+    await expectOneReviewLayout(sheet.locator(".review-rows"));
+    const to = sheet.getByTestId("pay-route-confirm-to");
+    await expect(to.locator(".address-line")).toHaveText(ADDRESS);
+    await expect(to.locator(".address-line-head"), "no cut drawn over who is paid").not.toHaveAttribute("data-cut");
+    await expect(sheet.getByTestId("pay-route-back"), "the × goes back").toHaveCount(0);
+  });
 
 test("a pending two-step payment's sheet marks its headline amount", async ({ page }, info) => {
   await openPhone(page, "two-step-ready", "light", "", os(info.project.name));
@@ -303,7 +347,7 @@ test("B2-24: an unfinished payment's sheet is a review card, Pending in history'
   const chip = sheet.getByTestId("route-sheet-pending");
   await expect(chip).toBeVisible();
   await settle(page);
-  const m = await reviewLayout(sheet.locator(".confirm"));
+  const m = await reviewLayout(sheet.locator(".review-rows"));
   expect(m.rows.length).toBe(2);
   for (const row of m.rows) {
     expect(Math.abs(row.labelStart - m.card.textStart), `${row.label}: label on the card's start`).toBeLessThanOrEqual(0.5);
@@ -317,6 +361,25 @@ test("B2-24: an unfinished payment's sheet is a review card, Pending in history'
   expect(card, "a card").not.toBe("rgba(0, 0, 0, 0)");
   expect(pill.bg, "a tinted chip").not.toBe("rgba(0, 0, 0, 0)");
 });
+
+for (const [width, height, keyboard] of [[375, 667, 260], [360, 640, 300]] as const)
+  test(`an unfinished payment's passphrase on a ${width} × ${height} phone: Authorize and Cancel stay above the keyboard`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openPhone(page, "two-step-ready", "light", "&unlock=passphrase", os(info.project.name));
+    await page.locator('[data-txid="route:route-1"]').tap();
+    const sheet = page.getByTestId("route-sheet");
+    await sheet.getByTestId("route-sheet-finish").tap();
+    const field = sheet.locator('input[type="password"]');
+    await field.waitFor();
+    await field.tap();
+    await raiseKeyboard(page, os(info.project.name), keyboard, { width, height });
+    await settle(page);
+    const visible = await page.evaluate(() => window.innerHeight);
+    for (const id of ["grant-sheet-submit", "grant-sheet-cancel"]) {
+      const b = await box(sheet.getByTestId(id));
+      expect(b.y + b.height, `${id} above the keyboard (visible height ${visible})`).toBeLessThanOrEqual(visible);
+    }
+  });
 
 test("an armed two-step payment's sheet shows no Finish bound: the engine sends step 2 under its own grant", async ({ page }, info) => {
   await openPhone(page, "two-step-ready-armed", "light", "", os(info.project.name));
@@ -380,6 +443,31 @@ test("B-19, B-03: a PIN wallet's review keeps one height from opening to the PIN
   expect(heights.length).toBeGreaterThan(0);
   expect([...new Set(heights)], "the review sheet's heights").toHaveLength(1);
 });
+
+for (const height of [740, 640])
+  test(`B2-07: on a 360 × ${height} phone the PIN step's bottom keys take their taps`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height });
+    await openPhone(page, "fiat", "light", "&unlock=pin-nobio", os(info.project.name));
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-send").tap();
+    await page.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await page.getByTestId("pay-fee-line").waitFor();
+    await page.getByTestId("pay-continue").tap();
+    await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled({ timeout: 15_000 });
+    await settle(page);
+    for (const id of ["pay-confirm-pin-key-0", "pay-confirm-pin-delete"]) {
+      const key = page.getByTestId(id);
+      const hits = await key.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.top + r.height / 2, r.top + (r.height * 5) / 6].map((y) => {
+          const at = document.elementFromPoint(r.left + r.width / 2, y);
+          return at !== null && (at === el || el.contains(at));
+        });
+      });
+      expect(hits, `${id}: its centre and its lower third take the tap`).toEqual([true, true]);
+    }
+  });
 
 test("an unsigned transaction's review closed: focus comes back to what opened it", async ({ page }, info) => {
   await openSend(page, info.project.name);

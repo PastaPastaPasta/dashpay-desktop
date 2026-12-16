@@ -66,6 +66,9 @@ describe("t on each device", () => {
     expect(t("onboarding.welcome.title")).toBe("Welcome to DashPay");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy.screenLock);
     expect(t("settings.security.encrypt")).toBe("Encrypt wallet");
+    // A payment held until a restart names the app as a phone calls it, in the result and in the form.
+    expect(t("pay.result.notSent.heldUntilRestart")).toBe("Its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.");
+    expect(t("pay.error.heldUntilRestart")).toBe("Not sent, but its coins stay reserved until you restart DashPay. Then abandon it in Activity to get them back.");
     onDevice("ios");
     expect(t("settings.security.protectedBy.screenLock")).toBe(en.settings.security.protectedBy["screenLock@ios"]);
     expect(t("masternodes.myMasternodes.untrack.keys", { count: 2 })).toBe("The 2 keys you added for it are deleted from DashPay on this device, in every wallet. Keep your own copy if you'll need them again.");

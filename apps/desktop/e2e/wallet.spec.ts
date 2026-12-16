@@ -479,6 +479,10 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-result-text")).toHaveText("The Dash network refused this payment. You can change it and send again.");
     await page.getByTestId("pay-result-error-toggle").click();
     await expect(page.getByTestId("pay-result-error-code")).toContainText("send.broadcast_rejected: bad-txns-inputs-missingorspent");
+    // Details open in place: the sentence that says what happened stays in view, nothing over it.
+    const [said, panel] = await Promise.all(["pay-result-text", "pay-result-error-panel"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+    expect(said.y + said.height, "the reason above its Details").toBeLessThanOrEqual(panel.y);
+    await expect(page.getByTestId("pay-result-text")).toBeInViewport({ ratio: 1 });
     await page.getByTestId("pay-result-back").click();
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.5");
     // The result replaced the confirm sheet; closing it still returns focus to the form.
