@@ -140,7 +140,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("shielded-go").click();
     await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 }));
     await authorize(page, "pending");
-    await expect(page.getByText(/Wait for it to settle before sending another tip/)).toBeVisible();
+    await expect(page.getByText(/may not settle on its own\. Check Activity before sending another tip/)).toBeVisible();
     await shot(page, theme, "pending-spend");
   });
 
@@ -172,7 +172,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
     await page.getByTestId("pay-from-core").getByRole("radio").check();
     await page.getByTestId("pay-amount").fill("0.01");
-    await expect(page.getByTestId("pay-from-core-reason")).toContainText("Use your Shielded balance");
+    await expect(page.getByTestId("pay-from-core-reason")).toContainText("Use your Shielded balance for a Shielded tip so the address can be checked just before payment");
+    await expect(page.getByTestId("pay-from-core-next")).toBeVisible();
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await shot(page, theme, "delayed-core");
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
@@ -316,7 +317,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("platform-send-go").click();
     await page.evaluate(id => { window.__dwFixture!.world.dashpay.tips![id].platform = null; }, IDENTITY.bob);
     await authorize(page, "pending");
-    await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
+    await expect(page.getByText(/Could not verify the recipient’s tip address for this retry/)).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter(a => a.kind === "send").map(a => a.id))).toEqual(["ps-held"]);
     await shot(page, theme, "stale-held");
   });

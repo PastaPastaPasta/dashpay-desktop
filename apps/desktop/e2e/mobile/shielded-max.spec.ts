@@ -396,7 +396,7 @@ test("a phone's refusals keep to the fee line's two held lines in the pseudo-loc
  * line says for each. */
 const LONG_REFUSALS = [
   ["platform hold", { code: "platform.restored" }, /^DashPay( Desktop)? hasn't finished checking this wallet .* The check runs while Dash Platform is on\.$/],
-  ["tip pending", { code: "shielded.tip_pending" }, /^An earlier Shielded payment may still go through\. Wait for it to settle before sending another tip\.$/],
+  ["tip pending", { code: "shielded.tip_pending" }, /^An earlier Shielded payment is still pending or held and may not settle on its own\. Check Activity before sending another tip\.$/],
   ["unrecorded", { code: "shielded.unrecorded_spend" }, /^A shielded payment from before the restart may still go through\. Confirm to send anyway\.$/],
   ["rescan hold", { code: "tx_action_refused", data: { kind: "txAction", refusal: "rescanFirst", walletId: null } }, /^Your Dash is held until a check finishes\. Run Rescan from the wallet's birth in Repair\.$/],
   ["trust mismatch", { code: "platform.trust_mismatch" }, /^Your Shielded account could not be verified against the network\. Nothing was moved\.$/],
