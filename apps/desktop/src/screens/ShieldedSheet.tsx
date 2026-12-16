@@ -99,7 +99,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
   return (
     <ReviewSummary
       testId="shielded-quote"
-      action={send ? "send" : "move"}
+      action={send ? "send" : "unshield"}
       source="shielded"
       remember={remember}
       recipient={!!send}

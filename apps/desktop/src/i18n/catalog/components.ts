@@ -7,7 +7,8 @@ export const components = {
     action: {
       send: "Send {amount}",
       shield: "Shield {amount}",
-      topUp: "Top up {amount}",
+      unshield: "Unshield {amount}",
+      topUp: "Top Up {amount}",
       withdraw: "Withdraw {amount}",
       move: "Move {amount}",
       return: "Return {amount}",
@@ -16,7 +17,8 @@ export const components = {
     actionAbout: {
       send: "Send about {amount}",
       shield: "Shield about {amount}",
-      topUp: "Top up about {amount}",
+      unshield: "Unshield about {amount}",
+      topUp: "Top Up about {amount}",
       withdraw: "Withdraw about {amount}",
       move: "Move about {amount}",
       return: "Return about {amount}",
@@ -24,20 +26,23 @@ export const components = {
     actionAtLeast: {
       send: "Send at least {amount}",
       shield: "Shield at least {amount}",
-      topUp: "Top up at least {amount}",
+      unshield: "Unshield at least {amount}",
+      topUp: "Top Up at least {amount}",
       withdraw: "Withdraw at least {amount}",
       move: "Move at least {amount}",
       return: "Return at least {amount}",
     },
-    /** The second line under each action: whom or what it is for. */
+    /** The second line: whom or what for, after each action. */
     tail: {
       send: "to {who}",
       shield: "to {who}",
+      unshield: "to {who}",
       topUp: "to {who}",
       withdraw: "to {who}",
       move: "to {who}",
       return: "to {who}",
       cancel: "to {who}",
+      signIn: "to {who}",
       vote: "on {what}",
     },
     signIn: "Sign in, up to {amount}",
@@ -45,7 +50,7 @@ export const components = {
     cancelTransfer: "Cancel this transfer of {amount}",
     finish: "Finish this transfer of {amount}",
     recover: "Recover {amount}",
-    recoverTo: "to your own Shielded balance, less fees",
+    recoverTo: "to your own Shielded balance",
     buy: "Buy for {amount}",
     list: "List for {amount}",
     delist: "Remove from sale",
@@ -84,6 +89,7 @@ export const components = {
       keyChange: "Start the key change",
     },
   },
+
   sheet: {
     close: "Close",
   },

@@ -489,11 +489,11 @@ for (const kind of KINDS)
     await page.clock.setFixedTime(FIXTURE_NOW);
     await kind.open(page, "");
     const sheet = page.getByTestId(kind.sheet);
-    // The sheet's words and fields, and the title of the page it was opened from (a key change acts on
-    // the masternode that page shows).
+    // The sheet's words and fields, and the title of the page it was opened from, in its heading or a
+    // phone's top bar (a key change acts on the masternode that page shows).
     const shown = await sheet.evaluate((s) => {
       const fields = [...s.querySelectorAll<HTMLInputElement>("input, textarea")].map((f) => f.value);
-      const page = [...document.querySelectorAll<HTMLElement>("h1, h2")].filter((h) => !h.closest(".sheet")).map((h) => h.innerText);
+      const page = [...document.querySelectorAll<HTMLElement>('h1, h2, [data-testid="compact-topbar"]')].filter((h) => !h.closest(".sheet")).map((h) => h.textContent ?? "");
       return `${(s as HTMLElement).innerText} ${fields.join(" ")} ${page.join(" ")}`.replace(/\s+/g, " ");
     });
     await page.getByTestId(kind.send).tap();

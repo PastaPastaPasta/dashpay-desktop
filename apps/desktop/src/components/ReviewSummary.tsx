@@ -230,7 +230,7 @@ function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duf
 }
 
 /** The verb a PIN step over a review says it approves with (`ReviewSummary`'s `action`). */
-export type ReviewAction = "send" | "shield" | "topUp" | "withdraw" | "move" | "return";
+export type ReviewAction = "send" | "shield" | "unshield" | "topUp" | "withdraw" | "move" | "return";
 const ACTION_BY_BOUND = { exact: "action", about: "actionAbout", atLeast: "actionAtLeast" } as const;
 
 /** A move's or a send's review: what arrives as its one headline, then From and To, one line with every

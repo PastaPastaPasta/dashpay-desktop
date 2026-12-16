@@ -197,7 +197,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   return (
     <form
       className="connect-form"
-      {...summaryMark(flow.quote ? t("components.pinStep.signIn", { amount: platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount) }) : t("components.pinStep.signInNoLimit"), t("dashpay.connect.app.claim", { label: sheet.label }))}
+      {...summaryMark(flow.quote ? t("components.pinStep.signIn", { amount: platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount) }) : t("components.pinStep.signInNoLimit"), t("components.pinStep.tail.signIn", { who: sheet.label }))}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
