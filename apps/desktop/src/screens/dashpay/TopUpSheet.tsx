@@ -16,7 +16,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useCompact } from "../../app/layout";
 import { navigate, useUi } from "../../app/ui";
 import { AmountInput } from "../../components/AmountInput";
-import { DashButton, Glyph } from "../../components/basics";
+import { DashButton, drawsGlyph, Glyph } from "../../components/basics";
 import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
@@ -197,7 +197,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
             <AmountInput
               inputRef={otherField}
               data-testid="topup-other-field"
-              unit={<Glyph factor={0.78} />}
+              unit={drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
               dock
               data-autofocus
               placeholder={shown.placeholder}

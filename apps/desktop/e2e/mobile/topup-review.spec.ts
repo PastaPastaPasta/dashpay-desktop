@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fromMore, openPhone, settle } from "./phone";
-import { expectSameParts, partBoxes } from "./moneyGeometry";
+import { amountRowBoxes, expectAmountInTrack, expectAmountWhole, expectSameParts, partBoxes } from "./moneyGeometry";
 import { expectOneReviewLayout } from "./reviewGeometry";
 
 // Top-up's review on a phone under the one review layout (B-27): its card's rows read label at the start and
@@ -180,6 +180,83 @@ test("Back from Other leaves no typed amount behind: the preset picked, or the o
   await page.getByTestId("topup-next").tap();
   await expect(page.getByTestId("topup-pay")).toBeEnabled();
   expect((await reviewFigures(page))[0]).toBe("0.10 tDASH");
+});
+
+// The custom amount is typed in the display unit, so it names that unit: the Dash mark for DASH, the unit written
+// out otherwise. Every state of the row (empty, typed, the longest the unit can hold, refused) keeps its box, shows
+// every digit and its whole unit inside the track, at no less than 11 px; and what is typed is what the top-up uses.
+const UNITS = [
+  { unit: "milliDash", name: "mtDASH", typed: "50", longest: "20999999999.99999", refused: "1" },
+  { unit: "microDash", name: "μtDASH", typed: "50000", longest: "20999999999999.99", refused: "1" },
+  { unit: "duffs", name: "tduffs", typed: "5000000", longest: "2099999999999999", refused: "1" },
+] as const;
+
+async function showUnit(page: Page, unit: string) {
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId(`settings-unit-${unit}`).tap();
+  await expect(page.getByTestId("settings-unit-row")).toContainText(/m|μ|duffs/);
+  await page.locator('[data-testid="compact-topbar"] button').first().tap();
+  await page.getByTestId("page-more").waitFor();
+}
+
+for (const scale of ["1", "1.3"])
+  for (const u of UNITS)
+    test(`a custom amount in ${u.name} names its unit, shows every digit and stands still (text size ${scale})`, async ({ page }) => {
+      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`, os(test.info().project.name));
+      await showUnit(page, u.unit);
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-balance-row").tap();
+      await page.getByTestId("profile-top-up").tap();
+      await page.getByTestId("topup-other").tap();
+      const step = page.getByTestId("topup-other-step");
+      await step.waitFor();
+      await settle(page);
+      const field = page.getByTestId("topup-other-field");
+      let row: Awaited<ReturnType<typeof amountRowBoxes>> | null = null;
+      for (const [typed, wait] of [
+        ["", async () => undefined],
+        [u.typed, () => expect(page.getByTestId("topup-next")).toBeEnabled()],
+        [u.longest, () => expect(page.getByTestId("topup-amount-problem")).not.toBeEmpty()],
+        [u.refused, () => expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up")],
+      ] as const) {
+        await field.fill(typed);
+        await wait();
+        await settle(page);
+        await expect(step.locator(".amount-display > .amount-unit")).toHaveText(u.name);
+        const unitPx = await step.locator(".amount-display > .amount-unit").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+        expect(unitPx, `the written unit at "${typed}"`).toBeGreaterThanOrEqual(11);
+        const boxes = await amountRowBoxes(step);
+        expectAmountInTrack(boxes);
+        expectAmountWhole(boxes);
+        if (row) expectSameParts({ row: row.row }, { row: boxes.row });
+        row ??= boxes;
+      }
+      // What is typed is what the top-up uses: the same review as the 0.05 preset, in this unit.
+      await field.fill(u.typed);
+      await expect(page.getByTestId("topup-next")).toBeEnabled();
+      await page.getByTestId("topup-next").tap();
+      await expect(page.getByTestId("topup-pay")).toBeEnabled();
+      const typedReview = await reviewFigures(page);
+      await page.getByTestId("topup-back").tap();
+      await page.getByTestId("topup-other-back").tap();
+      await page.getByTestId("topup-preset-5000000").tap();
+      await page.getByTestId("topup-next").tap();
+      await expect(page.getByTestId("topup-pay")).toBeEnabled();
+      expect(typedReview).toEqual(await reviewFigures(page));
+      expect(typedReview[0]).toContain(u.name);
+    });
+
+test("in duffs a typed point is no amount", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
+  await showUnit(page, "duffs");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-top-up").tap();
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-field").fill(".");
+  await expect(page.getByTestId("topup-amount-problem")).toHaveText("Enter an amount.");
+  await expect(page.getByTestId("topup-next")).toBeDisabled();
 });
 
 // The inline top-up (a DashPay action short of credits) pays and arms: its Cancel stays beside "Confirm & pay"

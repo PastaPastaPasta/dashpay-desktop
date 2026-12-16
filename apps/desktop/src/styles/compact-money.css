@@ -2583,3 +2583,10 @@
       max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
+
+/* The custom amount's refusal can name a long balance in a small unit: its line holds two lines from the step's
+   first frame, so a refusal that wraps moves nothing. */
+[data-layout="compact"] [data-testid="topup-other-step"] > .form-problem.ph-slot {
+  --ph-slot-lines: 2;
+  text-align: center;
+}
