@@ -51,7 +51,7 @@ use crate::masternode_keys::{MasternodeKeyInfo, MasternodeKeyRole};
 use crate::masternodes::AttachedKeyRole;
 use crate::masternodes::follow::{Notes, load_notes, read_list};
 use crate::platform::contest_watch::{
-    ContestNet, ContestOwnership, ENDS_PAGE, POLL_PAGE, Poll, SdkContests,
+    ContestNet, ContestOwnership, ENDS_PAGE, EndDatePage, POLL_PAGE, Poll, SdkContests,
 };
 use crate::platform::lease::fence::HandOff;
 use crate::platform::lease::{
@@ -249,6 +249,16 @@ impl ContestNet for SdkNames {
         limit: u16,
     ) -> Result<BTreeMap<String, u64>, PlatformError> {
         SdkContests(Arc::clone(&self.0)).end_page(from, limit).await
+    }
+
+    async fn end_page_ms(
+        &self,
+        start_time: Option<(u64, bool)>,
+        limit: u16,
+    ) -> Result<EndDatePage, PlatformError> {
+        SdkContests(Arc::clone(&self.0))
+            .end_page_ms(start_time, limit)
+            .await
     }
 }
 
@@ -449,32 +459,48 @@ fn name_voters<'a>(
 }
 
 /// Bounded pagination caps for `open_contests` (#1188).
-const MAX_END_PAGES: usize = 10;
+const MAX_END_PAGES: usize = 20;
 const MAX_CONTENDER_PAGES: usize = 10;
 
 /// The DPNS contests still open, soonest ending first, with their first
-/// page of contenders. Pages past the first end-date page and checks
-/// subsequent verified contender pages for truncated contests so requests
-/// made on another device are still marked as ours (#1188).
+/// page of contenders. Paginates Drive's end-date index at millisecond
+/// granularity (matching `rs-sdk::get_current_dpns_contests`: continuing past
+/// non-DPNS polls and revisiting the last timestamp inclusively when a
+/// timestamp spans pages) and checks subsequent verified contender pages for
+/// truncated contests so requests made on another device are still marked as
+/// ours (#1188).
 async fn open_contests(
     net: &impl NameVoteNet,
     ownership: &ContestOwnership,
 ) -> Result<Vec<ContestedName>, GovernanceError> {
     let now = unix_now();
     let mut ends = BTreeMap::new();
-    let mut cursor = now;
+    let mut start_time = Some((now.saturating_mul(1000), true));
     for _ in 0..MAX_END_PAGES {
-        let page = net.end_page(cursor, ENDS_PAGE).await?;
-        let page_len = page.len();
-        let max_end = page.values().copied().max();
-        ends.extend(page);
-        if page_len < usize::from(ENDS_PAGE) {
-            break;
+        let page = net.end_page_ms(start_time, ENDS_PAGE).await?;
+        for (label, ms) in page.dpns {
+            ends.insert(label, ms / 1000);
         }
-        let Some(next) = max_end.map(|e| e.saturating_add(1)).filter(|&n| n > cursor) else {
+        let Some(last_ts) = page.last_timestamp_ms else {
             break;
         };
-        cursor = next;
+        if page.group_count == 1 && page.total_polls >= usize::from(ENDS_PAGE) {
+            tracing::warn!(
+                end_time_ms = last_ts,
+                polls = page.total_polls,
+                "single end-date timestamp filled an entire vote-polls page; advancing past it"
+            );
+            start_time = Some((last_ts, false));
+            continue;
+        }
+        // Mirror rs-sdk `next_vote_polls_page_start`: revisit `last_ts`
+        // inclusively in case Drive truncated that timestamp group at the page
+        // boundary; once read from `(last_ts, true)`, advance strictly past it.
+        start_time = if start_time != Some((last_ts, true)) {
+            Some((last_ts, true))
+        } else {
+            Some((last_ts, false))
+        };
     }
     let mut open: Vec<(String, u64)> = ends.into_iter().filter(|(_, end)| *end > now).collect();
     open.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));

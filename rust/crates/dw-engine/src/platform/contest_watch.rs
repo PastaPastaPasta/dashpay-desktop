@@ -289,6 +289,21 @@ pub(crate) fn due_at(row: &ContestWatch, checked: Option<u64>) -> u64 {
     checked + pace
 }
 
+/// One raw proved end-date page returned by Drive (`VotePollsByEndDateDriveQuery`),
+/// retaining millisecond cursor metadata so callers can paginate past non-DPNS
+/// polls and split timestamps without losing contests (#1188).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct EndDatePage {
+    /// DPNS `domain` contests in this page: normalized label -> end time (ms).
+    pub(crate) dpns: BTreeMap<String, u64>,
+    /// Total raw vote polls returned in this page across all poll kinds.
+    pub(crate) total_polls: usize,
+    /// Number of distinct end-date timestamp groups in this raw page.
+    pub(crate) group_count: usize,
+    /// Largest raw end-date timestamp (ms) in this page (`None` when raw page is empty).
+    pub(crate) last_timestamp_ms: Option<u64>,
+}
+
 /// What a pass asks of Platform, behind a seam: [`SdkContests`] asks the
 /// SDK; the tests script it.
 pub(crate) trait ContestNet: Send + Sync {
@@ -315,6 +330,42 @@ pub(crate) trait ContestNet: Send + Sync {
         from: u64,
         limit: u16,
     ) -> impl Future<Output = Result<BTreeMap<String, u64>, PlatformError>> + Send;
+    /// One raw end-date page starting at millisecond cursor `(timestamp_ms, included)`,
+    /// preserving raw Drive counts and millisecond cursor metadata (#1188).
+    fn end_page_ms(
+        &self,
+        start_time: Option<(u64, bool)>,
+        limit: u16,
+    ) -> impl Future<Output = Result<EndDatePage, PlatformError>> + Send {
+        async move {
+            let from_secs = start_time
+                .map(|(ms, inc)| {
+                    if inc {
+                        ms / 1000
+                    } else {
+                        (ms / 1000).saturating_add(1)
+                    }
+                })
+                .unwrap_or(0);
+            let map = self.end_page(from_secs, limit).await?;
+            let mut groups = std::collections::BTreeSet::new();
+            let mut dpns = BTreeMap::new();
+            let mut last_timestamp_ms = None;
+            for (label, secs) in map {
+                let ms = secs.saturating_mul(1000);
+                groups.insert(ms);
+                last_timestamp_ms = Some(last_timestamp_ms.map_or(ms, |prev: u64| prev.max(ms)));
+                dpns.insert(label, ms);
+            }
+            let total_polls = dpns.len();
+            Ok(EndDatePage {
+                dpns,
+                total_polls,
+                group_count: groups.len(),
+                last_timestamp_ms,
+            })
+        }
+    }
 }
 
 /// The one end-date page a pass reads ([`ENDS_PAGE`]): a poll stays in the
@@ -421,28 +472,51 @@ impl ContestNet for SdkContests {
         from: u64,
         limit: u16,
     ) -> Result<BTreeMap<String, u64>, PlatformError> {
+        let page = self
+            .end_page_ms(Some((from.saturating_mul(1000), true)), limit)
+            .await?;
+        Ok(page
+            .dpns
+            .into_iter()
+            .map(|(label, ms)| (label, ms / 1000))
+            .collect())
+    }
+
+    async fn end_page_ms(
+        &self,
+        start_time: Option<(u64, bool)>,
+        limit: u16,
+    ) -> Result<EndDatePage, PlatformError> {
         let query = VotePollsByEndDateDriveQuery {
-            start_time: Some((from.saturating_mul(1000), true)),
+            start_time,
             end_time: None,
             limit: Some(limit),
             offset: None,
             order_ascending: true,
         };
         let groups: VotePollsGroupedByTimestamp = VotePoll::fetch_many(&self.0, query).await?;
-        let dpns = SystemDataContract::DPNS.id();
-        let mut ends = BTreeMap::new();
+        let dpns_id = SystemDataContract::DPNS.id();
+        let last_timestamp_ms = groups.0.last().map(|(ms, _)| *ms);
+        let group_count = groups.0.len();
+        let total_polls = groups.0.iter().map(|(_, polls)| polls.len()).sum();
+        let mut dpns = BTreeMap::new();
         for (ms, polls) in groups.0 {
             for poll in polls {
                 if let VotePoll::ContestedDocumentResourceVotePoll(poll) = poll
-                    && poll.contract_id == dpns
+                    && poll.contract_id == dpns_id
                     && poll.document_type_name == "domain"
                     && let Some(Value::Text(label)) = poll.index_values.get(1)
                 {
-                    ends.insert(label.clone(), ms / 1000);
+                    dpns.insert(label.clone(), ms);
                 }
             }
         }
-        Ok(ends)
+        Ok(EndDatePage {
+            dpns,
+            total_polls,
+            group_count,
+            last_timestamp_ms,
+        })
     }
 }
 
@@ -1080,6 +1154,18 @@ impl ContestNet for SdkOrFake {
             Self::Sdk(net) => net.end_page(from, limit).await,
             #[cfg(test)]
             Self::Fake(net) => net.end_page(from, limit).await,
+        }
+    }
+
+    async fn end_page_ms(
+        &self,
+        start_time: Option<(u64, bool)>,
+        limit: u16,
+    ) -> Result<EndDatePage, PlatformError> {
+        match self {
+            Self::Sdk(net) => net.end_page_ms(start_time, limit).await,
+            #[cfg(test)]
+            Self::Fake(net) => net.end_page_ms(start_time, limit).await,
         }
     }
 }

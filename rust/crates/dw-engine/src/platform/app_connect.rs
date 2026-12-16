@@ -1333,7 +1333,7 @@ async fn earlier_approval(
 /// An update error that proves nothing was sent. Any other, the library's
 /// flattened broadcast failures included, may follow an accepted update,
 /// so its keys may still land.
-fn refused_unsent(e: &PlatformError) -> bool {
+pub(super) fn refused_unsent(e: &PlatformError) -> bool {
     matches!(
         e,
         PlatformError::SignerUnavailable
@@ -1927,10 +1927,7 @@ pub(crate) async fn clear_spent_conflict_nonces(
         for k in cleared {
             session
                 .withdrawal_nonces
-                .note_disconnect_nonce_spent(identity, k);
-            session
-                .withdrawal_nonces
-                .advance_floor_durable(session, wallet, identity, k)
+                .note_disconnect_nonce_spent_durable(session, wallet, identity, k)
                 .await;
         }
         match serde_json::to_string(&all) {
@@ -2274,10 +2271,22 @@ pub(crate) async fn approve(
     let p = prepare(net, session, wallet_id, link, choice).await?;
     check_legacy_renewal(&all_records, &p.identity, request)?;
     check_grant(session, wallet_id, &grant, request_hash, p.digest).await?;
-    // Mandatory refresh before redeeming the grant (r4712172979): the update
-    // signs at the refreshed identity's next revision, and a failed refresh
-    // refuses with nothing signed and the grant unused.
-    let (current, _) = net.refresh_cache(wallet, id).await?;
+    // Mandatory refresh before redeeming the grant (r4712172979, #1068): the
+    // update signs at the refreshed identity's next revision, requiring the
+    // identity proof to be at least as fresh as the nonce proof (failing closed
+    // when heights are missing or lagging).
+    let (mut current, mut id_height) = net.refresh_cache(wallet, id).await?;
+    for _ in 0..CONSISTENT_READ_RETRIES {
+        if id_height > 0 && id_height >= nonce_height {
+            break;
+        }
+        let (next_id, next_height) = net.refresh_cache(wallet, id).await?;
+        current = next_id;
+        id_height = next_height;
+    }
+    if nonce_height == 0 || id_height == 0 || id_height < nonce_height {
+        return Err(PlatformError::Unavailable.into());
+    }
     let master = master_key(&p.identity).ok_or(PlatformError::from(
         super::errors::IdentityError::KeysMissing {
             purpose: super::identity::KeyPurpose::Authentication,
@@ -2409,12 +2418,18 @@ pub(crate) async fn approve(
             ConnectStep::Confirm,
             ConnectStepStatus::Active,
         );
+        let reused_earlier = retry_approval_nonce == Some(nonce);
         if !confirm(net, wallet, id, &plan.add, &disable).await {
             if let Err(e) = written
                 && refused_unsent(&e)
             {
-                record.pending_approval_nonce = None;
-                let _ = put_record(session, wallet_id, record).await;
+                // #1068: only clear the reservation when this was the first
+                // broadcast at `nonce`; a refusal of a retry does not prove the
+                // earlier broadcast at the same nonce never reached Drive.
+                if !reused_earlier {
+                    record.pending_approval_nonce = None;
+                    let _ = put_record(session, wallet_id, record).await;
+                }
                 return Err(e.into());
             }
             return Err(ConnectError::Failed {
@@ -2859,6 +2874,15 @@ fn verified_disconnect_keys(
         to_disable.push(key_id);
     }
     if to_disable.is_empty() && has_absent && record.pending_disconnect.is_none() {
+        // #1068: an unconfirmed approval whose keys never landed can still be
+        // retired through Disconnect (even after its 10-minute request expiry)
+        // so its nonce moves to a skipped reservation instead of deadlocking.
+        if record.state == RecordState::Submitted && record.pending_approval_nonce.is_some() {
+            return Ok(VerifiedDisconnectKeys {
+                to_disable,
+                has_unresolved: false,
+            });
+        }
         return Err(PlatformError::Unavailable.into());
     }
     if to_disable.len() > MAX_DISABLED {
@@ -3229,7 +3253,7 @@ pub(crate) async fn list(
                 expires_at_ms: k.expires_at(),
             });
         }
-        if keys.is_empty() && r.pending_disconnect.is_none() {
+        if keys.is_empty() && r.pending_disconnect.is_none() && r.pending_approval_nonce.is_none() {
             continue;
         }
         // Use the proved on-chain budgets of the still-enabled keys (matching
@@ -3484,7 +3508,8 @@ pub(crate) async fn disconnect(
         {
             session
                 .withdrawal_nonces
-                .note_disconnect_nonce_spent(id, pending.nonce);
+                .note_disconnect_nonce_spent_durable(session, wallet_id, id, pending.nonce)
+                .await;
             if let Some(conflict) = &mut record.last_conflict {
                 conflict.clear_nonce();
             }
@@ -3537,7 +3562,8 @@ pub(crate) async fn disconnect(
             if reserved.is_none() {
                 session
                     .withdrawal_nonces
-                    .note_disconnect_nonce_spent(id, pending.nonce);
+                    .note_disconnect_nonce_spent_durable(session, wallet_id, id, pending.nonce)
+                    .await;
             }
             record.pending_disconnect = None;
             record.last_conflict = Some(DisconnectConflictInfo {
@@ -3582,7 +3608,8 @@ pub(crate) async fn disconnect(
                 );
                 session
                     .withdrawal_nonces
-                    .note_disconnect_nonce_spent(id, pending.nonce);
+                    .note_disconnect_nonce_spent_durable(session, wallet_id, id, pending.nonce)
+                    .await;
                 record.pending_disconnect = None;
                 record.last_conflict = Some(DisconnectConflictInfo {
                     transition_hash: pending.transition_hash,
@@ -3683,7 +3710,8 @@ pub(crate) async fn disconnect(
                 if reserved.is_none() {
                     session
                         .withdrawal_nonces
-                        .note_disconnect_nonce_spent(id, pending.nonce);
+                        .note_disconnect_nonce_spent_durable(session, wallet_id, id, pending.nonce)
+                        .await;
                 }
                 record.pending_disconnect = None;
                 record.last_conflict = Some(DisconnectConflictInfo {
@@ -3706,6 +3734,32 @@ pub(crate) async fn disconnect(
     }
 
     if verified.to_disable.is_empty() {
+        if let Some(k) = record.pending_approval_nonce {
+            // #1068: require fresh identity height before retiring an unresolved
+            // approval whose keys appear absent on Platform, then convert any
+            // still-admissible nonce into a skipped reservation so transfers,
+            // withdrawals and key upgrades are unblocked without reusing `k`.
+            if id_height < nonce_height {
+                return Err(PlatformError::Unavailable.into());
+            }
+            record.pending_approval_nonce = None;
+            let tip = nonce_state & IDENTITY_NONCE_VALUE_FILTER;
+            let reserved = reserved_nonce_on_retire(k, nonce_state, id_height, nonce_height, id);
+            if reserved.is_none() {
+                session
+                    .withdrawal_nonces
+                    .note_disconnect_nonce_spent_durable(session, wallet_id, id, k)
+                    .await;
+            } else {
+                record.last_conflict = Some(DisconnectConflictInfo {
+                    transition_hash: record.request.clone(),
+                    observed_debit: None,
+                    nonce: reserved,
+                    observed_tip: Some(tip),
+                    observed_height: Some(id_height.max(nonce_height)),
+                });
+            }
+        }
         let _ = session
             .platform
             .app_connect
@@ -3972,7 +4026,8 @@ pub(crate) async fn disconnect(
             if reserved.is_none() {
                 session
                     .withdrawal_nonces
-                    .note_disconnect_nonce_spent(id, next_nonce);
+                    .note_disconnect_nonce_spent_durable(session, wallet_id, id, next_nonce)
+                    .await;
             }
             record.pending_disconnect = None;
             record.last_conflict = Some(DisconnectConflictInfo {

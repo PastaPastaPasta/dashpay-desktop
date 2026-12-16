@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::platform::contest_watch::EndDatePage;
+
 use dash_sdk::error::StateTransitionBroadcastError;
 use dashcore::hashes::{hash160, sha256};
 use dpp::consensus::ConsensusError;
@@ -90,6 +92,9 @@ const LABEL: &str = "c0ntest";
 #[derive(Default)]
 pub(crate) struct FakeNames {
     ends: Mutex<BTreeMap<String, u64>>,
+    /// Raw millisecond end-date entries (`(timestamp_ms, Option<dpns_label>)`)
+    /// where `None` models non-DPNS polls that still consume Drive's page limit.
+    raw_end_polls: Mutex<Vec<(u64, Option<String>)>>,
     polls: Mutex<HashMap<String, Poll>>,
     votes: Mutex<HashMap<[u8; 32], BTreeMap<String, NameChoice>>>,
     nonces: Mutex<HashMap<[u8; 32], u64>>,
@@ -185,14 +190,53 @@ impl ContestNet for FakeNames {
         from: u64,
         limit: u16,
     ) -> Result<BTreeMap<String, u64>, PlatformError> {
+        let page = self
+            .end_page_ms(Some((from.saturating_mul(1000), true)), limit)
+            .await?;
+        Ok(page
+            .dpns
+            .into_iter()
+            .map(|(l, ms)| (l, ms / 1000))
+            .collect())
+    }
+
+    async fn end_page_ms(
+        &self,
+        start_time: Option<(u64, bool)>,
+        limit: u16,
+    ) -> Result<EndDatePage, PlatformError> {
         self.up()?;
-        let mut ends: Vec<_> = lock(&self.ends)
+        let mut all: Vec<(u64, Option<String>)> = lock(&self.ends)
             .iter()
-            .filter(|(_, e)| **e >= from)
-            .map(|(l, e)| (l.clone(), *e))
+            .map(|(l, secs)| (secs.saturating_mul(1000), Some(l.clone())))
             .collect();
-        ends.sort_by_key(|(_, e)| *e);
-        Ok(ends.into_iter().take(usize::from(limit)).collect())
+        all.extend(lock(&self.raw_end_polls).iter().cloned());
+        all.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let filtered: Vec<(u64, Option<String>)> = all
+            .into_iter()
+            .filter(|(ms, _)| match start_time {
+                Some((s, true)) => *ms >= s,
+                Some((s, false)) => *ms > s,
+                None => true,
+            })
+            .take(usize::from(limit))
+            .collect();
+        let mut groups = std::collections::BTreeSet::new();
+        let mut dpns = BTreeMap::new();
+        let mut last_timestamp_ms = None;
+        for (ms, label) in &filtered {
+            groups.insert(*ms);
+            last_timestamp_ms = Some(*ms);
+            if let Some(l) = label {
+                dpns.insert(l.clone(), *ms);
+            }
+        }
+        Ok(EndDatePage {
+            dpns,
+            total_polls: filtered.len(),
+            group_count: groups.len(),
+            last_timestamp_ms,
+        })
     }
 }
 
@@ -1236,4 +1280,68 @@ fn contested_names_pages_truncated_contenders_and_end_dates() {
         names.contests.iter().any(|c| c.label == "beyond-page-one"),
         "active contest beyond the first 100 end-date entries must be included"
     );
+}
+
+/// #1188: end-date pagination must continue past pages dominated by non-DPNS
+/// polls (<100 DPNS labels returned on a full raw page) and must not drop
+/// DPNS contests sharing a millisecond timestamp or sub-second window split
+/// across a page boundary.
+#[test]
+fn contested_names_handles_mixed_poll_types_and_split_millisecond_timestamps() {
+    let n = names();
+    let base_ms = (unix_now() + 7200) * 1000;
+    {
+        let mut raw = lock(&n.net.raw_end_polls);
+        // 97 non-DPNS polls at earlier timestamps so page 1 has only 3 DPNS items.
+        for i in 0u64..97 {
+            raw.push((base_ms + i, None));
+        }
+        // 5 DPNS contests sharing the exact same millisecond timestamp right across
+        // the 100-entry page boundary (3 fit on page 1, 2 spill onto page 2).
+        let split_ts = base_ms + 500;
+        for name in ["split-a", "split-b", "split-c", "split-d", "split-e"] {
+            raw.push((split_ts, Some(name.into())));
+        }
+        // Another DPNS contest 200ms later within the exact same UNIX second!
+        raw.push((split_ts + 200, Some("same-second-later-ms".into())));
+    }
+    for (idx, name) in [
+        "split-a",
+        "split-b",
+        "split-c",
+        "split-d",
+        "split-e",
+        "same-second-later-ms",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        lock(&n.net.polls).insert(
+            name.into(),
+            Poll {
+                contenders: vec![(Identifier::new([0x50 + idx as u8; 32]), Some(0))],
+                verified: true,
+                ..Poll::default()
+            },
+        );
+    }
+
+    let listed =
+        n.f.engine
+            .block_on(n.gov.contested_names(n.f.wallet))
+            .unwrap();
+    let labels: Vec<&str> = listed.contests.iter().map(|c| c.label.as_str()).collect();
+    for expected in [
+        "split-a",
+        "split-b",
+        "split-c",
+        "split-d",
+        "split-e",
+        "same-second-later-ms",
+    ] {
+        assert!(
+            labels.contains(&expected),
+            "missing {expected} from paginated contests: {labels:?}"
+        );
+    }
 }

@@ -517,10 +517,11 @@ fn the_transfer_is_recorded_before_it_is_sent() {
     );
 }
 
-/// A restart forgets the session's record (BL-335), and the decision
-/// Platform holds stands: a transfer seen executed is never signed again
-/// at its nonce, and the next transfer after an unknown one signs at that
-/// same nonce, so at most one of them executes.
+/// #994: a restart preserves both the persisted nonce floor and unresolved
+/// signed transfers: while the first transfer is pending across a restart, a
+/// second send refuses `credits.move_pending` (nothing signed); once the first
+/// executes, the next send reconciles it as `WithdrawalLanded` and raises the
+/// durable floor, and the following send signs cleanly at `k + 1`.
 #[test]
 fn a_restart_keeps_the_decision() {
     let w = World::new(10 * DASH);
@@ -528,16 +529,24 @@ fn a_restart_keeps_the_decision() {
     w.send(DASH).unwrap_err();
     let k = nonce_of(&w.net.sent()[0]);
     restart(&w);
-    w.send(2 * DASH).unwrap_err();
-    assert_eq!(nonce_of(&w.net.sent()[1]), k);
+    assert_eq!(w.send(2 * DASH).unwrap_err().code(), "credits.move_pending");
+    assert_eq!(
+        w.net.sent().len(),
+        1,
+        "must not sign while pending across restart"
+    );
     w.net.execute_pending();
     assert_eq!(w.executed(), 1);
     assert_eq!(w.net.balance_now(), 10 * DASH - DASH - FEE, "the first one");
 
     restart(&w);
     w.net.answer(Answer::Applied { fee: TRANSFER_FEE });
+    assert!(matches!(
+        w.send(DASH).unwrap_err(),
+        CreditsError::WithdrawalLanded { .. }
+    ));
     w.send(DASH).unwrap();
-    assert_eq!(nonce_of(&w.net.sent()[2]), k + 1);
+    assert_eq!(nonce_of(&w.net.sent()[1]), k + 1);
     assert_eq!(w.executed(), 2);
 }
 

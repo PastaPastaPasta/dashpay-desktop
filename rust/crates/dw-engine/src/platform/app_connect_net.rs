@@ -357,10 +357,14 @@ impl ConnectNet for SdkConnect {
         wallet: &PlatformWallet,
         id: Identifier,
     ) -> Result<(Identity, u64), PlatformError> {
-        let _ = wallet.identity().refresh_identity(&id).await?;
+        let cached = wallet.identity().refresh_identity(&id).await?;
         let (identity, metadata) = Identity::fetch_with_metadata(&self.0, id, None).await?;
         let identity =
             identity.ok_or_else(|| PlatformError::from(super::errors::IdentityError::NotFound))?;
+        // Never downgrade below the wallet's refreshed cache revision (#1068).
+        if identity.revision() < cached.revision() {
+            return Err(PlatformError::Unavailable);
+        }
         Ok((identity, metadata.height))
     }
 

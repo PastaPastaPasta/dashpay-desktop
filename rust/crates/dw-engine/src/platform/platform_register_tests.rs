@@ -595,16 +595,42 @@ fn the_way_out_and_a_paid_failure_settle_by_their_documents() {
         RegisterOutcome::PaidFailure
     );
     // #676: a paid failure marks the register move record Failed (never Done)
-    // with the fee taken so Platform activity reports a failed registration.
+    // with `nonces_spent = true` and only the fee lost, preserving stale-nonce
+    // protection and never hiding the next independent outgoing balance change.
+    let fee = w.net.fee.load(Ordering::SeqCst);
     let rec = &w.registers()[0];
-    let expected_debit = rec.given() + w.net.fee.load(Ordering::SeqCst);
     assert_eq!(rec.state, PlatformActivityState::Failed);
     assert!(!rec.can_land);
-    assert_eq!(rec.fee_taken, Some(expected_debit));
+    assert!(rec.nonces_spent);
+    assert_eq!(rec.fee_taken, Some(fee));
+    assert!(rec.inputs.iter().all(|i| i.unseen == 0));
     let act = find(&w.activity(), PlatformActivityKind::ToIdentity).clone();
     assert_eq!(act.state, PlatformActivityState::Failed);
     assert!(!act.may_land);
-    assert_eq!(act.fee_credits, Some(expected_debit));
+    assert_eq!(act.credits, fee);
+    assert_eq!(act.fee_credits, Some(fee));
+
+    // A lagging proof from before the paid failure (nonce 0) is still refused
+    // by `behind()` so the consumed address nonce cannot be reused.
+    let addr0 = w.address(0);
+    w.net.lag(addr0, true);
+    assert_eq!(
+        w.quote(WithdrawAmount::All).unwrap_err().code(),
+        "platform.unavailable"
+    );
+    w.net.lag(addr0, false);
+
+    // An independent outgoing debit on the same address afterwards appears in full.
+    let independent_debit = DASH;
+    w.net.state.lock().unwrap().get_mut(&addr0).unwrap().1 -= independent_debit;
+    w.net.tick();
+    let rows = w.activity();
+    let outgoing = find(&rows, PlatformActivityKind::Outgoing);
+    assert_eq!(
+        outgoing.credits, independent_debit,
+        "paid failure must not understate or hide a subsequent independent debit"
+    );
+
     // An identity read that fails decides nothing.
     w.net.documents_down.store(true, Ordering::SeqCst);
     assert_eq!(w.pass(&mut row, true).unwrap(), RegisterOutcome::Unknown);

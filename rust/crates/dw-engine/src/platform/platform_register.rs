@@ -96,7 +96,7 @@ pub(crate) async fn register_fund<'w>(
     let network = session.vault.network();
     let store = Store::of(session, wallet_id)?;
     let mut moves = store.moves().await?;
-    let pool = pool(wallet).await?;
+    let pool = candidate_pool(wallet).await?;
     let mut addresses = covered(&pool, &moves);
     if let Some(plan) = &ask.plan {
         addresses.extend(plan.inputs.iter().filter_map(|(a, _, _)| parse(a)));
@@ -461,6 +461,8 @@ async fn sign(
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        nonces_spent: false,
+        raw_json: None,
     };
     let paths: BTreeMap<[u8; 20], DerivationPath> = (inputs.keys())
         .map(|a| match (a, pool.get(a)) {

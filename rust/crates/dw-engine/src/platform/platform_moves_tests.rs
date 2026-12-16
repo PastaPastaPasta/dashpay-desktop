@@ -184,12 +184,15 @@ fn record(id: &str, at: u64, inputs: &[(&str, u32)]) -> MoveRecord {
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        nonces_spent: false,
+        raw_json: None,
     }
 }
 
 fn seen(height: u64, nonces: &[(&str, Option<u32>)]) -> Seen {
     Seen {
         height,
+        time_ms: 0,
         at: (nonces.iter())
             .map(|(a, n)| ((*a).to_owned(), n.map(|n| (n, 0))))
             .collect(),
@@ -267,6 +270,7 @@ fn a_done_move_takes_the_fee_on_its_fee_source() {
     (r.inputs[1].before, r.inputs[1].credits) = (500, 500);
     let after = Seen {
         height: 3,
+        time_ms: 0,
         at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
         verified: true,
     };
@@ -302,6 +306,7 @@ fn done_contact_payout_reports_actual_debit_or_estimated_fee() {
     // Done with metered fee (20) differing from the reserve (150) and estimate (50).
     let after = Seen {
         height: 3,
+        time_ms: 0,
         at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
         verified: true,
     };
@@ -495,6 +500,7 @@ pub(crate) struct FakeMoves {
     /// address → (nonce, credits) on "Platform".
     state: Mutex<BTreeMap<PlatformAddress, (u32, u64)>>,
     height: AtomicU64,
+    time_ms: AtomicU64,
     acts: Mutex<VecDeque<Act>>,
     /// The fee an executed transition meters.
     fee: AtomicU64,
@@ -562,6 +568,7 @@ impl FakeMoves {
         Arc::new(Self {
             state: Mutex::default(),
             height: AtomicU64::new(100),
+            time_ms: AtomicU64::new(1_700_000_000_000),
             acts: Mutex::default(),
             // Below the estimate, as Platform's actual fee is.
             fee: AtomicU64::new(Limits::at(PlatformVersion::latest()).unwrap().fee(1) / 2),
@@ -663,6 +670,7 @@ impl FakeMoves {
 
     pub(crate) fn tick(&self) {
         self.height.fetch_add(1, Ordering::SeqCst);
+        self.time_ms.fetch_add(5_000, Ordering::SeqCst);
     }
 
     pub(crate) fn then(&self, act: Act) {
@@ -760,6 +768,13 @@ impl FakeMoves {
             Effect::Register(id) => {
                 if !self.create_fails.load(Ordering::SeqCst) {
                     self.identities.lock().unwrap().insert(*id);
+                } else {
+                    // Drive preserves proposed funding on an in-block create
+                    // failure and deducts only the processing fee (#676).
+                    let mut state = self.state.lock().unwrap();
+                    for (a, (_, c)) in inputs {
+                        state.get_mut(a).unwrap().1 += c;
+                    }
                 }
             }
         }
@@ -965,7 +980,11 @@ impl MoveNet for FakeMoves {
         let infos = (addresses.into_iter())
             .map(|a| (a, state.get(&a).copied()))
             .collect();
-        Ok((self.height.load(Ordering::SeqCst), infos))
+        Ok((
+            self.height.load(Ordering::SeqCst),
+            self.time_ms.load(Ordering::SeqCst),
+            infos,
+        ))
     }
 
     async fn withdraw(
@@ -1866,6 +1885,7 @@ fn differing_terms_settle_as_a_group() {
     let mut moves = vec![f, r];
     let landed = Seen {
         height: 20,
+        time_ms: 0,
         at: [("a".into(), Some((4, 300)))].into(),
         verified: true,
     };
@@ -1908,6 +1928,7 @@ fn equal_terms_settle_attributed() {
     let mut moves = vec![f, r];
     let landed = Seen {
         height: 20,
+        time_ms: 0,
         at: [("a".into(), Some((4, 300)))].into(),
         verified: true,
     };
@@ -5467,7 +5488,7 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
         .collect();
     let calls = Arc::new(Mutex::new(Vec::<usize>::new()));
     let c = Arc::clone(&calls);
-    let (h, merged) = rt
+    let (h, t, merged) = rt
         .block_on(read_batched(
             addrs.clone(),
             MAX_ADDRESS_INFO_BATCH,
@@ -5479,12 +5500,12 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
                         .into_iter()
                         .map(|a| (a, Some((1u32, 100u64))))
                         .collect();
-                    Ok((500, infos))
+                    Ok((500, 1_700_000_500_000, infos))
                 }
             },
         ))
         .unwrap();
-    assert_eq!(h, 500);
+    assert_eq!((h, t), (500, 1_700_000_500_000));
     assert_eq!(merged.len(), 250);
     assert_eq!(*calls.lock().unwrap(), vec![100, 100, 50]);
 
@@ -5492,7 +5513,7 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
     // retry succeeds at consistent height 502.
     let attempt = Arc::new(AtomicUsize::new(0));
     let a = Arc::clone(&attempt);
-    let (h, merged) = rt
+    let (h, _, merged) = rt
         .block_on(read_batched(
             addrs.clone(),
             MAX_ADDRESS_INFO_BATCH,
@@ -5506,7 +5527,7 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
                         _ => 502,
                     };
                     let infos = chunk.into_iter().map(|addr| (addr, None)).collect();
-                    Ok((height, infos))
+                    Ok((height, 1_700_000_502_000, infos))
                 }
             },
         ))
@@ -5526,7 +5547,7 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
                 async move {
                     let n = s.fetch_add(1, Ordering::SeqCst);
                     let infos = chunk.into_iter().map(|addr| (addr, None)).collect();
-                    Ok((1000 + n as u64, infos))
+                    Ok((1000 + n as u64, 1_700_001_000_000, infos))
                 }
             },
         ))
@@ -5534,57 +5555,90 @@ fn read_batched_splits_over_100_addresses_and_retries_on_height_mismatch() {
     assert!(matches!(err, PlatformError::Unavailable), "{err:?}");
 }
 
-/// #588: `candidate_pool` includes hydrated `account.address_balances` keys
-/// outside `account.addresses`, so quotes see credits on those addresses.
+/// #588: `candidate_pool` derives hydrated `account.address_balances` addresses
+/// outside the live lookahead into `account.addresses` with real DIP-17 signing
+/// paths (so both quote AND confirmation succeed), while refusing to quote
+/// foreign/un-derivable keys that the signer cannot spend.
 #[test]
 fn candidate_pool_includes_hydrated_address_balances_outside_account_addresses() {
     let w = World::new();
-    let extra = PlatformAddress::P2pkh([0x77; 20]);
-    w.net.fund(extra, 3 * DASH);
-    // Inject `extra` only into `address_balances`, leaving `account.addresses` unchanged.
-    w.call(move |_, _, wallet, _| async move {
-        let mut info = crate::wallet_read::info_mut_of(&wallet)
-            .await
-            .map_err(PlatformError::from)?;
-        let account = info
-            .core_wallet
-            .accounts
-            .platform_payment_accounts
-            .values_mut()
-            .next()
-            .expect("platform payment account");
-        let extra_p2pkh = PlatformP2PKHAddress::new([0x77; 20]);
-        assert!(
-            !account
-                .addresses
-                .addresses()
-                .values()
-                .filter_map(|a| PlatformP2PKHAddress::from_address(&a.address).ok())
-                .any(|p| p == extra_p2pkh)
-        );
-        account.address_balances.insert(extra_p2pkh, 3 * DASH);
-        Ok(())
-    })
-    .unwrap();
+    // Probe a genuine wallet address past the initial lookahead (e.g. index 25)
+    // without mutating `account.addresses`, and also prepare an unsignable foreign key.
+    let hydrated = w
+        .call(move |_, _, wallet, _| async move {
+            let derived_extra = with_payment_pool(&wallet, |pool, source| {
+                let mut probe = pool.clone();
+                let next = probe.highest_generated().map_or(0, |h| h + 1);
+                let target_idx = next.max(25);
+                let batch = target_idx.saturating_add(1).saturating_sub(next);
+                probe
+                    .generate_addresses(batch, source)
+                    .map_err(|e| PlatformError::Internal {
+                        detail: e.to_string(),
+                    })?;
+                let addr = probe.address_at_index(target_idx).unwrap();
+                let p2pkh = PlatformP2PKHAddress::from_address(&addr).unwrap();
+                Ok(p2pkh)
+            })
+            .await?;
+            let mut info = crate::wallet_read::info_mut_of(&wallet)
+                .await
+                .map_err(PlatformError::from)?;
+            let account = info
+                .core_wallet
+                .accounts
+                .platform_payment_accounts
+                .values_mut()
+                .next()
+                .expect("platform payment account");
+            assert!(
+                !account
+                    .addresses
+                    .addresses()
+                    .values()
+                    .filter_map(|a| PlatformP2PKHAddress::from_address(&a.address).ok())
+                    .any(|p| p == derived_extra),
+                "target address must start outside account.addresses"
+            );
+            // Insert both the genuine hydrated address and an un-derivable foreign address.
+            account.address_balances.insert(derived_extra, 3 * DASH);
+            account
+                .address_balances
+                .insert(PlatformP2PKHAddress::new([0x77; 20]), 9 * DASH);
+            Ok(PlatformAddress::P2pkh(derived_extra.to_bytes()))
+        })
+        .unwrap();
+    let foreign = PlatformAddress::P2pkh([0x77; 20]);
+    w.net.fund(hydrated, 3 * DASH);
+    w.net.fund(foreign, 9 * DASH);
+
+    // Quote must include the genuine hydrated address (~3 DASH) and NEVER the unsignable 9 DASH foreign key.
     let q = w.quote(WithdrawAmount::All).unwrap();
-    assert!(q.credits > 2 * DASH, "{q:?}");
+    assert!(q.credits > 2 * DASH && q.credits <= 3 * DASH, "{q:?}");
     let read_sets = w.net.read_sets.lock().unwrap();
-    assert!(
-        read_sets.last().unwrap().contains(&extra),
-        "quote read must include hydrated address_balances key"
-    );
+    assert!(read_sets.last().unwrap().contains(&hydrated));
+    assert!(!read_sets.last().unwrap().contains(&foreign));
+    drop(read_sets);
+
+    // Confirming the move end-to-end MUST succeed using the resolved DIP-17 signing path.
+    let out = w.move_all(&w.f.grant(q.credits)).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent.lock().unwrap().len(), 1);
+    assert!(w.net.sent.lock().unwrap()[0].contains_key(&hydrated));
 }
 
-/// #593: an unrecognized move `kind` from a newer version deserializes as
-/// `MoveKind::Unknown`, stays holding, and refuses new quotes as `MovePending`.
+/// #593: an unrecognized move `kind` written by a newer build stays holding,
+/// is NEVER rewritten or settled even when its nonces are proved reached, and
+/// preserves its exact original JSON bytes in `app.sqlite`.
 #[test]
 fn unknown_move_kind_deserializes_as_hold_and_refuses_new_quotes() {
     let w = World::new();
     let a = w.address(0);
     w.net.fund(a, 5 * DASH);
-    let raw = serde_json::json!({
+    let raw_str = serde_json::json!({
         "id": "future-move-1",
         "kind": "future_move_v99",
+        "future_field": "preserve-me",
         "at": 100,
         "to": "yFutureAddr",
         "credits": DASH,
@@ -5600,11 +5654,40 @@ fn unknown_move_kind_deserializes_as_hold_and_refuses_new_quotes() {
         "state": "pending",
         "can_land": true,
         "answered": false
+    })
+    .to_string();
+    // Write raw JSON directly into app.sqlite (simulating a newer build's database).
+    let key = format!("{MOVE_PREFIX}future-move-1");
+    let raw_write = raw_str.clone();
+    let key_write = key.clone();
+    let wid = w.f.wallet;
+    let s = Arc::clone(&w.f.s);
+    w.f.engine.block_on(async move {
+        let store = Store::of(&s, wid).unwrap();
+        store
+            .commit(vec![(key_write, Some(raw_write))])
+            .await
+            .unwrap();
     });
-    let parsed: MoveRecord = serde_json::from_value(raw).unwrap();
-    assert_eq!(parsed.kind, MoveKind::Unknown);
-    assert!(parsed.holds());
-    w.store(&[parsed]);
+
+    // Advance the input nonce to reached (1) and run an activity refresh:
+    // the unknown record must stay untouched (not settled Done, not rewritten).
+    w.net.take_nonce(a);
+    let _ = w.activity();
+    let key_read = key.clone();
+    let s2 = Arc::clone(&w.f.s);
+    let stored_after = w.f.engine.block_on(async move {
+        let store = Store::of(&s2, wid).unwrap();
+        store
+            .blocking(move |db, scope| db.setting(scope, &key_read))
+            .await
+            .unwrap()
+    });
+    assert_eq!(
+        stored_after.as_deref(),
+        Some(raw_str.as_str()),
+        "unknown future move JSON must be preserved byte-for-byte across activity refreshes"
+    );
 
     let err = w.quote(WithdrawAmount::All).unwrap_err();
     assert_eq!(err.code(), "credits.move_pending");
@@ -5633,8 +5716,10 @@ fn quote_settles_pending_move_before_refusing_move_pending() {
 }
 
 /// #643: lagging reads refuse `quote()` / `send_quote()`, `run()` retries once
-/// on a transient lagging node before refusing `Unavailable`, and non-mainnet
-/// recovers cleanly on a confirmed chain reset (height regressed + nonce 0 funded).
+/// on a transient lagging node before refusing `Unavailable`, two consecutive
+/// lagging historical proofs (older `time_ms`) NEVER erase move history or
+/// holds, and non-mainnet recovers on a confirmed chain reset (regressed height
+/// with strictly newer proved `time_ms` and no pending holds).
 #[test]
 fn lagging_read_refuses_quotes_retries_once_on_run_and_recovers_non_mainnet_chain_reset() {
     let w = World::new(); // Testnet (non-mainnet)
@@ -5645,9 +5730,14 @@ fn lagging_read_refuses_quotes_retries_once_on_run_and_recovers_non_mainnet_chai
     assert_eq!(done.state, PlatformActivityState::Done);
     assert_eq!(w.net.sent.lock().unwrap().len(), 1);
     let current_height = w.net.height.load(Ordering::SeqCst);
+    let current_time_ms = w.net.time_ms.load(Ordering::SeqCst);
 
-    // 1. Lagging read (nonce 0, height below done record's height) refuses quote & send_quote.
-    let lagging: Proved = (current_height - 1, [(a, Some((0, 5 * DASH)))].into());
+    // 1. Lagging read (nonce 0, older height AND older time_ms) refuses quote & send_quote.
+    let lagging: Proved = (
+        current_height - 1,
+        current_time_ms - 5_000,
+        [(a, Some((0, 5 * DASH)))].into(),
+    );
     w.net.next_reads.lock().unwrap().push_back(lagging.clone());
     let err = w.quote(one).unwrap_err();
     assert_eq!(err.code(), "platform.unavailable");
@@ -5657,14 +5747,32 @@ fn lagging_read_refuses_quotes_retries_once_on_run_and_recovers_non_mainnet_chai
     let err = w.send_quote(one, &peer).unwrap_err();
     assert_eq!(err.code(), "platform.unavailable");
 
-    // 2. Transient lagging node on `move_to_core` retries once and succeeds.
+    // 2. Two consecutive lagging historical proofs (older time_ms) must NOT
+    //    wipe move history; they return `platform.unavailable` and preserve records.
+    w.net.next_reads.lock().unwrap().push_back(lagging.clone());
+    w.net.next_reads.lock().unwrap().push_back(lagging.clone());
+    let err = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap_err();
+    assert_eq!(err.code(), "platform.unavailable");
+    assert_eq!(
+        w.moves().len(),
+        1,
+        "two lagging historical proofs must never erase move history"
+    );
+
+    // 3. Transient lagging node on `move_to_core` retries once and succeeds.
     w.net.next_reads.lock().unwrap().push_back(lagging);
     let second = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
     assert_eq!(second.state, PlatformActivityState::Done);
     assert_eq!(w.net.sent.lock().unwrap().len(), 2);
 
-    // 3. Non-mainnet chain reset: height regressed AND done input is back at nonce 0 funded.
+    // 4. Non-mainnet chain reset: height regressed AND proved block timestamp is
+    //    strictly NEWER than the old baseline, with done input back at nonce 0 funded
+    //    and no active pending holds.
+    let after_second_ms = w.net.time_ms.load(Ordering::SeqCst);
     w.net.height.store(10, Ordering::SeqCst);
+    w.net
+        .time_ms
+        .store(after_second_ms + 60_000, Ordering::SeqCst);
     w.net.state.lock().unwrap().insert(a, (0, 5 * DASH));
     let after_reset = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
     assert_eq!(after_reset.state, PlatformActivityState::Done);
@@ -5739,6 +5847,7 @@ fn unverified_nonce_read_under_degraded_strict_rule_5_keeps_payout_documents_loc
     payout.to = w.to.clone();
     let unverified_seen = Seen {
         height: 200,
+        time_ms: 0,
         at: [(bech32m(&a, w.f.s.vault.network()), Some((1, 0)))].into(),
         verified: false,
     };

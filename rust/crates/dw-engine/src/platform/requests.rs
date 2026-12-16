@@ -835,37 +835,80 @@ pub(super) async fn enable_keys(
     let current = net.refresh(wallet, identity).await?;
     let specs = upgrade_specs(current.public_keys().values(), local_max_id);
     if specs.is_empty() {
+        // #1066: if a prior uncertain key upgrade landed late, clear its
+        // durable reservation and raise the floor now that Platform shows the keys.
+        let _ = session
+            .withdrawal_nonces
+            .hydrate_for(session, wallet_id, identity)
+            .await;
+        if let Some((k, writes)) = session.withdrawal_nonces.unconfirmed(identity)
+            && !writes.is_empty()
+            && writes
+                .iter()
+                .all(|s| matches!(s, super::withdrawal::Signed::KeyUpgrade))
+        {
+            session
+                .withdrawal_nonces
+                .executed_durable(session, wallet_id, identity, k)
+                .await;
+        }
         return Ok(());
     }
     let index = own.index()?;
     let before = current.balance();
     cover(before, KEY_UPDATE_CREDITS)?;
     // #1066: check identity nonce ownership before redeeming the grant or
-    // signing, and sign at exactly `tip + 1` of this proved read so enabling
-    // keys can never steal a pending transfer/withdrawal or App Connect nonce.
+    // signing, and sign at an explicit nonce so enabling keys can never steal
+    // a pending transfer/withdrawal or App Connect nonce.
     let (nonce_state, nonce_height) = net.identity_nonce(identity).await?;
     session
         .withdrawal_nonces
         .hydrate_for(session, wallet_id, identity)
         .await?;
     let tip = nonce_state & dpp::identity::identity_nonce::IDENTITY_NONCE_VALUE_FILTER;
-    match session.withdrawal_nonces.ownership(identity, nonce_state) {
-        super::withdrawal::NonceOwner::Free => {}
-        super::withdrawal::NonceOwner::Pending => {
-            let pending_id = session
-                .withdrawal_nonces
-                .unconfirmed(identity)
-                .and_then(|(_, writes)| writes.into_iter().next())
-                .map(|s| match s {
-                    super::withdrawal::Signed::Withdrawal { document, .. } => b58(&document),
-                    super::withdrawal::Signed::Transfer { st_hash, .. } => hex::encode(st_hash),
-                })
-                .unwrap_or_else(|| b58(&identity));
-            return Err(super::errors::CreditsError::MovePending { id: pending_id }.into());
-        }
-        super::withdrawal::NonceOwner::Behind => return Err(PlatformError::Unavailable.into()),
-    }
+    let mut reused_earlier = false;
     let mut nonce = tip.saturating_add(1);
+    let own_pending_upgrade = session
+        .withdrawal_nonces
+        .unconfirmed(identity)
+        .filter(|(_, writes)| {
+            !writes.is_empty()
+                && writes
+                    .iter()
+                    .all(|s| matches!(s, super::withdrawal::Signed::KeyUpgrade))
+        })
+        .map(|(k, _)| k);
+    if let Some(k) = own_pending_upgrade {
+        if super::withdrawal::takes(nonce_state, k, identity) {
+            nonce = k;
+            reused_earlier = true;
+        } else if k <= tip {
+            session
+                .withdrawal_nonces
+                .executed_durable(session, wallet_id, identity, k)
+                .await;
+        } else {
+            return Err(PlatformError::Unavailable.into());
+        }
+    } else {
+        match session.withdrawal_nonces.ownership(identity, nonce_state) {
+            super::withdrawal::NonceOwner::Free => {}
+            super::withdrawal::NonceOwner::Pending => {
+                let pending_id = session
+                    .withdrawal_nonces
+                    .unconfirmed(identity)
+                    .and_then(|(_, writes)| writes.into_iter().next())
+                    .map(|s| match s {
+                        super::withdrawal::Signed::Withdrawal { document, .. } => b58(&document),
+                        super::withdrawal::Signed::Transfer { st_hash, .. } => hex::encode(st_hash),
+                        super::withdrawal::Signed::KeyUpgrade => format!("key-upgrade-{tip}"),
+                    })
+                    .unwrap_or_else(|| b58(&identity));
+                return Err(super::errors::CreditsError::MovePending { id: pending_id }.into());
+            }
+            super::withdrawal::NonceOwner::Behind => return Err(PlatformError::Unavailable.into()),
+        }
+    }
     let mut had_spent_disconnect = false;
     for (d_nonce, transition_hash, kind) in
         super::app_connect::pending_disconnects_for_identity(session, wallet_id, identity).await?
@@ -929,6 +972,19 @@ pub(super) async fn enable_keys(
             purpose: KeyPurpose::Authentication,
         })
     })?;
+    // #1066: stage the key upgrade nonce durably BEFORE broadcasting so an
+    // uncertain timeout keeps the nonce reserved from competing transfers,
+    // withdrawals, or App Connect writes until reconciled.
+    session
+        .withdrawal_nonces
+        .stage_signed_durable(
+            session,
+            wallet_id,
+            identity,
+            nonce,
+            super::withdrawal::Signed::KeyUpgrade,
+        )
+        .await?;
     let written = leased(
         &lease,
         net.add_keys(
@@ -946,20 +1002,27 @@ pub(super) async fn enable_keys(
     drop(lease);
     // Platform's word on the keys, and the balance after.
     let after = net.refresh(wallet, identity).await;
+    let has_keys = |a: &Identity| missing_dashpay_purposes(a.public_keys().values()).is_empty();
     if let Err(e) = written {
-        let keys = |a: &Identity| missing_dashpay_purposes(a.public_keys().values()).is_empty();
-        if !after.as_ref().is_ok_and(keys) {
+        if !after.as_ref().is_ok_and(has_keys) {
+            if !reused_earlier && super::app_connect::refused_unsent(&e) {
+                session
+                    .withdrawal_nonces
+                    .clear_unconfirmed_durable(session, wallet_id, identity, nonce)
+                    .await;
+            }
             return Err(e.into());
         }
         tracing::info!("the key upgrade landed despite: {e}");
+    } else if !after.as_ref().is_ok_and(has_keys) {
+        return Err(after.err().unwrap_or(PlatformError::Unavailable).into());
     }
     session
         .withdrawal_nonces
-        .advance_floor_durable(session, wallet_id, identity, nonce)
+        .executed_durable(session, wallet_id, identity, nonce)
         .await;
-    match after {
-        Ok(after) => note_charge(&identity, before, after.balance()),
-        Err(e) => tracing::info!("keys added; the refresh after failed: {e}"),
+    if let Ok(after) = after {
+        note_charge(&identity, before, after.balance());
     }
     Ok(())
 }

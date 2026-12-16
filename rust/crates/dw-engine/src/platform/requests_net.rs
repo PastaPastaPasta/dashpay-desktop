@@ -14,6 +14,7 @@ use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::data_contract::document_type::accessors::DocumentTypeV0Getters;
 use dpp::document::{Document, DocumentV0, DocumentV0Getters, INITIAL_REVISION};
 use dpp::identity::accessors::{IdentityGettersV0, IdentitySettersV0};
+use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::{Identity, IdentityPublicKey, KeyID};
 use dpp::platform_value::platform_value;
 use dpp::prelude::Identifier;
@@ -227,6 +228,7 @@ impl RequestNet for SdkRequests {
                     detail: "identity is at the last revision".into(),
                 })?;
         updated.set_revision(revision);
+        let added_ids: Vec<KeyID> = keys.iter().map(|k| k.id()).collect();
         let transition = IdentityUpdateTransition::try_from_identity_with_signer(
             &updated,
             &master_key_id,
@@ -247,10 +249,25 @@ impl RequestNet for SdkRequests {
             .await;
         self.0.refresh_identity_nonce(&id).await;
         let _ = self.0.get_identity_nonce(id, false, None).await;
-        if result.is_ok() {
-            let _ = wallet.identity().refresh_identity(&id).await;
+        result.map_err(PlatformError::from)?;
+        // Synchronize the managed identity cache & persisters on confirmed success;
+        // propagate any local refresh failure instead of silently ignoring it (#1066).
+        wallet.identity().refresh_identity(&id).await?;
+        let synced = {
+            let wm = wallet.wallet_manager().read().await;
+            wm.get_wallet_info(&wallet.wallet_id())
+                .and_then(|info| info.identity_manager.identity(&id))
+                .is_some_and(|m| {
+                    m.identity.revision() >= revision
+                        && added_ids
+                            .iter()
+                            .all(|kid| m.identity.public_keys().contains_key(kid))
+                })
+        };
+        if !synced {
+            return Err(PlatformError::Unavailable);
         }
-        result.map(|_| ()).map_err(PlatformError::from)
+        Ok(())
     }
 
     async fn set_contact_info(

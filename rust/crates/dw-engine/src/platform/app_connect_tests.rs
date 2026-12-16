@@ -2113,7 +2113,10 @@ fn approving_again_after_not_confirmed_reuses_keys_that_landed_late() {
     let f = Fixture::new();
     let l = devnet(request());
     let before = f.net.me();
-    *f.net.stale.lock().unwrap() = Some(before.clone());
+    let stale_after = before.clone();
+    *f.net.after_update.lock().unwrap() = Some(Box::new(move |net| {
+        *net.stale.lock().unwrap() = Some(stale_after.clone());
+    }));
     let grant = f.quoted_grant(&l, &Fixture::choice());
     let failed = f.approve(&l, &Fixture::choice(), &grant).unwrap_err();
     assert_eq!(
@@ -2159,7 +2162,10 @@ fn a_reopened_sheet_offers_the_earlier_choice() {
         b.expires_at_ms = None;
     }
     let l = devnet(r);
-    *f.net.stale.lock().unwrap() = Some(f.net.me());
+    let before = f.net.me();
+    *f.net.after_update.lock().unwrap() = Some(Box::new(move |net| {
+        *net.stale.lock().unwrap() = Some(before.clone());
+    }));
     let first = f.sheet(&l).unwrap().terms;
     let earlier = ConnectChoice {
         terms: first,
@@ -9531,11 +9537,18 @@ fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
 }
 
 /// #1068:
-/// 1. An unconfirmed approval (`NotConfirmed`) reserves its signed nonce so a
+/// 1. Approve refuses `platform.unavailable` (with grant unused) when its
+///    identity read height lags behind its nonce read height.
+/// 2. An unconfirmed approval (`NotConfirmed`) reserves its signed nonce so a
 ///    subsequent credit transfer refuses `credits.move_pending` instead of
-///    signing at the same nonce; once the nonce is proved spent, the
+///    signing at the same nonce; a refused retry at the same nonce preserves
+///    the earlier reservation; and once the nonce is proved spent, the
 ///    reservation clears and a transfer signs at the next nonce.
-/// 2. A confirmed approval raises the identity nonce floor so a lagging read
+/// 3. Even after the 10-minute request expires without keys landing, the
+///    unresolved approval remains listed and disconnectable, retiring its
+///    admissible nonce into a skipped reservation so transfers proceed at k+1
+///    without reusing k.
+/// 4. A confirmed approval raises the identity nonce floor so a lagging read
 ///    cannot reuse the confirmed approval's nonce.
 #[test]
 fn approval_reserves_unconfirmed_nonce_and_raises_confirmed_floor() {
@@ -9545,7 +9558,20 @@ fn approval_reserves_unconfirmed_nonce_and_raises_confirmed_floor() {
     let c = Fixture::choice();
     let g = f.quoted_grant(&l, &c);
 
-    // Lose updates -> NotConfirmed reserves nonce 1.
+    // Case 1: lagging identity height refuses Unavailable with grant unused.
+    *f.net.nonce_height.lock().unwrap() = 200;
+    *f.net.identity_height.lock().unwrap() = 199;
+    assert_eq!(
+        f.approve(&l, &c, &g).unwrap_err(),
+        ConnectError::Platform(PlatformError::Unavailable)
+    );
+    assert!(
+        f.unused(&g),
+        "lagging identity read must leave grant unused"
+    );
+    *f.net.identity_height.lock().unwrap() = 200;
+
+    // Case 2: lose updates -> NotConfirmed reserves nonce 1.
     f.net.lose_updates.store(true, Ordering::SeqCst);
     assert_eq!(
         f.approve(&l, &c, &g).unwrap_err(),
@@ -9563,7 +9589,26 @@ fn approval_reserves_unconfirmed_nonce_and_raises_confirmed_floor() {
         .unwrap();
     assert_eq!(rec.pending_approval_nonce, Some(1));
 
-    // Case 1: credit transfer refuses MovePending while nonce 1 is reserved.
+    // A retry that fails refused_unsent must NOT clear the earlier broadcast's reservation.
+    let g_retry = f.quoted_grant(&l, &c);
+    *f.net.refuse_update.lock().unwrap() = Some(PlatformError::InvalidArgument {
+        detail: "rejected retry".into(),
+    });
+    assert!(f.approve(&l, &c, &g_retry).is_err());
+    let rec_still = f
+        .engine
+        .block_on(records(&f.s, f.wallet))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.request == req_hex)
+        .unwrap();
+    assert_eq!(
+        rec_still.pending_approval_nonce,
+        Some(1),
+        "refused retry must preserve earlier unresolved approval nonce"
+    );
+
+    // Credit transfer refuses MovePending while nonce 1 is reserved.
     let amount = 100_000_000;
     let tq = f.transfer_quote(&me, amount).unwrap();
     let wg = f.withdraw_grant(amount + tq.fee_credits);
@@ -9573,21 +9618,38 @@ fn approval_reserves_unconfirmed_nonce_and_raises_confirmed_floor() {
     assert_eq!(err.code(), "credits.move_pending");
     assert!(f.net.transfers_sent.lock().unwrap().is_empty());
 
-    // Once Platform proves nonce 1 spent (tip = 1), transfer clears the
-    // reservation and signs at nonce 2.
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
-    f.transfer_to_platform(&me, &tq.to, amount, &wg).unwrap();
-    assert_eq!(f.net.transfers_sent.lock().unwrap().len(), 1);
-    let rec_after = f
+    // Case 3: advance past the 10-minute request expiry without keys landing.
+    // The unresolved approval stays listed and can be retired via Disconnect,
+    // converting nonce 1 to a skipped reservation so transfers proceed at nonce 2.
+    *f.net.block_time.lock().unwrap() = NOW + 20 * 60 * 1000;
+    let listed = f.list_apps(&me).unwrap();
+    assert!(
+        listed.apps.iter().any(|a| a.request == req_hex),
+        "unresolved approval must stay listed for post-expiry recovery"
+    );
+    let dq = f.disconnect_quote(&me, &req_hex).unwrap();
+    let dg = f.disconnect_grant(dq.request, dq.max_credits);
+    f.disconnect(&me, &req_hex, &dg).unwrap();
+    let rec_retired = f
         .engine
         .block_on(records(&f.s, f.wallet))
         .unwrap()
         .into_iter()
         .find(|r| r.request == req_hex)
         .unwrap();
-    assert_eq!(rec_after.pending_approval_nonce, None);
+    assert_eq!(rec_retired.pending_approval_nonce, None);
+    assert_eq!(rec_retired.last_conflict.and_then(|c| c.nonce), Some(1));
+    f.transfer_to_platform(&me, &tq.to, amount, &wg).unwrap();
+    assert_eq!(f.net.transfers_sent.lock().unwrap().len(), 1);
+    use dpp::state_transition::identity_credit_transfer_to_addresses_transition::accessors::IdentityCreditTransferToAddressesTransitionAccessorsV0;
+    let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(tx) =
+        &f.net.transfers_sent.lock().unwrap()[0]
+    else {
+        panic!("expected transfer");
+    };
+    assert_eq!(tx.nonce(), 2, "transfer must skip retired approval nonce 1");
 
-    // Case 2: a confirmed approval raises the session/persisted nonce floor.
+    // Case 4: a confirmed approval raises the session/persisted nonce floor.
     let f2 = Fixture::new();
     let l2 = devnet(request());
     let c2 = Fixture::choice();

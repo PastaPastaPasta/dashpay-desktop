@@ -286,6 +286,16 @@ pub(crate) struct MoveRecord {
     /// payout with no link, settled only on a withdrawal's document.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) link_conflict: bool,
+    /// Its signed address nonces were conclusively consumed on Platform even
+    /// though the activity state is `Failed` (e.g., an in-block registration
+    /// failure, #676): kept in `behind()` and `covered()` so a lagging proof
+    /// can never hand out an already-consumed nonce.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) nonces_spent: bool,
+    /// Original verbatim JSON of an unrecognized future move kind (#593):
+    /// preserved unchanged if ever written back and excluded from settlement.
+    #[serde(skip)]
+    pub(crate) raw_json: Option<String>,
 }
 
 /// What a way out of a held record is (#762).
@@ -412,6 +422,8 @@ pub(crate) struct MoveInput {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Seen {
     pub(crate) height: u64,
+    /// Proved block timestamp (ms) from Platform's `ResponseMetadata` (#643).
+    pub(crate) time_ms: u64,
     pub(crate) at: BTreeMap<String, Option<(u32, u64)>>,
     /// Whether every proof in this read verified against SPV-held quorum keys
     /// (#577: contact payout settlement requires strict rule 5 on both the
@@ -1478,6 +1490,11 @@ impl MoveRecord {
         if self.kind == MoveKind::ToContact && self.state != PlatformActivityState::Done {
             return self.credits;
         }
+        // #676: a failed-in-block registration preserves proposed funding and
+        // loses only the fee charged by Drive.
+        if self.nonces_spent && self.state == PlatformActivityState::Failed {
+            return self.fee_taken.unwrap_or(self.fee_credits);
+        }
         if self.state != PlatformActivityState::Done || self.fee_from_output {
             return self.given();
         }
@@ -1573,9 +1590,17 @@ impl MoveRecord {
         key
     }
 
-    /// It may still execute and is not known done.
+    /// It may still execute and is not known done. An unrecognized future move
+    /// kind (#593) always holds and is never settled by an older build.
     pub(crate) fn holds(&self) -> bool {
-        self.can_land && self.state != PlatformActivityState::Done
+        self.kind == MoveKind::Unknown
+            || (self.can_land && self.state != PlatformActivityState::Done)
+    }
+
+    /// Its signed address nonces were conclusively consumed on Platform
+    /// (either `Done`, or a `PaidFailure` where Drive bumped the nonces, #676).
+    pub(crate) fn spent_nonces(&self) -> bool {
+        self.state == PlatformActivityState::Done || self.nonces_spent
     }
 
     /// `seen` shows every input at or past its signed nonce.
@@ -1643,9 +1668,14 @@ impl MoveRecord {
     }
 
     /// Failed inside its block with only the fee taken (`PaidFailure`, #676).
+    /// Marks `nonces_spent = true` so stale proofs cannot reuse its consumed
+    /// address nonces, and clears `input.unseen` because `register_fund()`'s
+    /// preceding `observe()` already absorbed the balance drop into the stored
+    /// baseline (recreating `unseen` would hide the next unrelated outgoing spend).
     pub(super) fn paid_failure(&mut self, seen: &Seen) {
         self.state = PlatformActivityState::Failed;
         self.can_land = false;
+        self.nonces_spent = true;
         let before: Option<u64> = (self.inputs.iter())
             .map(|i| (i.before > 0).then_some(i.before))
             .sum();
@@ -1654,11 +1684,7 @@ impl MoveRecord {
             .sum();
         self.fee_taken = before.and_then(|b| b.checked_sub(after));
         for input in &mut self.inputs {
-            if input.before > 0 {
-                input.unseen = input
-                    .before
-                    .saturating_sub(seen.credits(&input.address).unwrap_or(0));
-            }
+            input.unseen = 0;
         }
     }
 }
@@ -1684,15 +1710,24 @@ pub(crate) type Exits = BTreeMap<String, bool>;
 pub(crate) fn settle_with(moves: &mut [MoveRecord], seen: &Seen, exits: &Exits) -> BTreeSet<usize> {
     let mut changed = BTreeSet::new();
     let touched: BTreeSet<Vec<(String, u32)>> = (moves.iter())
-        .filter(|m| m.holds() && m.touched(seen))
+        .filter(|m| m.kind != MoveKind::Unknown && m.holds() && m.touched(seen))
         .map(MoveRecord::key)
         .collect();
     // A payout's group settles on its withdrawals' documents (P8).
     let paying = paying_keys(moves);
     for key in touched.into_iter().filter(|k| !paying.contains(k)) {
         let group: Vec<usize> = (0..moves.len())
-            .filter(|&i| moves[i].holds() && moves[i].key() == key)
+            .filter(|&i| {
+                moves[i].kind != MoveKind::Unknown && moves[i].holds() && moves[i].key() == key
+            })
             .collect();
+        if group.is_empty()
+            || moves
+                .iter()
+                .any(|m| m.kind == MoveKind::Unknown && m.key() == key)
+        {
+            continue;
+        }
         if key
             .iter()
             .any(|(a, k)| seen.nonce(a).is_some_and(|n| n < *k))
@@ -1832,7 +1867,7 @@ pub(crate) fn settle_with(moves: &mut [MoveRecord], seen: &Seen, exits: &Exits) 
         changed.extend(group);
     }
     for (i, m) in moves.iter_mut().enumerate() {
-        if !m.holds() {
+        if m.kind == MoveKind::Unknown || !m.holds() {
             continue;
         }
         match m.seen_at {
@@ -2069,10 +2104,12 @@ pub(crate) fn settle_payouts(
 /// address (bech32m) → credits.
 pub(crate) type Snapshot = BTreeMap<String, u64>;
 
-/// The last read's balances and its proof height.
+/// The last read's balances, proof height, and proved block timestamp (ms).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Baseline {
     pub(crate) height: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) time_ms: Option<u64>,
     pub(crate) balances: Snapshot,
 }
 
@@ -2691,7 +2728,7 @@ fn exit_possible(
 /// Platform already took, and the next read would show it "reached".
 fn behind(moves: &[MoveRecord], seen: &Seen) -> Result<(), PlatformError> {
     let stale = (moves.iter())
-        .filter(|m| m.state == PlatformActivityState::Done)
+        .filter(|m| m.spent_nonces())
         .flat_map(|m| &m.inputs)
         .any(|i| seen.nonce(&i.address).is_some_and(|n| n < i.nonce));
     if stale {
@@ -2700,10 +2737,16 @@ fn behind(moves: &[MoveRecord], seen: &Seen) -> Result<(), PlatformError> {
     Ok(())
 }
 
-/// Non-mainnet chain reset detection (#643): on testnet/devnet/regtest, if the
-/// proved height dropped below the highest height this wallet previously saw
-/// (from `baseline.height` or any move's `seen_at`) and a `Done` move's input
-/// is funded again at nonce 0, the old move store belongs to the wiped chain.
+/// Non-mainnet chain reset detection (#643): on testnet/devnet/regtest,
+/// require independent monotonic chain-generation evidence before wiping the
+/// move store:
+/// 1. No active holding/pending moves remain (never delete unresolved holds).
+/// 2. The proved height regressed below the highest previously observed height.
+/// 3. The proved block timestamp (`seen.time_ms`) is strictly NEWER than the
+///    stored baseline's proved block timestamp (cryptographically impossible
+///    for a historical/lagging proof on the same chain).
+/// 4. At least one previously spent input is funded again at nonce 0.
+///
 /// Never triggers on mainnet.
 fn chain_reset_detected(
     network: Network,
@@ -2712,6 +2755,15 @@ fn chain_reset_detected(
     seen: &Seen,
 ) -> bool {
     if network == Network::Mainnet {
+        return false;
+    }
+    if moves.iter().any(MoveRecord::holds) {
+        return false;
+    }
+    let Some(base_time_ms) = baseline.and_then(|b| b.time_ms).filter(|&t| t > 0) else {
+        return false;
+    };
+    if seen.time_ms <= base_time_ms {
         return false;
     }
     let highest_seen = moves
@@ -2727,7 +2779,7 @@ fn chain_reset_detected(
     }
     moves
         .iter()
-        .filter(|m| m.state == PlatformActivityState::Done)
+        .filter(|m| m.spent_nonces())
         .flat_map(|m| &m.inputs)
         .any(|i| {
             i.nonce > 0
@@ -2851,7 +2903,7 @@ fn refused(
 
 /// address → `(nonce, credits)` (`None`: unknown to Platform), and the
 /// proof's block height.
-pub(crate) type Proved = (u64, BTreeMap<PlatformAddress, Option<(u32, u64)>>);
+pub(crate) type Proved = (u64, u64, BTreeMap<PlatformAddress, Option<(u32, u64)>>);
 
 /// The network a move uses; tests script it.
 pub(crate) trait MoveNet: Send + Sync {
@@ -2982,14 +3034,14 @@ where
     let ordered: Vec<PlatformAddress> = addresses.into_iter().collect();
     for _ in 0..BATCH_CONSISTENCY_TRIES {
         let mut combined = BTreeMap::new();
-        let mut snapshot_height: Option<u64> = None;
+        let mut snapshot: Option<(u64, u64)> = None;
         let mut mismatched = false;
         for chunk in ordered.chunks(batch_size) {
             let batch: BTreeSet<PlatformAddress> = chunk.iter().copied().collect();
-            let (height, infos) = fetch(batch).await?;
-            match snapshot_height {
-                None => snapshot_height = Some(height),
-                Some(h) if h != height => {
+            let (height, time_ms, infos) = fetch(batch).await?;
+            match snapshot {
+                None => snapshot = Some((height, time_ms)),
+                Some((h, t)) if h != height || t != time_ms => {
                     mismatched = true;
                     break;
                 }
@@ -2997,8 +3049,8 @@ where
             }
             combined.extend(infos);
         }
-        if !mismatched && let Some(height) = snapshot_height {
-            return Ok((height, combined));
+        if !mismatched && let Some((height, time_ms)) = snapshot {
+            return Ok((height, time_ms, combined));
         }
     }
     Err(PlatformError::Unavailable)
@@ -3035,7 +3087,7 @@ impl MoveNet for SdkMoves {
                 let infos = (infos.into_iter())
                     .map(|(a, i)| (a, i.map(|i| (i.nonce, i.balance))))
                     .collect();
-                Ok((metadata.height, infos))
+                Ok((metadata.height, metadata.time_ms, infos))
             }
         })
         .await
@@ -3245,7 +3297,7 @@ async fn read(
     let provenance = session.live()?.provenance;
     let waits = session.platform.money_gate.waits();
     let deadline = tokio::time::Instant::now() + waits.wait;
-    let ((height, infos), verified) = loop {
+    let ((height, time_ms, infos), verified) = loop {
         let (read, tally) = trust::scoped(net.read(addresses.clone())).await;
         let read = read?;
         // Sampled after the read: the read itself may set the latch.
@@ -3260,6 +3312,7 @@ async fn read(
     };
     Ok(Seen {
         height,
+        time_ms,
         at: (infos.into_iter())
             .map(|(a, i)| (bech32m(&a, network), i))
             .collect(),
@@ -3366,6 +3419,7 @@ impl Store {
                 .next()
                 .map(|(_, balances)| Baseline {
                     height: 0,
+                    time_ms: None,
                     balances,
                 }),
         )
@@ -3433,14 +3487,83 @@ impl Store {
     /// signed and may execute, whatever the process got to record before
     /// it stopped (module doc, Moves): it holds its inputs' nonces.
     async fn moves(&self) -> Result<Vec<MoveRecord>, PlatformError> {
-        let mut moves: Vec<MoveRecord> = (self.all(MOVE_PREFIX).await?.into_iter())
-            .map(|(_, m)| m)
-            .collect();
-        for m in &mut moves {
-            if m.state == PlatformActivityState::Pending {
+        let rows = self
+            .blocking(move |db, scope| db.settings_with_prefix(scope, MOVE_PREFIX))
+            .await?;
+        let mut moves = Vec::with_capacity(rows.len());
+        for (key, raw) in rows {
+            let known_kind = serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|v| {
+                    v.get("kind")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .is_none_or(|k| {
+                    matches!(
+                        k.as_str(),
+                        "to_core"
+                            | "transfer"
+                            | "to_contact"
+                            | "to_identity"
+                            | "to_shielded"
+                            | "register"
+                    )
+                });
+            if !known_kind {
+                // #593: preserve unrecognized future move kinds verbatim and
+                // keep them holding without ever rewriting or settling them.
+                let mut m: MoveRecord = match serde_json::from_str(&raw) {
+                    Ok(m) => m,
+                    Err(_) => {
+                        let id = key.strip_prefix(MOVE_PREFIX).unwrap_or(&key).to_owned();
+                        MoveRecord {
+                            tip: None,
+                            id,
+                            kind: MoveKind::Unknown,
+                            inputs: Vec::new(),
+                            credits: 0,
+                            fee_credits: 0,
+                            expected_duffs: 0,
+                            to: String::new(),
+                            fee_from_output: false,
+                            at: 0,
+                            state: PlatformActivityState::Pending,
+                            signed: true,
+                            answered: false,
+                            can_land: true,
+                            seen_at: None,
+                            unattributed: false,
+                            fee_taken: None,
+                            group: None,
+                            version: None,
+                            rule: HOLD_RULE,
+                            cancel_of: None,
+                            exit_of: None,
+                            link_conflict: false,
+                            nonces_spent: false,
+                            raw_json: None,
+                        }
+                    }
+                };
+                m.kind = MoveKind::Unknown;
                 m.can_land = true;
+                m.raw_json = Some(raw);
+                moves.push(m);
+                continue;
             }
-            m.restore_link();
+            match serde_json::from_str::<MoveRecord>(&raw) {
+                Ok(mut m) => {
+                    if m.state == PlatformActivityState::Pending {
+                        m.can_land = true;
+                    }
+                    m.restore_link();
+                    moves.push(m);
+                }
+                Err(e) => {
+                    tracing::warn!(%key, "an unreadable Platform-address record: {e}");
+                }
+            }
         }
         moves.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
         Ok(moves)
@@ -3454,6 +3577,9 @@ fn json(value: &impl Serialize) -> Result<String, PlatformError> {
 }
 
 fn move_write(record: &MoveRecord) -> Result<(String, Option<String>), PlatformError> {
+    if let Some(raw) = &record.raw_json {
+        return Ok((format!("{MOVE_PREFIX}{}", record.id), Some(raw.clone())));
+    }
     let stored = (record.way_out()).then(|| MoveRecord {
         kind: MoveKind::ToContact,
         ..record.clone()
@@ -3523,37 +3649,99 @@ pub(crate) async fn pool(
         .collect())
 }
 
-/// All candidate Platform payment addresses of `wallet` (#588): the live
-/// derivation pool united with hydrated `address_balances` keys persisted on
-/// disk (matching `platform-wallet`'s `candidate_address_set`).
-pub(crate) async fn candidate_pool(
-    wallet: &PlatformWallet,
-) -> Result<BTreeMap<PlatformAddress, Option<DerivationPath>>, PlatformError> {
-    let wm = wallet.wallet_manager().read().await;
-    let info = wm
-        .get_wallet_info(&wallet.wallet_id())
-        .ok_or(PlatformError::WalletNotFound)?;
-    let account = info
-        .core_wallet
-        .platform_payment_managed_account_at_index(ACCOUNT)
-        .ok_or_else(|| PlatformError::Internal {
-            detail: "the wallet has no Platform payment account".into(),
-        })?;
-    let mut out: BTreeMap<PlatformAddress, Option<DerivationPath>> =
-        (account.addresses.addresses().values())
+/// Maximum derived indices scanned when resolving hydrated `address_balances`
+/// entries outside the live derivation pool (#588).
+const MAX_HYDRATED_DERIVE: u32 = 1_000;
+
+/// Derives any hydrated `account.address_balances` keys belonging to this
+/// wallet's Platform payment account into `account.addresses` so they carry
+/// real, verified DIP-17 signing paths (#588). Probes on a cloned pool first so
+/// foreign/un-derivable keys never bloat the persisted address pool.
+async fn derive_hydrated_addresses(wallet: &PlatformWallet) -> Result<(), PlatformError> {
+    let missing: BTreeSet<PlatformAddress> = {
+        let wm = wallet.wallet_manager().read().await;
+        let info = wm
+            .get_wallet_info(&wallet.wallet_id())
+            .ok_or(PlatformError::WalletNotFound)?;
+        let account = info
+            .core_wallet
+            .platform_payment_managed_account_at_index(ACCOUNT)
+            .ok_or_else(|| PlatformError::Internal {
+                detail: "the wallet has no Platform payment account".into(),
+            })?;
+        let derived: BTreeSet<PlatformAddress> = account
+            .addresses
+            .addresses()
+            .values()
             .filter_map(|a| {
                 let p2pkh = PlatformP2PKHAddress::from_address(&a.address).ok()?;
-                Some((
-                    PlatformAddress::P2pkh(p2pkh.to_bytes()),
-                    Some(a.path.clone()),
-                ))
+                Some(PlatformAddress::P2pkh(p2pkh.to_bytes()))
             })
             .collect();
-    for p2pkh in account.address_balances.keys() {
-        out.entry(PlatformAddress::P2pkh(p2pkh.to_bytes()))
-            .or_insert(None);
+        account
+            .address_balances
+            .keys()
+            .map(|p| PlatformAddress::P2pkh(p.to_bytes()))
+            .filter(|a| !derived.contains(a))
+            .collect()
+    };
+    if missing.is_empty() {
+        return Ok(());
     }
-    Ok(out)
+    with_payment_pool(wallet, |pool, source| {
+        let mut probe = pool.clone();
+        let mut remaining = missing;
+        let mut highest_match: Option<u32> = None;
+        const STEP: u32 = 64;
+        while !remaining.is_empty() {
+            let next = probe.highest_generated().map_or(0, |h| h + 1);
+            if next >= MAX_HYDRATED_DERIVE {
+                break;
+            }
+            let batch = STEP.min(MAX_HYDRATED_DERIVE - next);
+            let generated =
+                probe
+                    .generate_addresses(batch, source)
+                    .map_err(|e| PlatformError::Internal {
+                        detail: e.to_string(),
+                    })?;
+            if generated.is_empty() {
+                break;
+            }
+            for (offset, addr) in generated.into_iter().enumerate() {
+                if let Ok(p2pkh) = PlatformP2PKHAddress::from_address(&addr.address)
+                    && remaining.remove(&PlatformAddress::P2pkh(p2pkh.to_bytes()))
+                {
+                    let idx = next + offset as u32;
+                    highest_match = Some(highest_match.map_or(idx, |m| m.max(idx)));
+                }
+            }
+        }
+        if let Some(deepest) = highest_match {
+            let next = pool.highest_generated().map_or(0, |h| h + 1);
+            let count = deepest.saturating_add(1).saturating_sub(next);
+            if count > 0 {
+                pool.generate_addresses(count, source)
+                    .map_err(|e| PlatformError::Internal {
+                        detail: e.to_string(),
+                    })?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Spendable Platform payment addresses of `wallet` (#588): resolves and
+/// verifies DIP-17 derivation paths for any hydrated `address_balances` keys
+/// belonging to the wallet first, then returns ONLY addresses with real
+/// signing paths so quotes and submissions always share the exact same
+/// spendable set.
+pub(crate) async fn candidate_pool(
+    wallet: &PlatformWallet,
+) -> Result<BTreeMap<PlatformAddress, DerivationPath>, PlatformError> {
+    derive_hydrated_addresses(wallet).await?;
+    pool(wallet).await
 }
 
 /// `DashPay::platform_addresses`: the cached balances; `movable_credits`
@@ -3668,7 +3856,11 @@ async fn observe(
         // the member settled later carries the fall.
         let deciding = |m: &MoveRecord| m.holds() && m.reached(seen);
         let held: BTreeSet<String> = (moves.iter())
-            .filter(|m| m.state == PlatformActivityState::Pending || deciding(m))
+            .filter(|m| {
+                m.kind == MoveKind::Unknown
+                    || m.state == PlatformActivityState::Pending
+                    || deciding(m)
+            })
             .flat_map(|m| m.inputs.iter().map(|i| i.address.clone()))
             .chain(held_funds)
             .chain(
@@ -3777,6 +3969,9 @@ async fn observe(
         rows = found.len();
         let next = Baseline {
             height: seen.height,
+            time_ms: (seen.time_ms > 0)
+                .then_some(seen.time_ms)
+                .or_else(|| baseline.as_ref().and_then(|b| b.time_ms)),
             balances: next,
         };
         if baseline.as_ref() != Some(&next) {
@@ -3786,7 +3981,7 @@ async fn observe(
     }
     let mut changed = rows > 0;
     for (m, was) in moves.iter().zip(&before) {
-        if m != was {
+        if m.kind != MoveKind::Unknown && m != was {
             writes.push(move_write(m)?);
             changed = true;
         }
@@ -3815,7 +4010,7 @@ fn covered<V>(
         .chain(
             moves
                 .iter()
-                .filter(|m| m.holds() || m.state == PlatformActivityState::Done)
+                .filter(|m| m.holds() || m.spent_nonces())
                 .flat_map(|m| m.inputs.iter().filter_map(|i| parse(&i.address))),
         )
         .collect()
@@ -5457,6 +5652,8 @@ pub(crate) async fn run(
         cancel_of: cancel_of.map(str::to_owned),
         exit_of: exit_of_send,
         link_conflict: false,
+        nonces_spent: false,
+        raw_json: None,
     };
     // A move `failed` by height may still execute: only one at its very
     // inputs and nonces may follow it, and when either pays a Platform
@@ -5577,7 +5774,7 @@ pub(crate) async fn run(
     };
     check_credit_cap(session, wallet_id, &authority, record.credits).await?;
     let paths: BTreeMap<[u8; 20], DerivationPath> = (inputs.keys())
-        .map(|a| match (a, pool.get(a).and_then(Option::as_ref)) {
+        .map(|a| match (a, pool.get(a)) {
             (PlatformAddress::P2pkh(hash), Some(path)) => Ok((*hash, path.clone())),
             _ => Err(PlatformError::Unavailable),
         })

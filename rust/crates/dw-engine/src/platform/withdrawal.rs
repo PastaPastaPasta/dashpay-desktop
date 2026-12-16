@@ -291,11 +291,87 @@ pub(crate) struct WithdrawalNonces {
 }
 
 const IDENTITY_NONCES_PREFIX: &str = "identity.nonces/";
+const PERSISTED_NONCES_VERSION: u32 = 1;
+
+fn default_persisted_version() -> u32 {
+    PERSISTED_NONCES_VERSION
+}
 
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 struct PersistedNonces {
+    #[serde(default = "default_persisted_version")]
+    version: u32,
     #[serde(default)]
     floor: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unconfirmed: Option<(u64, Vec<PersistedSigned>)>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum PersistedSigned {
+    Withdrawal {
+        document: String,
+        credits: u64,
+    },
+    Transfer {
+        st_hash: String,
+        to: Vec<u8>,
+        credits: u64,
+        to_before: u64,
+        identity_before: u64,
+    },
+    KeyUpgrade,
+}
+
+impl From<&Signed> for PersistedSigned {
+    fn from(s: &Signed) -> Self {
+        match s {
+            Signed::Withdrawal { document, credits } => Self::Withdrawal {
+                document: document.to_string(Encoding::Base58),
+                credits: *credits,
+            },
+            Signed::Transfer { st_hash, effect } => Self::Transfer {
+                st_hash: hex::encode(st_hash),
+                to: effect.to.to_bytes(),
+                credits: effect.credits,
+                to_before: effect.to_before,
+                identity_before: effect.identity_before,
+            },
+            Signed::KeyUpgrade => Self::KeyUpgrade,
+        }
+    }
+}
+
+impl PersistedSigned {
+    fn decode(&self) -> Option<Signed> {
+        match self {
+            Self::Withdrawal { document, credits } => Some(Signed::Withdrawal {
+                document: Identifier::from_string(document, Encoding::Base58).ok()?,
+                credits: *credits,
+            }),
+            Self::Transfer {
+                st_hash,
+                to,
+                credits,
+                to_before,
+                identity_before,
+            } => {
+                let st_hash: [u8; 32] = hex::decode(st_hash).ok()?.try_into().ok()?;
+                let to = PlatformAddress::from_bytes(to).ok()?;
+                Some(Signed::Transfer {
+                    st_hash,
+                    effect: Effect {
+                        to,
+                        credits: *credits,
+                        to_before: *to_before,
+                        identity_before: *identity_before,
+                    },
+                })
+            }
+            Self::KeyUpgrade => Some(Signed::KeyUpgrade),
+        }
+    }
 }
 
 fn nonces_setting_key(id: Identifier) -> String {
@@ -317,8 +393,16 @@ struct Nonces {
 /// hash and the effect it would have (#994).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Signed {
-    Withdrawal { document: Identifier, credits: u64 },
-    Transfer { st_hash: [u8; 32], effect: Effect },
+    Withdrawal {
+        document: Identifier,
+        credits: u64,
+    },
+    Transfer {
+        st_hash: [u8; 32],
+        effect: Effect,
+    },
+    /// DashPay key-upgrade IdentityUpdate signed at this nonce (#1066).
+    KeyUpgrade,
 }
 
 /// What a transfer to an own Platform address does once it executes: `to`
@@ -397,6 +481,21 @@ impl WithdrawalNonces {
             .insert((id, nonce));
     }
 
+    /// Marks a Disconnect nonce spent in memory, raises `id`'s floor past it,
+    /// and persists the raised floor durably to `app.sqlite` (#994).
+    pub(super) async fn note_disconnect_nonce_spent_durable(
+        &self,
+        session: &NetworkSession,
+        wallet_id: WalletId,
+        id: Identifier,
+        nonce: u64,
+    ) {
+        self.note_disconnect_nonce_spent(id, nonce);
+        if let Err(e) = self.persist_for(session, wallet_id, id).await {
+            tracing::warn!(%id, error = %e, "could not persist spent disconnect nonce floor");
+        }
+    }
+
     pub(super) fn disconnect_nonce_spent(&self, id: Identifier, nonce: u64) -> bool {
         self.spent_disconnect_nonces
             .lock()
@@ -436,20 +535,34 @@ impl WithdrawalNonces {
         };
         self.update(id, |n| {
             n.floor = n.floor.max(persisted.floor);
+            if n.unconfirmed.is_none()
+                && let Some((k, signed)) = persisted.unconfirmed
+            {
+                let decoded: Vec<Signed> =
+                    signed.iter().filter_map(PersistedSigned::decode).collect();
+                if !decoded.is_empty() {
+                    n.unconfirmed = Some((k, decoded));
+                }
+            }
         });
         Ok(())
     }
 
-    /// Persists the current in-memory nonce floor for `(wallet_id, id)` durably
-    /// in `app.sqlite` (#994).
-    pub(crate) async fn persist_for(
-        &self,
+    /// Serializes and writes a `Nonces` snapshot durably to `app.sqlite` (#994).
+    async fn persist_state(
         session: &NetworkSession,
         wallet_id: WalletId,
         id: Identifier,
+        state: &Nonces,
     ) -> Result<(), PlatformError> {
-        let state = self.get(id);
-        let persisted = PersistedNonces { floor: state.floor };
+        let persisted = PersistedNonces {
+            version: PERSISTED_NONCES_VERSION,
+            floor: state.floor,
+            unconfirmed: state
+                .unconfirmed
+                .as_ref()
+                .map(|(k, writes)| (*k, writes.iter().map(PersistedSigned::from).collect())),
+        };
         let value = serde_json::to_string(&persisted).map_err(|e| PlatformError::Internal {
             detail: format!("serialize identity nonces: {e}"),
         })?;
@@ -459,6 +572,57 @@ impl WithdrawalNonces {
             .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
             .await
             .map_err(PlatformError::from)
+    }
+
+    /// Persists the current in-memory nonce floor and unresolved signed writes
+    /// for `(wallet_id, id)` durably in `app.sqlite` (#994).
+    pub(crate) async fn persist_for(
+        &self,
+        session: &NetworkSession,
+        wallet_id: WalletId,
+        id: Identifier,
+    ) -> Result<(), PlatformError> {
+        let state = self.get(id);
+        Self::persist_state(session, wallet_id, id, &state).await
+    }
+
+    /// Durably persists a newly signed write BEFORE publishing it into memory,
+    /// so a storage failure never leaves an unsent write pending (#994, #1066).
+    pub(super) async fn stage_signed_durable(
+        &self,
+        session: &NetworkSession,
+        wallet_id: WalletId,
+        id: Identifier,
+        nonce: u64,
+        signed: Signed,
+    ) -> Result<(), PlatformError> {
+        let mut staged = self.get(id);
+        match &mut staged.unconfirmed {
+            Some((k, all)) if *k == nonce => all.push(signed),
+            unconfirmed => *unconfirmed = Some((nonce, vec![signed])),
+        }
+        Self::persist_state(session, wallet_id, id, &staged).await?;
+        self.signed(id, nonce, signed);
+        Ok(())
+    }
+
+    /// Clears a staged unconfirmed entry at `nonce` after a definitely-unsent
+    /// first-attempt refusal and persists the change durably (#1066).
+    pub(super) async fn clear_unconfirmed_durable(
+        &self,
+        session: &NetworkSession,
+        wallet_id: WalletId,
+        id: Identifier,
+        nonce: u64,
+    ) {
+        self.update(id, |n| {
+            if n.unconfirmed.as_ref().is_some_and(|(k, _)| *k == nonce) {
+                n.unconfirmed = None;
+            }
+        });
+        if let Err(e) = self.persist_for(session, wallet_id, id).await {
+            tracing::warn!(%id, error = %e, "could not clear staged identity nonce");
+        }
     }
 
     /// Advances `id`'s floor past `nonce` in memory and persists it durably
@@ -611,10 +775,11 @@ pub(super) async fn executed(
     let transfers: Vec<_> = (signed.iter())
         .filter_map(|s| match s {
             Signed::Transfer { effect, .. } => Some((*s, *effect)),
-            Signed::Withdrawal { .. } => None,
+            Signed::Withdrawal { .. } | Signed::KeyUpgrade => None,
         })
         .collect();
-    if transfers.is_empty() || takes(state, k, id) {
+    let has_key_upgrade = signed.iter().any(|s| matches!(s, Signed::KeyUpgrade));
+    if (transfers.is_empty() && !has_key_upgrade) || takes(state, k, id) {
         return Ok(Decided::Open);
     }
     if k > state & IDENTITY_NONCE_VALUE_FILTER {
@@ -676,6 +841,7 @@ pub(super) fn landed_error(s: Signed) -> CreditsError {
     let artifact = match s {
         Signed::Withdrawal { document, .. } => document.to_string(Encoding::Base58),
         Signed::Transfer { st_hash, .. } => hex::encode(st_hash),
+        Signed::KeyUpgrade => "key-upgrade".to_owned(),
     };
     CreditsError::WithdrawalLanded { artifact }
 }
@@ -742,6 +908,11 @@ pub(super) async fn nonce_for(
             // signs past it.
             Decided::Spent => nonces.executed_durable(session, wallet_id, id, k).await,
             Decided::Open => {
+                if signed.iter().any(|s| matches!(s, Signed::KeyUpgrade)) {
+                    return Err(CreditsError::MovePending {
+                        id: format!("key-upgrade-{k}"),
+                    });
+                }
                 if transfer
                     && let Some(Signed::Transfer { st_hash, .. }) =
                         signed.iter().find(|s| matches!(s, Signed::Transfer { .. }))
@@ -1156,8 +1327,9 @@ pub(crate) async fn withdraw(
             version,
         )
         .await?;
-        nonces.signed(id, nonce, this);
-        nonces.persist_for(session, wallet_id, id).await?;
+        nonces
+            .stage_signed_durable(session, wallet_id, id, nonce, this)
+            .await?;
         Ok::<_, PlatformError>(net.broadcast(signed).await)
     })
     .await;

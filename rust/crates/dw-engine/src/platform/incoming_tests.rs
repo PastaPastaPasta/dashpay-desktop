@@ -71,6 +71,8 @@ fn mv(kind: MoveKind, id: &str, inputs: &[(&str, u64, u64)]) -> MoveRecord {
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        nonces_spent: false,
+        raw_json: None,
     }
 }
 

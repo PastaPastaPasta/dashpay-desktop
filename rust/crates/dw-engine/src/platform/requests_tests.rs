@@ -2435,3 +2435,42 @@ fn enable_keys_respects_pending_transfer_nonce_ownership() {
     assert_eq!(*net.add_keys_nonces.lock().unwrap(), [2]);
     assert!(f.s.withdrawal_nonces.floor(me) >= 3);
 }
+
+/// #1066: an uncertain `enable_keys` outcome (timeout/network error) keeps its
+/// nonce durably reserved so competing identity writes (transfers/withdrawals)
+/// see `NonceOwner::Pending`, while a retry of `enable_keys` reuses the same
+/// nonce and clears the reservation once confirmed.
+#[test]
+fn uncertain_enable_keys_reserves_nonce_from_competing_writes_and_reuses_on_retry() {
+    use super::super::withdrawal::NonceOwner;
+
+    let f = Fixture::with_keys(keys(false), KEY_UPDATE_CREDITS * 10);
+    let me = id(ME);
+    let w = f.engine.block_on(f.s.wallet(&f.wallet)).unwrap();
+
+    // Script an uncertain failure on add_keys (timeout / network error).
+    *f.net.fails.lock().unwrap() = Some(PlatformError::Unavailable);
+    let g1 = f.grant(KEY_UPDATE_CREDITS);
+    let err = f
+        .engine
+        .block_on(enable_keys(&*f.net, &f.s, &w, f.wallet, me, g1))
+        .unwrap_err();
+    assert_eq!(err.code(), "platform.unavailable");
+    assert_eq!(*f.net.add_keys_nonces.lock().unwrap(), [1]);
+    assert_eq!(
+        f.s.withdrawal_nonces.ownership(me, 0),
+        NonceOwner::Pending,
+        "uncertain key upgrade must hold nonce 1 reserved against competing writes"
+    );
+
+    // Retry of enable_keys while nonce 1 is still admissible reuses nonce 1
+    // and clears the reservation once confirmed.
+    *f.net.fails.lock().unwrap() = None;
+    let g2 = f.grant(KEY_UPDATE_CREDITS);
+    f.engine
+        .block_on(enable_keys(&*f.net, &f.s, &w, f.wallet, me, g2))
+        .unwrap();
+    assert_eq!(*f.net.add_keys_nonces.lock().unwrap(), [1, 1]);
+    assert!(f.s.withdrawal_nonces.unconfirmed(me).is_none());
+    assert!(f.s.withdrawal_nonces.floor(me) >= 2);
+}

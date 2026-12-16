@@ -289,8 +289,15 @@ pub(crate) async fn transfer(
     let sent = leased(&lease, async {
         let signed = transition(&me, (address, credits, nonce), &key, &signer, version).await?;
         let st_hash = signed.transaction_id().map_err(internal)?;
-        nonces.signed(id, nonce, Signed::Transfer { st_hash, effect });
-        nonces.persist_for(session, wallet_id, id).await?;
+        nonces
+            .stage_signed_durable(
+                session,
+                wallet_id,
+                id,
+                nonce,
+                Signed::Transfer { st_hash, effect },
+            )
+            .await?;
         Ok::<_, PlatformError>((st_hash, net.broadcast(signed).await))
     })
     .await;
