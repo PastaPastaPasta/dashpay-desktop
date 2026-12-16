@@ -250,13 +250,13 @@ export function rowParty(row: Pick<TxRow, "address" | "label" | "counterparty">)
 /** dash-qt's date filter, without Range (U-03 D12). */
 export type DateChoice = "all" | "today" | "thisWeek" | "thisMonth" | "lastMonth" | "thisYear";
 
-export const DATE_CHOICES: { id: DateChoice; title: string }[] = [
-  { id: "all", title: "All" },
-  { id: "today", title: "Today" },
-  { id: "thisWeek", title: "This week" },
-  { id: "thisMonth", title: "This month" },
-  { id: "lastMonth", title: "Last month" },
-  { id: "thisYear", title: "This year" },
+export const DATE_CHOICES: { id: DateChoice; readonly title: string }[] = [
+  { id: "all", get title() { return t("activity.list.dateChoices.all"); } },
+  { id: "today", get title() { return t("activity.list.dateChoices.today"); } },
+  { id: "thisWeek", get title() { return t("activity.list.dateChoices.thisWeek"); } },
+  { id: "thisMonth", get title() { return t("activity.list.dateChoices.thisMonth"); } },
+  { id: "lastMonth", get title() { return t("activity.list.dateChoices.lastMonth"); } },
+  { id: "thisYear", get title() { return t("activity.list.dateChoices.thisYear"); } },
 ];
 
 /** The UNIX-second bounds of a date choice in local time (weeks start on Monday, as dash-qt's);
