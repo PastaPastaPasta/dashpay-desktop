@@ -52,6 +52,7 @@ const UNTRUSTED_VALUE_DEPTH_LIMIT: usize = 64;
 /// Maximum parked signed transitions kept in memory for idempotent broadcast
 /// retry per session.
 const MAX_PENDING_SIGN: usize = 8;
+const MAX_AMBIGUOUS_SIGN: usize = 64;
 
 /// Description of the unbound identity key selected to sign a transition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,25 +131,45 @@ struct PendingSign {
     may_have_landed: bool,
 }
 
+#[derive(Default)]
+struct PendingSignState {
+    pending: Vec<PendingSign>,
+    /// `(wallet, transition_hash)` pairs that entered an ambiguous broadcast
+    /// state (`Retryable` / `OutcomeUnknown`). Kept across `OutcomeUnknown` so
+    /// a re-sent identical URI cannot later return `ac=stale` or `ac=failed`
+    /// for a transition that may already have landed.
+    ambiguous: Vec<(WalletId, [u8; 32])>,
+}
+
 /// In-memory cache of signed transitions whose broadcast failed with a
 /// retryable network error, so "Retry broadcast" re-sends the exact identical
 /// bytes (DIP "Transition Signing" #7).
 #[derive(Default)]
-pub(crate) struct PendingSignBroadcasts(Mutex<Vec<PendingSign>>);
+pub(crate) struct PendingSignBroadcasts(Mutex<PendingSignState>);
 
 impl PendingSignBroadcasts {
     fn put(&self, entry: PendingSign) {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.retain(|e| !(e.wallet == entry.wallet && e.transition_hash == entry.transition_hash));
-        if guard.len() >= MAX_PENDING_SIGN {
-            guard.remove(0);
+        let key = (entry.wallet, entry.transition_hash);
+        if entry.may_have_landed && !guard.ambiguous.contains(&key) {
+            if guard.ambiguous.len() >= MAX_AMBIGUOUS_SIGN {
+                guard.ambiguous.remove(0);
+            }
+            guard.ambiguous.push(key);
         }
-        guard.push(entry);
+        guard
+            .pending
+            .retain(|e| !(e.wallet == entry.wallet && e.transition_hash == entry.transition_hash));
+        if guard.pending.len() >= MAX_PENDING_SIGN {
+            guard.pending.remove(0);
+        }
+        guard.pending.push(entry);
     }
 
     fn get(&self, wallet: WalletId, transition_hash: [u8; 32]) -> Option<PendingSign> {
         let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         guard
+            .pending
             .iter()
             .find(|e| e.wallet == wallet && e.transition_hash == transition_hash)
             .cloned()
@@ -157,14 +178,31 @@ impl PendingSignBroadcasts {
     fn take(&self, wallet: WalletId, transition_hash: [u8; 32]) -> Option<PendingSign> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let pos = guard
+            .pending
             .iter()
             .position(|e| e.wallet == wallet && e.transition_hash == transition_hash)?;
-        Some(guard.remove(pos))
+        Some(guard.pending.remove(pos))
+    }
+
+    fn clear_confirmed(&self, wallet: WalletId, transition_hash: [u8; 32]) {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        guard
+            .pending
+            .retain(|e| !(e.wallet == wallet && e.transition_hash == transition_hash));
+        guard
+            .ambiguous
+            .retain(|&(w, h)| !(w == wallet && h == transition_hash));
+    }
+
+    fn is_ambiguous(&self, wallet: WalletId, transition_hash: [u8; 32]) -> bool {
+        let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.ambiguous.contains(&(wallet, transition_hash))
     }
 
     pub(crate) fn clear_wallet(&self, wallet: WalletId) {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.retain(|e| e.wallet != wallet);
+        guard.pending.retain(|e| e.wallet != wallet);
+        guard.ambiguous.retain(|&(w, _)| w != wallet);
     }
 }
 
@@ -603,6 +641,21 @@ pub(crate) async fn approve_with_net(
             other => SignError::Platform(PlatformError::from(other)),
         })?;
 
+    let prior_ambiguous = session
+        .platform
+        .app_sign
+        .is_ambiguous(wallet_id, transition_hash);
+    if let Some(mut parked) = session
+        .platform
+        .app_sign
+        .get(wallet_id, transition_hash)
+        .filter(|e| e.key_id == key.id())
+    {
+        session.leases.end(&lease.id());
+        parked.may_have_landed |= prior_ambiguous;
+        return broadcast_or_park(net, session, parked).await;
+    }
+
     // Sign the exact transition bytes as given with ONLY the approved key id.
     let permit = lease
         .call_permit("app_sign", None)
@@ -654,7 +707,7 @@ pub(crate) async fn approve_with_net(
             key_id: key.id(),
             transaction_id: tx_id,
             signed_bytes,
-            may_have_landed: false,
+            may_have_landed: prior_ambiguous,
         },
     )
     .await
@@ -695,7 +748,7 @@ async fn broadcast_or_park(
             session
                 .platform
                 .app_sign
-                .take(pending.wallet, pending.transition_hash);
+                .clear_confirmed(pending.wallet, pending.transition_hash);
             Ok(SignDone {
                 identity: b58(&pending.owner),
                 key_id: pending.key_id,
@@ -712,7 +765,7 @@ async fn broadcast_or_park(
                     session
                         .platform
                         .app_sign
-                        .take(pending.wallet, pending.transition_hash);
+                        .clear_confirmed(pending.wallet, pending.transition_hash);
                     return Ok(SignDone {
                         identity: b58(&pending.owner),
                         key_id: pending.key_id,
@@ -745,7 +798,7 @@ async fn broadcast_or_park(
                     session
                         .platform
                         .app_sign
-                        .take(pending.wallet, pending.transition_hash);
+                        .clear_confirmed(pending.wallet, pending.transition_hash);
                     return Ok(SignDone {
                         identity: b58(&pending.owner),
                         key_id: pending.key_id,

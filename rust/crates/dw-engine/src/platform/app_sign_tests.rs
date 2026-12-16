@@ -726,3 +726,56 @@ fn retry_after_ambiguous_broadcast_never_returns_stale_or_rejected_when_unproved
         assert!(!err.keeps_open());
     }
 }
+
+#[test]
+fn reapproving_same_transition_after_ambiguous_broadcast_or_outcome_unknown_never_returns_stale() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 456_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // 1. Link A: initial broadcast times out -> parked with may_have_landed = true.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    assert_eq!(
+        f.approve(&link, f.grant_for(&sheet)).unwrap_err(),
+        SignError::BroadcastFailed
+    );
+
+    // 2. User closes Link A and approves the identical URI re-sent as Link B.
+    // Broadcast hits a node that rejects with Stale; must reuse parked bytes,
+    // probe wait_signed, and return OutcomeUnknown (NEVER Stale).
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    let err_b = f.approve(&link, f.grant_for(&sheet)).unwrap_err();
+    assert_eq!(err_b, SignError::OutcomeUnknown);
+    assert_eq!(err_b.status(), None);
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0], sent[1],
+        "re-approving a parked transition must reuse identical signed bytes"
+    );
+
+    // 3. Even after OutcomeUnknown removed the parked bytes, the ambiguous marker
+    // stays so a third identical Link C STILL never returns Stale.
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net
+        .queue_wait(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    let err_c = f.approve(&link, f.grant_for(&sheet)).unwrap_err();
+    assert_eq!(err_c, SignError::OutcomeUnknown);
+    assert_eq!(err_c.status(), None);
+
+    // 4. If a subsequent attempt probes wait_signed and finds the proof -> Ok(SignDone)
+    // and clears the ambiguous marker.
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    f.net.queue_wait(Ok(()));
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, 3);
+    assert!(
+        !f.s.platform
+            .app_sign
+            .is_ambiguous(f.wallet, sheet.transition_hash_bytes)
+    );
+}

@@ -9,6 +9,8 @@ import { installFixture } from "../fixture/index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../fixture/scenarios";
 import { SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type SignOutcome } from "../fixture/sign";
 import { needsPassphrase, PIN_ONLY } from "../tools/grant";
+import { applyLink } from "../app/shellBridge";
+import { ui } from "../app/ui";
 import { SignFlow, hasReturnAnswer, resetSignFlows, signErrorText, signFlowFor, signWarningText } from "./sign";
 import { identityShortfall } from "./topup";
 
@@ -238,5 +240,27 @@ describe("SignFlow over fixture IPC", () => {
 
     await afterDone.returnToApp();
     expect(closed).toBe(true);
+  });
+
+  it("queues incoming appConnect while appSign is active instead of preempting it", () => {
+    ui.set({ appConnect: null, appConnectQueue: [], appSign: null, appSignQueue: [] });
+    applyLink({ kind: "appSign", linkId: SIGN_LINKS.ok, returnsTo: SIGN_HOST });
+    expect(ui.get().appSign?.linkId).toBe(SIGN_LINKS.ok);
+    expect(ui.get().appConnect).toBeNull();
+
+    // Incoming appConnect must queue rather than replacing/covering active appSign.
+    applyLink({ kind: "appConnect", linkId: "cccccccccccccccccccccccccccccccc", returnsTo: "app.example" });
+    expect(ui.get().appSign?.linkId).toBe(SIGN_LINKS.ok);
+    expect(ui.get().appConnect).toBeNull();
+    expect(ui.get().appConnectQueue).toHaveLength(1);
+
+    // Vice versa: incoming appSign while appConnect is active queues rather than preempting.
+    ui.set({ appConnect: { linkId: "cccccccccccccccccccccccccccccccc", returnsTo: "app.example" }, appConnectQueue: [], appSign: null, appSignQueue: [] });
+    applyLink({ kind: "appSign", linkId: SIGN_LINKS.ok, returnsTo: SIGN_HOST });
+    expect(ui.get().appConnect?.linkId).toBe("cccccccccccccccccccccccccccccccc");
+    expect(ui.get().appSign).toBeNull();
+    expect(ui.get().appSignQueue).toHaveLength(1);
+
+    ui.set({ appConnect: null, appConnectQueue: [], appSign: null, appSignQueue: [] });
   });
 });
