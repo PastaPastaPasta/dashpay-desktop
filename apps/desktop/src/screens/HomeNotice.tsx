@@ -6,25 +6,27 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useUi } from "../app/ui";
-import { AmountText, DashButton } from "../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
 
-/** Lines `title` takes at `width` px: a copy laid out off screen, so the row's own layout never moves. */
-function linesAt(title: HTMLElement, width: number): number {
+/** Lines `title` takes at `width` px, and whether something in it that never wraps (an amount and its
+ * unit) is wider than that: a copy laid out off screen, so the row's own layout never moves. */
+function fitAt(title: HTMLElement, width: number): { lines: number; overflows: boolean } {
   const copy = title.cloneNode(true) as HTMLElement;
   copy.dataset.measure = "";
   copy.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;display:block;width:${width}px;-webkit-line-clamp:none;line-clamp:none;overflow:visible`;
   title.parentElement!.appendChild(copy);
   const lines = Math.round(copy.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(copy).lineHeight));
+  const overflows = copy.scrollWidth > width + 0.5;
   copy.remove();
-  return lines;
+  return { lines, overflows };
 }
 
 /** Whether a row's button goes under its title: when beside the button the title would take more than
- * two lines. From the row's width, the button's and the title's words alone, never from which way it
+ * two lines, or would not fit at all (an amount in a long unit never wraps). From the row's width, the button's and the title's words alone, never from which way it
  * is drawn now, so it settles at once and doesn't move between states. Decided again when the row's
  * size, its title or its button's label changes, and set on the element at once, so the frame that
  * shows the change already has it. */
@@ -42,7 +44,8 @@ function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolea
       const inner = el.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
       const gap = Number.parseFloat(style.columnGap) || 0;
       const beside = inner - disc.getBoundingClientRect().width - button.getBoundingClientRect().width - 2 * gap;
-      const now = linesAt(title, beside) > 2;
+      const fit = fitAt(title, beside);
+      const now = fit.lines > 2 || fit.overflows;
       el.toggleAttribute("data-stacked", now);
       setStacked(now);
     };
@@ -67,11 +70,11 @@ function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolea
 }
 
 /** An amount in a notice's title, as the balances write it: its figure (in the caller's `style`) and
- * the Dash mark. */
+ * the Dash mark, or the unit's name for a unit smaller than a Dash. */
 export function useNoticeAmount(network: NetworkInfo, style: "compact" | "brief"): (duffs: number) => ReactNode {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs) => (discreet ? shown.masked() : <AmountText text={shown[style](duffs, false)} unitName={shown.name} />);
+  return (duffs) => (discreet ? shown.masked() : <AmountText text={shown[style](duffs, false)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />);
 }
 
 export type NoticeRowProps = {
@@ -106,6 +109,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
+  const captionId = useId();
   const whyId = useId();
   const why = action?.disabled ? (action.why ?? null) : null;
   const openRef = useRef<HTMLDivElement>(null);
@@ -123,12 +127,28 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
             {why}
           </span>
         ) : (
-          caption && <span className="home-notice-caption">{caption}</span>
+          caption && (
+            <span className="home-notice-caption" id={captionId}>
+              {caption}
+            </span>
+          )
         )}
       </span>
       {opens && <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />}
       {action && (
-        <DashButton variant="tintedBlue" size="small" className="home-notice-action" data-testid={action.testId} disabled={action.disabled} why={why} whyId={why ? whyId : undefined} onClick={action.run}>
+        // Its row says what it acts on (the title, then where it goes or why it is off), as the row did
+        // when it was the press itself: several rows' buttons share one label.
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          className="home-notice-action"
+          data-testid={action.testId}
+          disabled={action.disabled}
+          why={why}
+          whyId={why ? `${titleId} ${whyId}` : undefined}
+          aria-describedby={caption ? `${titleId} ${captionId}` : titleId}
+          onClick={action.run}
+        >
           {action.label}
         </DashButton>
       )}
@@ -150,7 +170,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         </div>
       )}
       {onDismiss && (
-        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} aria-disabled={dismissOff || undefined} onClick={dismissOff ? undefined : onDismiss}>
+        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} aria-describedby={titleId} disabled={dismissDisabled} aria-disabled={dismissOff || undefined} onClick={dismissOff ? undefined : onDismiss}>
           <VectorIcon name="close" size={16} />
         </button>
       )}

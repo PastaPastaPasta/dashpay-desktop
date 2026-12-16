@@ -19,6 +19,7 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
   const compact = useCompact();
   const backend = useBackend();
   const [open, setOpen] = useState(false);
+  const lineId = useId();
   // The notice's, not its sheet's: a Report that fails after the sheet closed still names its link when it opens again.
   const [actions] = useState(() => new OpenFailureActions(backend));
   useModel(actions);
@@ -47,12 +48,12 @@ export function ShieldedClosedNotice({ walletId }: { walletId: string }) {
         <path d="M10 6v5M10 13.5v.5" />
       </svg>
       <div className="protocol-advisory-body" role="status">
-        <p className="protocol-advisory-text" data-testid="shielded-closed-title">
+        <p className="protocol-advisory-text" data-testid="shielded-closed-title" id={lineId}>
           {title}
         </p>
       </div>
       <div className="protocol-advisory-actions">
-        <DashButton variant="tintedBlue" size="small" data-testid="shielded-closed-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <DashButton variant="tintedBlue" size="small" data-testid="shielded-closed-open" aria-haspopup="dialog" aria-describedby={lineId} onClick={() => setOpen(true)}>
           {tr("common.details")}
         </DashButton>
       </div>

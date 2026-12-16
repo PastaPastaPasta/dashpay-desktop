@@ -1857,8 +1857,10 @@
   margin-block: var(--dw-space-s) 0;
 }
 
+/* 4 under the button, clear of its press. */
 [data-layout="compact"] .home-join-open[data-stacked] .home-notice-caption {
   grid-row: 3;
+  margin-top: var(--dw-space-xxs);
 }
 
 /* Why an action is off: in the caption's place, wrapping rather than cut, inside the card. */

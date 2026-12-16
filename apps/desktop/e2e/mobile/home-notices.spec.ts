@@ -98,7 +98,9 @@ for (const textScale of [1, 1.3])
     await expect(row.getByTestId("pending-late-action")).toBeDisabled();
     const why = row.locator(".home-notice-why");
     await expect(why).not.toBeEmpty();
-    await expect(row.getByTestId("pending-late-action")).toHaveAttribute("aria-describedby", (await why.getAttribute("id"))!);
+    // Described by its row's title, then why it is off.
+    const titleId = (await row.locator(".home-join-title").getAttribute("id"))!;
+    await expect(row.getByTestId("pending-late-action")).toHaveAttribute("aria-describedby", `${titleId} ${(await why.getAttribute("id"))!}`);
     const fit = await row.evaluate((el) => {
       const card = el.getBoundingClientRect();
       const title = el.querySelector(".home-join-title")!.getBoundingClientRect();
@@ -137,6 +139,8 @@ const buttonPlace = (row: Locator) =>
 for (const width of [360, 390])
   for (const textScale of [1, 1.3])
     test(`A2-02: a row with its own button opens no sheet, so its title is never cut (${width} wide, text scale ${textScale})`, async ({ page }) => {
+      // Three rows, each its own start.
+      test.setTimeout(90_000);
       await page.setViewportSize({ width, height: 800 });
       await page.clock.install();
       const extra = textScale === 1 ? "" : `&textScale=${textScale}`;
@@ -164,7 +168,7 @@ for (const width of [360, 390])
 
 /** A title's amount: whether it sits whole on one line, its figure never split from its mark. */
 const amountWhole = (row: Locator) =>
-  row.locator(".home-join-title .amount").evaluate((el) => ({ text: el.textContent, lines: el.getClientRects().length, wrap: getComputedStyle(el).whiteSpace }));
+  row.locator(".home-join-title .amount").evaluate((el) => ({ text: el.textContent, lines: new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size, wrap: getComputedStyle(el).whiteSpace }));
 
 test("A2-02: in a wrapped title at 360 wide and text scale 1.3, an amount, short or long, keeps its figure and mark on one line", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -240,6 +244,8 @@ for (const lang of ["en", "ar"])
   for (const width of [360, 390])
     for (const textScale of [1, 1.3])
       test(`A2-02: no button is drawn over a row's words; beside its title a button shares the title's line and the caption runs under both (${lang}, ${width} wide, text scale ${textScale})`, async ({ page }) => {
+        // Four rows, one of them reached through a whole move.
+        test.setTimeout(90_000);
         await page.setViewportSize({ width, height: 800 });
         await page.clock.install();
         const extra = `${lang === "en" ? "" : `&lang=${lang}`}${textScale === 1 ? "" : `&textScale=${textScale}`}`;
@@ -297,3 +303,124 @@ for (const lang of ["en", "ar"])
         expect(shown, JSON.stringify(shown)).toMatchObject({ head: expect.any(Number), tail: 8 });
         expect(shown.head, JSON.stringify(shown)).toBeGreaterThanOrEqual(6);
       });
+
+/** Settings ▸ General: the unit amounts are written in. */
+async function chooseUnit(page: Page, unit: string) {
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-unit-row").tap();
+  await page.getByTestId(`settings-unit-${unit}`).tap();
+  await tab(page, "home");
+}
+
+/** A row title's amount as drawn: its visible text, whether it draws the Dash mark, and its lines. */
+const drawnAmount = (row: Locator) =>
+  row.locator(".home-join-title .amount").evaluate((el) => ({
+    shown: (el as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+    marks: el.querySelectorAll(".glyph").length,
+    // Boxes that overlap down the page share a line, however many pieces a browser reports on it.
+    lines: [...el.getClientRects()].filter((r) => r.width > 0 && r.height > 0).sort((a, b) => a.top - b.top).reduce<DOMRect[]>((lines, r) => (lines.length && r.top < lines[lines.length - 1].bottom - 1 ? lines : [...lines, r]), []).length,
+  }));
+
+for (const [unit, name] of [["milliDash", "mtDASH"], ["microDash", "μtDASH"], ["duffs", "tduffs"]] as const)
+  for (const textScale of [1, 1.3])
+    test(`A2-02: in ${unit} a transfer's and a move's amount writes its unit out beside the figure, on one line, with no Dash mark (360 wide, text scale ${textScale})`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width: 360, height: 800 });
+      const extra = textScale === 1 ? "" : `&textScale=${textScale}`;
+      await home(page, "home-pending-failed", extra);
+      await chooseUnit(page, unit);
+      const failed = page.getByTestId("pending-failed");
+      expect(await drawnAmount(failed)).toMatchObject({ shown: expect.stringMatching(new RegExp(` ${name}$`)), marks: 0, lines: 1 });
+      expect(await titleWhole(failed)).toEqual({ clamp: "none", whole: true });
+      await moveLeftToFinish(page, extra);
+      await chooseUnit(page, unit);
+      const move = page.getByTestId("shielded-move-needsUser");
+      expect(await drawnAmount(move)).toMatchObject({ shown: expect.stringMatching(new RegExp(` ${name}$`)), marks: 0, lines: 1 });
+      for (const b of await buttonsOverText(move, ".home-join-title, .home-notice-caption", ".home-notice-action, .home-join-dismiss")) expect(b.over, b.button).toEqual([]);
+      const cut = await move.locator(".address-line-head").getAttribute("data-cut");
+      expect(cut === null ? 26 : cut.replace(/…$/, "").length).toBeGreaterThanOrEqual(6);
+    });
+
+test("A2-02: two moves left to finish: each Finish (and ×) is described by its own row, its amount and where it goes, not by the other", async ({ page }) => {
+  test.setTimeout(90_000);
+  await moveLeftToFinish(page, "");
+  // A second move, of another amount to another address, as a restart reads it.
+  await page.evaluate(() => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    const m = s.moves![0];
+    const other = structuredClone(m);
+    other.id = `${m.id}-2`;
+    other.address = "yQZ6pp2fWbz5MYdfMaGHq4hi1dQWSecond";
+    // Half the notes of what is left: another amount.
+    other.steps = other.steps.map((st) => (st.done ? st : { ...st, taken: st.taken.slice(0, Math.ceil(st.taken.length / 2)) }));
+    s.moves!.push(other);
+    window.__dwFixture!.relaunch();
+  });
+  await page.getByTestId("hero-amount").waitFor();
+  const rows = page.locator('[data-testid="shielded-move-needsUser"]');
+  await expect(rows).toHaveCount(2);
+  const said = await rows.evaluateAll((els) =>
+    els.map((el) => ({
+      title: el.querySelector(".home-join-title")!.textContent!.replace(/\s+/g, " ").trim(),
+      address: el.querySelector(".address-line")!.getAttribute("title")!,
+    })),
+  );
+  expect(said[0].title).not.toBe(said[1].title);
+  expect(said[0].address).not.toBe(said[1].address);
+  for (const [i, own] of said.entries()) {
+    const other = said[1 - i];
+    for (const control of [rows.nth(i).getByTestId("shielded-move-needsUser-action"), rows.nth(i).getByTestId("shielded-move-needsUser-dismiss")]) {
+      const description = await control.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").replace(/\s+/g, " "));
+      expect(description).toContain(own.title);
+      expect(description).not.toContain(other.title);
+    }
+    const finish = rows.nth(i).getByTestId("shielded-move-needsUser-action");
+    await expect(finish).toHaveAccessibleName("Finish");
+    // The address is drawn as its start and its end: a screen reader may hear a pause between them.
+    const spoken = (address: string) => new RegExp([...address].join("\\s?"));
+    await expect(finish).toHaveAccessibleDescription(spoken(own.address));
+    await expect(finish).not.toHaveAccessibleDescription(spoken(other.address));
+  }
+});
+
+test("A2-02: an action that is off is described by its row and by why it is off", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.clock.install();
+  await home(page, "shielded-syncing-pending");
+  await page.clock.runFor(21 * 60_000);
+  const row = page.getByTestId("pending-late");
+  const action = row.getByTestId("pending-late-action");
+  await expect(action).toBeDisabled();
+  const title = (await row.locator(".home-join-title").textContent())!.replace(/\s+/g, " ").trim();
+  const why = (await row.locator(".home-notice-why").textContent())!.trim();
+  const description = await action.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").replace(/\s+/g, " "));
+  expect(description).toContain(title);
+  expect(description).toContain(why);
+});
+
+for (const textScale of [1, 1.3])
+  test(`A2-02: a button's press reaches no word of the caption under it, beside or stacked (360 wide, text scale ${textScale})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.clock.install();
+    const extra = textScale === 1 ? "" : `&textScale=${textScale}`;
+    const rows: [string, () => Promise<void>][] = [
+      ["pending-late", async () => (await home(page, "shielded-syncing-pending", extra), await page.clock.runFor(21 * 60_000))],
+      ["shielded-move-needsUser", () => moveLeftToFinish(page, extra)],
+    ];
+    for (const [testId, open] of rows) {
+      await open();
+      const row = page.getByTestId(testId);
+      await expect(row.locator(".home-notice-caption")).toBeVisible();
+      // Just inside the caption's top, under each column of the button: the caption, never the button's press.
+      const hit = await row.evaluate((el) => {
+        const button = el.querySelector(".home-notice-action")!;
+        const b = button.getBoundingClientRect();
+        const top = el.querySelector(".home-notice-caption")!.getBoundingClientRect().top + 0.5;
+        const xs = [b.left + 2, (b.left + b.right) / 2, b.right - 2];
+        return { stacked: el.querySelector(".home-join-open")!.hasAttribute("data-stacked"), pressed: xs.filter((x) => button.contains(document.elementFromPoint(x, top))).length };
+      });
+      expect(hit, testId).toMatchObject({ pressed: 0 });
+      if (testId === "pending-late" && textScale === 1.3) expect(hit.stacked, testId).toBe(true);
+    }
+  });
