@@ -4945,7 +4945,11 @@ export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", comma
 /**
  * With `Front` after `Away`: how long the user was away.
  */
-awayMs?: number, } | { "kind": "pasted", text: string, };
+awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
+/**
+ * The `PasteBegan` this answers; absent from a shell that sends none.
+ */
+id?: number, };
 
 /**
  * What the native menus mirror from the renderer.

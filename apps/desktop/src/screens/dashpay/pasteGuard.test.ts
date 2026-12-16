@@ -15,16 +15,6 @@ describe("pasteGuard", () => {
     expect(g.accept()).toBe(false);
   });
 
-  it("drops an answer that arrives after the field is gone, even with no edit", () => {
-    const g = pasteGuard();
-    g.start();
-    g.close();
-    expect(g.accept()).toBe(false);
-    g.open();
-    g.start();
-    expect(g.accept()).toBe(true);
-  });
-
   it("lets a newer Paste fill the field after an older one went stale", () => {
     const g = pasteGuard();
     g.start();

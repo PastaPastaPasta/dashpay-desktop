@@ -68,10 +68,10 @@ describe("sub-pages", () => {
   it("show the title of the last one open, keep their place when renamed, and leave none behind", () => {
     expect(subPageTitle()).toBeNull();
     const contact = openSubPage("Bob");
-    const add = openSubPage("Add a New Contact");
-    expect(subPageTitle()).toBe("Add a New Contact");
+    const add = openSubPage("Add a new contact");
+    expect(subPageTitle()).toBe("Add a new contact");
     renameSubPage(contact, "Carol");
-    expect(subPageTitle()).toBe("Add a New Contact");
+    expect(subPageTitle()).toBe("Add a new contact");
     closeSubPage(add);
     expect(subPageTitle()).toBe("Carol");
     closeSubPage(contact);
