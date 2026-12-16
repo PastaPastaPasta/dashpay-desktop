@@ -22,6 +22,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use dash_sdk::platform::fetch_current_no_parameters::FetchCurrent;
 use dash_sdk::sdk::ProtocolVersionObserver;
@@ -40,6 +41,10 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 #[cfg(test)]
 pub(crate) type TestProtocolFetch = Arc<dyn Fn() -> Result<u32, PlatformError> + Send + Sync>;
 
+/// Maximum time one proven protocol-version refresh waits before keeping the
+/// highest proof-verified version learned so far (#2415).
+const PROTOCOL_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
+
 type SessionReach = (Weak<Manager>, Weak<SessionHub>);
 
 /// Tracks the highest Platform protocol version proved under SPV-verified
@@ -56,6 +61,8 @@ pub(crate) struct ProtocolRuntime {
     pub(crate) test_fetch: Mutex<Option<TestProtocolFetch>>,
     #[cfg(test)]
     pub(crate) hold_fetch: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    #[cfg(test)]
+    pub(crate) fetch_timeout: Mutex<Option<Duration>>,
 }
 
 fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -74,6 +81,8 @@ impl Default for ProtocolRuntime {
             test_fetch: Mutex::new(None),
             #[cfg(test)]
             hold_fetch: Mutex::new(None),
+            #[cfg(test)]
+            fetch_timeout: Mutex::new(None),
         }
     }
 }
@@ -132,8 +141,28 @@ impl ProtocolRuntime {
         }
     }
 
+    fn fetch_timeout(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(timeout) = *guard(&self.fetch_timeout) {
+            return timeout;
+        }
+        PROTOCOL_REFRESH_TIMEOUT
+    }
+
     pub(crate) async fn fetch(&self, sdk: &dash_sdk::Sdk) -> Option<u32> {
-        let (fetched, tally) = trust::scoped(self.read_network(sdk)).await;
+        let timeout = self.fetch_timeout();
+        let Ok((fetched, tally)) =
+            tokio::time::timeout(timeout, trust::scoped(self.read_network(sdk))).await
+        else {
+            tracing::warn!(
+                target: "dash_sdk::protocol_version",
+                timeout_ms = timeout.as_millis() as u64,
+                version = sdk.protocol_version_number(),
+                "proven protocol-version refresh timed out; keeping the highest \
+                 proof-verified version learned so far"
+            );
+            return None;
+        };
         if let Some(version) = fetched {
             self.record(version, tally.verified());
         }
@@ -644,6 +673,54 @@ mod tests {
         refresh();
         assert_eq!(reported(), Some(upgraded));
         assert!(!unmarked(), "the verified upgrade marks the wallet");
+
+        engine
+            .block_on(engine.close_network(DashNetwork::Regtest))
+            .unwrap();
+    }
+
+    /// #2415: a stalled epoch read times out under `ProtocolRuntime`'s own
+    /// bound and returns the learned SDK version instead of hanging.
+    #[test]
+    fn refresh_protocol_version_times_out_and_keeps_learned_version() {
+        let (_dir, engine, _sink) = test_engine();
+        let supported = PlatformVersion::latest().protocol_version;
+        let session = engine
+            .block_on(engine.open_network(
+                DashNetwork::Regtest,
+                SessionOptions {
+                    dapi_addresses: vec!["https://127.0.0.1:1".into()],
+                    quorum_url: Some("https://127.0.0.1:1".into()),
+                    spv_peers: vec!["127.0.0.1:1".into()],
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        *session.platform.protocol.test_fetch.lock().unwrap() = Some(verified_fetch(supported));
+        let learned = engine.block_on(session.refresh_protocol_version()).unwrap();
+        assert_eq!(
+            session.protocol_compatibility().unwrap().network_version,
+            Some(supported)
+        );
+
+        let pause = Arc::new(crate::coins::TestPause::new());
+        *session.platform.protocol.hold_fetch.lock().unwrap() = Some(Arc::clone(&pause));
+        *session.platform.protocol.fetch_timeout.lock().unwrap() =
+            Some(Duration::from_millis(50));
+        *session.platform.protocol.test_fetch.lock().unwrap() = Some(verified_fetch(supported + 1));
+
+        let started = std::time::Instant::now();
+        let after = engine.block_on(session.refresh_protocol_version()).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "refresh did not time out promptly: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(after, learned);
+        assert_eq!(
+            session.protocol_compatibility().unwrap().network_version,
+            Some(supported)
+        );
 
         engine
             .block_on(engine.close_network(DashNetwork::Regtest))
