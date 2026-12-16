@@ -99,7 +99,7 @@ test("a vote's sheet states the proposal's payment exactly", async ({ page }) =>
   await page.getByTestId("proposal-row-dash-incubator-nov").tap();
   await page.getByTestId("proposal-vote").tap();
   const vote = page.getByTestId("vote-sheet");
-  await expect(vote.locator(".mg-sheet-body > p").first()).toContainText("1500.12345678");
+  await expect(vote.locator(".mg-vote-amount")).toContainText("1500.12345678");
 });
 
 test("Repair's question about a possibly sent move states its coins and fee exactly", async ({ page }) => {

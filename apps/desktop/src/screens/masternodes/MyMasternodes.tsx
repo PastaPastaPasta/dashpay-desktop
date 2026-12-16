@@ -7,6 +7,7 @@
 import { Fragment, useEffect, useState } from "react";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { openActivity, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
@@ -335,6 +336,7 @@ export function MasternodePane({
   };
   const [sheet, setSheet] = useState<"change-keys" | "operator" | "untrack" | null>(null);
   const d = detail.isError ? undefined : detail.data;
+  const compact = useCompact();
   const name = rowName(row);
   const blocked = voteBlocked(row, wallet.watchOnly);
   const outpoint = row.collateral.kind === "known" ? row.collateral.outpoint : null;
@@ -363,7 +365,8 @@ export function MasternodePane({
         </div>
         <div className="mg-pane-actions">
           <div className="mg-actions">
-            {(row.mine || row.tracked) && (
+            {/* A phone leads with the banned notice, which says why it cannot vote (audit C-32). */}
+            {(row.mine || row.tracked) && !(compact && row.status === "pose_banned") && (
               <DashButton variant="tintedBlue" size="small" data-testid="mn-vote" disabled={blocked !== null} why={blocked} onClick={onVote}>
                 {MnText.vote}
               </DashButton>

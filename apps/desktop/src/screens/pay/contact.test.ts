@@ -125,10 +125,8 @@ describe("IOS-050 the banner (D6)", () => {
     expect(payBanner(input({ watchOnly: true, detail: locked }))).toMatchObject({ kind: "watchOnly" });
   });
 
-  it("only notes a channel still being set up, or a request Accept and pay answers", () => {
-    const setup = payBanner(input({ detail: detail({ channel: "setupPending" }) }));
-    expect(setup).toMatchObject({ kind: "note" });
-    expect(blocks(setup)).toBe(false);
+  it("only notes a channel not set up, or a request Accept and pay answers; one still being set up says nothing", () => {
+    expect(payBanner(input({ detail: detail({ channel: "setupPending" }) }))).toBeNull();
     expect(payBanner(input({ detail: detail({ channel: "notEstablished" }) }))).toMatchObject({ kind: "note", text: expect.stringContaining("aren't set up yet") });
     const request = payBanner(input({ detail: detail({ relation: "pendingIncoming", channel: "notEstablished" }) }));
     expect(request).toMatchObject({ kind: "note", text: expect.stringContaining("Accept and pay") });

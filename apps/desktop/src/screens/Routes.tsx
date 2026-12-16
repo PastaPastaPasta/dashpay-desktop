@@ -84,6 +84,7 @@ export function Tabs<T extends string>({
   onSelect,
   testId,
   pushedOnPhone = false,
+  head,
   children,
 }: {
   label: string;
@@ -92,6 +93,8 @@ export function Tabs<T extends string>({
   onSelect: (t: T) => void;
   testId: string;
   pushedOnPhone?: boolean;
+  /** Between the strip and its panel: the open tab's own actions, read after the tabs. */
+  head?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -125,6 +128,7 @@ export function Tabs<T extends string>({
           </button>
         ))}
       </div>
+      {head}
       <section {...(pushed ? {} : { id: `${id}-panel`, role: "tabpanel", "aria-labelledby": `${id}-${current}` })} className="tab-panel">
         {children}
       </section>

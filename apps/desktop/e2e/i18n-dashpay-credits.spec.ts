@@ -349,7 +349,8 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`the top-up confirmation's ${row.slice(4)}: the amount comes before its unit`, async ({ page }) => {
       await open(page);
       await topUpQuote(page);
-      await inOrder(page.getByTestId("topup-quote").locator(".detail-value").nth(n), row);
+      // The From row names the balance; the figures follow it.
+      await inOrder(page.getByTestId("topup-quote").locator('.detail-row:not([data-testid="topup-from"]) .detail-value').nth(n), row);
     });
 
   for (const [id, row] of [["duffs", "the Dash received"], ["fees-total", "the fees"], ["fee", "the fee"], ["core-fee", "the network fee"], ["total", "the total"]])
