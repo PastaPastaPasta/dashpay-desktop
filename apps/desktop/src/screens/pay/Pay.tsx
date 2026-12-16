@@ -572,11 +572,17 @@ export function Pay({
     setReopen({ spec: specKey, at: Date.now(), from: openedBy.current });
     void estimate.refetch();
   };
+  // What Max filled for: the source, how the payment is built, and the balance then. Max reads as on only while
+  // these are unchanged; the amount it filled is never changed when they are.
+  const maxFor = `${source}|${JSON.stringify(advanced)}`;
+  const maxFilledFor = useRef<{ key: string; available: number | undefined } | null>(null);
+  const maxOn = amountOrigin.current === "coreMax" && maxFilledFor.current?.key === maxFor && maxFilledFor.current.available === available;
   const max = useMax(
     walletId,
     advanced,
     shown,
     (text) => {
+      maxFilledFor.current = { key: maxFor, available };
       setAmountFrom("coreMax", text);
       setSubtractFee(true);
     },
@@ -749,7 +755,7 @@ export function Pay({
           {shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
           ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={amountOrigin.current === "coreMax"} line={amountLine} noticeId="pay-amount-notice" />
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>

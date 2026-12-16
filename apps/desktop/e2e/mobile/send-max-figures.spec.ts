@@ -66,6 +66,40 @@ async function expectOneNumber(page: Page, unit: UnitName, field: string) {
   expect({ total, amount, cap }, `Max filled ${field} (${filled} duffs)`).toEqual({ total: filled, amount: filled, cap: filled });
 }
 
+/** One coin of 0.5 not mixed and four fully mixed, with CoinJoin on and done. */
+async function mixedCoins(page: Page) {
+  await page.evaluate(`(() => {
+    const f = window.__dwFixture;
+    const wallet = f.world.wallets[0];
+    const c = wallet.coins[0];
+    const coin = (vout, amount, extra) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
+    wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null })];
+    for (let i = 0; i < 4; i++) wallet.coins.push(coin(10 + i, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }));
+    f.world.coinjoin.settings.enabled = true;
+    f.world.coinjoin.settings.targetAmountDash = 1000;
+    f.world.coinjoin.mixers[wallet.summary.walletId] = {
+      state: "idle", stopReason: null, status: { kind: "idle" },
+      progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 4 },
+      sessions: [], queueSize: 0,
+    };
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId });
+  })()`);
+}
+
+/** Options ▸ More options ▸ Coins: `choice`, then back to the form. */
+async function choose(page: Page, choice: "mixed" | "any") {
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId(`coin-choice-${choice}`).tap();
+  await settle(page);
+  for (let i = 0; i < 2; i++) {
+    const close = page.locator('.sheet:not(:has([data-testid="pay-amount"])) .sheet-close').last();
+    if (await close.count()) await close.tap().catch(() => undefined);
+    await settle(page);
+  }
+}
+
 const pressed = (page: Page) => page.getByTestId("pay-max").getAttribute("aria-pressed");
 
 for (const u of UNITS)
@@ -78,7 +112,7 @@ for (const u of UNITS)
     await expectOneNumber(page, u.unit, field);
   });
 
-test("Max, then the balance grows while Max is on: the field keeps Max's figure, and that figure is what the review and the send carry", async ({ page }, info) => {
+test("Max, then the balance grows while Max is on: the field keeps Max's figure and Max is off; Max again fills the new maximum, and that is what the review and the send carry", async ({ page }, info) => {
   await openPhone(page, "funded", "light", "&hold=draft_broadcast", os(info.project.name));
   await openSend(page);
   const field = await max(page);
@@ -89,10 +123,12 @@ test("Max, then the balance grows while Max is on: the field keeps Max's figure,
     wallet.coins.push({ ...c, outpoint: { ...c.outpoint, vout: 77 }, amount: 50_000_000, spendable: true, confirmations: 10 });
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, balances: null });
   });
-  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("pay-amount")).toHaveValue(field);
-  console.log(`MAXON after a balance change: aria-pressed=${await pressed(page)}`);
-  await expectOneNumber(page, "dash", field);
+  const again = await max(page);
+  expect(duffsOf(again, "dash"), `Max again (${again}) against ${field}`).toBeGreaterThan(duffsOf(field, "dash"));
+  expect(await pressed(page)).toBe("true");
+  await expectOneNumber(page, "dash", again);
 });
 
 test("Max in mDASH, then the unit changes to duffs: Send starts over, so no figure is read in another unit", async ({ page }, info) => {
@@ -111,42 +147,29 @@ test("Max in mDASH, then the unit changes to duffs: Send starts over, so no figu
   await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Max from mixed coins, then the source changes to any coins while Max is on: the review and the send carry the field's figure", async ({ page }, info) => {
+test("Max from mixed coins, then the source changes to any coins while Max is on: the field keeps its figure and Max is off, and that figure is what the review and the send carry", async ({ page }, info) => {
   await openPhone(page, "funded", "light", "&hold=draft_broadcast", os(info.project.name));
-  await page.evaluate(`(() => {
-    const f = window.__dwFixture;
-    const wallet = f.world.wallets[0];
-    const c = wallet.coins[0];
-    const coin = (vout, amount, extra) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
-    wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null })];
-    for (let i = 0; i < 4; i++) wallet.coins.push(coin(10 + i, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }));
-    f.world.coinjoin.settings.enabled = true;
-    f.world.coinjoin.settings.targetAmountDash = 1000;
-    f.world.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle", stopReason: null, status: { kind: "idle" },
-      progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 4 },
-      sessions: [], queueSize: 0,
-    };
-    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId });
-  })()`);
+  await mixedCoins(page);
   await openSend(page);
-  const choose = async (choice: "mixed" | "any") => {
-    await page.getByTestId("pay-options-fold").tap();
-    await page.getByTestId("pay-more-options-toggle").tap();
-    await page.getByTestId("coin-choice-row").tap();
-    await page.getByTestId(`coin-choice-${choice}`).tap();
-    await settle(page);
-    for (let i = 0; i < 2; i++) {
-      const close = page.locator('.sheet:not(:has([data-testid="pay-amount"])) .sheet-close').last();
-      if (await close.count()) await close.tap().catch(() => undefined);
-      await settle(page);
-    }
-  };
-  await choose("mixed");
+  await choose(page, "mixed");
   const field = await max(page);
-  await choose("any");
+  await choose(page, "any");
   await expect(page.getByTestId("pay-amount")).toHaveValue(field);
   await page.getByTestId("pay-fee-line").waitFor();
-  console.log(`MAXON after the source changed: aria-pressed=${await pressed(page)}`);
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
   await expectOneNumber(page, "dash", field);
+});
+
+test("Max from mixed coins, then any coins: Max again fills the new source's maximum and is on", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "&hold=draft_broadcast", os(info.project.name));
+  await mixedCoins(page);
+  await openSend(page);
+  await choose(page, "mixed");
+  const field = await max(page);
+  await choose(page, "any");
+  await expect(page.getByTestId("pay-max")).toHaveAttribute("aria-pressed", "false");
+  const again = await max(page);
+  expect(duffsOf(again, "dash"), `Max from any coins (${again}) against mixed (${field})`).toBeGreaterThan(duffsOf(field, "dash"));
+  expect(await pressed(page)).toBe("true");
+  await expectOneNumber(page, "dash", again);
 });
