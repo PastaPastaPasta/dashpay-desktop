@@ -297,6 +297,33 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
   });
 
+  test("a PIN the phone dropped, set again on a hardware keyboard: the new PIN is the one typed, and nothing tries to unlock with it", async ({ page }) => {
+    await lockToPad(page, "&pinInvalidated=1&prompt=ok");
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
+    await page.getByTestId("lock-set-new-pin").tap();
+    await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
+    const failed = await world<number>(page, "phone.pinFailed");
+    const before = await page.evaluate(() => window.__dwFixture!.calls.length);
+    for (const d of "246810") await page.keyboard.press(d);
+    await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
+    for (const d of "246810") await page.keyboard.press(d);
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    const calls = await page.evaluate((n) => window.__dwFixture!.calls.slice(n), before);
+    // Nothing tried to unlock with the digits typed; once the new PIN is set, it opens the wallet.
+    const reset = calls.indexOf("reset_pin_with_biometric");
+    expect(reset).toBeGreaterThanOrEqual(0);
+    expect(calls.slice(0, reset).filter((c) => c === "unlock")).toEqual([]);
+    expect(calls.slice(reset).filter((c) => c === "unlock")).toEqual(["unlock"]);
+    expect(await world<number>(page, "phone.pinFailed")).toBe(failed);
+    // The typed PIN is the wallet's PIN now.
+    await answer(page, "cancel");
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    await enterPin(page, "lock-pin", "246810");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  });
+
   test("Forgot PIN: the recovery phrase, then a new PIN twice; the new PIN opens the wallet", async ({ page }) => {
     await lockToPad(page, "&unlock=pin-nobio");
     await page.getByTestId("lock-forgot").tap();

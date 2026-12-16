@@ -342,7 +342,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       return !PIN_REFUSALS.has(model.code ?? "");
     },
     disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
-    active: pinWallet && !covered,
+    active: pinWallet && !covered && !newPin,
     // A touch of the pad is the user moving on: a line that only said "try again" goes.
     onInput: fade,
   });
