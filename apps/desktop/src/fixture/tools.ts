@@ -265,9 +265,9 @@ function verify(world: World, address: string, sig: string, message: string): Ve
   if (kind.kind !== "core") return { outcome: "invalidAddress", text: "Invalid address: check it and try again." };
   if (kind.scriptHash) return { outcome: "addressNoKey", text: "That address is a script, not a key: check it and try again." };
   if (!/^[A-Za-z0-9+/]{86,88}={0,2}$/.test(sig))
-    return { outcome: "malformedSignature", text: "The signature could not be decoded. Please check the signature and try again." };
-  if (sig !== signature(address, message)) return { outcome: "notSigned", text: "Message verification failed." };
-  return { outcome: "verified", text: "Message verified." };
+    return { outcome: "malformedSignature", text: "Malformed signature: check it and try again." };
+  if (sig !== signature(address, message)) return { outcome: "notSigned", text: "Signature did not verify." };
+  return { outcome: "verified", text: "Signature verified." };
 }
 
 // ---------------------------------------------------------------- PSBT

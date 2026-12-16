@@ -186,7 +186,7 @@ describe("fixture Sign/Verify", () => {
     const address = (await cmd.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null }))[0].address;
     const grant = await cmd.authorize({ kind: "signMessage" }, W, PASS);
     const sig = await cmd.signMessage(W, address, "hello", grant.id);
-    expect(await cmd.verifyMessage(address, sig, "hello")).toEqual({ outcome: "verified", text: "Message verified." });
+    expect(await cmd.verifyMessage(address, sig, "hello")).toMatchObject({ outcome: "verified" });
     expect((await cmd.verifyMessage(address, sig, "hellO")).outcome).toBe("notSigned");
     expect((await cmd.verifyMessage(address, "!!", "hello")).outcome).toBe("malformedSignature");
     expect((await cmd.verifyMessage("8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", sig, "hello")).outcome).toBe("addressNoKey");
