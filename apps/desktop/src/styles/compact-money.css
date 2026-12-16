@@ -282,6 +282,92 @@
   padding-inline-start: var(--dw-space-m);
 }
 
+/* A picked payee: the picture beside the name, on one line (cut at its end, the whole name its title), and what
+   it is under the name, broken only between its parts. */
+[data-layout="compact"] .pay-recipient-control.is-picked .pay-recipient-person {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: var(--dw-space-s);
+  /* The empty field's height (a tap target and its padding), at any text size the two lines fit. */
+  min-height: calc(var(--compact-tap) + 2 * var(--dw-space-xxs));
+  padding-block: 0;
+  overflow-wrap: normal;
+}
+
+[data-layout="compact"] .pay-recipient-control.is-picked .pay-recipient-person > :is(.pay-payee-name, .contact-row-username) {
+  line-height: 1.15;
+}
+
+[data-layout="compact"] .pay-recipient-person > .contact-avatar {
+  grid-row: 1 / span 2;
+}
+
+[data-layout="compact"] .pay-recipient-person > .pay-payee-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-recipient-person:has(> .contact-row-username) > .pay-payee-name {
+  align-self: end;
+}
+
+[data-layout="compact"] .pay-recipient-person > .contact-row-username {
+  grid-column: 2;
+  align-self: start;
+}
+
+[data-layout="compact"] .pay-payee-sub-part {
+  white-space: nowrap;
+}
+
+/* The field's placeholder is never cut: past its room its type scales to fit (components/fitPlaceholder.ts). */
+[data-layout="compact"] .pay-recipient-control > input::placeholder {
+  font-size: var(--placeholder-size, inherit);
+}
+
+/* Another wallet in the suggestions: Watch-only stays whole on its line; the name gives way, cut at its end. */
+[data-layout="compact"] .pay-recipient-popover [role="option"] > .pay-wallet-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-recipient-popover [role="option"]:has(> .pay-wallet-option-text) > .contact-row-note {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Another wallet's address in its review row only tells the wallet apart: one line, its middle elided past its
+   room (AddressLine `ends`). */
+[data-layout="compact"] .pay-payee > .contact-avatar {
+  flex: none;
+}
+
+[data-layout="compact"] .pay-payee-names > .pay-payee-address {
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] :is(.confirm, .review-rows) .address-line.is-ends {
+  display: flex;
+  justify-content: flex-start;
+  max-width: calc(round(down, 100%, 1ch) + 0.5px);
+  text-align: start;
+  white-space: nowrap;
+  word-break: normal;
+}
+
+[data-layout="compact"] :is(.confirm, .review-rows) .address-line.is-ends > .address-line-head {
+  overflow: hidden;
+}
+
 /* Clear (or change) the picked recipient: a RoundIconButton at the row's end. */
 [data-layout="compact"] .pay-recipient-control .round-icon-button {
   margin-inline-end: var(--dw-space-xxs);

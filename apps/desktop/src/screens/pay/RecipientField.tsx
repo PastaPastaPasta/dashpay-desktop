@@ -24,7 +24,9 @@ import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, userna
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
 import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
-import { walletChipSubtitle, walletMatches, walletRowReason, type WalletPayee } from "./wallet";
+import { walletMatches, walletRowReason, type WalletPayee } from "./wallet";
+import { WalletSubtitle } from "./WalletPayeeView";
+import { usePlaceholderFit } from "../../components/fitPlaceholder";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -94,6 +96,8 @@ export function RecipientField({
   const scanMode = useScreenScanMode();
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
   const phone = useCompact();
+  const placeholder = t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder");
+  usePlaceholderFit(inputRef, placeholder, phone && !selectedRecipient);
   const [scanning, setScanning] = useState(false);
   const [focused, setFocused] = useState(false);
   // A picked user or wallet replaces the input, which may unmount focused without a blur.
@@ -368,14 +372,14 @@ export function RecipientField({
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
-              <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
+              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}>{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
             </span>
           ) : wallet ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-wallet-payee">
               <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
-              <span className="pay-payee-name" data-testid="pay-wallet-payee-name"><WalletName name={wallet.name} /></span>
-              <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
+              <span className="pay-payee-name" data-testid="pay-wallet-payee-name" title={phone ? wallet.name : undefined}><WalletName name={wallet.name} /></span>
+              <WalletSubtitle wallet={wallet} />
             </span>
           ) : (
             <input
@@ -390,7 +394,7 @@ export function RecipientField({
               autoCorrect="off"
               enterKeyHint="next"
               spellCheck={false}
-              placeholder={t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder")}
+              placeholder={placeholder}
               aria-autocomplete="list"
               aria-controls={hasOptions ? `${id}-options` : undefined}
               aria-expanded={hasOptions}
@@ -514,7 +518,7 @@ export function RecipientField({
                             <AddressLine address={row.address} />
                           </span>
                         ) : row.wallet ? (
-                          <span>
+                          <span className="pay-wallet-option-text" title={phone ? row.wallet.name : undefined}>
                             <span className="contact-row-name"><WalletName name={row.wallet.name} /></span>
                             {row.wallet.sub && <span className="contact-row-username"> {row.wallet.sub}</span>}
                           </span>
