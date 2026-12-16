@@ -168,6 +168,9 @@ export const activity = {
     rawTransaction: "Raw transaction",
     /** The row's copy button. */
     copyRawTransaction: "Copy raw transaction",
+    /** Expands or collapses the full raw transaction hex under the row. */
+    showRawTransaction: "Show full",
+    hideRawTransaction: "Hide",
     /** A phone's OS share sheet for the transaction: its id and explorer link. */
     share: "Share",
     shareTitle: "Dash transaction",

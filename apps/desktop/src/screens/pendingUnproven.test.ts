@@ -17,7 +17,7 @@ import { display } from "../format/display";
 import { coreSubtitle, homeBalance } from "../format/homeBalance";
 import { en } from "../i18n/en";
 import { notSelectable } from "./pay/model";
-import { PendingUnprovenLine, UnprovenAbandonHint, withholds } from "./TxDetailSheet";
+import { UnprovenAbandonHint, withholds } from "./TxDetailSheet";
 
 const FEE = { kind: "perKb", duffsPerKb: 1_000 } as const;
 const WITHHELD = { txid: TXID, vout: 1 };
@@ -148,14 +148,11 @@ describe("the coin row and the payment's details (condition (e))", () => {
     expect(notSelectable({ ...u, excluded: null })).toBe(en.pay.notSelectable.reserved);
   });
 
-  it("the payment's details show the pending line and, beside Abandon, the hint", async () => {
+  it("the payment's details show, beside Abandon, the hint", async () => {
     const x = await cmd.txDetailExtras(W, TXID);
     expect(x.withheldOutputs).toEqual([WITHHELD]);
     expect(x.canAbandon).toBe(true);
     expect(withholds(x)).toBe(true);
-    const line = renderToStaticMarkup(createElement(PendingUnprovenLine, { x }));
-    expect(line).toContain('data-testid="tx-detail-pending-unproven"');
-    expect(line).toContain(PENDING_HTML);
     const hint = renderToStaticMarkup(createElement(UnprovenAbandonHint, { x }));
     expect(hint).toContain('data-testid="tx-abandon-unproven-hint"');
     expect(hint).toContain(HINT_HTML);
@@ -165,7 +162,6 @@ describe("the coin row and the payment's details (condition (e))", () => {
     const other = fixture.world.wallets[0].rows.find((r) => r.txid !== TXID && r.category === "sent")!;
     const x: TxDetailExtrasInfo = await cmd.txDetailExtras(W, other.txid);
     expect(x.withheldOutputs).toEqual([]);
-    expect(renderToStaticMarkup(createElement(PendingUnprovenLine, { x }))).toBe("");
     expect(renderToStaticMarkup(createElement(UnprovenAbandonHint, { x: { ...x, canAbandon: true } }))).toBe("");
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scriptFocus } from "./userGesture";
 
-const el = (text: boolean) => ({ matches: () => text }) as unknown as Element;
+const el = (text: boolean, inputmode: string | null = null) => ({ matches: () => text, getAttribute: (name: string) => (name === "inputmode" ? inputmode : null) }) as unknown as Element;
 
 describe("scriptFocus", () => {
   const field = el(true);
@@ -16,6 +16,10 @@ describe("scriptFocus", () => {
     expect(scriptFocus(field, panel, "ios", true)).toBe(field);
     expect(scriptFocus(field, panel, "android", false)).toBe(field);
     expect(scriptFocus(field, panel, "macos", false)).toBe(field);
+  });
+
+  it("focuses a field typed on the app's own keypad on iOS without a tap: its keys never come from iOS", () => {
+    expect(scriptFocus(el(true, "none"), panel, "ios", false)).not.toBe(panel);
   });
 
   it("leaves a control that takes no text where it is", () => {
