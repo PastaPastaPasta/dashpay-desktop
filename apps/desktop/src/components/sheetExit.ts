@@ -3,10 +3,22 @@
 // assistive tech are back on the page in the same frame as before; an inert, hidden copy plays the exit and
 // is removed when it ends. A sheet that opens meanwhile takes over at once: the copies give way.
 
+import { ui } from "../app/ui";
+
 export const EXIT_MS = 200;
 
-/** What the copy's backdrop keeps of the scrim: it drops the scrim's class, so nothing that looks for an
- * open sheet (the toasts' banner, a test) finds it. */
+/** A sheet that holds any of these leaves no copy and closes in one frame: a copy would draw what it holds
+ * after the sheet is gone, past the capture protection that goes with it, and keep a second copy in the
+ * document. A secret view is known first by `useSecretScreen` (a phrase shown, keys, an import, a reset);
+ * these catch one that is not:
+ * - `input[type="password"]`: a passphrase or private key being typed;
+ * - `.pin-keys`, `.pin-dots`: the PIN pad (components/PinPad.tsx) and its entered digits;
+ * - `.phrase-grid`, `.phrase-input`: a recovery phrase shown or typed (components/phrase.tsx);
+ * - `video`: a live camera, which a copy would show blank. */
+export const NO_COPY = 'input[type="password"], .pin-keys, .pin-dots, .phrase-grid, .phrase-input, video';
+
+/** What the copy's backdrop keeps of the scrim: it drops the scrim's class, so the rules for an open
+ * sheet (the toasts' banner) and a lookup of `.sheet-scrim` do not match it. */
 const SCRIM_STYLE = [
   "position",
   "top",
@@ -35,12 +47,13 @@ const NAMES = ["id", "aria-modal", "data-txid", "name", "for", "data-autofocus"]
 const leaving = new Set<HTMLElement>();
 
 /** Leaves an inert copy of the sheet in `scrim` in its place, sliding out; the sheet's own nodes are
- * removed as usual. Returns the copy, or `null` when the sheet just goes (reduced motion, out of the
- * document). */
+ * removed as usual. Returns the copy, or `null` when the sheet just goes (a secret view open or `NO_COPY`
+ * in it, reduced motion, out of the document). */
 export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
   const parent = scrim.parentNode;
   const panel = scrim.firstElementChild as HTMLElement | null;
-  if (!parent || !panel || !scrim.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  if (!parent || !panel || !scrim.isConnected || ui.get().secrets > 0 || scrim.querySelector(NO_COPY)) return null;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   const copy = scrim.cloneNode(true) as HTMLElement;
   const shown = getComputedStyle(scrim);
   copy.removeAttribute("style");

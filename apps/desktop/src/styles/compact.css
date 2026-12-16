@@ -1216,6 +1216,11 @@
     opacity: 0.6;
     left: 24%;
   }
+
+  /* An end of its own: `left: auto`, the page's resting value, cannot be reached by degrees. */
+  to {
+    left: 0;
+  }
 }
 
 @keyframes compact-pop-offset {
@@ -1223,17 +1228,35 @@
     opacity: 0.6;
     left: -16%;
   }
+
+  to {
+    left: 0;
+  }
 }
 
+/* The bar moves by its insets, as its page moves by its offset: both on the page's own clock, so they start
+   in the same frame (a transform waits for the compositor). Both insets move, so its width holds. */
 @keyframes compact-push-bar {
   from {
-    transform: translateX(24%);
+    left: 24%;
+    right: -24%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
   }
 }
 
 @keyframes compact-pop-bar {
   from {
-    transform: translateX(-16%);
+    left: -16%;
+    right: 16%;
+  }
+
+  to {
+    left: 0;
+    right: 0;
   }
 }
 
