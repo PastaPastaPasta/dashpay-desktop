@@ -453,8 +453,8 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     fiat.error ??
     (checked === "" ? null : parsed.data === null ? shown.invalidAmount : parsed.data === 0 ? t("receive.request.amountZero") : null);
   // Fiat that is not an amount, or too large, leaves the DASH text empty: never an "any amount"
-  // request from a fiat field holding text.
-  const fiatLeftEmpty = fiat.active && fiat.value.trim() !== "" && amt === "";
+  // request from a fiat field holding text, nor from a phone's keypad (Create waits for an amount).
+  const fiatLeftEmpty = amt === "" && (compact || (fiat.active && fiat.value.trim() !== ""));
   const waitingUsername = pool !== "shielded" && allowed === undefined;
   const ready = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty && checked === amt && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
 

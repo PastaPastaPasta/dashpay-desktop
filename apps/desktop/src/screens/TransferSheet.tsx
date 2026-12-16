@@ -526,6 +526,67 @@ function contentHeight(body: HTMLElement): number {
   return bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0);
 }
 
+/** Calls `resized` when one of `boxes` changes size (as a ResizeObserver sees it: the laid-out box, not a transform),
+ * before the frame that shows the change is painted. Not from a ResizeObserver callback that was given only the sheet's
+ * own boxes: a fit run there resizes the sheet, a box another observer of that frame was already given, and its notice
+ * is left undelivered ("ResizeObserver loop"). It looks after every change inside the sheet's scrim and to <html>'s
+ * attributes (the sheet's renders, the keypad's inset, a style the fit sets), on a window or visual viewport resize, as
+ * fonts load, and on each frame while sizes are still changing (a slide). The window's size can change with no event
+ * before the frame is painted (WebKit sends `resize` a frame late): <html>, the window's size (nothing else resizes it,
+ * the keypad's inset included), then resizes in that frame, and a callback given <html> may fit: it is the shallowest
+ * box, so every box resized after it (by a fit, or by the keypad's inset as its keys change size with the window) is
+ * delivered again in the same frame. Any other callback only starts the frame-by-frame look. A change another observer's callback makes to
+ * the page is looked at as it is made; it fits only if it resized one of `boxes`, which the field's own re-fit and the
+ * sheet's "more below" mark do not (the amount row's height is held). Returns its teardown. */
+function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
+  const sizes = () =>
+    boxes
+      .map((el) => {
+        const style = getComputedStyle(el);
+        return `${style.width} ${style.height}`;
+      })
+      .join(",");
+  let last = sizes();
+  const changed = () => {
+    if (sizes() === last) return false;
+    resized();
+    last = sizes();
+    return true;
+  };
+  let frame = 0;
+  let quiet = 0;
+  const tick = () => {
+    quiet = changed() ? 0 : quiet + 1;
+    frame = quiet < 3 ? requestAnimationFrame(tick) : 0;
+  };
+  const watch = () => {
+    quiet = 0;
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+  const look = () => {
+    changed();
+    watch();
+  };
+  const scrim = boxes[0]?.closest(".sheet-scrim");
+  const page = new MutationObserver(look);
+  page.observe(scrim ?? document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  if (scrim) page.observe(document.documentElement, { attributes: true });
+  const viewport = document.documentElement;
+  const boxesSeen = new ResizeObserver((entries) => (entries.some((entry) => entry.target === viewport) ? look() : watch()));
+  for (const el of [viewport, ...boxes]) boxesSeen.observe(el);
+  addEventListener("resize", look);
+  visualViewport?.addEventListener("resize", look);
+  document.fonts?.addEventListener("loadingdone", look);
+  return () => {
+    cancelAnimationFrame(frame);
+    page.disconnect();
+    boxesSeen.disconnect();
+    removeEventListener("resize", look);
+    visualViewport?.removeEventListener("resize", look);
+    document.fonts?.removeEventListener("loadingdone", look);
+  };
+}
+
 /** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
  * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
  * that takes goes round the amount row, centring it between the card and the fee line, so the limit, the fee and
@@ -578,12 +639,10 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
     };
     fit();
     cover();
-    const watch = new ResizeObserver(() => (fit(), cover()));
-    watch.observe(body);
-    watch.observe(ends);
+    const unwatch = watchSizes([body, ends], () => (fit(), cover()));
     body.addEventListener("scroll", cover, { passive: true });
     return () => {
-      watch.disconnect();
+      unwatch();
       body.removeEventListener("scroll", cover);
       el.style.removeProperty("--transfer-slack-above");
       el.style.removeProperty("--transfer-slack-below");
@@ -1018,7 +1077,8 @@ function MixingStep({ children }: { children: ReactNode }) {
     const fit = () => {
       // Never held taller than the body can be (the keypad up since): where the hold is what makes the form that tall,
       // what would scroll comes off it. A line grown past it scrolls as it would.
-      const over = body.scrollHeight - body.clientHeight;
+      // To the fraction of a pixel: `scrollHeight` rounds, and a hold taken off a fraction too far shrinks the sheet.
+      const over = contentHeight(body) - body.getBoundingClientRect().height;
       const held = added("--transfer-mix-form");
       if (over > 1 && held > 0 && form.getBoundingClientRect().height <= held + 0.5) root.style.setProperty("--transfer-mix-form", `${Math.max(0, held - over)}px`);
       const slack = added("--transfer-slack-above");
@@ -1047,7 +1107,8 @@ function MixingStep({ children }: { children: ReactNode }) {
     let frame = 0;
     // A line that empties and refills within a frame (a new amount's words) can pull the body back with no size
     // change left to see: a scroll the user did not make fits again. One they make (a finger, a wheel, the body's
-    // scroll bar, a scrolling key) stands until something resizes.
+    // scroll bar, a scrolling key) stands until one of the step's boxes changes size, for as little as one change to the
+    // page (the line under the amount empties and refills as an amount is read again).
     let user = false;
     const resized = () => {
       user = false;
@@ -1065,16 +1126,13 @@ function MixingStep({ children }: { children: ReactNode }) {
     };
     const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
     fit();
-    const sizes = new ResizeObserver(resized);
-    // Only boxes the step's own room never resizes (a margin is outside a box): a box it resized inside this callback
-    // would be a ResizeObserver loop. The form is held by CSS, and the scroll listener below fits again if the body is
-    // pulled back.
-    for (const el of [line, actions, row, body, ends]) sizes.observe(el);
+    // The form is held by CSS, and the scroll listener below fits again if the body is pulled back.
+    const unwatch = watchSizes([line, actions, row, body, ends], resized);
     for (const type of inputs) body.addEventListener(type, touched, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      sizes.disconnect();
+      unwatch();
       for (const type of inputs) body.removeEventListener(type, touched);
       body.removeEventListener("scroll", scrolled);
       root.style.removeProperty("--transfer-slack-above");

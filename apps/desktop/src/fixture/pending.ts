@@ -738,7 +738,8 @@ function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 
-export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
+type PendingHandler = (args: never, ctx: Ctx) => unknown;
+const buildPendingHandlers = (): Record<string, PendingHandler> => ({
   recover_in_fresh_folder: ({ network }: CommandArgs["recover_in_fresh_folder"], { world }: Ctx) => {
     const refused = network == null ? world.openRefusal !== undefined : world.networkSwitch?.damaged === network;
     if (!refused) throw fail("invalid_argument", "the last open of the network was not refused", { kind: "reason", reason: "not refused" });
@@ -1253,4 +1254,9 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     }
     return { id, credits: q.credits, amountCredits: q.credits, feeFromAmount: true, to: q.to, state, mayLand: state === "pending", feeCredits: row.feeCredits, estimated: false };
   },
-};
+});
+
+let handlerTable: Record<string, PendingHandler> | undefined;
+export function pendingHandlers(): Record<string, PendingHandler> {
+  return handlerTable ??= buildPendingHandlers();
+}

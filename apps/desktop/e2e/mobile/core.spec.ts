@@ -201,8 +201,8 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await expect(page.getByText("If you added an extra recovery word, enter it under Advanced options.")).toBeVisible();
-  // Advanced options, one tap away, opens on the extra word first.
+  // No hint line (A06): Advanced options, one tap away, opens on the extra word first.
+  await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
   await page.getByTestId("restore-advanced").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
