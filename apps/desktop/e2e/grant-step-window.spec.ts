@@ -47,3 +47,31 @@ test("a window's grant step leaves its review's sheet as it was, and is named Au
   const after = await place();
   expect(after).toEqual(before);
 });
+
+// A tablet (the window layout) with a PIN wallet: the pad is drawn under the review, which stays on
+// screen, as on main. Only a phone's step takes the review's place.
+for (const size of [
+  { width: 820, height: 1180 },
+  { width: 1024, height: 768 },
+])
+  test(`a tablet's PIN wallet, ${size.width}×${size.height}: its grant step is drawn under the review, which stays`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto(fixtureUrl("dashpay-registered", "light", "&device=ios&unlock=pin-nobio&prompt=cancel"));
+    await page.getByTestId("toolbar").waitFor();
+    await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+    await page.getByTestId("profile-withdraw").click();
+    await page.getByTestId("withdraw-next").click();
+    await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+    const sheet = page.locator(".sheet").filter({ has: page.getByTestId("withdraw-body") });
+    const height = async () => (await sheet.boundingBox())!.height;
+    const before = await height();
+    await page.getByTestId("withdraw-go").click();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+    await expect(page.getByTestId("grant-sheet")).not.toHaveAttribute("data-named");
+    await expect(page.getByTestId("grant-sheet-summary")).toHaveCount(0);
+    expect(await sheet.evaluate((s) => (s as HTMLElement).style.minHeight)).toBe("");
+    // The step is added under the review: the sheet is the review and the step, never less.
+    expect(await height()).toBeGreaterThanOrEqual(before - 0.5);
+  });

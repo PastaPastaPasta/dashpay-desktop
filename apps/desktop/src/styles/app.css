@@ -11592,19 +11592,19 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-/* A PIN wallet's credential step (masternodes/credential.tsx `PinStep`): the sheet's body and its
-   actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title, Back under
-   the keys; the sheet never gets shorter for it. */
-.sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
+/* A PIN wallet's credential step on a phone (masternodes/credential.tsx `PinStep`): the sheet's body
+   and its actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title,
+   Back under the keys; the sheet never gets shorter for it. */
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
   display: none;
 }
 
-.sheet[data-pin-step] > .sheet-body {
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body {
   flex: 1 1 auto;
   justify-content: flex-end;
 }
 
-.sheet[data-pin-step] > .sheet-body > .sheet-credential {
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > .sheet-credential {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
@@ -12884,12 +12884,12 @@ html:not([data-layout="compact"]) .compact-only {
   display: none;
 }
 
-/* A grant step that draws a PIN pad in a sheet and names what it approves (`data-named`) takes
-   the sheet's place, as a PIN-only sheet's PIN step does (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in
-   the sheet's unchanged height with the step's Cancel, whole on a small phone. Cancel brings the
-   review back as it was. A step without a pad (a passphrase, a biometric button) stays under the
-   review. */
-.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named] .pin-pad) > .sheet-body {
+/* A PIN wallet's grant step on a phone that names what it approves (`data-named`) takes the sheet's
+   place from the frame it opens, its biometric ask included, as a PIN-only sheet's PIN step does
+   (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in the
+   sheet's height, which only grows, with the step's Back, whole on a small phone. Back brings the
+   review back as it was. Any other step stays under the review, as before steps took its place. */
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body {
   flex: 1 1 auto;
   /* While the sheet grows to the step, the pad holds the bottom: what does not fit yet is above. */
   justify-content: flex-end;
@@ -12907,10 +12907,6 @@ html:not([data-layout="compact"]) .compact-only {
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.grant-in-place:not(:has(.pin-pad)) > .pin-step-line {
-  display: none;
 }
 
 /* What a PIN step approves (components/stepSummary.tsx): the action with its amount on one line, never
@@ -12943,10 +12939,6 @@ html:not([data-layout="compact"]) .compact-only {
   color: var(--dw-role-text-secondary);
 }
 
-.grant-in-place:not(:has(.pin-pad)) > .pin-step-summary {
-  display: none;
-}
-
 .middle-cut {
   display: inline-flex;
   min-width: 0;
@@ -12964,11 +12956,11 @@ html:not([data-layout="compact"]) .compact-only {
   flex: none;
 }
 
-.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named] .pin-pad) > .sheet-body > :not(.sheet-credential) {
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > :not(.sheet-credential) {
   display: none;
 }
 
-.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named] .pin-pad) > .sheet-body > .sheet-credential {
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > .sheet-credential {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;

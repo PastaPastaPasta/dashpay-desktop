@@ -904,6 +904,97 @@ test("a review that changes between the press and its PIN step takes the step's 
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "grant" || c === "credits_withdraw").length)).toBe(0);
 });
 
+// Every kind of wallet the fixture phone has, frame by frame from the press, at text ×1.3: the
+// sheet's bottom edge never moves and it never gets shorter while its step is up. A PIN wallet's
+// step takes the review's place from its first frame, its biometric ask included; any other
+// wallet's step is drawn under its review, which stays on screen, with no height held, as on main.
+const UNLOCKS = [
+  { kind: "PIN without biometrics", extra: "&unlock=pin-nobio", pin: true },
+  { kind: "PIN, biometric accepted", extra: "&unlock=pin&prompt=ok", pin: true },
+  { kind: "PIN, biometric cancelled", extra: "&unlock=pin&prompt=cancel", pin: true },
+  { kind: "PIN, no biometric on the phone", extra: "&unlock=pin&phoneLock=passcode", pin: true },
+  { kind: "passphrase", extra: "&unlock=passphrase", pin: false },
+  { kind: "passphrase with biometrics, cancelled", extra: "&unlock=biometric&prompt=cancel", pin: false },
+  { kind: "phone-lock", extra: "&unlock=device&prompt=cancel", pin: false },
+];
+const PHONES = [
+  { project: "android-chromium", w: 360, h: 740, extra: "&safeTop=24&safeBottom=16", os: "android" as Os },
+  { project: "iphone-webkit", w: 390, h: 844, extra: "&safeTop=47&safeBottom=34", os: "ios" as Os },
+];
+for (const u of UNLOCKS)
+  for (const name of ["WithdrawSheet", "Marketplace-buy", "TransferSheet-coreToShielded", "EditProfileSheet"])
+    for (const phone of PHONES)
+      test(`${name}, a ${u.kind} wallet, ${phone.w}×${phone.h} at text ×1.3: the sheet's bottom stays and it never gets shorter while its step is up`, async ({ page }, info) => {
+        test.skip(info.project.name !== phone.project, `${phone.project} only`);
+        test.setTimeout(120_000);
+        const flow = FLOWS[name];
+        if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
+        await page.setViewportSize({ width: phone.w, height: phone.h });
+        await openPhone(page, flow.scenario, "light", `${u.extra}${phone.extra}&textScale=1.3`, phone.os);
+        await flow.go(page);
+        await page.waitForTimeout(1_500);
+        await settle(page);
+        const id = (await pressedAt(page))!.id;
+        const shown = await page.evaluate((id) => {
+          const s = document.querySelector<HTMLElement>(`.sheet[data-testid="${id}"]`);
+          const step = s?.querySelector<HTMLElement>('[data-testid="grant-sheet"]');
+          const review = s ? [...s.querySelectorAll<HTMLElement>(":scope > .sheet-body > :not(.sheet-credential)")].some((e) => e.getClientRects().length > 0) : false;
+          return { step: !!step, named: step?.hasAttribute("data-named") ?? false, review, held: s?.style.minHeight ?? "" };
+        }, id);
+        const { before, since } = await framesOf(page, id);
+        const up = since.slice(0, Math.max(since.findIndex((f) => !f.step), 0) || since.length);
+        if (up.length > 0) {
+          expect(before, "the sheet as it was in the frame before its step").not.toBeNull();
+          const heights = [before!, ...up].map((f) => f.bottom - f.top);
+          const trace = heights.map(Math.round).join(" → ");
+          for (const [i, f] of up.entries()) {
+            expect(Math.abs(f.bottom - before!.bottom), `frame ${i + 1}: the bottom edge (${trace})`).toBeLessThanOrEqual(0.5);
+            expect(heights[i + 1], `frame ${i + 1}: never shorter (${trace})`).toBeGreaterThanOrEqual(heights[i] - 0.5);
+          }
+        }
+        if (!shown.step) return;
+        if (u.pin) {
+          expect(shown.named, "a PIN wallet's step takes the review's place").toBe(true);
+          expect(shown.review, "the review gives way").toBe(false);
+        } else {
+          expect(shown.named, "another wallet's step is drawn under the review").toBe(false);
+          expect(shown.review, "the review stays on screen").toBe(true);
+          expect(shown.held, "no height is held for it").toBe("");
+        }
+      });
+
+// A step open while the window changes size reports no error (a ResizeObserver loop), on every
+// phone: the review, the step open, the window shorter, back to its height, then wider.
+for (const [name, flow] of Object.entries(FLOWS)) {
+  if (flow.pad) continue;
+  test(`${name}: a window resized with its PIN step open reports no error`, async ({ page }) => {
+    test.setTimeout(120_000);
+    if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __errors: string[] };
+      w.__errors = [];
+      addEventListener("error", (e) => w.__errors.push(e.message));
+    });
+    const size = page.viewportSize()!;
+    await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio");
+    const errors = async (phase: string) => {
+      await page.waitForTimeout(400);
+      await settle(page);
+      expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors), phase).toEqual([]);
+    };
+    await errors("before the review");
+    await flow.go(page);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await errors("the step open");
+    await page.setViewportSize({ width: size.width, height: size.height - 60 });
+    await errors("the window shorter");
+    await page.setViewportSize(size);
+    await errors("back to its height");
+    await page.setViewportSize({ width: size.width + 30, height: size.height });
+    await errors("wider");
+  });
+}
+
 // Every family: what a step names is carried by its request from the press that started it. Each
 // IPC call from the press on is held 800 ms, and the sheet's title is clicked meanwhile, so a read the
 // request waits on lands after a click elsewhere: the step still says what the pressed review said.

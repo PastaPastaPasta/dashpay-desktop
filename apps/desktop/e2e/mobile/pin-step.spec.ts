@@ -547,6 +547,34 @@ for (const kind of KINDS)
     expect(await sheet.evaluate(look)).toEqual(was);
   });
 
+// A masternode step open while the window changes size reports no error (a ResizeObserver loop).
+for (const kind of KINDS)
+  test(`${kind.name}: a window resized with its PIN step open reports no error`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __errors: string[] };
+      w.__errors = [];
+      addEventListener("error", (e) => w.__errors.push(e.message));
+    });
+    const size = page.viewportSize()!;
+    const errors = async (phase: string) => {
+      await page.waitForTimeout(400);
+      await settle(page);
+      expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors), phase).toEqual([]);
+    };
+    await kind.open(page, "");
+    await errors("the review");
+    await page.getByTestId(kind.send).tap();
+    await pinStep(page, kind.pad);
+    await errors("the step open");
+    await page.setViewportSize({ width: size.width, height: size.height - 60 });
+    await errors("the window shorter");
+    await page.setViewportSize(size);
+    await errors("back to its height");
+    await page.setViewportSize({ width: size.width + 30, height: size.height });
+    await errors("wider");
+  });
+
 // Every masternode PIN step keeps what its press named: a click elsewhere in its sheet (its title)
 // while the step shows, and its PIN's check held meanwhile, leave its summary as it was.
 for (const kind of KINDS)

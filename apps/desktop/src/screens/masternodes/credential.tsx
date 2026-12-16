@@ -457,7 +457,9 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
     opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
     // The sheet keeps at least the height it had: the step never pulls its top edge down, and Back
     // finds the choice scrolled where it was.
-    const leave = panel && named ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
+    // On a phone: a window's sheet draws the step under its choice.
+    const compact = document.documentElement.dataset.layout === "compact";
+    const leave = panel && named && compact ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
     step.current?.focus({ preventScroll: true });
     return leave;
   }, []);

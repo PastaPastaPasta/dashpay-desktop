@@ -12,7 +12,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, stepInPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, holdPlace, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
 import { assertNamed, NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
@@ -97,16 +97,14 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
   const { place, line } = before;
-  // A PIN step takes its review's place (styles in app.css): it is named by what it authorises, the
-  // sheet's title and its total. Beside a review still on screen (a passphrase), it is the step that
-  // authorises it.
-  // Only a step that says what it approves takes the review's place: one that names nothing (a path
-  // no review marks) is drawn under the review, which stays on screen, as before PIN steps.
+  // A PIN wallet's step on a phone takes its review's place from the frame it opens (its biometric
+  // ask too; styles in app.css): it is named by what it authorises, the sheet's title and its total.
+  // Any other step (a passphrase, a device's own lock, a window or tablet, a step that names
+  // nothing) is drawn under the review, which stays on screen, as on main.
   const pin = isPinWallet(useDeviceUnlock());
   if (pin && request.named !== NOTHING_REVIEWED) assertNamed(before.summary, host.panel.dataset.testid ?? "a review");
-  // Read before the wallet's unlock method is: the step is placed in the frame it is drawn.
-  const takesPlace = before.summary.head !== "";
   const compact = useCompact();
+  const takesPlace = pin && compact && before.summary.head !== "";
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -119,12 +117,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     const active = document.activeElement;
     // Read once: a second run (StrictMode) would find the step itself focused.
     opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
-    // A sheet keeps its height while the step shows (a PIN pad takes the review's place, styles in
-    // app.css), and Cancel finds the review scrolled where it was.
-    // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
-    const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact";
+    host.panel.dataset.authorizing = "";
     const parent = host.slot.parentElement;
-    const leave = stepInPlace(host.panel, "authorizing", sheet, place);
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
     const covered = new Set<Element>();
@@ -147,9 +141,12 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     return () => {
       watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
-      leave();
+      delete host.panel.dataset.authorizing;
     };
   }, [host]);
+  // A sheet whose review the step takes the place of keeps its height (it only grows, to the step),
+  // and Back finds the review scrolled where it was.
+  useLayoutEffect(() => (takesPlace && host.panel.classList.contains("sheet") ? holdPlace(host.panel, place) : undefined), [takesPlace, host, place]);
   const back = () => {
     if (grants.lock.working) return;
     grants.cancel();
@@ -160,8 +157,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   };
   // What the step says is what the review said at the press: a review that says something else
   // meanwhile (a quote read again) takes the step's place back.
-  const holds = pin && takesPlace;
-  const drawnLater = useReviewHeld(holds ? host.panel : null, holds ? before.held : null, back, grants.lock.working);
+  const drawnLater = useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
   const summary = before.summary.head ? before.summary : (drawnLater ?? NO_SUMMARY);
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
@@ -170,7 +166,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const page = !host.panel.classList.contains("sheet");
   // A phone's PIN step in a sheet leaves by Back, as a masternode's does: nothing is authorised and
   // the review comes back, the sheet still open. Elsewhere it is the request's Cancel.
-  const leave = holds && compact && !page ? t("shell.mobile.back") : t("common.cancel");
+  const leave = takesPlace && !page ? t("shell.mobile.back") : t("common.cancel");
   return createPortal(
     <div
       ref={step}
@@ -200,7 +196,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     >
       {/* A PIN pad's one line above its dots: the review's total as it showed it, or nothing (its slot is kept). */}
       {takesPlace && <PinStepSummary summary={summary} testId="grant-sheet-summary" />}
-      <PinStepLine line={line} testId="grant-sheet-line" />
+      {takesPlace && <PinStepLine line={line} testId="grant-sheet-line" />}
       <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>

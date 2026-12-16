@@ -203,7 +203,10 @@ export function lineForGrant(line: StepLine, purposes: readonly GrantPurposeSpec
  * height, with the sheet's own easing in 200 ms, at once under reduced motion. Returns a stop. */
 export function growWithStep(panel: HTMLElement, from: number | null): () => void {
   let last = from ?? panel.getBoundingClientRect().height;
+  // An animation's own frames are not a change of height.
+  const animating = () => panel.getAnimations().some((a) => a.playState === "running" && (a.effect as KeyframeEffect | null)?.getKeyframes().some((k) => "height" in k));
   const grow = () => {
+    if (animating()) return;
     const to = panel.getBoundingClientRect().height;
     if (to > last + 0.5 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const easing = getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out";
@@ -212,13 +215,20 @@ export function growWithStep(panel: HTMLElement, from: number | null): () => voi
     last = to;
   };
   grow();
-  const watch = new ResizeObserver(() => {
-    // An animation's own frames are not a change of height.
-    if (panel.getAnimations().some((a) => a.playState === "running" && (a.effect as KeyframeEffect | null)?.getKeyframes().some((k) => "height" in k))) return;
-    grow();
+  // What the step draws grows the sheet in the frame it is drawn (a mutation's callback runs before
+  // that frame is laid out), never from a ResizeObserver's callback: an animation started there
+  // resizes what it watches, a loop the browser reports as an error.
+  const drawn = new MutationObserver(grow);
+  drawn.observe(panel, { subtree: true, childList: true, attributes: true, characterData: true });
+  // A window that changes size resizes the sheet at once, as without a step: that is its height now.
+  const sized = new ResizeObserver(() => {
+    if (!animating()) last = panel.getBoundingClientRect().height;
   });
-  watch.observe(panel);
-  return () => watch.disconnect();
+  sized.observe(panel);
+  return () => {
+    drawn.disconnect();
+    sized.disconnect();
+  };
 }
 
 /** A sheet as a step is asked for, read before the step is drawn into it (and before what the press
@@ -232,20 +242,27 @@ export function sheetPlace(sheet: HTMLElement | null): SheetPlace {
 }
 
 /** A step drawn in a sheet's place (a PIN step): marks `panel` with `mark` (its styles hide the
- * sheet's body for the step) and, when `hold`, keeps the sheet at least as tall as it was (`place`)
- * and grows it to the step (`growWithStep`): marked first, so it grows to the step alone, never to
- * the body and the step together. The undo takes the mark off and scrolls the body back to where it
- * was before the next frame is drawn, once the renders that end the step have put back what it hides
- * (a footer drawn again): before, the body could be too short to scroll that far. */
+ * sheet's body for the step) and, when `hold`, holds the sheet's place (`holdPlace`): marked first,
+ * so it grows to the step alone, never to the body and the step together. */
 export function stepInPlace(panel: HTMLElement, mark: "authorizing" | "pinStep", hold: boolean, place: SheetPlace): () => void {
-  const body = hold ? panel.querySelector<HTMLElement>(":scope > .sheet-body") : null;
   panel.dataset[mark] = "";
-  if (hold && place.height) panel.style.minHeight = `${place.height}px`;
-  const stopGrowing = hold ? growWithStep(panel, place.height) : () => undefined;
+  const release = hold ? holdPlace(panel, place) : () => undefined;
   return () => {
     delete panel.dataset[mark];
+    release();
+  };
+}
+
+/** Keeps a sheet at least as tall as it was (`place`) while a step takes its place, and grows it to
+ * the step (`growWithStep`). The undo scrolls the body back to where it was before the next frame is
+ * drawn, once the renders that end the step have put back what it hides (a footer drawn again):
+ * before, the body could be too short to scroll that far. */
+export function holdPlace(panel: HTMLElement, place: SheetPlace): () => void {
+  const body = panel.querySelector<HTMLElement>(":scope > .sheet-body");
+  if (place.height) panel.style.minHeight = `${place.height}px`;
+  const stopGrowing = growWithStep(panel, place.height);
+  return () => {
     stopGrowing();
-    if (!hold) return;
     panel.style.minHeight = "";
     const { scroll } = place;
     if (!body || scroll === null) return;
