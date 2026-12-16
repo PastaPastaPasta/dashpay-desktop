@@ -414,6 +414,27 @@ test.describe("a narrow desktop window", () => {
   });
 });
 
+test("phone Back from token Review returns to the filled Send form instead of closing Send (#2447)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  await page.getByTestId("token-send").tap();
+  await page.getByTestId("token-send-source").tap();
+  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Identity" }).tap();
+  await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+  await page.getByTestId("token-send-amount").fill("2.5");
+  await page.getByTestId("token-send-review").tap();
+  await expect(page.getByTestId("token-send-review-step")).toBeVisible();
+  // System Back returns from Review to the filled form instead of closing Send.
+  await page.goBack();
+  await expect(page.getByTestId("token-send-review-step")).toHaveCount(0);
+  await expect(page.getByTestId("token-send-recipient")).toHaveValue(IDENTITY.bob);
+  await expect(page.getByTestId("token-send-amount")).toHaveValue("2.5");
+  expect(errors).toEqual([]);
+});
+
 test("token Review shows the source and sending identity (#2439)", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "dashpay-tokens", "light");
