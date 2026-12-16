@@ -1,8 +1,10 @@
 // Sync progress (IOS-023, QT-025/QT-027): the status bar's sync item opens this sheet, which lists
 // each SPV phase with its own progress (the status bar shows only their mean), the latest block and
-// its ChainLock, the connected peers, and how long the sync has gone without progress.
+// its ChainLock, the connected peers, and how long the sync has gone without progress. A phone shows
+// the syncs the wallet waits on and when it last heard of a block; the rest is in Tools ▸ Information.
 
 import { useEffect, useState } from "react";
+import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
@@ -72,6 +74,8 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const since = useSecondsSince(sync);
   const stalled = sync ? stalledMinutes(sync, since) : null;
   const compact = useCompact();
+  // A phone (not a narrow window): Tools ▸ Information there carries the phases.
+  const phone = device.info.mobile;
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
@@ -106,7 +110,16 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
           {t("shell.sync.stalled", { count: stalled })}
         </p>
       )}
-      {sync && (
+      {sync && phone && sync.tipHeight !== null && (
+        // A phone says when the wallet last heard of a block; the phases, ChainLock and peers are in
+        // Tools ▸ Information.
+        <dl className="detail-list card-l1" data-testid="sync-sheet-latest">
+          <DetailRow label={t("shell.sync.latestBlock")} testId="sync-tip">
+            {sync.tipTime !== null ? detailDate(new Date(sync.tipTime * 1000), locale) : n.format(sync.tipHeight)}
+          </DetailRow>
+        </dl>
+      )}
+      {sync && !phone && (
         <dl className="detail-list card-l1" data-testid="sync-sheet-phases">
           {sync.phases.map((p) => (
             <DetailRow key={p.phase} label={t(`shell.sync.phase.${p.phase}`)} testId={`sync-phase-${p.phase}`}>

@@ -43,7 +43,7 @@ export function useOneStepPerClick(step: string) {
 export function StatusChip({ chip, testId }: { chip: ChipView; testId?: string }) {
   useT();
   return (
-    <span className={`chip chip-${chip.tone}`} title={chip.tooltip || undefined} data-testid={testId}>
+    <span className={`chip chip-${chip.tone} mg-status`} title={chip.tooltip || undefined} data-testid={testId}>
       {chip.text}
     </span>
   );

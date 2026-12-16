@@ -153,7 +153,7 @@ describe("PSBT (QT-076…079)", () => {
       " * Sends 1.50000000 tDASH to yPayee000000000000000000000000001",
       " * Sends 0.00001000 tDASH to yChange00000000000000000000000002 (own address)",
       "Pays transaction fee: 0.00000226 tDASH",
-      "Total Amount: 1.50000226 tDASH",
+      "Total amount: 1.50000226 tDASH",
       "Transaction has 2 unsigned inputs.",
     ]);
     expect(m.status).toBe(PsbtText.needsSignatures);

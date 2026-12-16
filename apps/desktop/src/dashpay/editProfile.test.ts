@@ -200,7 +200,7 @@ describe("EditProfileModel: saving (D8–D10)", () => {
 });
 
 describe("EditProfileModel: leaving with changes (D11)", () => {
-  it("AND-097 closing with changes asks; Keep Editing stays, Discard closes", () => {
+  it("AND-097 closing with changes asks; Keep editing stays, Discard closes", () => {
     const { m } = setup();
     m.setDisplayName("Alice");
     m.requestClose();
