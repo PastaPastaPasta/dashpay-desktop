@@ -2017,8 +2017,8 @@
   overflow-anchor: none;
 }
 
-/* Continue 8 px over the keypad, not 16. */
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] > .sheet-body {
+/* Continue 8 px over the keypad, not 16. A PIN step in the review's place keeps a sheet's own foot. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight]:not([data-authorizing]) > .sheet-body {
   padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
 }
 

@@ -698,23 +698,23 @@ test("a sheet grows to its PIN step with its own easing in 200 ms or less, and a
 });
 
 
-// The reviews with more than one fee, whose phone Fees sheet draws the fees' sum in a row like the
+// The reviews with more than one fee, whose phone Details sheet draws the fees' sum in a row like the
 // total's (`FeeParts`).
 const TWO_FEES = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "WithdrawSheet"];
 for (const name of TWO_FEES)
-  test(`${name}: with its Fees sheet opened and closed first, the step's line is the review's total, not the fees' sum`, async ({ page }, info) => {
+  test(`${name}: with its Details sheet opened and closed first, the step's line is the review's total, not the fees' sum`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
     test.setTimeout(120_000);
     let sum = "";
     beforePress.at = async (target) => {
       const p = target.page();
-      const toggle = p.locator(".sheet").filter({ has: target }).locator('[data-testid$="-fees-toggle"]');
-      await expect(toggle, "more than one fee").toHaveCount(1);
+      const toggle = p.locator(".sheet").filter({ has: target }).locator('.review-summary [data-testid$="-details"]');
+      await expect(toggle, "a Details row").toHaveCount(1);
       await toggle.tap();
       const parts = p.locator(".review-fee-sheet-parts .review-fee-parts-total");
-      await expect(parts).toBeVisible();
+      await expect(parts, "more than one fee").toBeVisible();
       sum = (await parts.innerText()).replace(/\s+/g, " ").trim();
-      await p.locator('.sheet[data-testid$="-fees-sheet"] .sheet-close').tap();
+      await p.locator('.sheet[data-testid$="-details-sheet"] .sheet-close').tap();
       await expect(parts).toHaveCount(0);
       await settle(p);
     };
