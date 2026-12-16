@@ -29,7 +29,7 @@ import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
-import { ErrorLine, InstantConfirmation, StepHeader } from "./Registration";
+import { ErrorLine, InstantConfirmation, StepHeader, useFocusFallback } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -150,6 +150,9 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const tr = useT();
   useModel(wiz);
   const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  // Keep focus on the step heading while claim start disables both buttons (#335).
+  useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
   const asking = wiz.requestInviter && inviter !== null;
@@ -162,7 +165,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} />
+      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
       <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
