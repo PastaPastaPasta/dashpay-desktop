@@ -10,6 +10,8 @@ export const es: Record<string, Message> = {
   "app.file.dialog": "No se pudo mostrar el diálogo de archivos.", "app.file.read": "No se pudo leer el archivo.", "app.file.write": "No se pudo guardar el archivo.",
   "app.errorBoundary.checkActivity": "Ver Actividad", "app.errorBoundary.transferMessage": "Algo salió mal al mostrar esta transferencia. Consulta Actividad para ver si se envió.", "app.errorBoundary.lockFailed": "No se pudo bloquear la billetera. Intenta bloquearla de nuevo antes de continuar.",
   "onboarding.error.walletOpening": "Todavía se está abriendo una billetera. Vuelve a intentarlo cuando se abra.",
+  "onboarding.restore.advanced": "Opciones avanzadas: frase de contraseña BIP39",
+  "onboarding.restore.advanced@mobile": "Opciones avanzadas: palabra de recuperación adicional",
   "onboarding.phrase.wordCount": "Las frases de recuperación tienen 12, 15, 18, 21 o 24 palabras.", "onboarding.forgot.title": "Restablecer contraseña", "onboarding.unfinished.title": "Transferencias sin terminar",
   "pay.coins.fee": "Comisión de transacción", "pay.coins.recommended": "Recomendada", "pay.coins.custom": "Personalizada", "pay.coins.targetLabel": "Objetivo de tiempo de confirmación",
   "transfer.outcome.sentToWallet": "Enviado a la billetera Dash",

@@ -316,7 +316,8 @@ test("a first restore skips advanced options and goes straight to wallet protect
   await open(page, "no-wallet");
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await expect(page.getByTestId("restore-advanced")).toHaveText("Advanced options");
+  // Closed, the options still name the BIP39 passphrase they hold: a wallet made with one needs it.
+  await expect(page.getByTestId("restore-advanced")).toHaveText("Advanced options: BIP39 passphrase");
   await expect(page.getByTestId("restore-options")).toHaveCount(0);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();

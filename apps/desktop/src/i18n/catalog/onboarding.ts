@@ -62,6 +62,10 @@ export const onboarding = {
   },
   restore: {
     title: "Restore a wallet",
+    /** The restore step's closed options: they hold the extra recovery word, which a wallet made with
+     * one needs (left out, the restore opens another, empty wallet with no error). */
+    advanced: "Advanced options: BIP39 passphrase",
+    "advanced@mobile": "Advanced options: extra recovery word",
   },
   /** Restore from a file: a DashPay Desktop backup, or a Dash Core wallet.dat or dumpwallet file. */
   file: {

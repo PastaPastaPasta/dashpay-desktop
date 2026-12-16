@@ -10,6 +10,8 @@ export const it: Record<string, Message> = {
   "app.file.dialog": "Impossibile mostrare la finestra dei file.", "app.file.read": "Impossibile leggere il file.", "app.file.write": "Impossibile salvare il file.",
   "app.errorBoundary.checkActivity": "Controlla Attività", "app.errorBoundary.transferMessage": "Si è verificato un errore durante la visualizzazione di questo trasferimento. Controlla Attività per verificare se è stato inviato.", "app.errorBoundary.lockFailed": "Impossibile bloccare il portafoglio. Prova a bloccarlo di nuovo prima di continuare.",
   "onboarding.error.walletOpening": "Un portafoglio si sta ancora aprendo. Riprova quando è aperto.",
+  "onboarding.restore.advanced": "Opzioni avanzate: passphrase BIP39",
+  "onboarding.restore.advanced@mobile": "Opzioni avanzate: parola di recupero in più",
   "onboarding.phrase.wordCount": "Le frasi di recupero contengono 12, 15, 18, 21 o 24 parole.", "onboarding.forgot.title": "Reimposta passphrase", "onboarding.unfinished.title": "Trasferimenti incompleti",
   "pay.coins.fee": "Commissione di transazione", "pay.coins.recommended": "Consigliata", "pay.coins.custom": "Personalizzata", "pay.coins.targetLabel": "Obiettivo del tempo di conferma",
   "transfer.outcome.sentToWallet": "Inviato al portafoglio Dash",

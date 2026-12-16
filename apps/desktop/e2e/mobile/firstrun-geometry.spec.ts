@@ -261,6 +261,8 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
       await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
       await expect(page.getByText(/extra recovery word, enter it/)).toHaveCount(0);
       const link = page.getByTestId("restore-advanced");
+      // Closed, the options name the extra recovery word they hold: a wallet made with one needs it.
+      await expect(link).toHaveText("Advanced options: extra recovery word");
       await expect(link).toBeInViewport({ ratio: 1 });
       // No hole: the field, its verdict line (kept), then Advanced options.
       const gap = (await box(link)).y - (await box(page.getByTestId("restore-input"))).bottom;

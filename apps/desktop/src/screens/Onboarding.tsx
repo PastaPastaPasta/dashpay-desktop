@@ -1028,7 +1028,7 @@ function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   const [open, setOpen] = useState(model.customRestoreOptions);
   // Outlives the options' closing, so a date already left keeps its error when they reopen.
   const touched = useState(false);
-  const summary = t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced");
+  const summary = t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.restore.advanced");
   if (compact)
     return (
       <AdvancedDisclosure testId="restore-advanced" summary={summary}>

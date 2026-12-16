@@ -10,6 +10,8 @@ export const ru: Record<string, Message> = {
   "app.file.dialog": "Не удалось показать диалог файлов.", "app.file.read": "Не удалось прочитать файл.", "app.file.write": "Не удалось сохранить файл.",
   "app.errorBoundary.checkActivity": "Проверить активность", "app.errorBoundary.transferMessage": "Не удалось отобразить этот перевод. Проверьте раздел «Активность», чтобы узнать, был ли он отправлен.", "app.errorBoundary.lockFailed": "Не удалось заблокировать кошелёк. Попробуйте заблокировать его снова, прежде чем продолжить.",
   "onboarding.error.walletOpening": "Кошелёк ещё открывается. Повторите попытку, когда он откроется.",
+  "onboarding.restore.advanced": "Дополнительные настройки: парольная фраза BIP39",
+  "onboarding.restore.advanced@mobile": "Дополнительные настройки: дополнительное слово для восстановления",
   "onboarding.phrase.wordCount": "Фразы восстановления содержат 12, 15, 18, 21 или 24 слова.", "onboarding.forgot.title": "Сбросить пароль", "onboarding.unfinished.title": "Незавершённые переводы",
   "pay.coins.fee": "Комиссия транзакции", "pay.coins.recommended": "Рекомендуемая", "pay.coins.custom": "Своя", "pay.coins.targetLabel": "Целевое время подтверждения",
   "transfer.outcome.sentToWallet": "Отправлено в кошелёк Dash",
