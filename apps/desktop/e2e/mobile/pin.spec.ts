@@ -1162,3 +1162,48 @@ test.describe("Security", () => {
     await expect.poll(() => world<boolean>(page, "phone.pin")).toBe(true);
   });
 });
+
+/** Two refusals in a row with the same words are two announcements: the line is a new alert each
+ * time (a screen reader says an alert when it appears), while a digit typed in between says nothing. */
+async function eachRefusalIsSaid(page: Page, pad: string, status: string, wrong: string, text: string) {
+  const line = page.getByTestId(status);
+  const said = () => line.evaluate((el) => (el as HTMLElement & { __said?: boolean }).__said === true);
+  await enterPin(page, pad, wrong);
+  await expect(line).toHaveText(text);
+  await expect(line).toHaveAttribute("role", "alert");
+  await line.evaluate((el) => void ((el as HTMLElement & { __said?: boolean }).__said = true));
+  await page.getByTestId(`${pad}-key-1`).tap();
+  await page.getByTestId(`${pad}-delete`).tap();
+  expect(await said()).toBe(true);
+  await enterPin(page, pad, wrong);
+  await expect.poll(said).toBe(false);
+  await expect(line).toHaveText(text);
+  await expect(line).toHaveAttribute("role", "alert");
+}
+
+test.describe("a second refusal in a row is said again", () => {
+  test("the lock screen", async ({ page }) => {
+    await lockToPad(page);
+    await eachRefusalIsSaid(page, "lock-pin", "lock-error", "000000", "Wrong PIN");
+  });
+
+  test("Change PIN", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await eachRefusalIsSaid(page, "settings-pin", "settings-pin-status", "000000", "Wrong PIN");
+  });
+
+  test("a payment's review", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await toReview(page);
+    await eachRefusalIsSaid(page, "pay-confirm-pin", "pay-confirm-pin-status", "000000", "Wrong PIN");
+  });
+
+  test("Confirm PIN, doesn't match", async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    await page.getByTestId("onboarding-create").tap();
+    await enterPin(page, "onboarding-pin", PIN);
+    await eachRefusalIsSaid(page, "onboarding-pin", "onboarding-pin-status", "654321", "Doesn't match");
+  });
+});

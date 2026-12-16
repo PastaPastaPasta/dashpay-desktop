@@ -295,7 +295,7 @@ export function PinPadView({
     <div ref={entry.root} className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} />
+      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} refusal={entry.shake} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -363,12 +363,16 @@ export function PinStatus({
   attemptsLeft,
   waitSecs,
   wrong = false,
+  refusal = 0,
 }: {
   testId: string;
   status?: string | null;
   attemptsLeft?: number | null;
   waitSecs?: number | null;
   wrong?: boolean;
+  /** The pad's count of refusals (`PinEntry.shake`): each one is a new alert, so a screen reader says
+   * it again even when the words are the same as the last. */
+  refusal?: number;
 }) {
   const t = useT();
   // Before a try, only the last few are said (what the last one does); a wrong one says the count.
@@ -394,7 +398,7 @@ export function PinStatus({
           {shown}
         </p>
       ) : (
-        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
+        <p key={refusal} className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
           {line}
         </p>
       )}

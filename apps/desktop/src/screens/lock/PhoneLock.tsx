@@ -89,7 +89,7 @@ function PinLock({ pin, scanned, line, faded, onForgot, report }: Feedback & { p
           {pin.wait === null && status === null && !pin.entry.refused && scanned ? (
             <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>{t(scanned.key)}</p>
           ) : (
-            <PinStatus testId="lock-error" status={status} attemptsLeft={pin.attemptsLeft} waitSecs={pin.wait} wrong={pin.entry.refused} />
+            <PinStatus testId="lock-error" status={status} attemptsLeft={pin.attemptsLeft} waitSecs={pin.wait} wrong={pin.entry.refused} refusal={pin.entry.shake} />
           )}
         </div>
         <div className="phone-pin-links">
