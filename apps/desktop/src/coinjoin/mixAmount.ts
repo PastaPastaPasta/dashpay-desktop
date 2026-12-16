@@ -29,6 +29,14 @@ export type MixAmountApi = Pick<Backend, "coinjoinSettings" | "setCoinjoinSettin
 let phoneStartAt = Number.NEGATIVE_INFINITY;
 export const phoneStartedAt = () => phoneStartAt;
 
+/** Whether the one-button Mix form (phone or narrow desktop window) turned CoinJoin on from off so
+ * Stop in that layout can leave CoinJoin off again (#2299). */
+let mixTurnedOn = false;
+export const coinjoinTurnedOnByMix = () => mixTurnedOn;
+export const clearCoinjoinTurnedOnByMix = () => {
+  mixTurnedOn = false;
+};
+
 const DUFFS_PER_DASH = 100_000_000;
 
 export interface MixAmountPlan {
@@ -230,7 +238,10 @@ export class MixAmountFlow extends Model {
         }
       }
       const putBack = async () => {
-        if (turnsOn) await turnOff(this.api);
+        if (turnsOn) {
+          mixTurnedOn = false;
+          await turnOff(this.api);
+        }
         return target === settings.targetAmountDash || (await restore(this.api, this.walletId, target, settings.targetAmountDash));
       };
       if (turnsOn) {
@@ -238,6 +249,7 @@ export class MixAmountFlow extends Model {
         try {
           // A fresh read: the target just set stays.
           await this.api.setCoinjoinSettings({ ...(await this.api.coinjoinSettings()), enabled: true });
+          mixTurnedOn = true;
         } catch (e) {
           await putBack();
           if (here()) this.problem = settingsFailureText(e);
@@ -310,4 +322,5 @@ export function mixAmountFor(api: MixAmountApi, walletId: string, place: MixAmou
 /** Tests: forget every flow (a fresh app). */
 export function resetMixAmounts() {
   flows.clear();
+  mixTurnedOn = false;
 }

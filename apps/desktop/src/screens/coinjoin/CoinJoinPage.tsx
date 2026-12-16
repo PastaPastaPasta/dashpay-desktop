@@ -234,7 +234,14 @@ function WindowCoinJoinPage({ walletId, network }: { walletId: string; network: 
             {/* Off, the title and its one action say it all. */}
             {view.state === "disabled" ? null : <ViewFacts view={facts} testId="coinjoin-status" />}
           </div>
-          {view.state === "disabled" && primary && primary(false)}
+          {view.state === "disabled" && (
+            <div className="coinjoin-disabled-actions">
+              {primary && primary(false)}
+              <DashButton ref={explainerOpener} variant="tintedGray" size="large" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+                {t("coinjoin.explainer.link")}
+              </DashButton>
+            </div>
+          )}
           {act.problem && (
             <p className="form-problem" role="alert" data-testid="coinjoin-problem">
               {act.problem}

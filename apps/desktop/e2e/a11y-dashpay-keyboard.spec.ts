@@ -124,14 +124,14 @@ async function authorizeFrom(page: Page, opener: Locator) {
 }
 
 /** Join DashPay ▸ Create username ▸ `label` ▸ Continue: Step 2 with Confirm & pay focused. */
-async function toConfirmAndPay(page: Page, label: string) {
+async function toConfirmAndPay(page: Page, label: string, expectMixFirst = false) {
   await goTo(page, "joinDashPay");
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expectAxeClean(page);
 
   await tabTo(page, page.getByTestId("join-create"));
   await page.keyboard.press("Enter");
-  await dashWalletByKeyboard(page);
+  await dashWalletByKeyboard(page, expectMixFirst);
   // Step 1: the field has focus; availability is a live status as typed.
   const field = page.getByTestId("registration-name-field");
   await expect(field).toBeFocused();
@@ -153,7 +153,11 @@ async function toConfirmAndPay(page: Page, label: string) {
 
 test("keyboard only: register a username", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");
-  const pay = await toConfirmAndPay(page, "alice-77");
+  // Enable CoinJoin so the "Mix Dash First" modal check in dashWalletByKeyboard actually runs (#2299).
+  await page.evaluate(() => {
+    window.__dwFixture!.world.coinjoin.settings.enabled = true;
+  });
+  const pay = await toConfirmAndPay(page, "alice-77", true);
   await page.keyboard.press("Enter");
   await authorizeFrom(page, pay);
 
@@ -674,7 +678,7 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
 });
 
 /** "Make your username private" by keyboard: choose the Dash wallet and continue. */
-async function dashWalletByKeyboard(page: Page) {
+async function dashWalletByKeyboard(page: Page, expectMixFirst = false) {
   const core = page.getByTestId("pay-with-core").getByRole("radio");
   const radios = page.getByTestId("registration-pay-with").getByRole("radio");
   await tabTo(page, radios.first());
@@ -683,7 +687,11 @@ async function dashWalletByKeyboard(page: Page) {
   await expect(core).toBeFocused();
   await page.keyboard.press("Enter");
   const proceed = page.getByTestId("mix-dash-first-continue");
-  await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
+  if (expectMixFirst) {
+    await expect(proceed).toBeVisible();
+  } else {
+    await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
+  }
   if (await proceed.isVisible()) {
     await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash First");
     await tabTo(page, proceed);
