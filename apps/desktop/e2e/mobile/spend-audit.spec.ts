@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { CHECKOUT_KINDS, expectCheckoutUnit, UNIT_NAMES, type CheckoutKind, type Unit } from "../giftCheckoutUnit";
 import { stubMapTiles } from "../helpers";
 import { groupedRows, expectGroupedRows } from "./listGeometry";
@@ -89,6 +89,13 @@ async function newYork(page: Page) {
   await page.getByTestId("explore-place-input").fill("New");
   await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
   await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+}
+
+/** The map drawn: its markers placed and its credit's ⓘ shown. */
+async function mapDrawn(page: Page) {
+  await expect.poll(() => page.locator(".explore-map .maplibregl-marker").count(), { timeout: 15_000 }).toBeGreaterThan(2);
+  await expect(page.locator(".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button")).toBeVisible();
+  await settle(page);
 }
 
 /** Hudson Market's $25 PiggyCards card, paid and delivered; `long`, its number is 34 digits. */
@@ -377,6 +384,12 @@ test("B-62: with several places, each place's Directions and Call say which plac
   expect(new Set(seen).size, "no two places described alike").toBe(count);
 });
 
+/** `expectTapRoom`, failing when `controls` match nothing on screen (a check of nothing passes). */
+async function expectTapRoomOn(page: Page, controls: Locator, what: string) {
+  await expect(controls.first(), `${what}: on screen`).toBeVisible();
+  await expectTapRoom(page, controls, what);
+}
+
 /** Taps that land on a control matched by `selector` although they fall on another control or a word
  * beside it: the control's widened tap room reaching over its neighbours. Sampled every 2 px. */
 const tapsStolen = (page: Page, selector: string) =>
@@ -389,6 +402,7 @@ const tapsStolen = (page: Page, selector: string) =>
       document.head.append(style);
     }
     const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter((c) => c.getBoundingClientRect().width > 0);
+    if (controls.length === 0) found.push(`no ${selector} on screen`);
     const interactive = "a, button, input, summary, select, textarea, [role=button], [tabindex]:not([tabindex='-1'])";
     const words = [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== ""));
     // The map's own surface is no target a tap aims at beside a control; its pins are controls.
@@ -424,9 +438,8 @@ for (const [width, height, textScale] of [[360, 740, "1.3"], [390, 844, "1"]] as
     await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
     await tile(page, "stores");
     await newYork(page);
-    await settle(page);
+    await mapDrawn(page);
     expect(await tapsStolen(page, ".explore-scope > .segment"), "Stores' scope").toEqual([]);
-    expect(await tapsStolen(page, ".explore-pin"), "the map's pins").toEqual([]);
     expect(await tapsStolen(page, ".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button"), "the map credit's ⓘ").toEqual([]);
     await page.getByTestId("explore-merchant-row").filter({ hasText: "Slice of Liberty" }).first().tap();
     await page.getByTestId("explore-merchant-sheet").getByTestId("explore-locations").waitFor();
@@ -455,6 +468,74 @@ for (const textScale of ["1", "1.3"])
     expect(await tapsStolen(page, ".gift-order-details-body .copy-button"), "Details' copy icons").toEqual([]);
   });
 
+test("B-85: every map pin sits on the point the map projects its place to", async ({ page }) => {
+  await phone(page);
+  await tile(page, "stores");
+  await newYork(page);
+  await mapDrawn(page);
+  // MapLibre places each marker at the map's origin and moves it by its projected point: the marker's
+  // centre is that point, measured from the map's own box.
+  const off = await page.locator(".explore-map .maplibregl-marker").evaluateAll((els) =>
+    els.map((el) => {
+      const moves = [...(el as HTMLElement).style.transform.matchAll(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/g)];
+      const [, x, y] = moves[moves.length - 1];
+      const box = el.getBoundingClientRect();
+      const map = el.parentElement!.getBoundingClientRect();
+      return { label: el.getAttribute("aria-label") ?? el.textContent, dx: box.left + box.width / 2 - (map.left + Number(x)), dy: box.top + box.height / 2 - (map.top + Number(y)) };
+    }),
+  );
+  expect(off.length).toBeGreaterThan(2);
+  for (const o of off) expect(Math.hypot(o.dx, o.dy), `${o.label}: ${JSON.stringify(o)}`).toBeLessThanOrEqual(1.5);
+});
+
+for (const [width, height] of [[360, 740], [390, 844]] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`B2-09: Swap ▸ Buy shows an 18-decimal amount whole beside its unit (${width} wide, text size ${textScale})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, "funded", "light", `&network=mainnet&textScale=${textScale}`, os());
+      await fromMore(page, "swap");
+      await page.getByTestId("dex-start-buy").tap();
+      await page.getByTestId("dex-asset-fold").tap();
+      const sheet = page.getByTestId("dex-asset-fold-sheet");
+      await sheet.getByLabel("Search coins").fill("eth");
+      await sheet.getByTestId("dex-asset-ETH.ETH").tap();
+      const field = page.getByTestId("dex-buy-amount");
+      await field.tap();
+      await page.getByTestId("amount-keypad").waitFor();
+      for (const k of "0.123456789012345678") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+      await expect(field).toHaveValue("0.123456789012345678");
+      await settle(page);
+      const whole = () => field.evaluate((el: HTMLInputElement) => ({ field: el.scrollWidth <= el.clientWidth, sizer: el.parentElement!.scrollWidth <= el.parentElement!.clientWidth + 0.5 }));
+      expect(await whole(), "while typed").toEqual({ field: true, sizer: true });
+      await page.getByTestId("compact-title").tap();
+      await settle(page);
+      expect(await whole(), "once the field lets go").toEqual({ field: true, sizer: true });
+    });
+
+for (const textScale of ["1", "1.3"])
+  test(`B-87: a provider's long field label wraps in its column; the card's values keep their room (text size ${textScale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await stubMapTiles(page);
+    await openPhone(page, "funded", "light", `&network=mainnet&textScale=${textScale}`, os());
+    await page.evaluate(() => void (window.__dwFixture!.world.giftCardExtras = [{ label: "Redeem page challenge answer for online orders", value: "FIXTURE-42" }]));
+    await piggyCardFromHere(page);
+    const rows = page.locator(".gift-redeem-rows");
+    await expect(page.getByTestId("gift-extra-field")).toBeVisible();
+    const m = await rows.evaluate((g) => {
+      const w = g.getBoundingClientRect().width;
+      return {
+        labels: [...g.querySelectorAll(".gift-redeem-label")].map((l) => l.getBoundingClientRect().width / w),
+        values: [...g.querySelectorAll(".gift-redeem-row .copy-value")].map((v) => {
+          const text = v.querySelector(".mono")!;
+          return { text: text.textContent, room: v.getBoundingClientRect().width / w, cut: text.scrollWidth > text.clientWidth + 1 };
+        }),
+      };
+    });
+    for (const l of m.labels) expect(l, "a label takes at most two fifths of the row").toBeLessThanOrEqual(0.41);
+    for (const v of m.values) expect(v.room, `"${v.text}" keeps at least half the row`).toBeGreaterThanOrEqual(0.5);
+    expect(m.values.filter((v) => v.cut), "no value cut").toEqual([]);
+  });
+
 test("B-60: Where are you? is one search sheet: the field, then Use my location as the list's first row; typing moves nothing", async ({ page }) => {
   await phone(page);
   await tile(page, "stores");
@@ -471,39 +552,38 @@ test("B-60: Where are you? is one search sheet: the field, then Use my location 
   expectSameBox(before, await boxOf(sheet), "the sheet");
 });
 
-test("B-74: the scope segments, the search field, the map's pins and credit and a place's small actions take a phone's tap", async ({ page }) => {
+test("B-74: the scope segments, the search field, the map's credit and a place's small actions take a phone's tap", async ({ page }) => {
   await phone(page);
   await tile(page, "stores");
-  await expectTapRoom(page, page.locator(".explore-scope > .segment"), "scope");
-  await expectTapRoom(page, page.getByTestId("explore-search"), "search");
+  await expectTapRoomOn(page, page.locator(".explore-scope > .segment"), "scope");
+  await expectTapRoomOn(page, page.getByTestId("explore-search"), "search");
   await newYork(page);
-  await settle(page);
-  await expectTapRoom(page, page.locator(".explore-pin"), "the map's pins");
-  await expectTapRoom(page, page.locator(".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button"), "the map credit's ⓘ");
+  await mapDrawn(page);
+  await expectTapRoomOn(page, page.locator(".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button"), "the map credit's ⓘ");
   await page.getByTestId("explore-merchant-row").filter({ hasText: "Slice of Liberty" }).first().tap();
   await page.getByTestId("explore-merchant-sheet").getByTestId("explore-locations").waitFor();
   await settle(page);
   // The first two places: clear of the pinned Pay bar once scrolled to.
-  await expectTapRoom(page, page.locator(".explore-location-row:nth-child(-n+2) .explore-round-action"), "a place's actions");
+  await expectTapRoomOn(page, page.locator(".explore-location-row:nth-child(-n+2) .explore-round-action"), "a place's actions");
   await page.getByTestId("explore-merchant-sheet").locator(".sheet-close").tap();
   await page.getByTestId("compact-back").tap();
   await tile(page, "atms");
-  await expectTapRoom(page, page.locator(".explore-scope > .segment"), "ATM kind");
+  await expectTapRoomOn(page, page.locator(".explore-scope > .segment"), "ATM kind");
   await page.getByTestId("compact-back").tap();
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-swap").tap();
   await page.getByTestId("dex-start-sell").tap();
   await settle(page);
-  await expectTapRoom(page, page.locator(".page-swap .segmented > .segment"), "Swap's segments");
+  await expectTapRoomOn(page, page.locator(".page-swap .segmented > .segment"), "Swap's segments");
 });
 
 test("B-74: a paid card's copy icons take a phone's tap", async ({ page }) => {
   await piggyCard(page);
-  await expectTapRoom(page, page.locator(".gift-redeem-row .copy-button"), "the card's copy icons");
+  await expectTapRoomOn(page, page.locator(".gift-redeem-row .copy-button"), "the card's copy icons");
   await page.getByTestId("gift-order-details").tap();
   await page.getByTestId("gift-order-details-sheet").waitFor();
   await settle(page);
-  await expectTapRoom(page, page.locator(".gift-order-details-body .copy-button"), "Details' copy icons");
+  await expectTapRoomOn(page, page.locator(".gift-order-details-body .copy-button"), "Details' copy icons");
 });
 
 test("B-75: right to left, Stores' chevrons point to the row's end and a place's address reads in its own order", async ({ page }) => {
@@ -580,7 +660,7 @@ test("B-86, B-87: the card has no second close under the top bar's back; Details
   });
   expect(Math.abs(del.text - id.left), "Delete order's text at Order ID's x").toBeLessThanOrEqual(1);
   expect(del.border).toBe("0px");
-  await expectTapRoom(page, sheet.locator(".copy-button"), "copy");
+  await expectTapRoomOn(page, sheet.locator(".copy-button"), "copy");
 });
 
 test("B-66, B-67, B-89: the purchase names the merchant once; its values are pills; its summary is rows of the card", async ({ page }) => {

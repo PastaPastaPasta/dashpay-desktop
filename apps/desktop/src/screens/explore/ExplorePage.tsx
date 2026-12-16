@@ -117,16 +117,11 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     </>
   );
   // A phone opens Stores, ATMs and Buy Dash one by one (the money sheet's tiles, More's Spend & buy
-  // list), each titled by its name; the window switches between them with tabs.
-  if (compact)
-    return (
-      <Page route="explore" title={t(`explore.tabs.${tab}`)}>
-        {screen}
-      </Page>
-    );
+  // list), each titled by its name; the window switches between them with tabs. The tabs stay in the
+  // tree on a phone, their strip hidden, so a change of layout keeps what is open.
   return (
-    <Page route="explore">
-      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs">
+    <Page route="explore" title={compact ? t(`explore.tabs.${tab}`) : undefined}>
+      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs" pushedOnPhone>
         {screen}
       </Tabs>
     </Page>

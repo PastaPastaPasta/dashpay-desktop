@@ -211,6 +211,8 @@ interface Atm {
   manufacturer: string;
   kind: AtmKind;
   street: string;
+  /** A second address line (a kiosk, a suite), as dw-explore keeps one that holds a number. */
+  street2?: string;
   city: string;
   territory: string;
   postcode: string;
@@ -223,7 +225,7 @@ const ATMS: Atm[] = [
   { id: 900, name: "Corner News & Deli", manufacturer: "General Bytes", kind: "buyAndSell", street: "302 Washington St", city: "Hoboken", territory: "New Jersey", postcode: "07030", coord: { lat: 40.7406, lon: -74.0297 }, phone: "+1 201 555 0302", website: "atm-operator.example" },
   { id: 901, name: "Bleecker Smoke Shop", manufacturer: "Genesis Coin", kind: "buy", street: "155 Bleecker St", city: "New York", territory: "New York", postcode: "10012", coord: { lat: 40.7287, lon: -74.0004 }, phone: null, website: null },
   { id: 902, name: "Atlantic Laundromat", manufacturer: "General Bytes", kind: "buy", street: "640 Atlantic Ave", city: "Brooklyn", territory: "New York", postcode: "11217", coord: { lat: 40.6835, lon: -73.9757 }, phone: "+1 718 555 0640", website: null },
-  { id: 903, name: "Journal Square Market", manufacturer: "Lamassu", kind: "sell", street: "2 Journal Sq", city: "Jersey City", territory: "New Jersey", postcode: "07306", coord: { lat: 40.7327, lon: -74.0633 }, phone: null, website: "atm-operator.example" },
+  { id: 903, name: "Journal Square Market", manufacturer: "Lamassu", kind: "sell", street: "2 Journal Sq", street2: "Kiosk 4", city: "Jersey City", territory: "New Jersey", postcode: "07306", coord: { lat: 40.7327, lon: -74.0633 }, phone: null, website: "atm-operator.example" },
 ];
 
 /** The row an online-only brand's website is opened through. */
@@ -252,7 +254,11 @@ interface ExploreWorld {
 const worlds = new WeakMap<World, ExploreWorld>();
 const exploreOf = (w: World): ExploreWorld => {
   let e = worlds.get(w);
-  if (!e) worlds.set(w, (e = { consented: false, installed: null, checkedAt: null, lastError: null }));
+  if (!e) {
+    const before = w.exploreDownloadedAt;
+    e = { consented: before !== undefined, installed: before === undefined ? null : { ...installedOf(), timestamp: before }, checkedAt: null, lastError: null };
+    worlds.set(w, e);
+  }
   return e;
 };
 
@@ -349,10 +355,10 @@ function merchants(q: MerchantQuery): MerchantPage {
   return page(found, q.offset, q.limit);
 }
 
-function merchant(id: string, at: Coord | null): MerchantDetail | null {
+function merchant(id: string, at: Coord | null, placeless = false): MerchantDetail | null {
   const b = BRANDS.find((x) => x.merchantId === id);
   if (!b) return null;
-  const locations = b.rows.map((r) => location(r, at)).sort((x, y) => (x.distanceKm ?? 0) - (y.distanceKm ?? 0)).slice(0, 30);
+  const locations = (placeless ? [] : b.rows).map((r) => location(r, at)).sort((x, y) => (x.distanceKm ?? 0) - (y.distanceKm ?? 0)).slice(0, 30);
   return { summary: summaryOf(b, at), website: b.website, phone: b.rows[0]?.phone ?? null, providers: b.providers, locations };
 }
 
@@ -370,7 +376,7 @@ function atms(q: AtmQuery): AtmPage {
       name: a.name,
       manufacturer: a.manufacturer,
       kind: a.kind,
-      address: [a.street],
+      address: a.street2 ? [a.street, a.street2] : [a.street],
       city: a.city,
       territory: a.territory,
       postcode: a.postcode,
@@ -429,12 +435,12 @@ export function exploreHandlers(): Handlers {
       if (offline()) e.lastError = "offline";
       else {
         e.lastError = null;
-        if (!e.installed) e.installed = installedOf();
+        if (e.installed?.timestamp !== PUBLISHED) e.installed = installedOf();
       }
       return status(e);
     },
     explore_merchants: ({ query }, { world }) => (installedOrThrow(world), merchants(query)),
-    explore_merchant: ({ merchantId, at }, { world }) => (installedOrThrow(world), merchant(merchantId, at)),
+    explore_merchant: ({ merchantId, at }, { world }) => (installedOrThrow(world), merchant(merchantId, at, world.explorePlaceless?.includes(merchantId) ?? false)),
     explore_atms: ({ query }, { world }) => (installedOrThrow(world), atms(query)),
     explore_places: ({ text }, { world }) => (installedOrThrow(world), places(text)),
     explore_territories: (_a, { world }) => (installedOrThrow(world), [...new Set(BRANDS.flatMap((b) => b.rows.map((r) => r.territory)))].sort()),

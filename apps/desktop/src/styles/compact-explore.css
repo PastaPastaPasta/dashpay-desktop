@@ -1,16 +1,9 @@
 /* Spend & buy on a phone (the compact layout): touch-sized controls, full-width cards, and the merchant
    sheet's action pinned to the sheet's foot. Every rule is scoped to the compact layout. */
 
-/* Spend & buy's four tabs share the width at 360 pt instead of scrolling out of sight. */
+/* A phone opens Stores, ATMs and Buy Dash one by one, each titled by its name: no tab strip. */
 [data-layout="compact"] .page-explore .page-column > .tabs {
-  width: 100%;
-}
-
-[data-layout="compact"] .page-explore .page-column > .tabs > .tab {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-inline: var(--dw-space-xs);
-  white-space: nowrap;
+  display: none;
 }
 
 [data-layout="compact"] .search-field.explore-search,
@@ -309,22 +302,30 @@
 /* ------------------------------------------------------------------ taps of a phone's size */
 
 /* Controls drawn smaller than a tap take a tap's room around them (`--ph-tap`: 44 pt on iOS, 48 dp
-   on Android): the scope and kind segments, the map's pins and credit, a place's icon actions, and
-   the copy icons beside a card's numbers. */
+   on Android): the scope and kind segments, the map credit, a place's icon actions, and the copy
+   icons beside a card's numbers. (The map's pins are the map library's markers, placed by it.) */
 [data-layout="compact"] :is(.explore-scope, .page-swap .segmented) > .segment,
-[data-layout="compact"] .explore-pin,
 [data-layout="compact"] .explore-location-row .explore-round-action,
 [data-layout="compact"] :is(.gift-redeem-row, .gift-order-details-body) .copy-button {
   position: relative;
 }
 
 [data-layout="compact"] :is(.explore-scope, .page-swap .segmented) > .segment::after,
-[data-layout="compact"] .explore-pin::after,
 [data-layout="compact"] .explore-location-row .explore-round-action::after,
 [data-layout="compact"] :is(.gift-redeem-row, .gift-order-details-body) .copy-button::after {
   content: "";
   position: absolute;
   inset: min(0px, calc((100% - var(--ph-tap)) / 2));
+}
+
+/* The credit stands off the map's corner by its ⓘ's tap overflow, so the whole tap is on the map and
+   under no bar; open, its words end clear of that tap. */
+[data-layout="compact"] .explore-map .maplibregl-ctrl-top-right > .maplibregl-ctrl-attrib {
+  margin: calc((var(--ph-tap) - 24px) / 2) calc((var(--ph-tap) - 24px) / 2) 0 0;
+}
+
+[data-layout="compact"] .explore-map .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding-inline-end: calc(12px + var(--ph-tap) / 2 + 2px);
 }
 
 [data-layout="compact"] .explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button::before {

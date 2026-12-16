@@ -106,6 +106,6 @@ export function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
 export function Drawn({ barcode, large }: { barcode: GiftBarcode; large: boolean }) {
   const compact = useCompact();
   if (barcode.format === "qr")
-    return compact ? <Qr content={barcode.content} most={large ? 360 : 240} /> : <Qr content={barcode.content} size={large ? 260 : 168} />;
+    return compact ? <Qr key="phone" content={barcode.content} most={large ? 360 : 240} /> : <Qr key="window" content={barcode.content} size={large ? 260 : 168} />;
   return <Bars content={barcode.content} height={large ? (compact ? 160 : 140) : 88} />;
 }

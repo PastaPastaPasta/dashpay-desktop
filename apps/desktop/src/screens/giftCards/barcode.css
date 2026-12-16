@@ -221,11 +221,17 @@
 
 /* The card's facts: every label in one column and every value starting at one x after it, the copy
    icon at the end; a long value wraps there, whole. One row height, a divider under every row. Where
-   the web view has no subgrid, each label stands over its value, whole. */
+   the web view has no subgrid, each label stands over its value, whole. The label column takes at
+   most two fifths of the row: a long label (a provider's own field) wraps there, and the values
+   keep their room. */
 [data-layout="compact"] .gift-redeem-rows {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   column-gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .gift-redeem-rows .gift-redeem-label {
+  overflow-wrap: anywhere;
 }
 
 [data-layout="compact"] .gift-redeem-rows > .gift-redeem-row {

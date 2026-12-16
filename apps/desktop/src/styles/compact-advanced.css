@@ -266,6 +266,11 @@
   box-shadow: none;
 }
 
+/* Buy has no Max: the amount takes the row's whole width, so an asset's many decimals stay in view. */
+[data-layout="compact"] .page-swap .ph-amount-row.dex-buy-row {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+
 /* What the swap is expected to give: plain lines of the card under a hairline, never a box of its own
    (the only dashed border in the app); the room it keeps while empty stays, so a quote moves nothing. */
 [data-layout="compact"] .page-swap .dex-quote-box {

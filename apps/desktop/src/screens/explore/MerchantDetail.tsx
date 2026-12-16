@@ -123,9 +123,11 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
 }
 
 /** A place's two lines: its street, then its city and region; a place the directory gives no
- * address for reads as the merchant's name. */
-export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territory">, name: string): [string, string] {
-  const parts = [addressLines(l.address)[0], l.city, l.territory].map((p) => p?.trim() ?? "").filter((p, i, all) => p !== "" && all.indexOf(p) === i);
+ * address for reads as the merchant's name. `every`: each address line (a suite, a unit) before the
+ * city, an ATM's as the directory gives them. */
+export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territory">, name: string, every = false): [string, string] {
+  const lines = every ? addressLines(l.address) : [addressLines(l.address)[0]];
+  const parts = [...lines, l.city, l.territory].map((p) => p?.trim() ?? "").filter((p, i, all) => p !== "" && all.indexOf(p) === i);
   return parts.length === 0 ? [name, ""] : [parts[0], parts.slice(1).join(", ")];
 }
 
@@ -147,9 +149,9 @@ export function PlaceRow({ street, place, addressId, children }: { street: strin
 function Locations({ m, locations }: { m: MerchantSummary; locations: readonly ExploreLocation[] }) {
   const t = useT();
   const distance = useDistance();
+  const ids = useId();
   if (locations.length === 0) return null;
   const several = locations.length > 1;
-  const ids = useId();
   return (
     <section className="explore-detail-section">
       {several && <h3>{locations[0].distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>}

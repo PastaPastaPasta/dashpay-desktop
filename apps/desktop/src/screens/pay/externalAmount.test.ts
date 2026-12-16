@@ -158,6 +158,9 @@ describe("externalAmount", () => {
     expect(formatExternalAvailable(99_999_810, "fiat", phone, pricing, "en-US")).toBe("$32.49 (0.9999 DASH)");
     expect(formatExternalAvailable(99_999_810, "asset", phone, pricing, "en-US")).toBe("≈ 32.49 USDC (0.9999 DASH)");
     expect(formatExternalAvailable(199_999_999, "dash", phone, pricing, "en-US")).toBe("1.99 DASH");
+    // The other figure is of the 1.99 DASH shown ($64.675, rounded down), not of the whole 1.99999999 ($64.99).
+    expect(formatExternalAvailable(199_999_999, "fiat", phone, pricing, "en-US")).toBe("$64.67 (1.99 DASH)");
+    expect(formatExternalAvailable(199_999_999, "asset", phone, pricing, "en-US")).toBe("≈ 64.67 USDC (1.99 DASH)");
     expect(formatExternalAvailable(99_999_810, "dash", display({ unit: "dash", decimalDigits: 6 }, mainnet, true), pricing, "en-US")).toBe("0.999998 DASH");
   });
 

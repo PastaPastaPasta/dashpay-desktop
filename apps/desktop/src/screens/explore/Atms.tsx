@@ -174,7 +174,7 @@ export function AtmsTab({ net }: { net: string }) {
 
 function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distance: string | null; inSheet?: boolean }) {
   const t = useT();
-  const [street, place] = placeLines(atm, atm.name);
+  const [street, place] = placeLines(atm, atm.name, true);
   return (
     <div className="explore-detail" data-testid="explore-atm-detail">
       <header className="explore-detail-head">

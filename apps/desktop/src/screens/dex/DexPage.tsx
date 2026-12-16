@@ -1591,7 +1591,7 @@ export function BuyFlow({
                 {/* A phone draws the app's one amount row: the amount in its track, its two sides and the
                     line under it held empty (no Max: the wallet holds none of what pays). */}
                 {compact ? (
-                  <div className="ph-amount-row">
+                  <div className="ph-amount-row dex-buy-row">
                     <span className="ph-amount-track">{buyInput}</span>
                     <span className="ph-amount-sub" aria-hidden="true" />
                   </div>
