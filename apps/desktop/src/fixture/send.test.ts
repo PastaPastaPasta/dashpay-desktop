@@ -9,7 +9,7 @@ import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
 import type { OutPoint, Recipient } from "../api/generated/types";
 import { installFixture, type FixtureHandle } from "./index";
-import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
+import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W, SECOND_WALLET_ID } from "./scenarios";
 import { registered } from "./dashpay";
 import { classifyAddress, paymentUri, parseAmount, qrMatrix } from "./send";
 
@@ -553,5 +553,26 @@ describe("bip70_open link reading", () => {
     }
     const known = await cmd.bip70Open(`pay:${PAYEE}?req-amount=0.15&req-label=Shop&r=${r}`);
     expect(known.kind).toBe("ready");
+  });
+});
+
+describe("cross-wallet fixture broadcast", () => {
+  it("credits another open wallet and rotates its current receive address", async () => {
+    clearMocks();
+    fixture = installFixture({ scenario: "two-wallets" });
+    const before = await cmd.currentReceiveAddress(SECOND_WALLET_ID);
+    const d = await cmd.newTxDraft(W);
+    await cmd.draftSetRecipients(d, [pay(25_000_000, { address: before.address })]);
+    const est = await cmd.draftEstimate(d);
+    const grant = await cmd.authorize({ kind: "spend", maxDuffs: est.totalSent + est.fee }, W, PASS);
+    const { handle } = await cmd.draftPrepare(d, grant.id);
+    const { txid } = await cmd.draftBroadcast(d, handle);
+
+    const after = await cmd.currentReceiveAddress(SECOND_WALLET_ID);
+    expect(after.address).not.toBe(before.address);
+    const bal = await cmd.balance(SECOND_WALLET_ID);
+    expect(bal?.total).toBe(25_000_000);
+    const hist = await cmd.historyPage(SECOND_WALLET_ID, { categories: [], text: null, sort: "newestFirst", cursor: null, limit: 10 });
+    expect(hist.rows[0]).toMatchObject({ txid, category: "received", amount: 25_000_000, address: before.address });
   });
 });
