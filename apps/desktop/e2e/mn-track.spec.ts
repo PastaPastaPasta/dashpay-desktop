@@ -235,23 +235,3 @@ test("track by IP → add keys opens → stop tracking", async ({ page }) => {
   await expect(page.getByTestId(`mn-row-${FRIEND}`)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
-
-test("Stop tracking makes 0 mn_untrack calls on open and Cancel, and 1 on Confirm (#684)", async ({ page }) => {
-  const errors = await open(page, "mn-track-voting");
-  const untracks = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "mn_untrack").length);
-  await page.getByTestId("mn-more").click();
-  await page.getByTestId("mn-more-untrack").click();
-  const sheet = page.getByTestId("mn-untrack-sheet");
-  await expect(sheet).toBeVisible();
-  expect(await untracks()).toBe(0);
-  await sheet.getByRole("button", { name: "Cancel" }).click();
-  await expect(sheet).toHaveCount(0);
-  expect(await untracks()).toBe(0);
-  await expect(page.getByTestId(`mn-row-${CLUB}`)).toBeVisible();
-  await page.getByTestId("mn-more").click();
-  await page.getByTestId("mn-more-untrack").click();
-  await page.getByTestId("mn-untrack-submit").click();
-  await expect.poll(untracks).toBe(1);
-  await expect(page.getByTestId(`mn-row-${CLUB}`)).toHaveCount(0);
-  expect(errors).toEqual([]);
-});

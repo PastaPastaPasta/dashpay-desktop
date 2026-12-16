@@ -172,8 +172,6 @@ export class PsbtModel extends Model {
   /** dash-qt's result line after sign, broadcast, copy or save. */
   message: string | null = null;
   error: string | null = null;
-  /** Lock signed inputs after signing so other payments don't spend them (issue 380). Defaults off (as Core's `lockUnspents`). */
-  lockCoins = false;
   constructor(
     private readonly api: Api,
     /** Whose prompt a Sign asks through: the one the Tools page shows (Psbt.tsx sets it). */
@@ -309,9 +307,7 @@ export class PsbtModel extends Model {
         }
       }
       const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) =>
-        device
-          ? this.api.trezorSignPsbt(walletId, psbt, grant.id, this.lockCoins)
-          : this.api.signPsbt(walletId, psbt, grant.id, this.lockCoins),
+        device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
       );
       if (signed) {
         // The signatures are kept even if reading them back fails; the old analysis is dropped
@@ -373,17 +369,11 @@ export class PsbtModel extends Model {
     }
   }
 
-  setLockCoins(on: boolean) {
-    this.lockCoins = on;
-    this.changed();
-  }
-
   close() {
     this.psbt = null;
     this.analysis = null;
     this.message = null;
     this.error = null;
-    this.lockCoins = false;
     this.#to("empty");
   }
 
@@ -392,7 +382,6 @@ export class PsbtModel extends Model {
     this.step = "loading";
     this.message = null;
     this.error = null;
-    this.lockCoins = false;
     this.changed();
     try {
       this.analysis = await this.api.analyzePsbt(this.walletId, psbt);

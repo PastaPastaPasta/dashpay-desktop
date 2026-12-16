@@ -148,7 +148,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
   }
 }
 
-/** Why "send all coins to yourself" was refused (E0-04 §6.5). */
+/** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
@@ -172,8 +172,6 @@ export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean
         return t("tools.repair.stuckRefusal.unattributedLock", { txid: r.txid });
       case "noKnownLock":
         return t("tools.repair.stuckRefusal.noKnownLock");
-      case "onlyMixedCoins":
-        return t("tools.repair.stuckRefusal.onlyMixedCoins");
     }
   })();
   return retryLater ? t("tools.repair.stuckRefusal.retryLater", { text }) : text;

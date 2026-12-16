@@ -662,7 +662,7 @@ test("R4 a failed registration whose funding is unknown goes to Repair, which re
   await expect(stuck).toContainText("alice");
   await stuck.getByRole("button").first().click();
   await authorize(page, page.getByTestId("repair-confirm-ok"));
-  await expect(page.getByTestId("repair-outcome")).toContainText("This step's coins were sent to yourself");
+  await expect(page.getByTestId("repair-outcome")).toHaveText(/^Coins were sent to yourself .*The registration goes on once it confirms\.$/);
   await expect(stuck).toBeHidden();
 });
 

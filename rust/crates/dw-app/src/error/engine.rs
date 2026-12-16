@@ -677,7 +677,7 @@ mod tests {
         );
         assert_eq!(
             rescan["message"],
-            "Restart DashPay Desktop or wait for the spend to settle. If needed, run Rescan from the wallet's birth before trying again."
+            "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again."
         );
         assert_eq!(
             e(TxActionRefusal::InstantLocked)["message"],
@@ -708,14 +708,6 @@ mod tests {
             serde_json::json!({
                 "kind": "stuckFunding",
                 "refusal": { "kind": "notStuck", "status": "sent" },
-                "retryLater": false,
-            })
-        );
-        assert_eq!(
-            data(R::OnlyMixedCoins),
-            serde_json::json!({
-                "kind": "stuckFunding",
-                "refusal": { "kind": "onlyMixedCoins" },
                 "retryLater": false,
             })
         );

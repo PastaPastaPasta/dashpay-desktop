@@ -227,11 +227,8 @@ export function keyErrorText(e: unknown): string {
 
 export const isVaultLocked = (e: unknown) => isAppError(e) && e.code === "vault.locked";
 
-export const roleOccupiedError = (role: AttachedKeyRoleName) => t(`${K}.exists`, { role: roleWord(role) });
-
 export interface AttachedKeyLine {
   role: AttachedKeyRoleName;
-  keyId: string | null;
   text: string;
   /** "Remove payout key": it deletes a private key, so it says so. */
   remove: string;
@@ -244,7 +241,6 @@ export function attachedLines(r: MasternodeRow): AttachedKeyLine[] | null {
   if (r.roles.attached === null) return null;
   return r.roles.attached.map((k) => ({
     role: k.role,
-    keyId: k.keyId,
     text: t(`${K}.line`, { role: t(`${K}.name.${k.role}`), check: t(`${K}.check.${k.check}`) }),
     remove: t(`${K}.removeRow`, { role: roleWord(k.role) }),
     confirmTitle: t(`${K}.removeTitle`, { role: roleWord(k.role) }),
@@ -272,13 +268,8 @@ export function trackErrorText(e: unknown, name: string | null): string {
 export function registrarLine(d: MasternodeDetail): { text: string; unlock: boolean } | null {
   switch (d.registrar.kind) {
     case "registration_unavailable": {
-      const withdrawKeys = d.row.kind === "evonode" ? (d.row.roles.attached ?? []).filter((k) => k.role === "owner" || k.role === "payout") : [];
-      const key = withdrawKeys.some((k) => k.check === "matched")
-        ? "registrationUnavailableWithdraw"
-        : withdrawKeys.some((k) => k.check === "unchecked")
-          ? "registrationUnavailableWithdrawUnchecked"
-          : "registration_unavailable";
-      return { text: t(`${P}.registrar.${key}`), unlock: false };
+      const withdraw = d.row.kind === "evonode" && (d.row.roles.attached ?? []).some((k) => (k.role === "owner" || k.role === "payout") && k.check === "matched");
+      return { text: t(`${P}.registrar.${withdraw ? "registrationUnavailableWithdraw" : "registration_unavailable"}`), unlock: false };
     }
     case "no_owner_key":
       return { text: t(`${P}.registrar.${d.registrar.kind}`), unlock: false };

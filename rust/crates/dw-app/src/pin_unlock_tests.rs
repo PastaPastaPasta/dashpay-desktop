@@ -3482,8 +3482,6 @@ fn pin_to_passphrase_refuses_a_credential_marker_before_the_pin_counts() {
     );
 }
 
-/// `pin_to_passphrase` after an unfinished recovery refuses with
-/// `app.device_unlock_recovery_unfinished` before spending a PIN attempt (#2430).
 #[test]
 fn pin_to_passphrase_refuses_unfinished_recovery_before_pin_attempt() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());

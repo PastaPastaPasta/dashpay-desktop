@@ -3,7 +3,7 @@
 // Stop tracking. A pasted key goes to `mn_attach_key` and is cleared from state when the call ends
 // (D9); it is never echoed in an error.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { KeyCheckName, ListedMasternode, MasternodeRow } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
@@ -27,7 +27,6 @@ import {
   latestRequest,
   MnText,
   mnErrorText,
-  roleOccupiedError,
   rowName,
   trackErrorText,
   untrackKeysText,
@@ -69,13 +68,6 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
     return r ? rowName(r) : null;
   };
   const [searches] = useState(latestRequest);
-  const open = useRef(true);
-  useEffect(
-    () => () => {
-      open.current = false;
-    },
-    [],
-  );
   const find = async () => {
     const ticket = searches.start();
     setBusy(true);
@@ -101,9 +93,8 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
     try {
       await backend.mnTrack(picked, label.trim() || null);
       await refresh();
-      if (open.current) onTracked(picked);
+      onTracked(picked);
     } catch (e) {
-      if (!open.current) return;
       setError(trackErrorText(e, nameOf(picked)));
       setBusy(false);
     }
@@ -211,17 +202,15 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
     }
   }, [row, selected]);
   const writable = lock.isSuccess && canAttach(lock.data.state);
-  const roleOccupied = !!offered && (row.roles.attached ?? []).some((k) => k.role === offered.role);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; unlock: boolean } | null>(null);
   const [result, setResult] = useState<{ check: KeyCheckName; role: KeyRoleView["role"] } | null>(null);
   useEffect(() => {
-    if (!writable || !offered || roleOccupied) setKey("");
-  }, [writable, offered, roleOccupied]);
-  const shownError = roleOccupied && offered ? { text: roleOccupiedError(offered.role), unlock: false } : error;
+    if (!writable || !offered) setKey("");
+  }, [writable, offered]);
   const add = async (view: KeyRoleView) => {
-    if (busy || roleOccupied) return;
+    if (busy) return;
     if (key.trim() === "") return setError({ text: t("masternodes.myMasternodes.keys.invalid"), unlock: false });
     setBusy(true);
     setError(null);
@@ -276,7 +265,7 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
             </div>
             <p className="mg-muted mg-small mg-flush">{offered.help}</p>
           </div>
-          <label className={`mg-field ${shownError ? "has-error" : ""}`}>
+          <label className={`mg-field ${error ? "has-error" : ""}`}>
             {t("masternodes.myMasternodes.keys.input")}
             <input
               className="mono"
@@ -286,9 +275,9 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
               autoComplete="off"
               spellCheck={false}
               data-autofocus
-              aria-invalid={!!shownError}
+              aria-invalid={!!error}
               aria-describedby={`${id}-help ${id}-error`}
-              disabled={busy || roleOccupied}
+              disabled={busy}
               onChange={(e) => setKey(e.target.value)}
             />
             <span className="mg-field-help" id={`${id}-help`}>
@@ -297,9 +286,9 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
           </label>
           <p className="mg-small mg-notice-row" id={`${id}-error`}>
             <span className="mg-field-error" role="alert" data-testid="mn-add-key-error">
-              {shownError?.text}
+              {error?.text}
             </span>
-            {shownError?.unlock && (
+            {error?.unlock && (
               <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-add-key-unlock"
                 onClick={onUnlock}
               >
@@ -308,7 +297,7 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
             )}
           </p>
           <SheetFooter onCancel={onClose}>
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-add-key-submit" disabled={busy || roleOccupied}>
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-add-key-submit" disabled={busy}>
               {t("masternodes.myMasternodes.keys.submit")}
             </DashButton>
           </SheetFooter>
@@ -318,14 +307,6 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
           {writable && (
             <p className="mg-small" role="status" data-testid="mn-add-key-wait">
               {addKeyWaitText(row)}
-            </p>
-          )}
-          {lock.isError && (
-            <p className="mg-small mg-notice-row" role="alert" data-testid="mn-add-key-lock-error">
-              <span className="mg-field-error">{t("masternodes.myMasternodes.keys.lockReadFailed")}</span>
-              <DashButton variant="tintedBlue" size="small" data-testid="mn-add-key-retry" data-autofocus onClick={() => void lock.refetch()}>
-                {t("masternodes.governance.tryAgain")}
-              </DashButton>
             </p>
           )}
           {lock.isSuccess && !writable && (
@@ -346,10 +327,10 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
 /** The pane's "Keys you added" with Remove; "unlock to see" while the vault is locked. */
 export function KeysYouAdded({ row }: { row: MasternodeRow }) {
   const t = useT();
-  const [removing, setRemoving] = useState<{ role: AttachedKeyLine["role"]; keyId: string | null } | null>(null);
+  const [removing, setRemoving] = useState<AttachedKeyLine["role"] | null>(null);
   const lines = attachedLines(row);
-  const removingLine = removing ? lines?.find((l) => l.role === removing.role && l.keyId === removing.keyId) : undefined;
-  // The key went or changed (another window, a lock): drop the confirmation rather than act on a different key.
+  const removingLine = lines?.find((l) => l.role === removing);
+  // The key went (another window, a lock): drop the confirmation rather than reopen it when the role is back.
   useEffect(() => {
     if (removing && !removingLine) setRemoving(null);
   }, [removing, removingLine]);
@@ -370,7 +351,7 @@ export function KeysYouAdded({ row }: { row: MasternodeRow }) {
         {lines.map((l) => (
           <li key={l.role} data-testid={`mn-key-added-${l.role}`}>
             <span>{l.text}</span>
-            <DashButton variant="plainRed" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => setRemoving({ role: l.role, keyId: l.keyId })}>
+            <DashButton variant="plainRed" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => setRemoving(l.role)}>
               {l.remove}
             </DashButton>
           </li>

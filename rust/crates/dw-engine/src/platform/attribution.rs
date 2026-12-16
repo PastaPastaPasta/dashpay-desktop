@@ -478,7 +478,6 @@ pub(crate) fn activity(
                     source: PaymentSource::Core,
                     reference: txid.to_string(),
                     core_txid: Some(txid.to_string()),
-                    note: None,
                 },
             );
         }
@@ -516,7 +515,6 @@ pub(crate) fn activity(
                 source: p.source,
                 reference: p.reference.clone(),
                 core_txid: seen.map(|(t, _)| t.to_string()),
-                note: p.note.clone(),
             },
         );
     }

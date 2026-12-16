@@ -986,10 +986,6 @@ pub enum StuckFundingRefusal {
     /// step's lock. The step stays as it reads until its lock is found.
     #[error("no asset lock this funding signed is known")]
     NoKnownLock,
-    /// Only CoinJoin-denominated mixed coins remain in the send accounts, and
-    /// an unmixed step's repair does not spend them (#1239).
-    #[error("only mixed coins remain, and this repair does not spend them")]
-    OnlyMixedCoins,
 }
 
 impl StuckFundingRefusal {
@@ -1010,7 +1006,6 @@ impl StuckFundingRefusal {
             Self::MissesSignedLock(_) => "misses_signed_lock",
             Self::UnattributedLock(_) => "unattributed_lock",
             Self::NoKnownLock => "no_known_lock",
-            Self::OnlyMixedCoins => "only_mixed_coins",
         }
     }
 

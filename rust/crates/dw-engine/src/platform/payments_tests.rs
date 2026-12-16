@@ -458,7 +458,6 @@ fn activity_is_the_pairs_payments_newest_first() {
         source: PaymentSource::Core,
         reference: txid.to_string(),
         core_txid: Some(txid.to_string()),
-        note: None,
     };
     let (sent, received) = (ActivityDirection::Sent, ActivityDirection::Received);
     let all = vec![
@@ -1493,7 +1492,6 @@ fn a_payout_is_activity_and_its_core_arrival_no_second_row() {
         reference: reference.into(),
         script: Some(external(BOB)),
         expected_duffs: duffs,
-        note: Some("dinner".into()),
         state,
         since: NOW - DAY,
     };
@@ -1518,7 +1516,6 @@ fn a_payout_is_activity_and_its_core_arrival_no_second_row() {
         (ActivityDirection::Sent, 40_000, None, Some(NOW - DAY))
     );
     assert_eq!(item.core_txid, None);
-    assert_eq!(item.note.as_deref(), Some("dinner"));
     assert!(page(&p, ActivityFilter::Received).is_empty());
 
     let unlock = tx(

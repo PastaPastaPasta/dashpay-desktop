@@ -149,18 +149,6 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
               {model.notice}
             </p>
           )}
-          {(trezor ? model.canSignOnDevice : model.canSign) && (
-            <label className="check-row" data-testid="psbt-lock-coins-row">
-              <input
-                type="checkbox"
-                data-testid="psbt-lock-coins"
-                checked={model.lockCoins}
-                disabled={busy}
-                onChange={(e) => model.setLockCoins(e.target.checked)}
-              />
-              <span>{t("tools.psbt.lockCoins")}</span>
-            </label>
-          )}
           {compact ? (
             // A phone: the one step the PSBT is at (Broadcast once it is fully signed, else Sign), then
             // Copy and Share, or Save where there are files, as a pair (audit C-52).

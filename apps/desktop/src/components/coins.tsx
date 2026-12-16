@@ -167,7 +167,7 @@ function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; 
   const key = outpointKey(u.outpoint);
   const why = notSelectable(u);
   const on = selected.has(key);
-  const held = u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.excluded === "restoredForkInput" ? t("coins.restoredForkInput") : null;
+  const held = u.pendingUnproven ? t("components.coins.pendingUnproven.text") : null;
   return (
     <>
       <input
@@ -255,14 +255,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
     </span>
   );
-  const heldText = (u: Utxo) =>
-    u.pendingUnproven
-      ? t("components.coins.pendingUnproven.text")
-      : u.excluded === "restoredForkInput"
-        ? t("coins.restoredForkInput")
-        : u.receivedUnconfirmed && notSelectable(u) === null
-          ? t("components.coins.notLocked.text")
-          : undefined;
+  const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
     header: t("components.coins.select"),

@@ -914,37 +914,15 @@ fn assert_restored_input(s: &Scenario, held: bool) {
     assert_eq!(s.row(), None);
     let (available, inputs) = s.max();
     let expected = if held { 11 * COIN } else { 12 * COIN };
-    let bal = balances(&s.session, s.id);
-    let listed = (s.engine)
-        .block_on(s.session.utxos(
-            s.id,
-            CoinFilter {
-                include_locked: true,
-                ..CoinFilter::default()
-            },
-        ))
-        .unwrap();
-    let row = listed.iter().find(|r| r.outpoint == s.a);
     assert_eq!(
         (
-            bal.confirmed,
-            bal.withheld,
+            balances(&s.session, s.id).confirmed,
             available,
             inputs.contains(&s.a),
-            row.map(|r| (r.spendable, r.excluded)),
+            s.a_listed(),
             spendable(&s.engine, &s.session, s.id, s.a),
         ),
-        (
-            expected,
-            if held { COIN } else { 0 },
-            expected,
-            !held,
-            Some((
-                !held,
-                held.then_some(crate::ExclusionReason::RestoredForkInput)
-            )),
-            !held,
-        ),
+        (expected, expected, !held, !held, !held),
     );
 }
 
@@ -984,24 +962,7 @@ fn coin_control_reconciles_a_silent_fork_before_listing_coins() {
     let s = unrecorded_spender(true);
     s.truncate_silently();
     let count = s.session.hub.truncations();
-    let rows = (s.engine)
-        .block_on(s.session.utxos(
-            s.id,
-            CoinFilter {
-                include_locked: true,
-                ..CoinFilter::default()
-            },
-        ))
-        .unwrap();
-    let row = rows
-        .iter()
-        .find(|r| r.outpoint == s.a)
-        .expect("restored fork input shown as held in coin control (#1171)");
-    assert!(!row.spendable);
-    assert_eq!(
-        row.excluded,
-        Some(crate::ExclusionReason::RestoredForkInput)
-    );
+    assert!(!s.a_listed());
     assert!(s.session.hub.truncations() > count);
 }
 

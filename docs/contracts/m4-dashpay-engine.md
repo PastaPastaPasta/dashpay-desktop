@@ -2456,7 +2456,6 @@ pub struct ActivityItem {
     pub source: PaymentSource,
     pub reference: String,
     pub core_txid: Option<String>,
-    pub note: Option<String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -1453,26 +1453,24 @@ impl NetworkSession {
             })
             .collect();
         let sweep_scope = dw_appdb::local_scope(&id);
-        let (coinjoin_outpoints, known_txids): (Vec<_>, HashSet<Txid>) =
-            self.hub.history.read(&wallet_id, |txs| {
-                let mut origins = HashMap::new();
-                let cj = snapshot
-                    .coins
-                    .iter()
-                    .filter(|coin| coin.coinjoin_account)
-                    .map(|coin| {
-                        let outpoint = coin.utxo.outpoint;
-                        let origin = *origins.entry(outpoint.txid).or_insert_with(|| {
-                            txs.get(&outpoint.txid)
-                                .map(|entry| crate::coinjoin::coinjoin_template(&entry.tx))
-                        });
-                        let may_mix = coin.counted_denomination
-                            || dw_coinjoin::rounds::is_collateral_amount(coin.utxo.value());
-                        (outpoint, origin, may_mix)
-                    })
-                    .collect();
-                (cj, txs.keys().copied().collect())
-            });
+        let coinjoin_outpoints: Vec<_> = self.hub.history.read(&wallet_id, |txs| {
+            let mut origins = HashMap::new();
+            snapshot
+                .coins
+                .iter()
+                .filter(|coin| coin.coinjoin_account)
+                .map(|coin| {
+                    let outpoint = coin.utxo.outpoint;
+                    let origin = *origins.entry(outpoint.txid).or_insert_with(|| {
+                        txs.get(&outpoint.txid)
+                            .map(|entry| crate::coinjoin::coinjoin_template(&entry.tx))
+                    });
+                    let may_mix = coin.counted_denomination
+                        || dw_coinjoin::rounds::is_collateral_amount(coin.utxo.value());
+                    (outpoint, origin, may_mix)
+                })
+                .collect()
+        });
         let unconfirmed: HashSet<Txid> = snapshot
             .coins
             .iter()
@@ -1489,26 +1487,6 @@ impl NetworkSession {
                         if *value <= threshold {
                             db.lock_dust(&id, txid, *vout, now)?;
                         }
-                    }
-                }
-                // Release any PSBT-signing locks whose transaction the wallet has now seen
-                // (mempool, mined or abandoned, #380).
-                for (key, value) in
-                    db.settings_with_prefix(&sweep_scope, crate::send::psbt::PSBT_LOCK_PREFIX)?
-                {
-                    let seen = key
-                        .strip_prefix(crate::send::psbt::PSBT_LOCK_PREFIX)
-                        .and_then(|s| s.parse::<Txid>().ok())
-                        .is_some_and(|txid| known_txids.contains(&txid));
-                    if seen {
-                        crate::send::psbt::unlock_psbt_entries(
-                            db,
-                            &id,
-                            &sweep_scope,
-                            &key,
-                            &value,
-                            now_secs(),
-                        )?;
                     }
                 }
                 let locked: HashMap<(String, u32), LockReason> = db

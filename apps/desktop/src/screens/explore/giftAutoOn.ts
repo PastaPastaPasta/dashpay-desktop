@@ -24,10 +24,9 @@ export function useGiftCardsAutoOn(network: NetworkInfo, active: boolean) {
   const launch = useLaunch();
   const dir = network.dirName;
   const on = useUi((s) => giftCardsOn(s.prefs, dir));
-  const configured = useUi((s) => s.prefs.giftCardsConfigured);
   const tried = useRef<string | null>(null);
   useEffect(() => {
-    if (!active || on || configured || tried.current === dir || giftCardsDecided(dir)) return;
+    if (!active || on || tried.current === dir || giftCardsDecided(dir)) return;
     tried.current = dir;
     const prefs = ui.get().prefs;
     const add = (list: string[]) => (list.includes(dir) ? list : [...list, dir]);

@@ -251,21 +251,17 @@ pub enum FundAmount {
     QuotedAll { coin_set: String },
 }
 
-impl TryFrom<FundAmount> for engine::FundAmount {
-    type Error = crate::error::AppError;
-
-    fn try_from(a: FundAmount) -> Result<Self, Self::Error> {
+impl From<FundAmount> for engine::FundAmount {
+    fn from(a: FundAmount) -> Self {
         match a {
-            FundAmount::Duffs { duffs } => Ok(Self::Duffs { duffs }),
-            FundAmount::All => Ok(Self::All),
+            FundAmount::Duffs { duffs } => Self::Duffs { duffs },
+            FundAmount::All => Self::All,
             FundAmount::QuotedAll { coin_set } => {
                 let mut decoded = [0; 32];
-                hex::decode_to_slice(coin_set, &mut decoded).map_err(|_| {
-                    crate::error::AppError::invalid_argument(
-                        "quotedAll.coinSet must be 32 bytes of hex",
-                    )
-                })?;
-                Ok(Self::QuotedAll { coin_set: decoded })
+                match hex::decode_to_slice(coin_set, &mut decoded) {
+                    Ok(()) => Self::QuotedAll { coin_set: decoded },
+                    Err(_) => Self::All,
+                }
             }
         }
     }
@@ -523,7 +519,6 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
                 R::LockInputsSpent(_) | R::MissesSignedLock(_) => B::LockInputsSpent,
                 R::UnattributedLock(_) => B::UnattributedLock,
                 R::NoKnownLock | R::NoMarker => B::NoKnownLock,
-                R::OnlyMixedCoins => B::NoCoins,
                 R::NotStuck(_) => B::Other,
             },
             E::Send(SendFailure::OutpointUnavailable(_)) => B::CoinsHeld,
@@ -1077,21 +1072,7 @@ mod tests {
         });
         let wire = json!({ "kind": "quotedAll", "coinSet": quote.coin_set });
         let amount: FundAmount = serde_json::from_value(wire).unwrap();
-        assert_eq!(
-            engine::FundAmount::try_from(amount).unwrap(),
-            engine::FundAmount::QuotedAll { coin_set }
-        );
-    }
-
-    #[test]
-    fn malformed_quoted_all_coin_set_returns_invalid_argument() {
-        for bad in ["not-hex", "zz".repeat(32).as_str(), "ab", &"ab".repeat(31), &"ab".repeat(33)] {
-            let err = engine::FundAmount::try_from(FundAmount::QuotedAll {
-                coin_set: bad.into(),
-            })
-            .unwrap_err();
-            assert_eq!(err.code_str(), "invalid_argument", "input: {bad}");
-        }
+        assert_eq!(engine::FundAmount::from(amount), engine::FundAmount::QuotedAll { coin_set });
     }
 
     /// Repair's listing says why it refuses a move without naming a

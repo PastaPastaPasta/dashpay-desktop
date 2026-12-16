@@ -1994,15 +1994,13 @@ export function analyzePsbt(walletId: string | null, psbt: string): Promise<Psbt
 /**
  * "Sign Tx": signs every input the wallet owns and returns the new
  * base64 PSBT. Needs a `Spend` grant covering the analysis' `total`.
- * When `lockUnspents` is true, locks the wallet's signed inputs so other
- * payments do not spend them until unlocked or broadcast (#380).
  */
-export function signPsbt(walletId: string, psbt: string, grantId: string, lockUnspents: boolean | null): Promise<string> {
-  return invoke<string>("sign_psbt", { walletId, psbt, grantId, lockUnspents });
+export function signPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
+  return invoke<string>("sign_psbt", { walletId, psbt, grantId });
 }
 
-export function trezorSignPsbt(walletId: string, psbt: string, grantId: string, lockUnspents: boolean | null): Promise<string> {
-  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId, lockUnspents });
+export function trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
+  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId });
 }
 
 /**
@@ -2871,7 +2869,7 @@ export function dispatchStatus(walletId: string, artifact: string): Promise<Disp
 }
 
 /**
- * Repair's "Resolve stuck funding: send these coins to yourself" for the
+ * Repair's self-payment for the
  * funding step `step` of the wallet (`registration/<draft>/funding` or
  * `topup/<id>/funding`, as `dispatchStatus` names it; E0-04 §6.5).
  * `grant` is a `spend` grant or a lease with a Spend budget, as for
@@ -5648,8 +5646,8 @@ export type CommandArgs = {
   prepared_summary: { prepared: number };
   draft_create_unsigned: { draft: number };
   analyze_psbt: { walletId: string | null; psbt: string };
-  sign_psbt: { walletId: string; psbt: string; grantId: string; lockUnspents: boolean | null };
-  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string; lockUnspents: boolean | null };
+  sign_psbt: { walletId: string; psbt: string; grantId: string };
+  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string };
   broadcast_psbt: { psbt: string };
   utxos: { walletId: string; filter: UtxoFilter };
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };

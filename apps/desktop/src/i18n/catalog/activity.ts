@@ -85,7 +85,7 @@ export const activity = {
     notSpending: "Abandon this transaction? It stops counting toward your balance. If it confirms anyway, it counts again.",
     unknownInputs:
       "Abandon this transaction? If it confirms anyway, it counts again. If you sent this payment, make sure it can no longer confirm before paying again, or you could pay twice.",
-    rescanFirst: "Restart DashPay Desktop or wait for the spend to settle. If needed, run Rescan from the wallet's birth before trying again.",
+    rescanFirst: "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again.",
     /** Beside Abandon on a payment whose coin is pending because it may never confirm
      * (`coins.pendingUnproven`). */
     unprovenParentHint:

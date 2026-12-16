@@ -256,8 +256,7 @@ codes! {
         /// session, which reads the vault from disk, can tell. Restart the app.
         DeviceUnlockRestart = "app.device_unlock_restart",
         /// An earlier recovery from the recovery phrase never finished saving
-        /// its new vault: finish the recovery before changing how this wallet
-        /// unlocks (#2430).
+        /// its new vault. Finish recovery before changing the unlock method.
         DeviceUnlockRecoveryUnfinished = "app.device_unlock_recovery_unfinished",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
@@ -882,8 +881,6 @@ pub enum StuckFundingRefusalName {
     },
     /// No asset lock the funding signed is known.
     NoKnownLock,
-    /// Only mixed coins remain, and this repair does not spend them (#1239).
-    OnlyMixedCoins,
 }
 
 impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefusalName {
@@ -906,7 +903,6 @@ impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefus
             R::MissesSignedLock(t) => Self::MissesSignedLock { txid: txid(t) },
             R::UnattributedLock(t) => Self::UnattributedLock { txid: txid(t) },
             R::NoKnownLock => Self::NoKnownLock,
-            R::OnlyMixedCoins => Self::OnlyMixedCoins,
         }
     }
 }

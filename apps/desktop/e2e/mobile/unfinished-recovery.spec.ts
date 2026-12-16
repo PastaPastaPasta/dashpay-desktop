@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+import { fromMore, openPhone } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
+
+const message = "Finish restoring this wallet first. Use Forgot and enter its recovery phrase again.";
+
+for (const unlock of ["device", "pin-nobio"] as const) {
+  test(`an unfinished recovery explains the passphrase refusal on a ${unlock} wallet`, async ({ page }, info) => {
+    const os = info.project.name === "android-chromium" ? "android" : "ios";
+    await openPhone(page, "funded", "light", `&unlock=${unlock}&prompt=fail`, os);
+    const state = () => page.evaluate(() => {
+      const { phone } = window.__dwFixture!.world;
+      return { prompts: phone!.prompts, pinFailed: phone!.pinFailed };
+    });
+    await page.evaluate(() => Object.assign(window.__dwFixture!.world.phone!, { recoveryUnfinished: true }));
+    await fromMore(page, "settings-security");
+    let form = "settings-change";
+    if (unlock === "device") {
+      await page.getByTestId("settings-change-passphrase").tap();
+    } else {
+      await page.getByTestId("settings-protection-advanced").tap();
+      await page.getByTestId("settings-use-passphrase").tap();
+      await enterPin(page, "settings-pin", FIXTURE_PIN_DIGITS);
+      form = "settings-pin-passphrase";
+    }
+    await page.getByTestId(`${form}-new`).fill("Fixture pass 42!");
+    await page.getByTestId(`${form}-repeat`).fill("Fixture pass 42!");
+    const before = await state();
+    await page.getByTestId(`${form}-submit`).tap();
+    await expect(page.getByTestId(`${form}-error`)).toHaveText(message);
+    expect(await state()).toEqual(before);
+  });
+}

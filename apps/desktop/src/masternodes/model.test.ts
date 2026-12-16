@@ -29,7 +29,6 @@ import {
   operatorShare,
   payoutGroups,
   registrarLine,
-  roleOccupiedError,
   rowMeta,
   rowName,
   rowSub,
@@ -168,8 +167,8 @@ describe("pane", () => {
     expect(unavailable({ ...club, roles: { ...club.roles, attached: [] } })).toBe(short);
     expect(unavailable({ ...club, roles: { ...club.roles, attached: null } })).toBe(short);
     expect(unavailable(added("voting"))).toBe(short);
-    // An unchecked owner or payout key shows the softer withdrawal hint (#684 item 12); a mismatch shows none.
-    expect(unavailable(added("owner", "unchecked"))).toBe(`${short} Platform checks your added key when you withdraw evonode rewards.`);
+    // An added owner or payout key that doesn't match can't authorize a withdrawal.
+    expect(unavailable(added("owner", "unchecked"))).toBe(short);
     expect(unavailable(added("payout", "key_mismatch"))).toBe(short);
     // An evonode with a matching owner or payout key a dwcli import left can still withdraw its credits.
     expect(unavailable(added("owner"))).toBe(`${short} You can still withdraw evonode rewards.`);
@@ -379,26 +378,5 @@ describe("the summary's and groups' counts", () => {
     expect(t("masternodes.myMasternodes.summary.active", { count: 1234 })).toBe("1,234 active");
     expect(t("masternodes.myMasternodes.summary.activeTracked", { active: 1234, tracked: 1234 })).toBe("1,234 active · 1,234 tracked");
     expect(t("masternodes.myMasternodes.retiredCount", { count: 1234 })).toBe("Retired (1,234)");
-  });
-});
-
-describe("tracked evonode withdrawal hints and attached key identity (#684)", () => {
-  it("shows matched vs unchecked evonode withdrawal hint and hides it for mismatched keys", () => {
-    const base = { ...rowOf(CLUB), kind: "evonode" as const };
-    const detail = (attached: MasternodeRow["roles"]["attached"]): MasternodeDetail => ({
-      row: { ...base, roles: { ...base.roles, attached } },
-      registrar: { kind: "registration_unavailable" },
-      recentPayouts: [],
-      pendingWithdrawal: null,
-    } as unknown as MasternodeDetail);
-    expect(registrarLine(detail([{ role: "owner", keyId: "k1", check: "matched" }]))?.text).toContain("You can still withdraw evonode rewards.");
-    expect(registrarLine(detail([{ role: "owner", keyId: "k1", check: "unchecked" }]))?.text).toContain("Platform checks your added key when you withdraw evonode rewards.");
-    expect(registrarLine(detail([{ role: "owner", keyId: "k1", check: "key_mismatch" }]))?.text).toBe("This wallet doesn't hold this masternode's registration, so it can't change keys.");
-  });
-
-  it("carries keyId on attachedLines and formats roleOccupiedError", () => {
-    const row: MasternodeRow = { ...rowOf(CLUB), roles: { ...rowOf(CLUB).roles, attached: [{ role: "voting", keyId: "key-abc", check: "matched" }] } };
-    expect(attachedLines(row)?.[0]?.keyId).toBe("key-abc");
-    expect(roleOccupiedError("voting")).toBe("A voting key is already added for this masternode. Remove it first.");
   });
 });

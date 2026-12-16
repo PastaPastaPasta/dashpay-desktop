@@ -1487,8 +1487,6 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
     );
 }
 
-/// "Add a passphrase" after an unfinished recovery refuses with
-/// `app.device_unlock_recovery_unfinished` before prompting the OS store (#2430).
 #[test]
 fn add_passphrase_refuses_unfinished_recovery_before_prompt() {
     let store = FakeStore::new();

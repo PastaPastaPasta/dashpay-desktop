@@ -320,8 +320,6 @@ pub struct CoinJoinBalances {
     /// hand-off (`Legacy`, `FinalInputs`, `Collateral`): what "Return to Core"
     /// can recover.
     pub held_from_mixing: u64,
-    /// The fully mixed subset of `held_from_mixing` (#2091).
-    pub held_fully_mixed: u64,
     /// What mixing could still use of the confirmed, unlocked plain coins:
     /// the most a target raise can take from the Dash wallet. Dust,
     /// collateral-sized coins and coins off the BIP44 account are not in it.
@@ -342,7 +340,6 @@ impl From<EngineBalances> for CoinJoinBalances {
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
-            held_fully_mixed,
             plain_mixable,
         } = b;
         CoinJoinBalances {
@@ -357,7 +354,6 @@ impl From<EngineBalances> for CoinJoinBalances {
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
-            held_fully_mixed,
             plain_mixable,
         }
     }

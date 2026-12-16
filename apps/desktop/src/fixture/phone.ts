@@ -80,7 +80,6 @@ export interface PhoneWorld {
   /** System prompts shown so far, for e2e. */
   prompts: number;
   promptMs: number;
-  /** An earlier recovery from the phrase never finished saving: refuse passphrase switch before prompting (#2430). */
   recoveryUnfinished?: boolean;
 }
 

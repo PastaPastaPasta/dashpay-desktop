@@ -108,8 +108,6 @@ pub struct ActivityItem {
     pub reference: String,
     /// The Core transaction, once the wallet has seen it.
     pub core_txid: Option<String>,
-    /// The note saved with a Shielded or Platform contact payout (`dp_contact_payout.note`, #570).
-    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

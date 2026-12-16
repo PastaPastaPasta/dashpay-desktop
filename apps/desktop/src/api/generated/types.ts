@@ -565,7 +565,7 @@ export type CloseRefusalReason = "walletOpening" | "shieldedSpendUnresolved" | "
 /**
  * Why a coin is kept out of spending and every balance.
  */
-export type CoinExclusion = "pendingUnproven" | "restoredForkInput" | "rescanHold" | "forkKeptLock" | "defeated";
+export type CoinExclusion = "pendingUnproven" | "rescanHold" | "forkKeptLock" | "defeated";
 
 /**
  * "Amount and Rounds".
@@ -631,10 +631,6 @@ coinjoinAccount: number,
  * can recover.
  */
 heldFromMixing: number,
-/**
- * The fully mixed subset of `held_from_mixing` (#2091).
- */
-heldFullyMixed: number,
 /**
  * What mixing could still use of the confirmed, unlocked plain coins:
  * the most a target raise can take from the Dash wallet. Dust,
@@ -988,11 +984,7 @@ amount: number, height: number | null, timestamp: number | null, source: Payment
 /**
  * The Core transaction, once the wallet has seen it.
  */
-coreTxid: string | null,
-/**
- * The note saved with a Shielded or Platform contact payout (#570).
- */
-note?: string, };
+coreTxid: string | null, };
 
 export type ContactActivityPage = { items: Array<ContactActivityItem>,
 /**
@@ -5538,7 +5530,7 @@ hint: StoreHint | null, };
  * Why Repair refused a stuck funding step (E0-04 §6.5; the engine's
  * `StuckFundingRefusal`). Txids are display hex.
  */
-export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" } | { "kind": "onlyMixedCoins" };
+export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
  * A move into Shielded (a shield or a move of mixed coins) whose payment
@@ -6130,12 +6122,6 @@ bitrefillGiftCardsNetworks: Array<string>,
  * user turns them off, mainnet only once the user turns them on.
  */
 cardsrelayGiftCardsNetworks: Array<string>,
-/**
- * True when gift-card provider settings were already saved in an earlier
- * build (before `giftCardsConfigured` existed), so first-visit auto-on
- * does not override a saved all-off choice (#2424).
- */
-giftCardsConfigured: boolean,
 /**
  * Networks on which the user enabled experimental WalletConnect.
  */

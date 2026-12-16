@@ -5584,22 +5584,11 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn core_legs(&self) -> CoreLegs {
-        use crate::history::LockFamily;
         use dashcore::blockdata::transaction::special_transaction::{
             TransactionPayload, TransactionType,
         };
-        let funding = match self.pw.session.wallet(&self.pw.wallet_id).await {
-            Ok(w) => crate::wallet_read::info_of(&w)
-                .await
-                .map(|info| crate::history_ops::funding_scripts(&info))
-                .unwrap_or_default(),
-            Err(_) => BTreeMap::new(),
-        };
         // Every lock the wallet funded, not only the tracked ones: the
-        // library stops tracking a lock its shield consumed. Exclude locks
-        // known to belong to a non-Shield funding account (Platform top-up,
-        // registration, invitation) so equal-value Platform and Shielded
-        // transfers never collide after a restore (#109).
+        // library stops tracking a lock its shield consumed.
         let mut legs = (self.pw.session.hub.history).read(&self.pw.wallet_id, |txs| {
             let timed = || {
                 (txs.iter())
@@ -5607,23 +5596,15 @@ impl ShieldedLib for PwShielded {
             };
             let shields = timed()
                 .filter_map(|(txid, e, at)| match &e.tx.special_transaction_payload {
-                    Some(TransactionPayload::AssetLockPayloadType(p)) => {
-                        let non_shield = (p.credit_outputs.iter())
-                            .filter_map(|o| funding.get(&o.script_pubkey))
-                            .any(|f| *f != LockFamily::Shield);
-                        if non_shield {
-                            return None;
-                        }
-                        Some(CoreLeg {
-                            txid,
-                            credits: (p.credit_outputs.iter())
-                                .map(|o| o.value)
-                                .sum::<u64>()
-                                .saturating_mul(CREDITS_PER_DUFF),
-                            at,
-                            script: Vec::new(),
-                        })
-                    }
+                    Some(TransactionPayload::AssetLockPayloadType(p)) => Some(CoreLeg {
+                        txid,
+                        credits: (p.credit_outputs.iter())
+                            .map(|o| o.value)
+                            .sum::<u64>()
+                            .saturating_mul(CREDITS_PER_DUFF),
+                        at,
+                        script: Vec::new(),
+                    }),
                     _ => None,
                 })
                 .collect();

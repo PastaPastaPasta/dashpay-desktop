@@ -214,10 +214,6 @@ pub struct CoinJoinBalances {
     /// held by a coordinator hand-off (`Legacy`, `FinalInputs`, `Collateral`):
     /// what "Return to Core" (`return_from_mixing`) can recover.
     pub held_from_mixing: u64,
-    /// The fully mixed subset of [`Self::held_from_mixing`]: held, confirmed,
-    /// unlocked CoinJoin-account denominations that already reached the target
-    /// rounds (#2091).
-    pub held_fully_mixed: u64,
     /// What mixing could still use of the confirmed or InstantSend-locked,
     /// unlocked plain coins (not on the CoinJoin account, not denominated):
     /// the funds a target raise can earmark and denominate. Dust,
@@ -1262,7 +1258,7 @@ fn compute_balances<'a>(
         })
         .map(|c| c.value())
         .sum();
-    let held_coins: Vec<&MixViewCoin> = (view.coins.iter())
+    let held_from_mixing = (view.coins.iter())
         .filter(|c| {
             c.coin.coinjoin_account
                 && c.coin.coinjoin_handoff.is_some()
@@ -1273,11 +1269,6 @@ fn compute_balances<'a>(
                     .as_ref()
                     .is_some_and(|p| is_coinjoin_path(p, network))
         })
-        .collect();
-    let held_from_mixing = held_coins.iter().map(|c| c.value()).sum();
-    let held_fully_mixed = held_coins
-        .iter()
-        .filter(|c| c.denominated() && c.fully_mixed)
         .map(|c| c.value())
         .sum();
     (
@@ -1296,7 +1287,6 @@ fn compute_balances<'a>(
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
-            held_fully_mixed,
             plain_mixable,
         },
         average,
@@ -6052,31 +6042,5 @@ mod tests {
                 assert!(good.contains(&c.outpoint), "{r:?} spends {:?}", c.outpoint);
             }
         }
-    }
-
-    #[test]
-    fn held_fully_mixed_splits_fully_mixed_from_collaterals_and_unfinished() {
-        let denom = DENOMINATIONS[2];
-        let mut mixed_held = coin(1, denom, true, 4, true, C);
-        mixed_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::FinalInputs);
-        let mut unfinished_held = coin(2, denom, true, 1, false, C);
-        unfinished_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::FinalInputs);
-        let mut collateral_held = coin(
-            3,
-            dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT,
-            true,
-            -2,
-            false,
-            C,
-        );
-        collateral_held.coin.coinjoin_handoff = Some(CoinJoinHandoff::Legacy);
-        let free_mixed = coin(4, denom, true, 4, true, C);
-        let coins = vec![mixed_held, unfinished_held, collateral_held, free_mixed];
-        let (balances, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
-        assert_eq!(
-            balances.held_from_mixing,
-            denom * 2 + dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT
-        );
-        assert_eq!(balances.held_fully_mixed, denom);
     }
 }
