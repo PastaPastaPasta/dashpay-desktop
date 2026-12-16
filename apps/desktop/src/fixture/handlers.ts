@@ -310,6 +310,14 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
     case "pin":
+      if (credential.forPassphrase) {
+        if (purposes.length !== 1 || purposes[0]?.kind !== "changeCredential") {
+          throw fail("invalid_argument", "the PIN conversion check requires a changeCredential grant");
+        }
+        if (w.phone?.recoveryUnfinished) {
+          throw fail("app.device_unlock_recovery_unfinished", "finish restoring this wallet before changing its unlock method");
+        }
+      }
       checkPin(w, credential.pin);
       w.lock = { ...w.lock, failedAttempts: 0 };
       return;
@@ -1026,6 +1034,7 @@ export const HANDLERS: Handlers = {
   add_passphrase: ({ newPassphrase }, ctx) => {
     const { world } = ctx;
     if (!world.phone?.protected) throw notDeviceProtected();
+    if (world.phone.recoveryUnfinished) throw fail("app.device_unlock_recovery_unfinished", "finish restoring this wallet before changing its unlock method");
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     world.passphrase = newPassphrase;
     world.phone.protected = false;
@@ -1163,6 +1172,9 @@ export const HANDLERS: Handlers = {
     if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
     // DEC-134: a wrong old passphrase counts like a wrong unlock and revokes nothing. Old and new may
     // each be a PIN (change PIN, PIN ⇄ passphrase).
+    if (world.phone?.recoveryUnfinished && isPinCredential(oldPassphrase) && !isPinCredential(newPassphrase)) {
+      throw fail("app.device_unlock_recovery_unfinished", "finish restoring this wallet before changing its unlock method");
+    }
     checkCredential(world, isPinCredential(oldPassphrase) ? { kind: "pin", pin: pinOf(oldPassphrase) } : { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     if (isPinCredential(newPassphrase) && !isWellFormedPin(pinOf(newPassphrase))) throw fail("app.pin_rejected", "fixture: a PIN is six digits");
