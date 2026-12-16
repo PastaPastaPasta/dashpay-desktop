@@ -2,7 +2,9 @@
 // held after a mixing session (legacy or hand-off) to fresh Core receive addresses of this wallet.
 
 import { useId } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
+import { keys } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { paidFee, ReviewSummary } from "../../components/ReviewSummary";
@@ -18,7 +20,7 @@ import {
   returnResultText,
   type ReturnToCoreFlow,
 } from "../../coinjoin/move";
-import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useMaskedAmount, useOneMixButton } from "../../coinjoin/queries";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -26,6 +28,8 @@ import { GrantSheet } from "../tools/common";
 
 export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; network: NetworkInfo }) {
   const t = useT();
+  const client = useQueryClient();
+  const oneMix = useOneMixButton();
   useModel(flow);
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
@@ -103,7 +107,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 <DashButton variant="tintedGray" size="large" data-testid="return-to-core-cancel" disabled={flow.running} onClick={() => flow.close()}>
                   {MOVE_COPY.confirm.cancel}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="return-to-core-stop" disabled={flow.running} onClick={() => void flow.stopMixing()}>
+                <DashButton variant="filledBlue" size="large" data-testid="return-to-core-stop" disabled={flow.running} onClick={() => void flow.stopMixing(oneMix).finally(() => void client.invalidateQueries({ queryKey: keys.coinjoinAll }))}>
                   {MOVE_COPY.mixing.stop}
                 </DashButton>
               </div>

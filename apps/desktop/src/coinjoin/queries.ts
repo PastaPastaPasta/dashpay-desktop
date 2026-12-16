@@ -11,9 +11,9 @@ import { useCompact } from "../app/layout";
 import { navigate, useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
-import { clearCoinjoinTurnedOnByMix, coinjoinTurnedOnByMix } from "./mixAmount";
-import { turnOffWhenQuiet } from "./phoneGuard";
-import { actionFailureText, coinjoinView, sameMarks, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
+import { clearCoinjoinTurnedOnByMix } from "./mixAmount";
+import { restoreCoinJoinAfterStop } from "./phoneGuard";
+import { actionFailureText, coinjoinView, sameMarks, settingsFailureText, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
 
 /** CoinJoin has one Mix button that turns it on for the amount it names, and no on switch: a phone or
  * tablet in any orientation, and a narrow window. */
@@ -37,10 +37,13 @@ export function useCoinJoinSettings() {
 export function useSaveCoinJoinSettings() {
   const b = useBackend();
   const client = useQueryClient();
-  return async (settings: CoinJoinSettings) => {
-    clearCoinjoinTurnedOnByMix();
+  return async (settings: CoinJoinSettings, options?: { explicitEnablement?: boolean }) => {
     try {
       await b.setCoinjoinSettings(settings);
+      // Clear the narrow-window temporary-enable marker only after a write succeeds and either
+      // turns CoinJoin off or reflects an explicit enable-switch choice; unrelated edits (such as
+      // Multi-session or rounds) and failed writes preserve it.
+      if (!settings.enabled || options?.explicitEnablement) clearCoinjoinTurnedOnByMix();
     } finally {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
     }
@@ -123,10 +126,16 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
     let turnedOff = false;
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
-      if (kind === "stop" && (device.info.mobile || (oneMix && coinjoinTurnedOnByMix()))) {
-        turnedOff = true;
-        await turnOffWhenQuiet(b, [walletId]).catch(() => null);
-        clearCoinjoinTurnedOnByMix();
+      if (kind === "stop") {
+        try {
+          turnedOff = (await restoreCoinJoinAfterStop(b, walletId, oneMix)) === "off";
+        } catch (e) {
+          // Keep the temporary-enable marker so a retry or later stop restores off, and surface
+          // the settings failure instead of swallowing it.
+          turnedOff = true;
+          setProblem(settingsFailureText(e));
+          return false;
+        }
       }
       return true;
     } catch (e) {

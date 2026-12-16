@@ -220,19 +220,31 @@ function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => vo
   const panel = useRef<HTMLDivElement>(null);
   const owner = useRef({});
   const repeat = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const release = () => {
+    if (repeat.current) clearTimeout(repeat.current);
+    repeat.current = null;
+  };
   // A sheet still sliding in has a transform that would trap position:fixed inside it. Mount into
   // its non-transformed parent (.sheet-scrim) while it slides so --keyboard-inset is reserved on
   // the first frame and the sheet never jumps after its slide (#2438), then move into the sheet
   // (without replaying the entrance animation) so screen readers inside aria-modal reach it.
+  // Keep the portal container stable while a pointer press is in flight so a tap or held Delete
+  // spanning settlement never loses its click or strands a repeat timer.
   const [wasAnimating] = useState(() => host.getAnimations().length > 0);
   const [settled, setSettled] = useState(() => !wasAnimating);
+  const [pressing, setPressing] = useState(false);
+  const [inHost, setInHost] = useState(() => !wasAnimating);
   useEffect(() => {
     if (settled) return;
     let live = true;
     void Promise.all(host.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => live && setSettled(true));
     return () => void (live = false);
   }, [host, settled]);
-  const target = settled ? host : (host.parentElement ?? document.body);
+  useEffect(() => {
+    if (settled && !pressing && !inHost) setInHost(true);
+  }, [settled, pressing, inHost]);
+  const target = inHost ? host : (host.parentElement ?? document.body);
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
@@ -247,13 +259,43 @@ function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => vo
     const currentOwner = owner.current;
     return () => clearKeypadInset(currentOwner);
   }, []);
+  useEffect(() => () => release(), [target]);
   useEffect(() => () => {
-    if (repeat.current) clearTimeout(repeat.current);
+    if (endPressTimer.current) clearTimeout(endPressTimer.current);
   }, []);
+  useEffect(() => {
+    if (!pressing) return;
+    const finish = () => {
+      release();
+      if (endPressTimer.current) clearTimeout(endPressTimer.current);
+      // Defer past the click that follows pointerup so the pressed button stays mounted for it.
+      endPressTimer.current = setTimeout(() => {
+        endPressTimer.current = null;
+        setPressing(false);
+      }, 50);
+    };
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", finish, true);
+    window.addEventListener("blur", finish);
+    return () => {
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", finish, true);
+      window.removeEventListener("blur", finish);
+    };
+  }, [pressing]);
   const keep = (e: { preventDefault: () => void }) => e.preventDefault();
+  const beginPress = () => {
+    if (endPressTimer.current) {
+      clearTimeout(endPressTimer.current);
+      endPressTimer.current = null;
+    }
+    if (!inHost) setPressing(true);
+  };
   // Held, delete repeats as the OS keyboard's does.
   const hold = (key: string) => {
+    beginPress();
     if (key !== "delete") return;
+    release();
     const again = (wait: number) => {
       repeat.current = setTimeout(() => {
         onKey("delete");
@@ -262,12 +304,20 @@ function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => vo
     };
     again(420);
   };
-  const release = () => {
-    if (repeat.current) clearTimeout(repeat.current);
-    repeat.current = null;
-  };
   return createPortal(
-    <div ref={panel} className="amount-keypad" style={wasAnimating && settled ? { animation: "none" } : undefined} role="group" aria-label={t("components.keypad.label")} data-testid="amount-keypad" onPointerDown={keep} onMouseDown={keep}>
+    <div
+      ref={panel}
+      className="amount-keypad"
+      style={wasAnimating && inHost ? { animation: "none" } : undefined}
+      role="group"
+      aria-label={t("components.keypad.label")}
+      data-testid="amount-keypad"
+      onPointerDown={(e) => {
+        keep(e);
+        beginPress();
+      }}
+      onMouseDown={keep}
+    >
       {KEYS.map((key) => (
         <button
           key={key}

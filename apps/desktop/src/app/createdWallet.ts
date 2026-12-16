@@ -2,7 +2,7 @@
 // during its first sync it goes straight to "Join DashPay" (both on Home and in the sidebar)
 // instead of showing "Looking for your DashPay account…" or a red lookup failure.
 
-import type { DashPayStatus } from "../api/generated/types";
+import type { DashPayStatus, SyncStatus } from "../api/generated/types";
 
 const STORAGE_KEY = "dashwallet.created-wallets";
 
@@ -42,11 +42,17 @@ export function isCreatedWallet(walletId: string): boolean {
 
 /** For a freshly created wallet, a startup discovery state (anything except an unverified seed
  * binding) reads as `noIdentity` so Home and the sidebar show "Join DashPay" during first sync
- * instead of a lookup spinner or error (#2398). */
-export function effectiveDashPayStatus(walletId: string | undefined, status: DashPayStatus | undefined, syncing: boolean): DashPayStatus | undefined {
+ * instead of a lookup spinner or error (#2398). Matches the engine (`platform/banner.rs`): the
+ * waiting reason stays until sync is affirmatively caught up (`sync?.caughtUp === true`), even
+ * when sync is unread or stopped. */
+export function effectiveDashPayStatus(
+  walletId: string | undefined,
+  status: DashPayStatus | undefined,
+  sync: Pick<SyncStatus, "caughtUp"> | undefined,
+): DashPayStatus | undefined {
   if (!walletId || !status) return status;
   if (status.kind === "startupIncomplete" && status.startup !== "seedBindingUnverified" && isCreatedWallet(walletId)) {
-    return { kind: "noIdentity", reason: syncing ? "waitingForSync" : null };
+    return { kind: "noIdentity", reason: sync?.caughtUp === true ? null : "waitingForSync" };
   }
   return status;
 }

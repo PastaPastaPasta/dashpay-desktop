@@ -184,8 +184,17 @@ export function useMyUserLink(walletId: string, identity: string, enabled = true
 
 export const SCREEN_SCAN_MODE_KEY = ["screenScanMode"] as const;
 
+/** Shared session-long options for `screenScanMode` so an unlocked prefetch stays cached across
+ * idle periods until lock clears the cache. */
+export const screenScanModeQuery = (b: Pick<Backend, "screenScanMode">) =>
+  queryOptions({
+    queryKey: SCREEN_SCAN_MODE_KEY,
+    queryFn: () => b.screenScanMode(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
 /** How this OS scans a screen region (DP2-08 D10); it never changes. */
 export function useScreenScanMode() {
-  const b = useBackend();
-  return useQuery({ queryKey: SCREEN_SCAN_MODE_KEY, queryFn: () => b.screenScanMode(), staleTime: Infinity });
+  return useQuery(screenScanModeQuery(useBackend()));
 }

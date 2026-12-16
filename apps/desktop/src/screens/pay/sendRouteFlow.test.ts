@@ -157,6 +157,28 @@ describe("two-step payment words", () => {
     // Ended unpaid.
     expect(routeProgress(view({ kind: "notMoved" }), fmt)).toEqual({ kind: "stopped", text: "Payment failed. Nothing was sent.", resume: false, ended: true });
     expect(routeProgress(view({ kind: "cancelled", moved: true }), fmt)).toMatchObject({ kind: "stopped", resume: false, ended: true });
+    // After step 2 binds a transaction, broadcast_unknown / held_until_restart / broadcast_rejected
+    // must never be reported as Payment sent (nor offer Resume for a duplicate payment).
+    const boundUnknownAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.broadcast_unknown" as never) } };
+    expect(routeProgress(boundUnknownAuto, fmt)).toEqual({
+      kind: "stopped",
+      text: routeErrorText(appError("send.broadcast_unknown" as never), "finish", fmt),
+      resume: false,
+      ended: false,
+      unknown: true,
+    });
+    const boundHeldAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.held_until_restart" as never) } };
+    expect(routeProgress(boundHeldAuto, fmt)).toMatchObject({ kind: "stopped", resume: false, ended: false, unknown: true });
+    const boundRejectedAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.broadcast_rejected" as never) } };
+    expect(routeProgress(boundRejectedAuto, fmt)).toMatchObject({ kind: "stopped", resume: false, ended: true, refused: true });
+    // Manual Finish failing after bind is classified identically; an earlier pre-bind error is ignored once sent.
+    expect(routeProgress(view({ kind: "sent", txid: "a" }), fmt, appError("send.broadcast_unknown" as never))).toMatchObject({
+      kind: "stopped",
+      resume: false,
+      ended: false,
+      unknown: true,
+    });
+    expect(routeProgress(view({ kind: "sent", txid: "a" }), fmt, appError("send.amount_with_fee_exceeds_balance" as never))).toEqual({ kind: "sent" });
   });
 
   it("is open while moving or ready only", () => {

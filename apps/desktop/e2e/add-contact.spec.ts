@@ -353,6 +353,10 @@ test("IOS-043 D10 Scan a Screen Region: the picker's region, its cancel, Cancel,
 
 test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut without shifting layout", async ({ page }) => {
   await openAdd(page, "dashpay-screen-shortcut");
+  // The shell prefetched screenScanMode once the lock gate opened: changing the backend fixture
+  // value now would only be observed if Scan had to fetch lazily on first open.
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "picker"));
   await tab(page, "scan").click();
   await expect(page.getByTestId("add-contact-screen-shortcut")).toHaveText("Press Control-Shift-Command-4 to copy a region of the screen, then paste it here.");
   await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
@@ -361,6 +365,23 @@ test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut without 
   await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
   expect(await page.getByTestId("add-contact-drop").boundingBox()).toEqual(drop);
   expect(await page.getByTestId("add-contact-paste").boundingBox()).toEqual(pasteBox);
+
+  // Locking clears the query cache; unlocking must prefetch screenScanMode again before Scan opens.
+  await page.getByTestId("add-contact-close").click();
+  await expect(page.getByTestId("contacts-add")).toBeEnabled();
+  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "copyShortcut"));
+  await page.getByTestId("toolbar-lock").click();
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-submit").click();
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-add")).toBeVisible();
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "picker"));
+  await page.getByTestId("contacts-add").click();
+  await tab(page, "scan").click();
+  await expect(page.getByTestId("add-contact-screen-shortcut")).toBeVisible();
+  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
 });
 
 test("IOS-043 a listed camera makes Camera the filled primary button and keeps button places steady", async ({ page }) => {

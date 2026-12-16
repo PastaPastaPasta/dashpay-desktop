@@ -135,12 +135,12 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
   const changed = edited && ("field" in checked || FIELDS.some(({ field }) => checked.ok[field] !== current[field]));
 
   /** Resolves to whether the engine took `next`; a refusal shows its message. */
-  const write = async (next: CoinJoinSettings) => {
+  const write = async (next: CoinJoinSettings, options?: { explicitEnablement?: boolean }) => {
     setSaving(true);
     setProblem(null);
     setDone(null);
     try {
-      await save(next);
+      await save(next, options);
       return true;
     } catch (e) {
       setProblem(settingsFailureText(e));
@@ -190,7 +190,7 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
         onChange={(e) => {
           const p = patch(e.target.checked);
           setTurning(p);
-          void write({ ...current, ...p }).then((ok) => {
+          void write({ ...current, ...p }, "enabled" in p ? { explicitEnablement: true } : undefined).then((ok) => {
             if (!ok) return setTurning(NONE);
             if (p.multiSession !== false) return;
             // Parallel sessions went off with it: what was typed there is dropped.

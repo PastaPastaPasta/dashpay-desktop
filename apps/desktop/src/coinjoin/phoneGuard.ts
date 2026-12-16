@@ -9,7 +9,8 @@ import type { Backend } from "../api/backend";
 import type { CoinJoinSettings, CoinJoinStatus } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { device } from "../app/device";
-import { phoneStartedAt } from "./mixAmount";
+import { phoneStartedAt, restoreCoinJoinAfterStop, turnOffWhenQuiet, type StopTurnOffApi } from "./mixAmount";
+export { restoreCoinJoinAfterStop, turnOffWhenQuiet, type StopTurnOffApi };
 
 /** How long after a Mix press turned CoinJoin on the guard leaves it on with nothing running yet. */
 export const PHONE_START_GRACE_MS = 30_000;
@@ -36,16 +37,6 @@ export function phoneGuardWork(settings: CoinJoinSettings, statuses: CoinJoinSta
   const quiet = settings.enabled && unread === 0 && statuses.every((s) => settled(s) || stop.includes(s.walletId));
   const held = stop.length === 0 && now - startedAt < PHONE_START_GRACE_MS;
   return { stop, turnOff: quiet && !held, heldUntil: quiet && held ? startedAt + PHONE_START_GRACE_MS : null };
-}
-
-/** Turns CoinJoin off on a fresh read, keeping every other value, unless a wallet still mixes. */
-export async function turnOffWhenQuiet(api: Pick<PhoneGuardApi, "coinjoinSettings" | "setCoinjoinSettings" | "coinjoinStatus" | "listWallets">, stopped: readonly string[] = []): Promise<void> {
-  const now = await api.coinjoinSettings();
-  if (!now.enabled) return;
-  const wallets = (await api.listWallets()).filter((w) => !w.watchOnly && !stopped.includes(w.walletId));
-  const states = await Promise.all(wallets.map((w) => api.coinjoinStatus(w.walletId)));
-  if (states.some((s) => s.state === "mixing")) return;
-  await api.setCoinjoinSettings({ ...now, enabled: false });
 }
 
 /** One pass on fresh reads: stop what reached its target, then turn off what is quiet. Resolves

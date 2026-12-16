@@ -15,6 +15,7 @@
 // before anything starts, what the mixer cannot take.
 
 import { hasCode, type Backend } from "../api/backend";
+import { device } from "../app/device";
 import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus } from "../api/generated/types";
 import { corePools } from "../format/homeBalance";
 import { pendingShortfall } from "../format/spendable";
@@ -33,9 +34,36 @@ export const phoneStartedAt = () => phoneStartAt;
  * Stop in that layout can leave CoinJoin off again (#2299). */
 let mixTurnedOn = false;
 export const coinjoinTurnedOnByMix = () => mixTurnedOn;
+export const markCoinjoinTurnedOnByMix = () => {
+  mixTurnedOn = true;
+};
 export const clearCoinjoinTurnedOnByMix = () => {
   mixTurnedOn = false;
 };
+
+export type StopTurnOffApi = Pick<Backend, "coinjoinSettings" | "setCoinjoinSettings" | "coinjoinStatus" | "listWallets">;
+
+/** Turns CoinJoin off on a fresh read, keeping every other value, unless a wallet still mixes.
+ * Resolves `"off"` once CoinJoin is off, or `"deferred"` when another wallet still mixes. */
+export async function turnOffWhenQuiet(api: StopTurnOffApi, stopped: readonly string[] = []): Promise<"off" | "deferred"> {
+  const now = await api.coinjoinSettings();
+  if (!now.enabled) return "off";
+  const wallets = (await api.listWallets()).filter((w) => !w.watchOnly && !stopped.includes(w.walletId));
+  const states = await Promise.all(wallets.map((w) => api.coinjoinStatus(w.walletId)));
+  if (states.some((s) => s.state === "mixing")) return "deferred";
+  await api.setCoinjoinSettings({ ...now, enabled: false });
+  return "off";
+}
+
+/** Shared post-stop policy for one-button Mix surfaces (phone, or a narrow desktop window whose
+ * Mix press turned CoinJoin on from off): turns CoinJoin off once no wallet is mixing, clearing
+ * the temporary-enable marker only when CoinJoin is actually off. */
+export async function restoreCoinJoinAfterStop(api: StopTurnOffApi, walletId: string, oneMix: boolean): Promise<"off" | "deferred" | "kept"> {
+  if (!device.info.mobile && !(oneMix && coinjoinTurnedOnByMix())) return "kept";
+  const outcome = await turnOffWhenQuiet(api, [walletId]);
+  if (outcome === "off") clearCoinjoinTurnedOnByMix();
+  return outcome;
+}
 
 const DUFFS_PER_DASH = 100_000_000;
 

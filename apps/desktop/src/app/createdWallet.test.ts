@@ -38,14 +38,17 @@ describe("createdWallet (#2398)", () => {
     expect(isCreatedWallet("new-1")).toBe(true);
 
     for (const startup of ["notRun", "starting", "discoveryFailed", "identityUnsettled"] as const) {
-      const whileSyncing = effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup }, true);
-      expect(whileSyncing).toEqual({ kind: "noIdentity", reason: "waitingForSync" });
-      expect(sidebarJoins(whileSyncing)).toBe(true);
-      const card = homeCard(baseInputs(whileSyncing, 42));
-      expect(card?.state).toBe("joinWaiting");
-      expect(card?.action?.label).toBe("Join DashPay");
+      // Unread sync, stopped uncaught-up sync, and actively syncing all retain waitingForSync.
+      for (const sync of [undefined, { caughtUp: false }] as const) {
+        const whileWaiting = effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup }, sync);
+        expect(whileWaiting).toEqual({ kind: "noIdentity", reason: "waitingForSync" });
+        expect(sidebarJoins(whileWaiting)).toBe(true);
+        const card = homeCard(baseInputs(whileWaiting, sync ? 42 : null));
+        expect(card?.state).toBe("joinWaiting");
+        expect(card?.action?.label).toBe("Join DashPay");
+      }
 
-      const synced = effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup }, false);
+      const synced = effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup }, { caughtUp: true });
       expect(synced).toEqual({ kind: "noIdentity", reason: null });
       expect(sidebarJoins(synced)).toBe(true);
       expect(homeCard(baseInputs(synced))?.state).toBe("join");
@@ -54,11 +57,11 @@ describe("createdWallet (#2398)", () => {
 
   it("keeps seedBindingUnverified and restored wallets unchanged", () => {
     noteCreatedWallet("new-1");
-    expect(effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup: "seedBindingUnverified" }, true)).toEqual({
+    expect(effectiveDashPayStatus("new-1", { kind: "startupIncomplete", startup: "seedBindingUnverified" }, { caughtUp: false })).toEqual({
       kind: "startupIncomplete",
       startup: "seedBindingUnverified",
     });
-    expect(effectiveDashPayStatus("restored-1", { kind: "startupIncomplete", startup: "discoveryFailed" }, true)).toEqual({
+    expect(effectiveDashPayStatus("restored-1", { kind: "startupIncomplete", startup: "discoveryFailed" }, { caughtUp: false })).toEqual({
       kind: "startupIncomplete",
       startup: "discoveryFailed",
     });

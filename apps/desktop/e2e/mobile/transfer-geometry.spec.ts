@@ -200,3 +200,51 @@ test("opening Transfer does not jump in height when the keypad arrives (#2438)",
     expect(Math.abs(s.height - settled.height)).toBeLessThanOrEqual(2);
   }
 });
+
+test("a keypad press or held Delete spanning sheet animation settlement keeps input and stops repeating", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=16", os(test.info().project.name));
+  // Slow the sheet slide past the keypad's 180ms entrance so the keypad sits at its final position
+  // in the scrim while the sheet is still sliding in, letting pointerdown land before settlement
+  // and pointerup after.
+  await page.addStyleTag({ content: ".sheet { animation-duration: 600ms !important; }" });
+  await page.getByTestId("shortcut-transfer").tap();
+  const key5 = page.getByTestId("amount-key-5");
+  await key5.waitFor();
+  await page.waitForTimeout(220);
+  expect(await page.evaluate(() => document.querySelector('[data-testid="transfer-sheet"] [data-testid="amount-keypad"]') === null)).toBe(true);
+  const box5 = (await key5.boundingBox())!;
+  // Start pressing digit 5 while the sheet is still sliding in, hold across settlement, then release.
+  await page.mouse.move(box5.x + box5.width / 2, box5.y + box5.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(480);
+  await page.mouse.up();
+  await expect(page.getByTestId("transfer-amount")).toHaveValue("5");
+  // Once the press ends after settlement, the keypad has moved inside the sheet for aria-modal.
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('[data-testid="transfer-sheet"] [data-testid="amount-keypad"]'))).toBe(true);
+
+  // Repeat with a held Delete spanning settlement: close and reopen Transfer, enter digits while
+  // the slide animation is still running, hold Delete across settlement, release, and confirm
+  // deleting stops instead of looping.
+  await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  await page.getByTestId("shortcut-transfer").tap();
+  const del = page.getByTestId("amount-key-delete");
+  await del.waitFor();
+  await page.waitForTimeout(220);
+  for (const d of ["1", "2", "3", "4", "5", "6"]) await page.getByTestId(`amount-key-${d}`).dispatchEvent("click");
+  await expect(page.getByTestId("transfer-amount")).toHaveValue("123456");
+  // Confirm the keypad is still in the scrim (sheet animation has not settled yet).
+  expect(await page.evaluate(() => document.querySelector('[data-testid="transfer-sheet"] [data-testid="amount-keypad"]') === null)).toBe(true);
+  const boxDel = (await del.boundingBox())!;
+  await page.mouse.move(boxDel.x + boxDel.width / 2, boxDel.y + boxDel.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(550);
+  await page.mouse.up();
+  const afterRelease = await page.getByTestId("transfer-amount").inputValue();
+  expect(afterRelease.length).toBeLessThan(6);
+  // Wait long enough for several 80ms repeat intervals; the value must stay unchanged after release.
+  await page.waitForTimeout(300);
+  expect(await page.getByTestId("transfer-amount").inputValue()).toBe(afterRelease);
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('[data-testid="transfer-sheet"] [data-testid="amount-keypad"]'))).toBe(true);
+});

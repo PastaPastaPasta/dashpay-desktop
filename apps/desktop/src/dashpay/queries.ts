@@ -319,7 +319,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   useEffect(() => {
     if (status.data && status.data.kind !== "startupIncomplete") forgetCreatedWallet(walletId);
   }, [walletId, status.data]);
-  const effective = effectiveDashPayStatus(walletId, status.data, syncing);
+  const effective = effectiveDashPayStatus(walletId, status.data, sync);
   const main = mainIdentityOf(effective);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, effective);

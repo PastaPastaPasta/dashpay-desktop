@@ -124,17 +124,45 @@ export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string |
   return t("pay.route.card.autoRefused", { reason: routeErrorText(v.auto.error, "finish", f) });
 }
 
+/** Refusals a bound step-2 send can end in: it may have gone out (`unknown`), or the network
+ * rejected it (`refused`). Shared by `routeAttention` and `routeProgress` so an uncertain or
+ * rejected bound send is never reported as confirmed sent. */
+const AFTER_BIND_UNKNOWN = ["send.broadcast_unknown", "send.held_until_restart"];
+const AFTER_BIND_REJECTED = ["send.broadcast_rejected"];
+
+/** For a route whose step-2 send was bound (`state.kind === "sent"`), whether a refusal of that
+ * send makes the outcome uncertain (`unknown`) or rejected (`refused`); `null` when it went out. */
+export function sentRouteAttention(v: SendRouteView, refused: string | null): "unknown" | "refused" | null {
+  if (v.state.kind !== "sent") return null;
+  const codes = [refused, v.auto.kind === "refused" ? v.auto.error.code : null];
+  if (codes.some((c) => c !== null && AFTER_BIND_UNKNOWN.includes(c))) return "unknown";
+  return codes.some((c) => c !== null && AFTER_BIND_REJECTED.includes(c)) ? "refused" : null;
+}
+
 /** What the sheet that started a payment shows of it: on its way with nothing asked of the user,
  * paid, or stopped with the words its card says. A stopped payment waits for the user (`resume`:
- * Resume sends it now) or ended unpaid (`ended`). */
-export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "stopped"; text: string; resume: boolean; ended: boolean; refused?: boolean };
+ * Resume sends it now), ended unpaid (`ended`), or has an uncertain broadcast (`unknown`). */
+export type RouteProgress =
+  | { kind: "sending" }
+  | { kind: "sent" }
+  | { kind: "stopped"; text: string; resume: boolean; ended: boolean; refused?: boolean; unknown?: boolean };
 
 /** Whether Resume is offered: the funds are ready and nothing sends them on its own (including when
  * funds arrived short, which automatic step 2 never spends other coins to cover). */
 export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && (v.auto.kind !== "armed" || v.arrivedDuffs < v.amountDuffs);
 
-export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgress {
-  if (v.state.kind === "sent") return { kind: "sent" };
+export function routeProgress(v: SendRouteView, f: RouteErrorFormat, finishError?: unknown): RouteProgress {
+  if (v.state.kind === "sent") {
+    const finishCode = finishError !== undefined && isAppError(finishError) ? finishError.code : null;
+    const attention = sentRouteAttention(v, finishCode);
+    if (attention === null) return { kind: "sent" };
+    const matchedFinish = finishCode !== null && (attention === "unknown" ? AFTER_BIND_UNKNOWN : AFTER_BIND_REJECTED).includes(finishCode);
+    const cause = matchedFinish ? finishError : v.auto.kind === "refused" ? v.auto.error : finishError;
+    const text = cause !== undefined ? routeErrorText(cause, "finish", f) : t("pay.route.unknown");
+    return attention === "unknown"
+      ? { kind: "stopped", text, resume: false, ended: false, unknown: true }
+      : { kind: "stopped", text, resume: false, ended: true, refused: true };
+  }
   const stopped = (text: string, refused = false): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v), ...(refused ? { refused: true } : {}) });
   const refused = autoRefusalText(v, f);
   if (refused !== null) return stopped(refused, true);

@@ -7,7 +7,7 @@
 
 import type { SendRouteView } from "../api/generated/types";
 import type { ActivityRow } from "../history/sourceRows";
-import { routeOpen } from "../screens/pay/sendRouteFlow";
+import { routeOpen, sentRouteAttention } from "../screens/pay/sendRouteFlow";
 
 /** An open route older than this (from its Start) asks for attention. Step 1 takes a few minutes. */
 export const ROUTE_LATE_MS = 30 * 60_000;
@@ -28,21 +28,11 @@ export type RouteAttention = "notMoved" | "refused" | "unknown" | "short" | "wai
 /** Ready, and its Start did not consent to step 2 running on its own: only the user's Finish sends it. */
 const waitsOnUser = (v: SendRouteView) => v.state.kind === "ready" && v.auto.kind === "off";
 
-/** Refusals a bound send can end in: it may have gone out (`unknown`), or the network rejected it. */
-const AFTER_BIND_UNKNOWN = ["send.broadcast_unknown", "send.held_until_restart"];
-const AFTER_BIND_REJECTED = ["send.broadcast_rejected"];
-
 /** `refused`: the code of the user's last refused Finish of this route, `null` for none. `now`: ms,
  * the backend's clock. */
 export function routeAttention(v: SendRouteView, now: number, refused: string | null): RouteAttention | null {
   if (v.state.kind === "notMoved") return "notMoved";
-  if (v.state.kind === "sent") {
-    // Step 2's send is bound to the route before it goes out: only a refusal of that send counts. A
-    // refusal before it (a Finish refused, then the engine's own send went out) is past.
-    const codes = [refused, v.auto.kind === "refused" ? v.auto.error.code : null];
-    if (codes.some((c) => c !== null && AFTER_BIND_UNKNOWN.includes(c))) return "unknown";
-    return codes.some((c) => c !== null && AFTER_BIND_REJECTED.includes(c)) ? "refused" : null;
-  }
+  if (v.state.kind === "sent") return sentRouteAttention(v, refused);
   if (!routeOpen(v)) return null;
   if (refused !== null || v.auto.kind === "refused") return "refused";
   if (v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs) return "short";
