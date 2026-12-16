@@ -317,6 +317,9 @@ export function ConfirmSheet({
     const sized = () => `${body.clientWidth} ${body.clientHeight} ${body.scrollHeight}`;
     let fitted = "";
     let whole: boolean | null = null;
+    // The scroll the fit left the pad at (none where the review opens at its top), held until the user scrolls.
+    let left = -1;
+    let userScrolls = false;
     const fit = () => {
       // Measured as laid out: no room added under the pad, the facts not stuck (a stuck card reports where it sticks).
       block.style.paddingBottom = "";
@@ -338,6 +341,7 @@ export function ConfirmSheet({
         const fee = facts.querySelector<HTMLElement>('[data-testid="pay-confirm-fee"]');
         form.style.setProperty("--facts-pinned-top", whole || !fee ? "0px" : `${-fee.offsetTop}px`);
         if (!whole) {
+          left = -1;
           fitted = sized();
           return;
         }
@@ -366,14 +370,19 @@ export function ConfirmSheet({
           body.scrollTop = need;
         }
       }
+      left = body.scrollTop;
       fitted = sized();
     };
+    // While the sheet settles, something other than the user moving the body's scroll (a focus placed at the top of
+    // the sheet as it opens): the pad is fitted again. Never once the user touches, clicks, wheels or types in the
+    // body, and never where the review opens at its top.
+    const moved = () => !userScrolls && left >= 0 && Math.abs(body.scrollTop - left) > 0.5;
     fit();
     let frame = 0;
     let timer = 0;
     let calmSince = 0;
     const check = () => {
-      if (sized() !== fitted) {
+      if (sized() !== fitted || moved()) {
         fit();
         calmSince = performance.now();
       }
@@ -409,6 +418,17 @@ export function ConfirmSheet({
       wake();
     };
     window.addEventListener("resize", resized);
+    const userScroll = () => {
+      userScrolls = true;
+    };
+    const scrolled = () => {
+      if (timer === 0 || !moved()) return;
+      fit();
+      wake();
+    };
+    const intents = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+    for (const type of intents) body.addEventListener(type, userScroll, { passive: true });
+    body.addEventListener("scroll", scrolled, { passive: true });
     const screen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
     const scrim = body.closest(".sheet-scrim");
     if (scrim) screen?.observe(scrim);
@@ -425,6 +445,8 @@ export function ConfirmSheet({
       above?.disconnect();
       screen?.disconnect();
       window.removeEventListener("resize", resized);
+      for (const type of intents) body.removeEventListener(type, userScroll);
+      body.removeEventListener("scroll", scrolled);
       block.style.paddingBottom = "";
       form.removeAttribute("data-facts-pinned");
       form.style.removeProperty("--facts-pinned-top");

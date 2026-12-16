@@ -426,3 +426,69 @@ for (const [name, how] of Object.entries(REVIEWS))
         expect(await seen(page, ["pay-confirm-fee", "pay-confirm-total"]), `at ${to}: ${state}`).toEqual({ "pay-confirm-fee": true, "pay-confirm-total": true });
       }
     });
+
+// Something other than the user moving the review's scroll while the sheet slides in (on iPhone WebKit, a focus placed at
+// the top of the sheet): the pad is fitted again, every key and Total whole once the sheet settled.
+test("the review's scroll reset while the sheet slides in: the pad is fitted again", async ({ page }, info) => {
+  const insets = "&safeTop=24&safeBottom=16";
+  await page.addInitScript(() => {
+    // Once the sheet has stopped sliding (what it measures no longer changing), while it still settles.
+    const reset = setInterval(() => {
+      const body = document.querySelector('[data-testid="pay-confirm-credential"]')?.closest(".sheet-body");
+      const sheet = body?.closest(".sheet");
+      if (!body || !sheet || body.scrollTop === 0 || document.querySelector(".amount-keypad")) return;
+      if (sheet.getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity)) return;
+      clearInterval(reset);
+      body.scrollTop = 0;
+    }, 5);
+  });
+  await longReview(page, 360, 640, insets, os(info.project.name), {});
+  await page.waitForTimeout(1000);
+  expect(await ALL_KEYS(page, safeArea(insets)), `keys not whole or covered: ${JSON.stringify(await fitState(page))}`).toEqual([]);
+  expect(await seen(page, ["pay-confirm-address", "pay-confirm-total"])).toEqual({ "pay-confirm-address": true, "pay-confirm-total": true });
+});
+
+// Once the review settled, the user's own scroll is never undone, and at no scroll position (every 2 px, top to
+// bottom) can a key be tapped while Total is not whole on screen.
+const SWEEPS: [string, number, number, { mixed?: boolean; amount?: string; payees?: string[] }][] = [
+  ["one paid", 360, 640, {}],
+  ["the longest review", 360, 640, { mixed: true, amount: "1.05" }],
+  ["two paid", 360, 740, { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV"] }],
+  ["three paid", 360, 640, { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"] }],
+];
+for (const [name, width, height, how] of SWEEPS)
+  test(`${name} on a ${width} × ${height} phone at text size 1.3, scrolled every 2 px: no key takes a tap while Total is not whole`, async ({ page }, info) => {
+    const insets = "&safeTop=24&safeBottom=16";
+    await longReview(page, width, height, insets, os(info.project.name), how);
+    await page.waitForTimeout(2000);
+    const sweep = await page.evaluate((safe) => {
+      const body = document.querySelector('[data-testid="pay-confirm-credential"]')!.closest(".sheet-body") as HTMLElement;
+      const header = body.closest(".sheet")!.querySelector(".sheet-header")!;
+      const keys = [...body.querySelectorAll('[data-testid^="pay-confirm-pin-key-"], [data-testid="pay-confirm-pin-delete"]')];
+      const total = body.querySelector('[data-testid="pay-confirm-total"]')!;
+      const bad: number[] = [];
+      const kept: number[] = [];
+      for (let y = 0; y <= body.scrollHeight - body.clientHeight; y += 2) {
+        body.scrollTop = y;
+        kept.push(body.scrollTop);
+        const b = body.getBoundingClientRect();
+        const top = Math.max(b.top, header.getBoundingClientRect().bottom, safe.top);
+        const bottom = Math.min(b.bottom, window.innerHeight - safe.bottom);
+        const tappable = keys.some((k) => {
+          const r = k.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const at = r.top + r.height / 2;
+          const hit = at > top && at < bottom ? document.elementsFromPoint(x, at)[0] : undefined;
+          return hit !== undefined && k.contains(hit);
+        });
+        const t = total.getBoundingClientRect();
+        const hit = document.elementsFromPoint(t.left + t.width / 2, t.top + t.height / 2)[0];
+        const whole = t.top >= top - 0.5 && t.bottom <= bottom + 0.5 && hit !== undefined && total.contains(hit);
+        if (tappable && !whole) bad.push(y);
+      }
+      return { bad, undone: kept.filter((at, i) => Math.abs(at - Math.min(i * 2, body.scrollHeight - body.clientHeight)) > 1).length, positions: kept.length };
+    }, safeArea(insets));
+    expect(sweep.positions, "positions swept").toBeGreaterThan(0);
+    expect(sweep.undone, "the user's scroll undone").toBe(0);
+    expect(sweep.bad, "scroll positions with a key to tap and Total not whole").toEqual([]);
+  });
