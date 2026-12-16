@@ -257,7 +257,10 @@ export function stepInPlace(panel: HTMLElement, mark: "authorizing" | "pinStep",
     if (!hold) return;
     panel.style.minHeight = "";
     const { scroll } = place;
-    if (body && scroll !== null) requestAnimationFrame(() => void (body.scrollTop = scroll));
+    if (!body || scroll === null) return;
+    // At once, so no frame is drawn at the top; again once the review's own parts are back in place.
+    body.scrollTop = scroll;
+    requestAnimationFrame(() => void (body.scrollTop = scroll));
   };
 }
 
