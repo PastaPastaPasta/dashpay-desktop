@@ -1303,7 +1303,11 @@ fn a_draft_kept_out_of_the_address_book_adds_no_entry() {
 fn unlabelled_send_to_another_open_wallet_adds_no_address_book_entry() {
     let f = fixture(false);
     f.credit(1, COIN);
-    let second = f.engine.block_on(f.session.create_wallet(12)).unwrap().wallet_id;
+    let second = f
+        .engine
+        .block_on(f.session.create_wallet(12))
+        .unwrap()
+        .wallet_id;
     let target = f
         .engine
         .block_on(f.session.current_receive_address(second))
