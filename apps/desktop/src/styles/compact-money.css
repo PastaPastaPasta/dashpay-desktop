@@ -2382,9 +2382,14 @@
   display: contents;
 }
 
-/* The height of the amount route Mixing was picked from, held over Start (TransferSheet's `MixingStep`). */
+/* The height of the amount route Mixing was picked from (TransferSheet's `MixingStep`): the form is held that tall, the
+   room over Start. */
+[data-layout="compact"] [data-testid="transfer-body"] .transfer-mixing-step .topup-form {
+  min-height: var(--transfer-mix-form, 0px);
+}
+
 [data-layout="compact"] [data-testid="transfer-body"] .transfer-mixing-step .topup-form > .sheet-actions {
-  margin-top: var(--transfer-mix-hold, 0px);
+  margin-top: auto;
 }
 
 [data-layout="compact"] .transfer-mixing-step .mix-amount-fields > .transfer-amount-row {

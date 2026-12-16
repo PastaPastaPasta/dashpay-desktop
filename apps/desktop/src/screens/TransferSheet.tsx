@@ -972,19 +972,21 @@ function MixingStep({ children }: { children: ReactNode }) {
     const actions = root?.querySelector<HTMLElement>(".topup-form > .sheet-actions");
     const ends = root?.closest('[data-testid="transfer-body"]')?.querySelector<HTMLElement>(".transfer-ends");
     const from = ends?.querySelector<HTMLElement>('[data-testid="transfer-from"]');
-    if (!keypad || !root || !body || !line || !actions || !ends || !from) return;
-    // Picked from an amount route, the sheet keeps that route's height: the room left goes over Start, and the line
-    // takes it as it grows, before the sheet grows.
-    let was = formHeights.get(body) ?? 0;
+    const row = root?.querySelector<HTMLElement>(".transfer-amount-row");
+    if (!keypad || !root || !body || !line || !actions || !ends || !from || !row) return;
+    // Picked from an amount route, the sheet keeps that route's height: the form is held that tall (CSS, so a line that
+    // empties for a frame shrinks nothing), the room going over Start, and the line takes it as it grows, before the
+    // sheet grows.
+    const form = actions.parentElement!;
+    const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
+    const extra = (formHeights.get(body) ?? 0) - body.getBoundingClientRect().height;
+    if (extra > 0.01) root.style.setProperty("--transfer-mix-form", `${form.getBoundingClientRect().height + extra}px`);
     const fit = () => {
-      const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
-      const held = added("--transfer-mix-hold");
+      // Never held taller than the body can be (the keypad up since): where the hold is what makes the form that tall,
+      // what would scroll comes off it. A line grown past it scrolls as it would.
       const over = body.scrollHeight - body.clientHeight;
-      const height = body.getBoundingClientRect().height;
-      // Taller than the body can now be (the keypad up since): held only as tall as it can be.
-      if (over > 1) was = Math.min(was, height);
-      const hold = Math.max(0, over > 1 ? held - over : held + was - height);
-      if (Math.abs(hold - held) > 0.01) root.style.setProperty("--transfer-mix-hold", `${hold}px`);
+      const held = added("--transfer-mix-form");
+      if (over > 1 && held > 0 && form.getBoundingClientRect().height <= held + 0.5) root.style.setProperty("--transfer-mix-form", `${Math.max(0, held - over)}px`);
       const slack = added("--transfer-slack-above");
       const top = body.getBoundingClientRect().top;
       const at = (n: Element) => n.getBoundingClientRect().top - top + body.scrollTop;
@@ -1030,7 +1032,10 @@ function MixingStep({ children }: { children: ReactNode }) {
     const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
     fit();
     const sizes = new ResizeObserver(resized);
-    for (const el of [line, actions, actions.parentElement!, body, ends]) sizes.observe(el);
+    // Only boxes the step's own room never resizes (a margin is outside a box): a box it resized inside this callback
+    // would be a ResizeObserver loop. The form is held by CSS, and the scroll listener below fits again if the body is
+    // pulled back.
+    for (const el of [line, actions, row, body, ends]) sizes.observe(el);
     for (const type of inputs) body.addEventListener(type, touched, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
     return () => {
@@ -1039,7 +1044,7 @@ function MixingStep({ children }: { children: ReactNode }) {
       for (const type of inputs) body.removeEventListener(type, touched);
       body.removeEventListener("scroll", scrolled);
       root.style.removeProperty("--transfer-slack-above");
-      root.style.removeProperty("--transfer-mix-hold");
+      root.style.removeProperty("--transfer-mix-form");
     };
   }, [keypad]);
   if (!keypad) return children;

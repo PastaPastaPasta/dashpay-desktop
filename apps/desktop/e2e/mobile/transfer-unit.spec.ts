@@ -8,6 +8,22 @@ import { openPhone, settle } from "./phone";
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
+// A ResizeObserver loop (a fit that resizes what it watches, against the sheet's own holds) fails the test it shows in:
+// as the console reports it, as an uncaught error, or as the window's error event.
+const loops = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }) => {
+  const seen: string[] = [];
+  loops.set(page, seen);
+  const note = (text: string) => /ResizeObserver loop/i.test(text) && seen.push(text);
+  page.on("console", (m) => m.type() === "error" && note(m.text()));
+  page.on("pageerror", (e) => note(e.message));
+  await page.exposeFunction("__dwResizeLoop", (text: string) => note(text));
+  await page.addInitScript(() => window.addEventListener("error", (e) => (window as unknown as { __dwResizeLoop: (t: string) => void }).__dwResizeLoop(String(e.message))));
+});
+test.afterEach(async ({ page }) => {
+  expect(loops.get(page) ?? [], "no ResizeObserver loop").toEqual([]);
+});
+
 const UNITS = [
   { unit: "milliDash", name: "mtDASH", longest: "12345.67891", typed: "100" },
   { unit: "duffs", name: "tduffs", longest: "1234567890", typed: "10000000" },

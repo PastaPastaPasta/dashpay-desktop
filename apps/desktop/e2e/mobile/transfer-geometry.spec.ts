@@ -10,6 +10,22 @@ import { expectSameParts, partBoxes, type Box } from "./moneyGeometry";
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
+// A ResizeObserver loop (a fit that resizes what it watches, against the sheet's own holds) fails the test it shows in:
+// as the console reports it, as an uncaught error, or as the window's error event.
+const loops = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }) => {
+  const seen: string[] = [];
+  loops.set(page, seen);
+  const note = (text: string) => /ResizeObserver loop/i.test(text) && seen.push(text);
+  page.on("console", (m) => m.type() === "error" && note(m.text()));
+  page.on("pageerror", (e) => note(e.message));
+  await page.exposeFunction("__dwResizeLoop", (text: string) => note(text));
+  await page.addInitScript(() => window.addEventListener("error", (e) => (window as unknown as { __dwResizeLoop: (t: string) => void }).__dwResizeLoop(String(e.message))));
+});
+test.afterEach(async ({ page }) => {
+  expect(loops.get(page) ?? [], "no ResizeObserver loop").toEqual([]);
+});
+
 const PARTS = {
   sheet: '[data-testid="transfer-sheet"]',
   ends: ".transfer-ends",
@@ -642,6 +658,41 @@ for (const scale of ["1", "1.3"])
     if (scale === "1") await expect(fiat).toHaveText(/\d/);
     else await expect(fiat).toBeHidden();
   });
+
+// The amount's size follows its room's width alone: with a long amount typed, the sheet's height changing (the keypad
+// going and coming back, a route picked) changes neither the amount's size nor the sheet's step.
+for (const [width, height, device, system, extra] of PHONES)
+  for (const scale of ["1", "1.3"])
+    test(`${device} at text size ${scale}: a long amount keeps its size as the sheet's height changes`, async ({ page }) => {
+      test.skip(os(test.info().project.name) !== system);
+      await page.setViewportSize({ width, height });
+      await open(page, `&textScale=${scale}${extra}`);
+      const size = () =>
+        page.evaluate(() => {
+          const field = document.querySelector<HTMLInputElement>('[data-testid="transfer-amount"]')!;
+          return {
+            size: field.closest<HTMLElement>(".amount-display")!.dataset.size,
+            font: getComputedStyle(field).fontSize,
+            tight: document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]')!.dataset.tight ?? "0",
+            whole: field.scrollWidth <= field.clientWidth,
+          };
+        });
+      await key(page, "20000.12345678");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("20000.12345678");
+      const typed = await size();
+      expect(typed.whole, "the amount whole").toBe(true);
+      await page.locator("#transfer-sheet-title").tap();
+      await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+      await settle(page);
+      expect(await size(), "the keypad gone").toEqual(typed);
+      await page.getByTestId("transfer-amount").tap();
+      await page.getByTestId("amount-keypad").waitFor();
+      await settle(page);
+      expect(await size(), "the keypad back").toEqual(typed);
+      await pick(page, "to", "platform");
+      if ((await page.getByTestId("transfer-amount").inputValue()) === "20000.12345678") expect(await size(), "a route picked").toEqual(typed);
+      else expect((await size()).tight, "a route picked: the same step").toBe(typed.tight);
+    });
 
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
