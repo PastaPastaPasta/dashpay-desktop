@@ -26,7 +26,7 @@ import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
-import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL, PIN_LENGTH } from "../app/deviceUnlock";
 import { FEW_PIN_TRIES, isPinWallet, pinCredential } from "../app/pin";
 import { NewPin, PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
@@ -151,10 +151,21 @@ function DeviceIcon({ provider }: { provider: string }) {
   );
 }
 
-export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
+/** `value`, or while `held` the value it had when `held` began. */
+function useHeldWhile<T>(value: T, held: boolean): T {
+  const kept = useRef(value);
+  if (!held) kept.current = value;
+  return held ? kept.current : value;
+}
+
+/** `opening`: the vault opened and the wallet is drawn under this screen, which stays as it was, its
+ * dots full (app/unlockCover.ts). `onTrying`: an unlock here is under way; `onOpened`: it succeeded. */
+export function LockScreen({ network, walletId: walletRead, covered = false, opening = false, onTrying, onOpened, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; opening?: boolean; onTrying?: (trying: boolean) => void; onOpened?: () => void; onForgot: () => void }) {
   const t = useT();
+  // The wallet read under this screen while `opening` names the last wallet: the screen keeps its look.
+  const walletId = useHeldWhile(walletRead, opening);
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
-  const status = useLockStatus().data;
+  const status = useHeldWhile(useLockStatus().data, opening);
   const enrolled = status?.quickUnlockEnrolled === true && !status.legacyQuickUnlock;
   const provider = useQuickUnlockProvider(enrolled).data;
   const mixingContinues = status?.mixingContinues === true;
@@ -180,8 +191,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
-  const deviceUnlock = useDeviceUnlock();
-  const unlockPending = useDeviceUnlockPending();
+  // Read again as the vault opens: while `opening`, the screen keeps the form it unlocked with.
+  const deviceUnlock = useHeldWhile(useDeviceUnlock(), opening);
+  const unlockPending = useDeviceUnlockPending() && !opening;
   // An app PIN wallet (briefs/pin-unlock.md): the pad, with its biometric offered by itself.
   const pinWallet = isPinWallet(deviceUnlock);
   const deviceLock = deviceUnlock?.protected === true && !pinWallet;
@@ -239,6 +251,18 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     return () => window.clearTimeout(id);
   }, [fresh]);
 
+  /** An unlock this screen started, said to the shell as it starts and as it succeeds. */
+  const attempt = async (run: () => Promise<boolean>): Promise<boolean> => {
+    onTrying?.(true);
+    try {
+      const ok = await run();
+      if (ok) onOpened?.();
+      return ok;
+    } finally {
+      onTrying?.(false);
+    }
+  };
+
   /** One attempt. */
   const unlockWith = async (secret: string): Promise<boolean> => {
     fade();
@@ -246,7 +270,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // asks nothing more. A failed attempt that was not the prompt gives the offer back.
     const offeredBefore = offered.current;
     offered.current = true;
-    const ok = await model.unlock(secret, mixingOnly);
+    const ok = await attempt(() => model.unlock(secret, mixingOnly));
     if (ok) promptMayStart();
     else offered.current = offeredBefore;
     setTimedOut(model.code === TIMED_OUT ? model.message : null);
@@ -348,6 +372,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // A touch of the pad is the user moving on: a line that only said "try again" goes.
     onInput: fade,
   });
+  // A PIN being tried, and the one that opened the vault, keeps its dots.
+  const shownEntry = opening || pinEntry.busy ? { ...pinEntry, count: PIN_LENGTH } : pinEntry;
   const biometricKey = useBiometricKey(() => void promptUnlock());
   // A scan's answer is the news now: a Wrong PIN before it (with its count) no longer is. The last
   // few tries stay, with their words, over the scan's answer: they matter more.
@@ -392,7 +418,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
         line={line} faded={hidden}
         pin={pinWallet ? {
-          entry: pinEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
+          entry: shownEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
           disabled: model.working || disabled || pinWait !== null || rechecking,
           biometric: biometric ? biometricKey : null,
           reset: canSetNewPin ? () => setNewPin(true) : undefined,
@@ -457,7 +483,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 <h1 id="lock-title" className="pin-title">
                   {t("lock.pin.enter")}
                 </h1>
-                <PinDots entry={pinEntry} testId="lock-pin" />
+                <PinDots entry={shownEntry} testId="lock-pin" />
                 <div className="pin-lock-below">
                   {pinWait === null && lineError === null && !pinEntry.refused && scanned ? (
                     <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
@@ -494,7 +520,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </div>
           {!gone && !newPin && (
             <div className="pin-lock-pad">
-              <PinKeys entry={pinEntry} disabled={model.working || model.disabled || pinWait !== null || rechecking} biometric={biometric ? biometricKey : null} testId="lock-pin" />
+              <PinKeys entry={shownEntry} disabled={model.working || model.disabled || pinWait !== null || rechecking} biometric={biometric ? biometricKey : null} testId="lock-pin" />
             </div>
           )}
         </div>
@@ -654,7 +680,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 fill
                 disabled={blocked || working || (!quick && !passphrase)}
                 data-testid={quick ? "lock-device" : "lock-submit"}
-                onClick={quick ? () => void model.device(() => backend.quickUnlock()) : undefined}
+                onClick={quick ? () => void attempt(() => model.device(() => backend.quickUnlock())) : undefined}
               >
                 {quick && <DeviceIcon provider={quick} />}
                 {action}

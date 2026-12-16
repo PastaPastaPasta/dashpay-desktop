@@ -3,6 +3,8 @@ import { setHomeMini, setHomeTotal } from "../app/homeTop";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
+import { useHomeFigures } from "../app/unlockCover";
+import { useLateSyncing } from "../app/lateSyncing";
 import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
 import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
@@ -180,11 +182,12 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
 
 /** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
  * stays the live region for assistive tech, and of the History header's percent): while this
- * wallet syncs, how far it is, with a bar; else the caption's line. A tap opens the sync sheet. */
-function HeroSyncPill({ line, running, percent, network }: { line: string; running: boolean; percent: number | null; network?: string }) {
+ * wallet syncs, how far it is, with a bar, once that has lasted a second; else the caption's line. A tap opens the sync sheet. */
+function HeroSyncPill({ line: now, running, percent, network }: { line: string; running: boolean; percent: number | null; network?: string }) {
   const tr = useT();
+  const line = useLateSyncing(now);
   if (!line) return null;
-  const progress = running && percent !== null;
+  const progress = running && line === HERO_SYNC.syncing && percent !== null;
   return (
     <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} data-network={network?.toLocaleUpperCase()} onClick={() => ui.set({ dialog: "sync" })}>
       <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line}</span>
@@ -310,6 +313,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const digits = heroShown ? heroDigits(heroShown.text) : null;
   const barTotal = heroShown && !settling ? heroShown.text : "";
   useEffect(() => setHomeTotal(barTotal, unit, walletId), [barTotal, unit, walletId]);
+  useHomeFigures(barTotal !== "");
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   const roomLeft = band ? band.room : 0;
   const fiat = useFiat();
