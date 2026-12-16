@@ -2,6 +2,8 @@
 // total and every balance whole, each with its name, what its figure holds and its value in the
 // currency.
 
+import { Fragment } from "react";
+import { AmountText } from "../components/basics";
 import { FiatLine, type Fiat } from "../fiat/rates";
 import type { Display } from "../format/display";
 import type { Pool } from "../format/homeBalance";
@@ -17,9 +19,25 @@ export interface ExactEntry {
   current: boolean;
 }
 
+/** Where a phone's caption holds an amount: each one is wrapped in this mark, and drawn with the glyph. */
+export const AMOUNT_MARK = "\u2063";
+
+/** `f`, its amounts marked for `AmountWords` on a phone, so each carries its unit; a window's captions keep their plain figures. */
+export const markAmounts = (phone: boolean, f: (duffs: number) => string) => (phone ? (duffs: number) => `${AMOUNT_MARK}${f(duffs)}${AMOUNT_MARK}` : f);
+
+/** A caption with its marked amounts drawn as amounts, with the glyph. */
+export function AmountWords({ text, unitName }: { text: string; unitName: string }) {
+  if (!text.includes(AMOUNT_MARK)) return <>{text}</>;
+  return (
+    <>
+      {text.split(AMOUNT_MARK).map((part, i) => (i % 2 === 1 ? <AmountText key={i} text={part} unitName={unitName} /> : <Fragment key={i}>{part}</Fragment>))}
+    </>
+  );
+}
+
 export function ExactBalances({ total, entries, shown, fiat, discreet }: { total: number; entries: ExactEntry[]; shown: Display; fiat: Fiat; discreet: boolean }) {
   const tr = useT();
-  const amount = (duffs: number) => (discreet ? shown.masked() : shown.withUnit(duffs));
+  const amount = (duffs: number) => <AmountText text={discreet ? shown.masked() : shown.exact(duffs)} unitName={shown.name} />;
   return (
     <dl className="review-fee-sheet-parts exact-balances" data-testid="balance-info-exact">
       <div className="detail-row" data-testid="exact-total">
@@ -37,7 +55,7 @@ export function ExactBalances({ total, entries, shown, fiat, discreet }: { total
             {entry.duffs !== null && <FiatLine fiat={fiat} duffs={entry.duffs} hidden={discreet} className="exact-fiat" testId={`exact-${entry.pool}-fiat`} />}
             {entry.facts.map((fact) => (
               <span key={fact} className="exact-fact">
-                {fact}
+                <AmountWords text={fact} unitName={shown.name} />
               </span>
             ))}
           </dd>

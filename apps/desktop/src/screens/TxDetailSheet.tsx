@@ -4,7 +4,7 @@
 
 import { DetailsSheet } from "../components/DetailsSheet";
 import { SelectMenu } from "../components/SelectMenu";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
@@ -23,7 +23,8 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { useShieldLocks } from "../history/shieldLocks";
 import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
@@ -36,7 +37,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -457,16 +458,6 @@ export function actionProblem(e: unknown, what: "abandon" | "resend", wallets: r
  * may never confirm, so its coin is pending (`coins.pendingUnproven`). */
 export const withholds = (x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined): boolean => (x?.withheldOutputs.length ?? 0) > 0;
 
-/** The pending coin's line, under the status, while the engine withholds it. */
-export function PendingUnprovenLine({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined }) {
-  if (!withholds(x)) return null;
-  return (
-    <p className="tx-detail-dropped" data-testid="tx-detail-pending-unproven">
-      {t("coins.pendingUnproven")}
-    </p>
-  );
-}
-
 /** Abandon's hint on a payment whose coin is pending, while Abandon is offered. */
 export function UnprovenAbandonHint({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs" | "canAbandon"> }) {
   if (!x.canAbandon || !withholds(x)) return null;
@@ -491,10 +482,7 @@ export function CheckingSpentCoinsLine({ x }: { x: Pick<TxDetailExtrasInfo, "aba
 function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
   const x = useTxDetailExtras(walletId, txid).data;
   return (
-    <>
-      <PendingUnprovenLine x={x} />
-      <CheckingSpentCoinsLine x={x} />
-    </>
+    <CheckingSpentCoinsLine x={x} />
   );
 }
 
@@ -692,6 +680,66 @@ export function headingAmount(amount: number, type: TxTypeName, held: boolean): 
   return held ? { duffs: Math.abs(amount), signed: false } : shownAmount(amount, type);
 }
 
+/** The narrowest a unit written out beside the heading's figure is drawn. */
+const UNIT_MIN_PX = 11;
+
+/** A heading whose unit is written out (mDASH, μDASH, duffs) keeps one line inside the sheet's 16 px
+ * gutters: before it is painted its type steps down until figure and unit fit, the unit never under
+ * `UNIT_MIN_PX`; only past that does the unit go under the figure. A heading in Dash, its glyph beside
+ * it, is left as it is drawn. Its size is kept in the summary's width, so a new width scales it in
+ * the same layout; it fits again when the window resizes, before the frame's ResizeObservers, so none
+ * sees a size change it did not cause; a sentinel no fit can resize catches any other change of room,
+ * and a font that arrives late fits it again. */
+function useHeadingFits(summary: RefObject<HTMLElement | null>, text: string) {
+  useLayoutEffect(() => {
+    const box = summary.current;
+    const amount = box?.querySelector<HTMLElement>(".tx-detail-amount");
+    const span = box?.querySelector<HTMLElement>(".tx-detail-room");
+    if (!box || !amount || !span) return;
+    let live = true;
+    let fitted = -1;
+    // Laid-out widths to the fraction of a pixel, not drawn ones: a sheet sliding in is drawn scaled.
+    const px = (el: HTMLElement) => parseFloat(getComputedStyle(el).width);
+    const fit = (again: boolean) => {
+      const room = px(span);
+      if (!live || (!again && room === fitted)) return;
+      fitted = room;
+      amount.style.fontSize = "";
+      delete amount.dataset.unitUnder;
+      const unit = amount.querySelector<HTMLElement>(".amount-unit");
+      if (!unit || room <= 0) return;
+      const base = parseFloat(getComputedStyle(amount).fontSize);
+      const floor = UNIT_MIN_PX / parseFloat(getComputedStyle(unit).fontSize);
+      // In the summary's width, at most its own size: a frame laid out at a new width scales the
+      // heading with it, before any fit.
+      const size = (scale: number, width: number) => (amount.style.fontSize = `min(${base}px, ${((base * scale) / width) * 100}cqi)`);
+      const whole = px(amount);
+      if (whole <= room) return void size(1, whole + 0.5);
+      // Type does not scale quite in proportion: step down until it fits or the unit reaches its floor.
+      let scale = 1;
+      for (let step = 0; step < 6 && px(amount) > room && scale > floor; step++) {
+        scale = Math.max(floor, (scale * (room - 0.5)) / px(amount));
+        size(scale, room);
+      }
+      if (px(amount) > room) amount.dataset.unitUnder = "";
+    };
+    const onResize = () => fit(false);
+    const onFonts = () => fit(true);
+    fit(true);
+    const resized = new ResizeObserver(onResize);
+    resized.observe(span);
+    addEventListener("resize", onResize);
+    document.fonts.addEventListener("loadingdone", onFonts);
+    void document.fonts.ready.then(onFonts);
+    return () => {
+      live = false;
+      resized.disconnect();
+      removeEventListener("resize", onResize);
+      document.fonts.removeEventListener("loadingdone", onFonts);
+    };
+  }, [summary, text]);
+}
+
 /** The longest the details sheet holds a move's name and icon for the reads that may name it. */
 const HOLD_NAME_MS = 1_500;
 
@@ -716,12 +764,18 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // locks, or by the withdrawal it pays out (`usePayoutNames`, the lists' own names).
   const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
   const platform = usePlatformActivity(walletId, !!fundId);
-  const shieldedLegs = useShieldedHistory(walletId, unnamed);
+  const shieldLock = row?.txType === "assetLock" && row.purpose?.kind === "shield";
+  const shieldedLegs = useShieldedHistory(walletId, unnamed || shieldLock);
   const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
   const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
   const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
-  // The name and icon wait for those reads for a moment at most, then show what is known.
+  // A Shield's figure is the add History pairs with it: it waits, as the name does, for Shielded's history and,
+  // when an add names no lock, for the wallet's other Shield locks.
+  const locks = useShieldLocks(walletId, named?.purpose?.kind === "shield");
+  const figureWaits = named?.purpose?.kind === "shield" && (shieldedLegs.isPending || locks.pending);
+  // The name, icon and figure wait for those reads for a moment at most, then show what is known.
   const held = useHeldFor(settling, HOLD_NAME_MS);
+  const figureHeld = useHeldFor(figureWaits, HOLD_NAME_MS);
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
@@ -729,7 +783,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   // The icon and sign follow the row's, one per move (A-25).
-  const type = named ? figureType(named) : "other";
+  const type = named ? figureType({ ...named, platformFund: fund }) : "other";
   const iconKind = txIcon(type, d.status, amount, named?.purpose);
   const headerIcon = DETAIL_ICON[iconKind];
   const date = rowDate(d);
@@ -737,7 +791,13 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
   // While the name is held the amount shows without a sign: the sign is the name's.
-  const shown = headingAmount(amount, type, held);
+  // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
+  const arrived = detailArrived(named, fund, shieldedLegs.data, locks.locks, locks.pairUnlinked);
+  const ownLock = named?.txType === "assetLock" && type === "platformTransfer";
+  const moved = ownLock ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
+  // Platform's estimate of the credit reads as one, as the Platform line under it does.
+  const estimatedCredit = ownLock && fund?.state === "done" && fund.estimated;
+  const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
@@ -761,9 +821,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
   const exact = display.full(shown.duffs, shown.signed);
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useHeadingFits(summaryRef, `${estimatedCredit ? "≈ " : ""}${exact} ${unit}`);
   return (
     <>
-      <div className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+      <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || figureHeld || undefined} data-figure-held={figureHeld || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
@@ -777,7 +839,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <span className="tx-detail-room" aria-hidden="true" />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={estimatedCredit ? `≈ ${digits.major}` : digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>
@@ -811,7 +874,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={display.phone} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -931,7 +994,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -950,7 +1013,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={false} /> : compact ? null : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -970,7 +1033,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                   {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
                 </span>
               )}
-              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={display.phone} />
             </li>
           ))}
         </ul>

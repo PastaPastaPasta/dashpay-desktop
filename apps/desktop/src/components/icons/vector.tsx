@@ -76,8 +76,8 @@ export const GLYPHS = {
   ),
   // money
   payments: <path d="M8.5 4.5V19m0 0L5 15.5M8.5 19l3.5-3.5M15.5 19.5V5m0 0L12 8.5M15.5 5 19 8.5" />,
-  send: <path d="M12 19.5v-15m0 0-6 6m6-6 6 6" />,
-  receive: <path d="M12 4.5v15m0 0-6-6m6 6 6-6" />,
+  send: <path d="M12 21v-15m0 0-6 6m6-6 6 6" />,
+  receive: <path d="M12 3v15m0 0-6-6m6 6 6-6" />,
   scan: <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9m6 0h2.5A2.5 2.5 0 0 1 20 6.5V9m0 6v2.5a2.5 2.5 0 0 1-2.5 2.5H15m-6 0H6.5A2.5 2.5 0 0 1 4 17.5V15m3.5-3h9" />,
   transfer: <path d="M8 19V5m0 0L4.5 8.5M8 5l3.5 3.5M16 5v14m0 0 3.5-3.5M16 19l-3.5-3.5" />,
   swap: <path d="M4.5 8h15m0 0L16 4.5M19.5 8 16 11.5M19.5 16h-15m0 0L8 12.5M4.5 16 8 19.5" />,

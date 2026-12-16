@@ -77,7 +77,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   // A phone (not a narrow window): Tools ▸ Information there carries the phases.
   const phone = device.info.mobile;
   return (
-    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
+    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" slideOut onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
         {stateLine(t, sync, items)}
       </p>

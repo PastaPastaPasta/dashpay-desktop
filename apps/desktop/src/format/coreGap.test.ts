@@ -78,16 +78,16 @@ describe("coreGapParts and coreGapText", () => {
   it("name each part, in Home's amounts, never \"not usable here\"", () => {
     const parts = gap({ confirming: 20_000_000, coinjoin: 222_000_000 });
     expect(coreGapParts(parts, fmt)).toEqual([
-      { kind: "confirming", text: "0.20 confirming" },
+      { kind: "confirming", text: "0.20 pending" },
       { kind: "coinjoin", text: "2.22 in CoinJoin" },
     ]);
-    expect(coreGapText(parts, fmt)).toBe("0.20 confirming · 2.22 in CoinJoin");
+    expect(coreGapText(parts, fmt)).toBe("0.20 pending · 2.22 in CoinJoin");
   });
   it("name a lock and a remainder in plain words, after the other parts", () => {
-    expect(coreGapText(gap({ confirming: 20_000_000, coinjoin: 222_000_000, locked: COIN, unavailable: 50_000_000 }), fmt)).toBe("0.20 confirming · 2.22 in CoinJoin · 1.00 locked · 0.50 not available now");
+    expect(coreGapText(gap({ confirming: 20_000_000, coinjoin: 222_000_000, locked: COIN, unavailable: 50_000_000 }), fmt)).toBe("0.20 pending · 2.22 in CoinJoin · 1.00 locked · 0.50 not available now");
   });
   it("drop a part that reads as zero, keep a masked one", () => {
     expect(coreGapText(gap({ confirming: 1 }), () => "0.00")).toBeNull();
-    expect(coreGapText(gap({ confirming: 1 }), () => "•••")).toBe("••• confirming");
+    expect(coreGapText(gap({ confirming: 1 }), () => "•••")).toBe("••• pending");
   });
 });
