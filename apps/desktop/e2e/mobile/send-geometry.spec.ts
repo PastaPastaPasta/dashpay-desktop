@@ -192,6 +192,45 @@ test("B2-29: a result's facts read as the review's rows", async ({ page }, info)
   }
 });
 
+for (const [width, scale] of [[360, "1"], [390, "1"], [360, "1.3"], [390, "1.3"]] as const)
+  test(`Myself's suggestion row at ${width} wide, text size ${scale}: its words whole, never a broken word`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openPhone(page, "fiat-testnet-dashpay", "light", `&textScale=${scale}`, os(info.project.name));
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-send").tap();
+    await page.getByTestId("pay-address").tap();
+    const row = page.getByTestId("pay-shortcut-myself");
+    await expect(row).toHaveText("Move between my balances");
+    await settle(page);
+    const m = await row.evaluate((el) => {
+      const text = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+      // Each line's first and last characters: a line never ends or starts inside a word.
+      const words = new Set<string>();
+      const all = text.textContent!;
+      let line = "";
+      let top = -1;
+      for (let i = 0; i < all.length; i++) {
+        const r = document.createRange();
+        r.setStart(text, i);
+        r.setEnd(text, i + 1);
+        const box = r.getBoundingClientRect();
+        if (box.width === 0) continue;
+        if (top >= 0 && Math.abs(box.top - top) > 2) { words.add(line); line = ""; }
+        top = box.top;
+        line += all[i];
+      }
+      words.add(line);
+      return { lines: new Set(rects.map((r) => Math.round(r.top))).size, parts: [...words].map((w) => w.trim()), scroll: el.scrollWidth, client: el.clientWidth };
+    });
+    console.log(`MYSELF ${info.project.name} ${width} ${scale}: ${m.lines} line(s) ${JSON.stringify(m.parts)}`);
+    expect(m.scroll, "nothing cut").toBeLessThanOrEqual(m.client + 0.5);
+    for (const part of m.parts) expect(["Move", "between", "my", "balances"].join(" ").includes(part) && part.split(" ").every((w) => ["Move", "between", "my", "balances"].includes(w)), `"${part}" is whole words`).toBe(true);
+    if (scale === "1") expect(m.lines, "one line at text size 1").toBe(1);
+  });
+
 test("B-75: right to left, the rows' chevrons point to the start", async ({ page }, info) => {
   await openPhone(page, "fiat-testnet-dashpay", "light", "&lang=ar", os(info.project.name));
   await page.getByTestId("tab-money").tap();

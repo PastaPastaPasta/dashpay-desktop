@@ -187,7 +187,7 @@ export const pay = {
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
     /** The phone's suggestion rows, under the field on focus. */
-    myselfLong: "Myself: move between my balances",
+    myselfLong: "Move between my balances",
     addressBookRow: "Address book",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
