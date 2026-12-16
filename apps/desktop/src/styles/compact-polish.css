@@ -170,8 +170,25 @@
 /* One reading pattern in the card (B-31): every row is its label at the start and its value at the end;
    a value of several lines (who is paid, its full address wrapping under itself) has its label on its
    centre (B2-02). */
-/* A long figure at a large text size keeps its digits whole and takes its unit to the next line, inside the card. */
-[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-value .amount {
+/* A figure and its unit stay on one line: while it runs past its cell its type steps down (useFitFigures),
+   and only past the last step does its unit take the next line, so it is never cut. */
+[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-value > :is(.amount, bdi[dir="ltr"]) {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-value > :is(.amount, bdi[dir="ltr"])[data-fit="1"] {
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-value > :is(.amount, bdi[dir="ltr"]):is([data-fit="2"], [data-fit="label"], [data-fit="wrap"]) {
+  font-size: var(--dw-type-caption1-size);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-row:has(> .detail-value > :is([data-fit="label"], [data-fit="wrap"])) {
+  grid-template-columns: min-content minmax(0, 1fr);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary, .review-rows) .detail-value > :is(.amount, bdi[dir="ltr"])[data-fit="wrap"] {
   white-space: normal;
 }
 
