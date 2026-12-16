@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
-import { leaveAndReturn, openPhone, tab, tapPin } from "./phone";
+import { fromMore, leaveAndReturn, openPhone, tab, tapPin } from "./phone";
 
 // An unlock lands on a Home already drawn: the lock screen stays as it was, its dots full and its
 // controls off, while the wallet's views mount under it unseen; it goes in one frame once Home shows
@@ -26,10 +26,10 @@ async function recordFrames(page: Page) {
         look: lock ? ["h1", '[data-testid="lock-pin-dots"]', '[data-testid="lock-quick"]', '[data-testid="lock-pin-keys"]'].map((sel) => { const r = lock.querySelector(sel)?.getBoundingClientRect(); return r ? `${Math.round(r.top)}` : "-"; }).join(",") : null,
         chrome: !!chrome,
         veiled: chrome ? !!chrome.closest("[inert]") && chrome.getAttribute("aria-hidden") === "true" && getComputedStyle(chrome).visibility === "hidden" : null,
-        loading: !!document.querySelector('[data-testid="wallets-loading"], [data-testid="page-skeleton"], .hero-skeleton'),
+        loading: !!document.querySelector('[data-testid="wallets-loading"], [data-testid="page-skeleton"], .hero-skeleton, [data-testid="history-loading"]'),
         figures: !!amount && /\d/.test(amount.textContent ?? "") && !amount.querySelector(".hero-skeleton"),
         home: !!document.querySelector('[data-testid="page-home"]'),
-        activity: !!document.querySelector('[data-testid="page-activity"]'),
+        activity: !!document.querySelector('[data-testid="page-activity"], [data-testid="page-more"]'),
         // A sheet or dialog of the wallet's that could take focus or be read out under the lock screen.
         under: !!lock && ([...document.querySelectorAll('[aria-modal="true"], [role="dialog"]')].some((e) => !e.closest('[data-testid="lock-screen"], [inert], [aria-hidden="true"]')) || !!document.activeElement?.closest(".app-chrome, .sheet-layer, .sheet")),
       };
@@ -44,8 +44,13 @@ async function recordFrames(page: Page) {
 
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
 
-/** The frames from the first that shows the lock screen. */
-async function sinceLock(page: Page) {
+/** The frames from the first that shows the lock screen, once the recorder has its last one: the lock
+ * screen gone (`gone`), or gone with the page that came up drawn (`drawn`). */
+async function sinceLock(page: Page, until: "drawn" | "gone" = "drawn") {
+  await page.waitForFunction((until) => {
+    const last = (window as unknown as { __frames: Frame[] }).__frames.at(-1);
+    return !!last && !last.lock && (until === "gone" || last.figures || last.activity);
+  }, until);
   const all = await frames(page);
   const first = all.findIndex((f) => f.lock);
   expect(first, "a frame with the lock screen").toBeGreaterThanOrEqual(0);
@@ -149,8 +154,57 @@ test("a transaction's details open at the lock wait under the lock screen, and o
   await tapPin(page, "lock-pin");
   await expect(page.getByTestId("tx-detail-facts")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-  const seen = await sinceLock(page);
+  const seen = await sinceLock(page, "gone");
   for (const f of seen) expect(f.under, `under the lock screen at ${Math.round(f.t)} ms`).toBe(false);
+});
+
+test("an unlock's late answer after the wallet locked again leaves the fresh lock screen's pad live", async ({ page }) => {
+  await openPhone(page, "locked", "light", "&unlock=pin-nobio&prompt=cancel&hold=unlock");
+  await tapPin(page, "lock-pin");
+  await homeShown(page);
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-pin-key-1").waitFor();
+  await page.evaluate(() => window.__dwFixture!.release("unlock"));
+  await page.waitForTimeout(150);
+  const now = await page.getByTestId("lock-screen").evaluate((lock) => ({ inert: !!lock.closest("[inert]"), dots: lock.querySelector('[data-testid="lock-pin-dots"]')!.getAttribute("data-count") }));
+  expect(now).toEqual({ inert: false, dots: "0" });
+  await tapPin(page, "lock-pin");
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/, { timeout: 3_000 });
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+});
+
+test("an unlock with More open over Home lands on More as soon as the wallet is read", async ({ page }) => {
+  await recordFrames(page);
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel&delay=100");
+  await homeShown(page);
+  await tab(page, "more");
+  await page.getByTestId("page-more").waitFor();
+  for (let i = 0; i < 40 && !(await page.getByTestId("lock-screen").count()); i++) {
+    await page.evaluate(() => window.__dwFixture?.shellCommand({ kind: "lock" }));
+    await page.waitForTimeout(250);
+  }
+  await leaveAndReturn(page);
+  await tapPin(page, "lock-pin");
+  await expect(page.getByTestId("page-more")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  const seen = await sinceLock(page);
+  const covered = seen.find((f) => f.lock && f.inert)!;
+  const lifted = seen.find((f) => !f.lock)!;
+  expect(lifted.t - covered.t, "the lock screen went before its 1.5 s").toBeLessThan(1_000);
+});
+
+test("a history that is read after the balance keeps the lock screen up until it is in", async ({ page }) => {
+  await recordFrames(page);
+  await openPhone(page, "locked", "light", "&unlock=pin-nobio&prompt=cancel&hold=history_page");
+  await tapPin(page, "lock-pin");
+  await page.locator(".app-chrome").waitFor({ state: "attached" });
+  // Home's figures are in (under the lock screen) while its history is still out.
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/);
+  await page.evaluate(() => window.__dwFixture!.release("history_page"));
+  await homeShown(page);
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  expectStraightToHome(await sinceLock(page));
 });
 
 test("under the lock screen after an unlock, nothing of the wallet is seen, reachable, typed into or read out", async ({ page }) => {
@@ -203,47 +257,81 @@ test("a Home whose figures are late shows as it is after 1.5 s: the lock screen 
   await openPhone(page, "locked", "light", "&unlock=pin-nobio&prompt=cancel&hold=balance");
   await tapPin(page, "lock-pin");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 5_000 });
-  const seen = await sinceLock(page);
+  const seen = await sinceLock(page, "gone");
   const covered = seen.find((f) => f.lock && f.inert)!;
   const lifted = seen.find((f) => !f.lock)!;
-  expect(lifted.t - covered.t).toBeGreaterThan(1_350);
+  // The 1.5 s run from the unlock's answer, a little before the first frame drawn covered.
+  expect(lifted.t - covered.t).toBeGreaterThan(1_000);
   expect(lifted.t - covered.t).toBeLessThan(1_900);
   expect(lifted.loading, "today's loading state shows").toBe(true);
   await page.evaluate(() => window.__dwFixture!.release("balance"));
   await homeShown(page);
 });
 
-test("a sync that is over within half a second leaves the network chip as it was", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel");
-  await homeShown(page);
-  await expect(page.getByTestId("hero-sync")).toHaveCount(0);
-  const capsule = page.getByTestId("hero-capsule");
-  const box = await capsule.boundingBox();
-  await page.evaluate(() => {
+/** Makes the wallet sync for `ms`: its scan behind (`scan`), or the chain's phases behind with a known
+ * percentage (`percent`); then puts the world back. */
+async function syncFor(page: Page, kind: "scan" | "percent", ms: number) {
+  await page.evaluate(
+    ({ kind, ms }) => {
+      const f = window.__dwFixture!;
+      const net = f.world.launch.network.dirName;
+      const height = f.world.wallets[0].scanHeight;
+      const sync = f.world.sync;
+      if (kind === "scan") f.world.wallets[0].scanHeight = 1;
+      else f.world.sync = { ...sync, caughtUp: false, phases: sync.phases.map((p) => (p.targetHeight ? { ...p, currentHeight: Math.max(0, p.targetHeight - 500), done: false } : p)) };
+      f.emit({ kind: "sync", network: net, status: f.world.sync });
+      setTimeout(() => {
+        f.world.wallets[0].scanHeight = height;
+        f.world.sync = sync;
+        f.emit({ kind: "sync", network: net, status: f.world.sync });
+      }, ms);
+    },
+    { kind, ms },
+  );
+}
+
+/** For `ms`, each frame's chip and History header: the chip's form and the capsule's size, and whether
+ * the header says a percentage. */
+async function watchChip(page: Page, ms: number) {
+  await page.evaluate((ms) => {
     const seen: string[] = [];
     (window as unknown as { __chip: string[] }).__chip = seen;
     const t0 = performance.now();
     const look = () => {
       const pill = document.querySelector('[data-testid="hero-sync"]');
       const cap = document.querySelector('[data-testid="hero-capsule"]')?.getBoundingClientRect();
-      seen.push(`${pill ? "pill" : "-"} ${cap ? `${Math.round(cap.width)}x${Math.round(cap.height)}` : "none"}`);
-      if (performance.now() - t0 < 1_500) requestAnimationFrame(look);
+      const header = document.querySelector<HTMLElement>(".history-syncing");
+      const said = !!header && getComputedStyle(header).display !== "none" && header.getClientRects().length > 0;
+      seen.push(`${pill ? "pill" : "-"} ${cap ? `${Math.round(cap.width)}x${Math.round(cap.height)}` : "none"} ${said ? "header" : "-"}`);
+      if (performance.now() - t0 < ms) requestAnimationFrame(look);
+      else seen.push("end");
     };
     look();
-    const f = window.__dwFixture!;
-    const net = f.world.launch.network.dirName;
-    const height = f.world.wallets[0].scanHeight;
-    f.world.wallets[0].scanHeight = 1;
-    f.emit({ kind: "sync", network: net, status: f.world.sync });
-    setTimeout(() => {
-      f.world.wallets[0].scanHeight = height;
-      f.emit({ kind: "sync", network: net, status: f.world.sync });
-    }, 400);
-  });
-  await page.waitForTimeout(1_700);
-  const chip = await page.evaluate(() => (window as unknown as { __chip: string[] }).__chip);
-  expect(new Set(chip)).toEqual(new Set([`- ${Math.round(box!.width)}x${Math.round(box!.height)}`]));
-});
+  }, ms);
+}
+
+for (const kind of ["scan", "percent"] as const)
+  for (const lang of ["en", "ar"] as const)
+    test(`a sync (${kind}) that is over within half a second leaves the network chip and the History header as they were (${lang}, chosen after start)`, async ({ page }) => {
+      await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel");
+      await homeShown(page);
+      if (lang !== "en") {
+        await fromMore(page, "settings-general");
+        await page.getByTestId("settings-language-row").tap();
+        await page.getByTestId(`settings-language-${lang}`).tap();
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
+        await page.keyboard.press("Escape");
+        await tab(page, "home");
+        await homeShown(page);
+      }
+      await expect(page.getByTestId("hero-sync")).toHaveCount(0);
+      const box = (await page.getByTestId("hero-capsule").boundingBox())!;
+      await watchChip(page, 1_500);
+      await syncFor(page, kind, 400);
+      await page.waitForFunction(() => (window as unknown as { __chip: string[] }).__chip.at(-1) === "end");
+      const chip = await page.evaluate(() => (window as unknown as { __chip: string[] }).__chip.slice(0, -1));
+      expect(new Set(chip)).toEqual(new Set([`- ${Math.round(box.width)}x${Math.round(box.height)} -`]));
+    });
 
 test("a sync that goes on shows the chip's syncing form after about a second", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel");
@@ -256,6 +344,7 @@ test("a sync that goes on shows the chip's syncing form after about a second", a
   });
   await page.getByTestId("hero-sync").waitFor();
   const shown = await page.evaluate(() => performance.now());
+  await expect(page.getByTestId("hero-sync")).toBeVisible();
   expect(shown - started).toBeGreaterThan(900);
   await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
 });
@@ -274,6 +363,7 @@ test("a Home that opens while its wallet syncs shows the chip's syncing form onl
   });
   await openPhone(page, "empty-syncing");
   await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
+  await page.waitForFunction(() => (window as unknown as { __chipAt: number | null }).__chipAt !== null);
   const { homeAt, chipAt } = await page.evaluate(() => {
     const w = window as unknown as { __homeAt: number; __chipAt: number };
     return { homeAt: w.__homeAt, chipAt: w.__chipAt };

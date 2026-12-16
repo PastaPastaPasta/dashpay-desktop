@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { HERO_SYNC } from "../format/homeBalance";
 
 const SYNCING_AFTER_MS = 1_000;
-const SYNCING: readonly string[] = [HERO_SYNC.syncing, HERO_SYNC.unknownSyncing];
 
-/** Home's sync line for its chip: a syncing line shows once syncing has lasted a second (from the
- * chip's start too), the line before it staying meanwhile; any other line shows at once. */
-export function useLateSyncing(line: string): string {
-  const syncing = SYNCING.includes(line);
+/** Home's sync line for its chip: while `syncing` (the line is a syncing one), it shows once syncing
+ * has lasted a second (from the chip's start too), the line before it staying meanwhile; any other
+ * line shows at once. */
+export function useLateSyncing(line: string, syncing: boolean): string {
   const before = useRef(syncing ? "" : line);
   if (!syncing) before.current = line;
   const [late, setLate] = useState(false);

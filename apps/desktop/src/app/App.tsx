@@ -45,7 +45,7 @@ import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { launchReady, mark } from "./startup";
-import { UNLOCK_COVER_MS, useHomeFiguresAt } from "./unlockCover";
+import { UNLOCK_COVER_MS, useHomeDrawnAt } from "./unlockCover";
 import { useDeviceUnlock } from "./useDeviceUnlock";
 import {
   preloadScreens,
@@ -507,6 +507,9 @@ function Shell() {
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
   // Home says so itself (Overview).
   const atHome = useUi((s) => s.route === "home");
+  // A phone's More is drawn over the page the route names (WalletChrome).
+  const compactLayout = useCompact();
+  const moreOpen = useUi((s) => s.more) && compactLayout;
   useEffect(() => {
     if (locked || atHome) return;
     const t = setTimeout(launchReady, 250);
@@ -519,6 +522,11 @@ function Shell() {
   const [opening, setOpening] = useState<{ at: number; open: boolean } | null>(null);
   const [trying, setTrying] = useState(false);
   const [lockKey, setLockKey] = useState(0);
+  // Each opening of the gate retires the unlocks begun before it: their late answers count for nothing.
+  const gateOpens = useRef(0);
+  const wasLocked = useRef(locked);
+  if (wasLocked.current && !locked) gateOpens.current += 1;
+  wasLocked.current = locked;
   if (!locked && trying) {
     setTrying(false);
     if (!opening) setOpening({ at: performance.now(), open: true });
@@ -595,8 +603,10 @@ function Shell() {
   const walletsLoading = gate === "loading" ? <LoadingState testId="wallets-loading" text={tr("app.loadingWallet")} /> : null;
   // A wipe in progress holds it back until the vault is gone or its failure was seen (U-04 D33).
   const onboarding = !locked && !wiping && (addWallet || noWallet);
-  const figuresAt = useHomeFiguresAt();
-  const drawn = opening?.open === true && (gate === "error" || onboarding || (!!wallet && (!atHome || figuresAt >= opening.at)));
+  const drawnAt = useHomeDrawnAt();
+  // Home waits only while it is the page on top: More over it (a phone) is drawn once the wallet is read.
+  const homeOnTop = atHome && !moreOpen;
+  const drawn = opening?.open === true && (gate === "error" || onboarding || (!!wallet && (!homeOnTop || drawnAt >= opening.at)));
   useLayoutEffect(() => {
     if (drawn) setOpening(null);
   }, [drawn]);
@@ -731,9 +741,12 @@ function Shell() {
           walletId={lastWalletId}
           covered={opening !== null || forgot || notice || shown === "about"}
           opening={opening !== null}
-          onTrying={setTrying}
-          onOpened={() => {
-            if (walletGateClosed()) setOpening((o) => o ?? { at: performance.now(), open: false });
+          epoch={gateOpens.current}
+          onTrying={(on, epoch) => {
+            if (epoch === gateOpens.current) setTrying(on);
+          }}
+          onOpened={(epoch) => {
+            if (epoch === gateOpens.current && walletGateClosed()) setOpening((o) => o ?? { at: performance.now(), open: false });
           }}
           onForgot={() => ui.set({ forgotPassphrase: true })}
         />

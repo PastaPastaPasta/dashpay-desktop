@@ -159,8 +159,9 @@ function useHeldWhile<T>(value: T, held: boolean): T {
 }
 
 /** `opening`: the vault opened and the wallet is drawn under this screen, which stays as it was, its
- * dots full (app/unlockCover.ts). `onTrying`: an unlock here is under way; `onOpened`: it succeeded. */
-export function LockScreen({ network, walletId: walletRead, covered = false, opening = false, onTrying, onOpened, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; opening?: boolean; onTrying?: (trying: boolean) => void; onOpened?: () => void; onForgot: () => void }) {
+ * dots full (app/unlockCover.ts). `onTrying`: an unlock here is under way; `onOpened`: it succeeded;
+ * each with the `epoch` it began in. */
+export function LockScreen({ network, walletId: walletRead, covered = false, opening = false, epoch = 0, onTrying, onOpened, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; opening?: boolean; epoch?: number; onTrying?: (trying: boolean, epoch: number) => void; onOpened?: (epoch: number) => void; onForgot: () => void }) {
   const t = useT();
   // The wallet read under this screen while `opening` names the last wallet: the screen keeps its look.
   const walletId = useHeldWhile(walletRead, opening);
@@ -217,7 +218,11 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const keyboardWaits = device.info.mobile;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
-  const { blocked, disabled, working } = model;
+  const { blocked, disabled } = model;
+  // An unlock started here is under way to the eye until its answer is told (`attempt`), and the one
+  // that opened the vault while the wallet draws under this screen.
+  const [attempting, setAttempting] = useState(false);
+  const working = model.working || attempting || opening;
   // A window's one primary action (main #2227): Touch ID or Windows Hello while nothing is typed, else Unlock.
   const quick = enrolled && !mixingOnly && !passphrase && !blocked && !working ? provider : null;
   const action = quick ? t("settings.security.deviceUse", { provider: quick }) : t(working ? "lock.unlocking" : "lock.unlock");
@@ -253,13 +258,16 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
 
   /** An unlock this screen started, said to the shell as it starts and as it succeeds. */
   const attempt = async (run: () => Promise<boolean>): Promise<boolean> => {
-    onTrying?.(true);
+    const began = epoch;
+    setAttempting(true);
+    onTrying?.(true, began);
     try {
       const ok = await run();
-      if (ok) onOpened?.();
+      if (ok) onOpened?.(began);
       return ok;
     } finally {
-      onTrying?.(false);
+      onTrying?.(false, began);
+      setAttempting(false);
     }
   };
 
@@ -425,7 +433,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
           setup: newPin && <NewPin testId="lock-new-pin" busy={newPinBusy} error={newPinError} onPin={setPinAgain} />,
         } : undefined}
         unlock={{
-          deviceLock, keyLost, biometric, fieldShown, blocked, working: model.working,
+          deviceLock, keyLost, biometric, fieldShown, blocked, working,
           glyph: <MethodGlyph method={deviceLock ? unlockMethod(deviceUnlock) : biometricMethod()} />,
           label: deviceLock ? unlockLabel : biometricLabel(t), promptUnlock, typePassphrase,
           field, passphrase, setPassphrase, shown, setShown, submit,
@@ -589,7 +597,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
               {keyLost ? t("lock.device.keyLost") : line}
             </p>
             {!keyLost && (
-              <DashButton variant="filledWhiteBlue" size="large" fill disabled={blocked} aria-busy={model.working || undefined} data-testid="lock-device" onClick={() => void promptUnlock()}>
+              <DashButton variant="filledWhiteBlue" size="large" fill disabled={blocked} aria-busy={working || undefined} data-testid="lock-device" onClick={() => void promptUnlock()}>
                 {compact && <VectorIcon name="lock" size={22} />}
                 {unlockLabel}
               </DashButton>
@@ -648,7 +656,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
                 disabled={model.working || passphrase.length === 0 || blocked}
                 data-testid="lock-submit"
               >
-                {model.working ? t("lock.unlocking") : t("lock.unlock")}
+                {working ? t("lock.unlocking") : t("lock.unlock")}
               </DashButton>
             )}
             {biometric && (
