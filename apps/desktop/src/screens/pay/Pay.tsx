@@ -44,7 +44,7 @@ import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
-import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
+import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
@@ -555,7 +555,7 @@ export function Pay({
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
   const platformSubmitting = useModel(sendFor(b, walletId)).running;
   const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routed;
-  const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
+  const { estimate, general, notice: estimateNotice, fieldError, fieldLine, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
@@ -586,6 +586,8 @@ export function Pay({
     () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
     (most) => plainOffer(most, advanced.coins, core?.core, coinjoin?.state) ?? most,
   );
+  // A phone's amount row says a refusal of the amount in one line; its hint goes under Options.
+  const amountLine = shown.phone ? amountLineOf(shown, amount, fieldLine(), max) : null;
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
     if (!spec || !multi || more.length === 0) return false;
@@ -747,7 +749,7 @@ export function Pay({
           {shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
           ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={amountOrigin.current === "coreMax"} />
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={amountOrigin.current === "coreMax"} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
@@ -1031,6 +1033,12 @@ export function Pay({
                   </>)}
                 </FoldOnPhone>
               </div>
+            )}
+            {/* A phone's refused amount: the row says it in one line; what else there is to say, here. */}
+            {coreForm && compact && (
+              <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!amountLine?.hint}>
+                {amountLine?.hint}
+              </p>
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">

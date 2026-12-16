@@ -207,9 +207,21 @@ export interface MixHints {
 /** The "Available" hint's label for the coin source it counts. */
 export const availableLabel = (coins: CoinChoice) => t(`pay.available.${coins}`);
 
+/** A refusal of the amount as a phone's amount row says it: one line, true by itself, with its figure;
+ * `hint`, what else there is to say, under Options. The full sentence stays the refusal's text. */
+export interface AmountLine {
+  line: string;
+  hint?: string;
+}
+
 /** The amount is over what a normal payment spends, on a wallet with mixed or mixing coins. */
-function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints): string {
-  const parts = [t("pay.overNormal.exceeds", { spendable })];
+function overNormalFunds(spendable: string, mix: MixHints): string {
+  return [t("pay.overNormal.exceeds", { spendable }), ...overNormalHints(mix)].join(" ");
+}
+
+/** Where else the money is, for `overNormalFunds`: a sentence for each kind of coin a normal payment leaves. */
+function overNormalHints({ mixed, mixing, stalled }: MixHints): string[] {
+  const parts: string[] = [];
   if (mixed) parts.push(t("pay.overNormal.mixed"));
   if (mixing) {
     parts.push(
@@ -227,7 +239,7 @@ function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints
           : t("pay.overNormal.stalled"),
     );
   }
-  return parts.join(" ");
+  return parts;
 }
 
 /** A normal payment's balance refusal that funds still confirming would cover: says so, unless the
@@ -243,6 +255,16 @@ export function pendingRefusal(error: unknown, requested: number, pending: numbe
   return null;
 }
 
+/** `pendingRefusal`'s line: the amount still pending, the same figure, and when to try again under Options. */
+export function pendingRefusalLine(error: unknown, requested: number, pending: number, mix: MixHints | undefined, format: (duffs: number) => string): AmountLine | null {
+  return pendingRefusal(error, requested, pending, mix, format) === null ? null : pendingLine(pending, format);
+}
+
+export const pendingLine = (pending: number, format: (duffs: number) => string): AmountLine => ({
+  line: t("common.pendingAmount", { amount: format(pending) }),
+  hint: t("pay.amountLine.tryAgainSoon"),
+});
+
 /** dash-qt's send-dialog text for a refusal (`SendCoinsDialog::processSendCoinsReturn`), and the
  * field it belongs to; `null` when the error is not a send refusal. */
 /** A contact payment's `contact.ineligible` (DP3-06 D13; private request in issue 1298). */
@@ -252,7 +274,7 @@ function ineligibleText(reason: EligibilityName | null): string {
   return t("pay.error.ineligible");
 }
 
-export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field } | null {
+export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field; line?: AmountLine } | null {
   if (!isAppError(e)) return null;
   if (isRescanFirst(e)) return { text: RESCAN_HOLD_TEXT.text, field: null };
   const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
@@ -267,23 +289,32 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
     case "send.duplicate_address":
       return { text: t("pay.error.duplicateAddress"), field: "address" };
     case "send.invalid_amount":
-      return { text: t("pay.error.invalidAmount"), field: "amount" };
+      // The engine also refuses an amount past the money supply, or recipients adding up past it: not "more than 0".
+      return { text: t("pay.error.invalidAmount"), field: "amount", line: { line: t("pay.amountLine.notValid") } };
     case "send.dust_amount":
-      return { text: t("pay.error.dustAmount"), field: "amount" };
+      return { text: t("pay.error.dustAmount"), field: "amount", line: { line: t("pay.amountLine.tooSmall") } };
     case "send.amount_too_small_after_fee":
-      return { text: t("pay.error.tooSmallAfterFee"), field: "amount" };
-    case "send.amount_exceeds_balance":
-      return { text: e.data?.kind === "duffs" && mix && (mix.mixed || mix.mixing || mix.stalled) ? overNormalFunds(amount(e.data.available), mix) : t("pay.error.exceedsBalance"), field: "amount" };
+      return { text: t("pay.error.tooSmallAfterFee"), field: "amount", line: { line: t("pay.amountLine.tooSmallForFee") } };
+    case "send.amount_exceeds_balance": {
+      if (e.data?.kind === "duffs" && mix && (mix.mixed || mix.mixing || mix.stalled)) {
+        const spendable = amount(e.data.available);
+        return { text: overNormalFunds(spendable, mix), field: "amount", line: { line: t("pay.amountLine.atMost", { spendable }), hint: overNormalHints(mix).join(" ") } };
+      }
+      return { text: t("pay.error.exceedsBalance"), field: "amount", line: { line: t("pay.amountLine.moreThanCanSend") } };
+    }
     case "send.amount_with_fee_exceeds_balance": {
       const fee = e.data?.kind === "fee" ? e.data.fee : null;
       return {
         text: fee === null ? t("pay.error.withFeeExceedsBalance") : t("pay.error.withFeeExceedsBalanceFee", { fee: amount(fee) }),
         field: "amount",
+        line: { line: t("pay.amountLine.notEnoughForFee") },
       };
     }
     case "send.insufficient_mixed_funds": {
       const available = e.data?.kind === "duffs" ? e.data.available : null;
-      return { text: available === null ? t("pay.error.insufficientMixed") : t("pay.error.insufficientMixedAvailable", { available: amount(available) }), field: "amount" };
+      return available === null
+        ? { text: t("pay.error.insufficientMixed"), field: "amount", line: { line: t("pay.error.insufficientMixed") } }
+        : { text: t("pay.error.insufficientMixedAvailable", { available: amount(available) }), field: "amount", line: { line: t("pay.amountLine.onlyMixed", { available: amount(available) }) } };
     }
     case "send.outpoint_unavailable":
       return { text: t("pay.error.outpointUnavailable"), field: null };

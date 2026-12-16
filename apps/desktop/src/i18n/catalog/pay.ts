@@ -29,6 +29,23 @@ export const pay = {
     stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
     stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
+  /** A phone's amount row says a refusal of the amount in one line, true by itself (the window and a
+   * screen reader keep the full sentence); what else there is to say goes under Options. */
+  amountLine: {
+    moreThanCanSend: "More than you can send",
+    tooSmall: "Too small to send",
+    tooSmallForFee: "Too small to cover the fee",
+    enterMoreThanZero: "Enter more than 0",
+    notValid: "Not a valid amount",
+    atMost: "At most {spendable}",
+    notEnoughForFee: "Not enough left for the fee",
+    onlyMixed: "Only {available} mixed",
+    noDash: "No Dash to send",
+    enterInCurrency: "Enter an amount in {currency}",
+    enterInUnit: "Enter an amount in {unit}",
+    tooLargeToConvert: "Too large to convert",
+    tryAgainSoon: "Try again in a few minutes.",
+  },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
     noRecipients: "Enter an address and an amount.",

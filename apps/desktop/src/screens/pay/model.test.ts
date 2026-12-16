@@ -20,6 +20,7 @@ import {
   contactPrepareNotSent,
   paysWithUnmixed,
   pendingRefusal,
+  pendingRefusalLine,
   PAY_CHECKING,
   PAY_INCOMPLETE,
   PAY_INCOMPLETE_CONTACT,
@@ -45,6 +46,7 @@ import {
 } from "./model";
 import { t } from "../../i18n";
 import { productName } from "../../i18n/deviceCopy";
+import { en } from "../../i18n/en";
 
 const err = (code: AppError["code"], data: AppError["data"] = null): AppError => ({ code, message: code, data });
 const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
@@ -149,7 +151,7 @@ describe("the engine's refusals", () => {
     const finishingBeside = "Coins still being mixed can be spent that way once mixing finishes.";
     expect(sendErrorText(over, "test", "DASH")?.text).toBe(plain);
     expect(sendErrorText(over, "test", "DASH", none)?.text).toBe(plain);
-    expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true })).toEqual({ text: `${base} ${where}`, field: "amount" });
+    expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true })).toMatchObject({ text: `${base} ${where}`, field: "amount" });
     expect(sendErrorText(over, "test", "DASH", { ...none, mixed: true, mixing: true })?.text).toBe(`${base} ${where} ${finishingBeside}`);
     expect(sendErrorText(over, "test", "DASH", { ...none, mixing: true })?.text).toBe(`${base} ${finishingAlone}`);
     expect(sendErrorText(over, "test", "DASH", { ...none, stalled: true })?.text).toBe(`${base} ${stalledAlone}`);
@@ -298,6 +300,43 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("send.broadcast_rejected"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // The handle went with the draft (a lock closed it): still unknown, nothing to retry.
     expect(broadcastFailure(err("app.unknown_handle"), "test", held, false)).toMatchObject({ kind: "unknown", retry: false });
+  });
+});
+
+describe("a phone's amount line for each refusal of the amount (funds ruling)", () => {
+  const none = { mixed: false, mixing: false, stalled: false };
+  const lineOf = (e: unknown, mix?: typeof none) => sendErrorText(e, "test", "DASH", mix)?.line;
+  it("says each refusal in one short line, true by itself", () => {
+    // The engine also refuses an amount past the money supply: never "more than 0" for its code.
+    expect(lineOf(err("send.invalid_amount"))).toEqual({ line: "Not a valid amount" });
+    expect(lineOf(err("send.dust_amount"))).toEqual({ line: "Too small to send" });
+    expect(lineOf(err("send.amount_too_small_after_fee"))).toEqual({ line: "Too small to cover the fee" });
+    expect(lineOf(err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 1 }))).toEqual({ line: "More than you can send" });
+    expect(lineOf(err("send.amount_with_fee_exceeds_balance"))).toEqual({ line: "Not enough left for the fee" });
+    expect(lineOf(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 374, available: 1 }))).toEqual({ line: "Not enough left for the fee" });
+    expect(lineOf(err("send.insufficient_mixed_funds", { kind: "duffs", needed: null, available: 65_276_809 }))).toEqual({ line: "Only 0.65276809 tDASH mixed" });
+  });
+
+  it("keeps a normal payment's figure on the line and its hints for under Options", () => {
+    const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 65_276_809 });
+    const where = "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+    const beside = "Coins still being mixed can be spent that way once mixing finishes.";
+    const alone = "Coins still mixing can't be sent yet. Once mixed, send them with Fully mixed funds only.";
+    expect(lineOf(over, { ...none, mixed: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: where });
+    expect(lineOf(over, { ...none, mixing: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: alone });
+    expect(lineOf(over, { ...none, mixed: true, mixing: true })).toEqual({ line: "At most 0.65276809 tDASH", hint: `${where} ${beside}` });
+  });
+
+  it("says funds still pending with their figure, and when to try again", () => {
+    const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 100 });
+    const format = (d: number) => `${d / 1e8} tDASH`;
+    expect(pendingRefusalLine(over, 150, 20_000_000, undefined, format)).toEqual({ line: "0.2 tDASH pending", hint: "Try again in a few minutes." });
+    expect(pendingRefusalLine(over, 150, 0, undefined, format)).toBeNull();
+  });
+
+  it("uses none of the words a phone's refusal must not", () => {
+    const lines = Object.values(en.pay.amountLine);
+    for (const line of lines) expect(line, line).not.toMatch(/costs|confirming|dust threshold|CoinJoin|Denominations/i);
   });
 });
 

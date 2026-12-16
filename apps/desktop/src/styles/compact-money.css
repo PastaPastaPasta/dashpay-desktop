@@ -534,12 +534,6 @@
   }
 }
 
-[data-layout="compact"] :is(.pay-amount-row, .request-amount-row).ph-amount-row {
-  /* Max may reach into the track: six digits keep the large size on a 360-wide phone at text 1.3. */
-  --ph-amount-side: 48px;
-  grid-template-rows: var(--ph-amount-box) minmax(1lh, auto);
-}
-
 [data-layout="compact"] .amount-switch-line {
   position: relative;
   font-variant-numeric: tabular-nums;
@@ -551,9 +545,29 @@
   line-height: inherit;
 }
 
+/* A refused amount is said on the row's one line: it never wraps (nothing under it moves) and is never
+   cut; while it runs past the line its type steps down (PhoneAmountRow's useFitLine). */
 [data-layout="compact"] .amount-switch-line > .field-error {
-  white-space: normal;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   text-align: center;
+}
+
+[data-layout="compact"] .amount-switch-line > .field-error[data-fit="1"] {
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .amount-switch-line > .field-error[data-fit="2"] {
+  font-size: var(--dw-type-caption1-size);
+}
+
+/* What else a refused amount has to say, under Options (the row says the refusal itself). */
+[data-layout="compact"] .pay-amount-notice {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 [data-layout="compact"] .amount-switch-line:has(> .amount-toggle) > .amount-secondary {

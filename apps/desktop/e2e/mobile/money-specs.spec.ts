@@ -123,15 +123,17 @@ test("Send's amount takes the same two steps on one box, and the longest amount 
     });
   await settle(page);
   const empty = await measure();
-  for (const [amount, size] of [["123456", "l"], ["0.12345678", "s"], ["12345678.12345678", "xs"]] as const) {
+  // The shared row's rule: six characters take the large size, or the second when six wide digits do not
+  // fit the track (as Transfer's, above).
+  for (const [amount, sizes] of [["123456", ["l", "s"]], ["0.12345678", ["s"]], ["12345678.12345678", ["xs"]]] as const) {
     await clearAmount(page, "pay-amount");
     await key(page, amount);
     await settle(page);
     const m = await measure();
-    expect(m.size, amount).toBe(size);
+    expect(sizes, `${amount}: ${m.size}`).toContain(m.size);
     expect(Math.abs(m.top - empty.top), `${amount}: the box stays put`).toBeLessThanOrEqual(0.5);
     expect(Math.abs(m.height - empty.height), `${amount}: the box keeps its height`).toBeLessThanOrEqual(0.5);
-    if (size !== "l") expect(m.scrollWidth, `${amount}: whole`).toBeLessThanOrEqual(m.clientWidth + 1);
+    if (m.size !== "l") expect(m.scrollWidth, `${amount}: whole`).toBeLessThanOrEqual(m.clientWidth + 1);
     expect(m.scrollLeft).toBe(0);
   }
 });
