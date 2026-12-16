@@ -3050,6 +3050,7 @@ pub struct PendingShield {
 pub struct ShieldedSendOptions {
     pub confirm_unrecorded: bool,
     pub tip: bool,
+    pub progress_id: Option<u32>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldedSpendQuote {
@@ -3173,6 +3174,7 @@ pub struct ShieldedActivity {
     pub status: ShieldedActivityStatus,
     pub created_at: Option<u64>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] contact: Option<Counterparty>,
+    pub #[serde(default, skip_serializing_if = "Option::is_none")] note: Option<String>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] refusal: Option<ShieldedRefusal>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] core_txid: Option<String>,
     pub #[serde(default, skip_serializing_if = "Option::is_none")] not_before: Option<u64>,
