@@ -31,29 +31,34 @@ export function useCopy(ms: number = COPIED_MS, secret = false): { copied: boole
 }
 
 /** The label of a copy button while it says "Copied". */
-export function CopiedLabel({ sizer = false }: { sizer?: boolean } = {}) {
+export function CopiedLabel() {
   const t = useT();
   return (
-    <span className="copied-label" data-testid={sizer ? undefined : "copied"}>
+    <span className="copied-label" data-testid="copied">
       <span aria-hidden="true">✓</span> {t("components.copy.copied")}
     </span>
   );
 }
 
 /** A text button (DashButton) that copies `text`. `children` is its label; "Copied" replaces it
- * for a moment without changing the button's width (#2059). */
-export function CopyDashButton({ text, children, ...rest }: { text: string | null; children: ReactNode } & Omit<ComponentProps<typeof DashButton>, "onClick" | "children">) {
+ * for a moment while keeping the button's width locked so sibling buttons do not shift (#2059). */
+export function CopyDashButton({ text, children, style, ...rest }: { text: string | null; children: ReactNode } & Omit<ComponentProps<typeof DashButton>, "onClick" | "children">) {
   const { copied, copy } = useCopy();
+  const [lockedWidth, setLockedWidth] = useState<number | null>(null);
+  const lockedStyle: CSSProperties | undefined = copied && lockedWidth !== null ? { ...style, minWidth: `${lockedWidth}px` } : style;
   return (
-    <DashButton {...rest} onClick={() => text !== null && void copy(text)} data-copied={copied || undefined}>
-      <span className="copy-dash-label">
-        <span className={copied ? "copy-dash-slot is-hidden" : "copy-dash-slot"} aria-hidden={copied || undefined}>
-          {children}
-        </span>
-        <span className={copied ? "copy-dash-slot" : "copy-dash-slot is-hidden"} aria-hidden={!copied || undefined}>
-          <CopiedLabel sizer={!copied} />
-        </span>
-      </span>
+    <DashButton
+      {...rest}
+      style={lockedStyle}
+      onClick={(e) => {
+        if (text === null) return;
+        const w = e.currentTarget.getBoundingClientRect().width;
+        if (w > 0) setLockedWidth((prev) => (copied && prev !== null ? Math.max(prev, w) : w));
+        void copy(text);
+      }}
+      data-copied={copied || undefined}
+    >
+      {copied ? <CopiedLabel /> : children}
     </DashButton>
   );
 }

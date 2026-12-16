@@ -5,7 +5,7 @@
 // change's fields are always in place, off until their choice is made. A phone shows each of the
 // three as a row with its value, opening its own sheet.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { FeePolicy, NetworkInfo } from "../../api/generated/types";
@@ -24,7 +24,7 @@ import { useDisplay } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, usePhoneFiat } from "./form";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, type Advanced, type CoinChoice } from "./model";
-import { useKeepChangeAddress, writeCustomChangeAddress, writeKeepChangeAddress } from "./keepChange";
+import { persistValidatedChangeAddress, useKeepChangeAddress, writeCustomChangeAddress, writeKeepChangeAddress } from "./keepChange";
 import { SelectMenu } from "../../components/SelectMenu";
 import { PasteButton } from "../../components/PasteButton";
 
@@ -205,13 +205,23 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
 
 function ChangeFields({ walletId, network, advanced, onChange, paste = false }: Props & { paste?: boolean }) {
   const t = useT();
+  const b = useBackend();
   const id = useId();
   const mixed = advanced.coins === "mixed";
   const custom = !mixed && advanced.changeAddress !== null;
   const keep = useKeepChangeAddress();
+  const validationSeq = useRef(0);
+  useEffect(() => () => { validationSeq.current++; }, []);
   const setChangeAddress = (changeAddress: string | null) => {
-    writeCustomChangeAddress(walletId, network.dirName, changeAddress);
+    const seq = ++validationSeq.current;
     onChange({ ...advanced, changeAddress });
+    if (changeAddress === null || changeAddress.trim() === "") {
+      writeCustomChangeAddress(walletId, network.dirName, null);
+      return;
+    }
+    if (keep) {
+      void persistValidatedChangeAddress((net, text) => b.classifyAddress(net, text), walletId, network.dirName, changeAddress, () => seq === validationSeq.current);
+    }
   };
   return (
     <div className="change-choice">
@@ -254,8 +264,11 @@ function ChangeFields({ walletId, network, advanced, onChange, paste = false }: 
           checked={keep}
           onChange={(e) => {
             const on = e.target.checked;
+            const seq = ++validationSeq.current;
             writeKeepChangeAddress(on);
-            if (on && advanced.changeAddress !== null) writeCustomChangeAddress(walletId, network.dirName, advanced.changeAddress);
+            if (on && advanced.changeAddress !== null && advanced.changeAddress.trim() !== "") {
+              void persistValidatedChangeAddress((net, text) => b.classifyAddress(net, text), walletId, network.dirName, advanced.changeAddress, () => seq === validationSeq.current);
+            }
           }}
         />
         {t("pay.coins.keepChange")}

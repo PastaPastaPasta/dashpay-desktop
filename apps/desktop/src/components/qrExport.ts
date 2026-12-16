@@ -181,6 +181,16 @@ export async function renderQrPng(matrix: QrMatrix, caption?: string): Promise<U
   return encodeQrPngFallback(matrix, scale);
 }
 
+/** Synchronously encodes `matrix` to a crisp PNG byte array (suitable for drag-out payloads). */
+export function encodeQrPng(matrix: QrMatrix): Uint8Array {
+  return encodeQrPngFallback(matrix, Math.max(4, Math.floor(320 / (matrix.size + 2 * QUIET))));
+}
+
+/** Synchronously encodes `matrix` as a `data:image/png;base64,...` URL for drag-out payloads. */
+export function qrPngDataUrl(matrix: QrMatrix): string {
+  return `data:image/png;base64,${bytesToBase64(encodeQrPng(matrix))}`;
+}
+
 /** Saves the QR PNG (with optional address caption) through the native Save Image dialog. */
 export async function saveQrImage(
   backend: Pick<Backend, "saveFileAs">,

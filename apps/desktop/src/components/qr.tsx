@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 import type { QrMatrix } from "../api/generated/types";
 import { DASH_MARK } from "./icons/dashMark";
+import { encodeQrPng, qrPngDataUrl } from "./qrExport";
 
 const QUIET = 4;
 
@@ -33,6 +34,17 @@ export function QrCode({ matrix, size, label, testId, dragText }: { matrix: QrMa
       draggable
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "copy";
+        const png = encodeQrPng(matrix);
+        const filename = "dash-qr.png";
+        e.dataTransfer.setData("DownloadURL", `image/png:${filename}:${qrPngDataUrl(matrix)}`);
+        if (typeof File !== "undefined" && e.dataTransfer.items?.add) {
+          try {
+            e.dataTransfer.items.add(new File([png.slice()], filename, { type: "image/png" }));
+          } catch {
+            // Some webviews disallow programmatic File items during dragstart.
+          }
+        }
+        e.dataTransfer.setData("text/uri-list", dragText);
         e.dataTransfer.setData("text/plain", dragText);
       }}
     >

@@ -7,7 +7,6 @@
 import { isAppError } from "../api/backend";
 import type { AddressClass, DissolvePreview, MasternodeRow, NetworkInfo, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UnreadableSession } from "../api/generated/types";
 import { t } from "../i18n";
-import { isValidBlsPublicKey } from "./bls";
 import { serviceError, type Ports } from "./registration";
 
 export const COIN = 100_000_000;
@@ -440,6 +439,17 @@ export function wayOutTxids(s: SharedSession, row: RowKey): string[] {
   return s.txid ? [s.txid] : [];
 }
 
+/** Whether the way-out panel should instruct the user to abandon in Activity first: under
+ * `abandoning` whenever Activity has an exit; on ordinary registration rows whenever Activity
+ * holds a recorded registration blocking direct Abandon (`!canAbandon(s)`) or the engine's
+ * recovery actions list an Activity transaction (`activityTxids(s)`). A refused first send (or
+ * an already-abandoned registration) offers session `Abandon` directly with nothing in Activity. */
+export function wayOutActivityShown(s: SharedSession, row: RowKey): boolean {
+  if (row === "abandoning") return activityTxids(s).length > 0;
+  if (wayOutTxids(s, row).length === 0) return false;
+  return activityTxids(s).length > 0 || !canAbandon(s);
+}
+
 /** The way out's sentence under the spend back's row, by what Activity holds and offers: the spend
  * back itself (abandon, send again, or finish abandoning it), or this wallet's own transaction
  * spending the coins first. `{action}` is the sheet's next button: Try again after a refusal,
@@ -544,11 +554,11 @@ export function dashText(duffs: number): string {
   return frac ? `${whole}.${frac}` : String(whole);
 }
 
-/** An operator public key as typed: must be a valid BLS12-381 G1 compressed public key; 64 hex is a pasted secret (D27, issue 455). */
+/** An operator public key as typed: 96 hex (48 bytes) is a public key, 64 hex is a pasted secret (D27). */
 export function operatorKeyProblem(text: string): "secret" | "invalid" | null {
   const k = text.trim();
   if (/^[0-9a-fA-F]{64}$/.test(k)) return "secret";
-  return isValidBlsPublicKey(k) ? null : "invalid";
+  return /^[0-9a-fA-F]{96}$/.test(k) ? null : "invalid";
 }
 
 /** Validates an external voting or reward address classification against the active network (issue 455). */

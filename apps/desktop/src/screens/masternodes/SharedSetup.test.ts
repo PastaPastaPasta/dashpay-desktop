@@ -1,8 +1,9 @@
 // Shared masternode setup & session UI regressions:
-// - #455: invalid BLS operator key and wrong-network voting/reward addresses refused on their step
-// - #520: fee control on Your coins step feeds the estimate line and StartSharedRequest
-// - #695: joiner reward picker in SharedSessionSheet
-// - #714: Paste a reply hidden when no reply is expected, check-code banner doesn't repeat the code
+// - issue 455: wrong-network voting/reward addresses refused on their step
+// - issue 520: fee control on Your coins step feeds the estimate line and StartSharedRequest
+// - issue 695: joiner reward picker in SharedSessionSheet
+// - issue 714: Paste a reply hidden when no reply is expected, check-code banner doesn't repeat the code,
+//   provisional command results yield to fresh recovered reads, refused first send hides Activity way-out
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactElement } from "react";
@@ -11,11 +12,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
 import type { NetworkInfo, SharedCapability, WalletSummary } from "../../api/generated/types";
 import { BackendContext, keys } from "../../api/queries";
-import { participantSession } from "../../fixture/shared";
+import { coordinatorSession, participantSession } from "../../fixture/shared";
 import { t } from "../../i18n";
 import { mnKeys } from "../../masternodes/queries";
 import { RewardPicker, SharedSetup } from "./SharedSetup";
-import { SharedSessionSheet } from "./Shared";
+import { pickSession, SharedSessionSheet } from "./Shared";
 
 vi.mock("../../app/ui", async (original) => ({
   ...(await original<typeof import("../../app/ui")>()),
@@ -115,8 +116,49 @@ describe("SharedSessionSheet (#695, #714)", () => {
     expect(html).toContain("mg-sheet-footer-sticky");
   });
 
-  it("does not repeat the check code twice in the received-message banner (#714)", () => {
+  it("does not repeat the check code twice in the received-message banner (issue 714)", () => {
     const banner = t("masternodes.shared.importPanel.received", { code: "ABCD-1234" });
     expect(banner.match(/ABCD-1234/g)).toHaveLength(1);
+  });
+
+  it("lets a fresh post-command shared_session read replace a provisional command result on equal metadata", () => {
+    const provisional = participantSession("funding_signed", { updatedAt: 500, revision: 4, abandonCharge: null });
+    const recovered = participantSession("funding_signed", { updatedAt: 500, revision: 4, abandonCharge: 193 });
+    const stalePreCommand = participantSession("combined", { updatedAt: 499, revision: 3, abandonCharge: null });
+    const latest = { session: provisional, afterQueryAt: 1000 };
+    // Before refresh completes, keep the provisional command result.
+    expect(pickSession(stalePreCommand, latest, 1005)).toBe(provisional);
+    expect(pickSession(recovered, latest, 1000)).toBe(provisional);
+    // Once the post-command read completes, its recovered actions & chain-derived updates win.
+    expect(pickSession(recovered, latest, 1020)).toBe(recovered);
+    const chainConfirmed = { ...recovered, stage: { kind: "confirmed" as const, height: 1_234_567 } };
+    expect(pickSession(chainConfirmed, latest, 1050)).toBe(chainConfirmed);
+  });
+
+  it("omits Activity way-out on a refused first registration send when Abandon is directly offered", () => {
+    const refusedFirst = coordinatorSession(["Bob", "Carol"], {
+      stage: { kind: "sent" },
+      next: "wait",
+      txid: "7e".repeat(32),
+      discardable: false,
+      overdue: true,
+      lastError: "send.outpoint_unavailable",
+      abandonable: true,
+      abandonCharge: 193,
+      activityAbandonTxids: [],
+    });
+    const html = render(
+      createElement(SharedSessionSheet, {
+        wallet,
+        network: TESTNET,
+        open: { id: refusedFirst.id, imported: null },
+        onClose: () => {},
+      }),
+      (q) => {
+        q.setQueryData(mnKeys.sharedSession(W, refusedFirst.id), refusedFirst);
+      },
+    );
+    expect(html).not.toContain('data-testid="sh-way-out-activity"');
+    expect(html).toContain('data-testid="sh-way-out-abandon"');
   });
 });

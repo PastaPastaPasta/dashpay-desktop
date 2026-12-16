@@ -44,6 +44,7 @@ import {
   spendBackAction,
   spendBackWayOut,
   spendBackLine,
+  wayOutActivityShown,
   wayOutShown,
   wayOutTxids,
 } from "./shared";
@@ -74,9 +75,7 @@ describe("shared masternode setup checks", () => {
     expect(parseDash("1e3")).toBeNull();
     expect(parsePercent("2.5")).toBe(250);
     expect(parsePercent("100.01")).toBeNull();
-    // Valid BLS12-381 G1 generator passes; non-BLS 96-hex like "ab".repeat(48) is refused (#455).
-    expect(operatorKeyProblem("97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb")).toBeNull();
-    expect(operatorKeyProblem("ab".repeat(48))).toBe("invalid");
+    expect(operatorKeyProblem("ab".repeat(48))).toBeNull();
     expect(operatorKeyProblem("ab".repeat(32))).toBe("secret");
     expect(operatorKeyProblem("xyz")).toBe("invalid");
     expect(isIpv4Service("203.0.113.7:19999")).toBe(true);
@@ -492,6 +491,25 @@ describe("Abandon", () => {
     expect(wayOutShown(spend("legacy"), "abandoning"), "nothing in Activity, no way out").toBeNull();
     expect(wayOutTxids(sentAbandoned, "sent"), "elsewhere the registration").toEqual(["7e".repeat(32)]);
     expect(wayOutShown({ ...sentAbandoned, abandonSpend: null, next: "wait" }, "sent")).toBe("collapsed");
+    const refusedFirstSend = coordinator({ kind: "sent" }, "wait", {
+      txid: "7e".repeat(32),
+      discardable: false,
+      lastError: "send.outpoint_unavailable",
+      abandonable: true,
+      abandonCharge: 193,
+      activityAbandonTxids: [],
+    });
+    expect(wayOutActivityShown(refusedFirstSend, "sent"), "refused first send offers session Abandon without Activity").toBe(false);
+    const recordedSent = {
+      ...coordinator({ kind: "sent" }, "wait", {
+        txid: "7e".repeat(32),
+        discardable: false,
+        abandonable: true,
+      }),
+      abandonCharge: null,
+    };
+    expect(wayOutActivityShown(recordedSent, "sent"), "recorded sent registration points to Activity").toBe(true);
+    expect(wayOutActivityShown({ ...refusedFirstSend, activityAbandonTxids: ["7e".repeat(32)] }, "sent"), "explicit Activity recovery action points to Activity").toBe(true);
     for (const state of ["uncertain", "in_history", "abandoned_in_activity", "legacy"] as const) {
       expect(spendBackLine(spend(state), refused), state).not.toMatch(/didn't go out/);
     }

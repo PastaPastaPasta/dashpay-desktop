@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { QrMatrix } from "../api/generated/types";
-import { encodeQrPngFallback, qrImageFilename, renderQrPng, saveQrImage } from "./qrExport";
+import { encodeQrPngFallback, qrImageFilename, qrPngDataUrl, renderQrPng, saveQrImage } from "./qrExport";
 
 const SAMPLE: QrMatrix = {
   size: 3,
@@ -35,6 +35,13 @@ describe("QR image export (#1420)", () => {
     expect(purpose).toBe("qrImage");
     expect(name).toBe("dash-qr-yTestAddress.png");
     const decoded = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    expect([...decoded.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  });
+
+  it("builds a valid data:image/png;base64 URL synchronously for drag-out", () => {
+    const url = qrPngDataUrl(SAMPLE);
+    expect(url.startsWith("data:image/png;base64,")).toBe(true);
+    const decoded = Uint8Array.from(atob(url.slice("data:image/png;base64,".length)), (c) => c.charCodeAt(0));
     expect([...decoded.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
   });
 });

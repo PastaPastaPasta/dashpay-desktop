@@ -872,7 +872,9 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       bump(s);
       const out = outcome(put(world, s));
       changed(ctx);
-      return out;
+      // Mirror the Rust engine: `outcome()` carries default recovery fields, while the subsequent
+      // `mn_shared_session()` (`recovered()`) read supplies `abandonCharge`.
+      return { ...out, session: { ...out.session, abandonCharge: null } };
     },
     mn_shared_send: ({ walletId, session: id, grant: grantId }, ctx) => {
       const { world } = ctx;

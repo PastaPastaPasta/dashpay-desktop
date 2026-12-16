@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetWalletLocalState } from "../../app/walletLocalState";
 import {
   initialAdvanced,
+  persistValidatedChangeAddress,
   readCustomChangeAddress,
   readKeepChangeAddress,
   resetKeepChangeSettings,
@@ -98,5 +99,27 @@ describe("Keep custom change address preference (#1418)", () => {
     expect(changePolicy(mixedWithChange)).toEqual({ kind: "auto" });
     const anyWithChange = { ...DEFAULT_ADVANCED, coins: "any" as const, changeAddress: "yChange1" };
     expect(changePolicy(anyWithChange)).toEqual({ kind: "address", address: "yChange1" });
+  });
+
+  it("only persists validated active-network Core addresses and drops superseded checks", async () => {
+    writeKeepChangeAddress(true);
+    const classify = async (_net: string, text: string) =>
+      text === "yValidCoreAddr"
+        ? ({ kind: "core", scriptHash: false } as const)
+        : ({ kind: "invalid", problem: { kind: "invalidBase58Length" } } as const);
+
+    // Partial / invalid edit is not persisted.
+    expect(await persistValidatedChangeAddress(classify, "w1", "testnet", "yPart", () => true)).toBe(false);
+    expect(readCustomChangeAddress("w1", "testnet")).toBeNull();
+
+    // Valid Core address is persisted.
+    expect(await persistValidatedChangeAddress(classify, "w1", "testnet", "  yValidCoreAddr  ", () => true)).toBe(true);
+    expect(readCustomChangeAddress("w1", "testnet")).toBe("yValidCoreAddr");
+
+    // Superseded validation does not overwrite a cleared value.
+    expect(await persistValidatedChangeAddress(classify, "w1", "testnet", "", () => true)).toBe(false);
+    expect(readCustomChangeAddress("w1", "testnet")).toBeNull();
+    expect(await persistValidatedChangeAddress(classify, "w1", "testnet", "yValidCoreAddr", () => false)).toBe(false);
+    expect(readCustomChangeAddress("w1", "testnet")).toBeNull();
   });
 });

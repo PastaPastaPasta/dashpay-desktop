@@ -9,6 +9,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { errorMessage } from "../../api/backend";
 import type { NetworkInfo, ProTxOperation, RewardChoice, SharedImport, SharedSession, UnreadableSession, WalletSummary } from "../../api/generated/types";
 import { useBackend, useSyncStatus } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
@@ -62,6 +63,7 @@ import {
   togetherReturn,
   unreadableInProgress,
   warningText,
+  wayOutActivityShown,
   wayOutShown,
   wayOutTxids,
 } from "../../masternodes/shared";
@@ -612,8 +614,18 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const { dash, networkName } = useSharedText(network);
   const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
-  /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
-  const [latest, setLatest] = useState<SharedSession | null>(open.imported?.session ?? null);
+  /** The record a command returned, shown provisionally until a post-command `shared_session()`
+   * read completes with authoritative recovery actions and chain updates (§3.5). */
+  const [latest, setLatest] = useState<ProvisionalSession | null>(() => (open.imported ? { session: open.imported.session, afterQueryAt: query.dataUpdatedAt } : null));
+  const recordLatest = (next: SharedSession) => {
+    setLatest({ session: next, afterQueryAt: query.dataUpdatedAt });
+    void query.refetch();
+  };
+  useEffect(() => {
+    if (open.imported && query.dataUpdatedAt > 0) void query.refetch();
+    // Only on initial open of an imported session with a warm cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [sentOperation, setSentOperation] = useState<ProTxOperation | null>(null);
   const [imported, setImported] = useState<ImportResult | null>(open.imported);
   const [busy, setBusy] = useState(false);
@@ -655,7 +667,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   }, []);
   const replyId = useId();
   const setupOffId = useId();
-  const saved = pick(query.data, latest);
+  const saved = pickSession(query.data, latest, query.dataUpdatedAt);
   const s: SharedSession | null = saved?.kind === "dissolve_together" && saved.stage.kind === "combined" && sentOperation
     ? { ...saved, stage: { kind: "sent" }, next: "wait", discardable: false, txid: sentOperation.txid }
     : saved;
@@ -706,6 +718,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const v24Waits = !!capability.data && capability.data.v24 !== "active" ? t(`${P}.landing.joinOff.v24`, { network: networkName }) : null;
   const steps = setupSteps(s, sliceFor(network));
   const showWayOut = wayOutShown(s, v.row);
+  const showWayOutActivity = wayOutActivityShown(s, v.row);
   const wayOutOpen = wayOut ?? showWayOut === "expanded";
   const refusedSentence = (code: string) => sendErrorText({ code, message: "", data: null }, chainOf(network))?.text ?? null;
   const handoff = handoffLine(s, refusedSentence);
@@ -722,7 +735,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
     setError(null);
     try {
       const out = await f();
-      if (mounted.current && out) setLatest(out.session);
+      if (mounted.current && out) recordLatest(out.session);
     } catch (e) {
       if (mounted.current) setError(sharedErrorText(e, ctx));
     } finally {
@@ -887,7 +900,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         charge={s.abandonCharge ?? 0}
         again={abandoning === "again"}
         testId="sh-abandon"
-        abandon={async (grant) => setLatest(await b.mnSharedAbandon(wallet.walletId, s.id, grant))}
+        abandon={async (grant) => recordLatest(await b.mnSharedAbandon(wallet.walletId, s.id, grant))}
         onDone={() => setAbandoning(false)}
       />
     );
@@ -898,7 +911,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         network={network}
         code={s.code}
         charge={s.resendAbandonCharge ?? 0}
-        resend={async (grant) => setLatest(await b.mnSharedResendAbandon(wallet.walletId, s.id, grant))}
+        resend={async (grant) => recordLatest(await b.mnSharedResendAbandon(wallet.walletId, s.id, grant))}
         onDone={() => setResendingAbandon(false)}
       />
     );
@@ -912,13 +925,13 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         action={confirming}
         held={handoffHeld}
         onDone={(next) => {
-          if (next) setLatest(next);
+          if (next) recordLatest(next);
           setConfirming(null);
         }}
       />
     );
 
-  if (feeOpen) return <FeeSheet wallet={wallet} network={network} session={s} onDone={(next) => (next && setLatest(next), setFeeOpen(false))} />;
+  if (feeOpen) return <FeeSheet wallet={wallet} network={network} session={s} onDone={(next) => (next && recordLatest(next), setFeeOpen(false))} />;
 
   return (
     <Sheet title={title} width="large" testId="sh-session" onClose={close}>
@@ -1089,24 +1102,30 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             </DashButton>
             {wayOutOpen && (
               <p className="mg-muted mg-small" data-testid="sh-way-out-text">
-                {v.row === "abandoning" ? spendBackWayOut(s) : wayOutTxids(s, v.row).length > 0 ? t(`${P}.abandon.ownFirst`) : ""}{" "}
-                {wayOutTxids(s, v.row).length > 0 && (
-                  <DashButton
-                    variant="tintedBlue"
-                    size="small"
-                    data-testid="sh-way-out-activity"
-                    onClick={() => {
-                      onClose();
-                      openActivity({ activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
-                    }}
-                  >
-                    {t(`${P}.abandon.openActivity`)}
-                  </DashButton>
+                {v.row === "abandoning" ? spendBackWayOut(s) : showWayOutActivity ? t(`${P}.abandon.ownFirst`) : ""}
+                {showWayOutActivity && (
+                  <>
+                    {" "}
+                    <DashButton
+                      variant="tintedBlue"
+                      size="small"
+                      data-testid="sh-way-out-activity"
+                      onClick={() => {
+                        onClose();
+                        openActivity({ activityFilter: { kind: "txids", title: t(`${P}.sessionRow`, { code: s.code }), txids: wayOutTxids(s, v.row) } });
+                      }}
+                    >
+                      {t(`${P}.abandon.openActivity`)}
+                    </DashButton>
+                  </>
                 )}
                 {canAbandon(s) && v.row !== "abandoning" && (
-                  <DashButton variant="plainRed" size="small" data-testid="sh-way-out-abandon" disabled={busy || wallet.watchOnly} onClick={() => setAbandoning("first")}>
-                    {t(`${P}.session.abandon`)}
-                  </DashButton>
+                  <>
+                    {" "}
+                    <DashButton variant="plainRed" size="small" data-testid="sh-way-out-abandon" disabled={busy || wallet.watchOnly} onClick={() => setAbandoning("first")}>
+                      {t(`${P}.session.abandon`)}
+                    </DashButton>
+                  </>
                 )}
               </p>
             )}
@@ -1191,11 +1210,19 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                   void act(async () => {
                     if (joinReward === "address") {
                       const addr = joinRewardAddress.trim();
-                      const cls = trimmedJoinReward === addr && joinRewardCheck.data ? joinRewardCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
+                      let cls = trimmedJoinReward === addr && joinRewardCheck.data ? joinRewardCheck.data : undefined;
+                      if (!cls) {
+                        try {
+                          cls = await b.classifyAddress(network.dirName, addr);
+                        } catch (e) {
+                          setError(errorMessage(e));
+                          return null;
+                        }
+                      }
                       const err = sharedAddressProblem(cls, true, networkName);
                       if (err) {
                         setError(err);
-                        return { session: s };
+                        return null;
                       }
                     }
                     const reward: RewardChoice = joinReward === "address" ? { kind: "address", address: joinRewardAddress.trim() } : { kind: joinReward };
@@ -1251,12 +1278,31 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   );
 }
 
-/** The newer of the query's record and the one a command returned (D4: the copy on screen is
- * the latest the wallet holds). */
-function pick(a: SharedSession | undefined, b: SharedSession | null): SharedSession | null {
-  if (!a) return b;
-  if (!b) return a;
-  return b.updatedAt > a.updatedAt || (b.updatedAt === a.updatedAt && b.revision >= a.revision) ? b : a;
+export interface ProvisionalSession {
+  session: SharedSession;
+  /** `query.dataUpdatedAt` captured when the provisional command result was recorded. */
+  afterQueryAt: number;
+}
+
+/** The newer of the authoritative `shared_session()` read and a provisional command result (D4).
+ * A fresh read that completed after the command (`queryUpdatedAt > latest.afterQueryAt`) replaces
+ * the command result when `(updatedAt, revision)` match so `recovered()` actions and chain-derived
+ * stage updates are never hidden by provisional `outcome()` payloads, while a stale pre-command
+ * read never overwrites a newer command result. */
+export function pickSession(
+  read: SharedSession | undefined,
+  latest: ProvisionalSession | null,
+  queryUpdatedAt: number,
+): SharedSession | null {
+  if (!read) return latest?.session ?? null;
+  if (!latest) return read;
+  const b = latest.session;
+  if (b.updatedAt > read.updatedAt) return b;
+  if (b.updatedAt === read.updatedAt && b.revision > read.revision) return b;
+  if (b.updatedAt === read.updatedAt && b.revision === read.revision) {
+    return queryUpdatedAt > latest.afterQueryAt ? read : b;
+  }
+  return read;
 }
 
 const shortKey = (k: string) => (k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : k);

@@ -30,7 +30,7 @@ import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adapti
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
-import { initialAdvanced, writeCustomChangeAddress } from "./keepChange";
+import { initialAdvanced, readCustomChangeAddress, subscribeKeepChangeAddress, useKeepChangeAddress, writeCustomChangeAddress } from "./keepChange";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
 import { FoundUser } from "./FoundUser";
@@ -171,6 +171,26 @@ export function Pay({
   const [advanced, setAdvanced] = useState<Advanced>(() =>
     initialAdvanced(walletId, network.dirName, coins?.length ? { coins: "selected", selected: coins } : undefined),
   );
+  // Track the remembered change address separately from a deliberate one-payment override so
+  // disabling "Keep custom change address" (e.g. in Settings or Reset) clears a remembered
+  // destination on a retained Pay form without wiping a manual one-payment override.
+  const keepChange = useKeepChangeAddress();
+  const rememberedChange = useRef<string | null>(readCustomChangeAddress(walletId, network.dirName));
+  useEffect(() => {
+    const syncRemembered = () => {
+      const stored = readCustomChangeAddress(walletId, network.dirName);
+      if (stored !== null) rememberedChange.current = stored;
+    };
+    syncRemembered();
+    return subscribeKeepChangeAddress(syncRemembered);
+  }, [walletId, network.dirName]);
+  useEffect(() => {
+    if (keepChange) return;
+    const prev = rememberedChange.current;
+    rememberedChange.current = null;
+    if (prev === null) return;
+    setAdvanced((cur) => (cur.changeAddress !== null && cur.changeAddress.trim() === prev ? { ...cur, changeAddress: null } : cur));
+  }, [keepChange]);
   const [more, setMore] = useState<MoreRow[]>([]);
   const multi = !tip && contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
@@ -242,15 +262,22 @@ export function Pay({
     setMore([]);
     ui.set({ payPrefill: null });
   };
-  const clearAll = () => {
+  const resetForm = (clearRemembered: boolean) => {
     clearAddressForm();
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
-    writeCustomChangeAddress(walletId, network.dirName, null);
-    setAdvanced(DEFAULT_ADVANCED);
+    if (clearRemembered) {
+      writeCustomChangeAddress(walletId, network.dirName, null);
+      rememberedChange.current = null;
+      setAdvanced(DEFAULT_ADVANCED);
+    } else {
+      setAdvanced(initialAdvanced(walletId, network.dirName));
+      rememberedChange.current = readCustomChangeAddress(walletId, network.dirName);
+    }
     resetSource();
     focusRecipient();
   };
+  const clearAll = () => resetForm(true);
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const chooseSaved = (address: string, name: string) => {
     changeRecipient(address);
@@ -710,8 +737,8 @@ export function Pay({
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
-    // The payment is Swap's now: Send, kept, must not offer it again.
-    clearAll();
+    // The payment is Swap's now: Send, kept, must not offer it again, without discarding a remembered change address.
+    resetForm(false);
   };
 
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.

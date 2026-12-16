@@ -3,6 +3,7 @@
 // wallet and network so switching wallets or networks never crosses addresses).
 
 import { useSyncExternalStore } from "react";
+import type { AddressClass } from "../../api/generated/types";
 import { DEFAULT_ADVANCED, type Advanced } from "./model";
 
 export const KEEP_CHANGE_KEY = "dashpay.pay.keepChangeAddress";
@@ -86,6 +87,34 @@ export function writeCustomChangeAddress(walletId: string, network: string, addr
   } catch {
     // Ignore restricted storage contexts.
   }
+  notify();
+}
+
+/** Persists `address` only after active-network address validation accepts it as a Core address
+ * and no newer edit has superseded this check. Clearing/empty removes any stored address at once. */
+export async function persistValidatedChangeAddress(
+  classify: (network: string, text: string) => Promise<AddressClass>,
+  walletId: string,
+  network: string,
+  address: string | null,
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  const trimmed = address?.trim() ?? "";
+  if (trimmed === "") {
+    writeCustomChangeAddress(walletId, network, null);
+    return false;
+  }
+  if (!readKeepChangeAddress()) return false;
+  let cls: AddressClass;
+  try {
+    cls = await classify(network, trimmed);
+  } catch {
+    return false;
+  }
+  if (!isCurrent() || !readKeepChangeAddress()) return false;
+  if (cls.kind !== "core") return false;
+  writeCustomChangeAddress(walletId, network, trimmed);
+  return true;
 }
 
 export function forgetWalletCustomChangeAddress(walletId: string): void {

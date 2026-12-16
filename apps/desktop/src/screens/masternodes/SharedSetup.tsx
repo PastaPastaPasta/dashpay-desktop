@@ -4,7 +4,8 @@
 // signs nothing (no grant). The Invite step shows the message to copy or save, then opens the session.
 
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { errorMessage } from "../../api/backend";
 import type { NetworkInfo, OperatorChoice, RewardChoice, SharedOutcome, StartSharedRequest, VotingChoice, WalletSummary } from "../../api/generated/types";
 import { useBackend, useBalance } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
@@ -162,6 +163,16 @@ export function SharedSetup({
   const [error, setError] = useState<string | null>(null);
   const [showProblems, setShowProblems] = useState(false);
   const [created, setCreated] = useState<SharedOutcome | null>(null);
+  const submitting = useRef(false);
+  const gen = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      gen.current += 1;
+    };
+  }, []);
 
   const whole = (duffs: number) => new Intl.NumberFormat(t.language.tag, { maximumFractionDigits: 8 }).format(duffs / COIN);
   const shares: SetupShare[] = rows.map((r) => ({ label: r.label, amount: parseDash(r.amount) ?? 0 }));
@@ -237,42 +248,80 @@ export function SharedSetup({
   };
 
   const index = STEPS.indexOf(step);
-  const next = async () => {
-    if (problems[step].length) return setShowProblems(true);
-    // Ensure external voting/reward addresses are validated against the active network even if the
-    // user pressed Continue before the debounced check settled (issue 455).
-    if (step === "masternode" && voting === "address") {
-      const addr = votingAddress.trim();
-      const cls = trimmedVoting === addr && votingCheck.data ? votingCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
-      const err = sharedAddressProblem(cls, false, networkName);
-      if (err) {
-        setShowProblems(true);
-        setError(err);
-        return;
-      }
-    }
-    if (step === "coins" && reward === "address") {
-      const addr = rewardAddress.trim();
-      const cls = trimmedReward === addr && rewardCheck.data ? rewardCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);
-      const err = sharedAddressProblem(cls, true, networkName);
-      if (err) {
-        setShowProblems(true);
-        setError(err);
-        return;
-      }
-    }
-    setShowProblems(false);
+  const back = () => {
+    gen.current += 1;
     setError(null);
-    if (step !== "coins") return setStep(STEPS[index + 1]);
+    setStep(STEPS[index - 1]);
+  };
+  const next = async () => {
+    if (submitting.current || busy) return;
+    if (problems[step].length) return setShowProblems(true);
+    submitting.current = true;
     setBusy(true);
+    const mine = ++gen.current;
+    let started = false;
     try {
-      setCreated(await b.mnSharedStart(wallet.walletId, request()));
+      // Ensure external voting/reward addresses are validated against the active network even if the
+      // user pressed Continue before the debounced check settled (issue 455).
+      if (step === "masternode" && voting === "address") {
+        const addr = votingAddress.trim();
+        let cls = trimmedVoting === addr && votingCheck.data ? votingCheck.data : undefined;
+        if (!cls) {
+          try {
+            cls = await b.classifyAddress(network.dirName, addr);
+          } catch (e) {
+            if (!mounted.current || mine !== gen.current) return;
+            setShowProblems(true);
+            setError(errorMessage(e));
+            return;
+          }
+          if (!mounted.current || mine !== gen.current) return;
+        }
+        const err = sharedAddressProblem(cls, false, networkName);
+        if (err) {
+          setShowProblems(true);
+          setError(err);
+          return;
+        }
+      }
+      if (step === "coins" && reward === "address") {
+        const addr = rewardAddress.trim();
+        let cls = trimmedReward === addr && rewardCheck.data ? rewardCheck.data : undefined;
+        if (!cls) {
+          try {
+            cls = await b.classifyAddress(network.dirName, addr);
+          } catch (e) {
+            if (!mounted.current || mine !== gen.current) return;
+            setShowProblems(true);
+            setError(errorMessage(e));
+            return;
+          }
+          if (!mounted.current || mine !== gen.current) return;
+        }
+        const err = sharedAddressProblem(cls, true, networkName);
+        if (err) {
+          setShowProblems(true);
+          setError(err);
+          return;
+        }
+      }
+      setShowProblems(false);
+      setError(null);
+      if (step !== "coins") {
+        setStep(STEPS[index + 1]);
+        return;
+      }
+      started = true;
+      const outcome = await b.mnSharedStart(wallet.walletId, request());
+      if (!mounted.current || mine !== gen.current) return;
+      setCreated(outcome);
       setStep("invite");
     } catch (e) {
-      setError(sharedErrorText(e, { network: networkName, dash }));
+      if (mounted.current && mine === gen.current) setError(sharedErrorText(e, { network: networkName, dash }));
     } finally {
-      setBusy(false);
-      void refresh();
+      submitting.current = false;
+      if (mounted.current) setBusy(false);
+      if (started) void refresh();
     }
   };
 
@@ -549,7 +598,7 @@ export function SharedSetup({
           <span className="mg-sheet-footer-note">{t(`${P}.stepOf`, { step: String(index + 1), total: String(STEPS.length) })}</span>
           <span className="mg-actions">
             {step === "invite" ? null : index > 0 ? (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || setStep(STEPS[index - 1])}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || back()}>
                 {t(`${P}.back`)}
               </DashButton>
             ) : (

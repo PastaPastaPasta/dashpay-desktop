@@ -11526,24 +11526,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-link);
 }
 
-/* Keep CopyDashButton at a fixed width when toggling between its label and "✓ Copied" (#2059). */
-.copy-dash-label {
-  display: inline-grid;
-  place-items: center;
-}
-
-.copy-dash-slot {
-  grid-area: 1 / 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.copy-dash-slot.is-hidden {
-  visibility: hidden;
-  pointer-events: none;
-}
-
 /* A payment arrived at the address on Receive (DEC-1058 #6). */
 .receive-received {
   margin: 0;
