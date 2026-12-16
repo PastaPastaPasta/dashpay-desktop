@@ -32,12 +32,16 @@ export const wholePercentText = (percent: number, locale?: string) =>
  * decimal (29/100) does not floor below it in binary. */
 const floorPercent = (percent: number) => Math.floor(percent + 1e-9);
 
-/** The mean of the phases that report a target, as the engine has them (up to 100). */
+/** The mean of the phases that report a target, as the engine has them (up to 100). An unstarted
+ * Masternodes phase reporting 0 is omitted while other phases report progress so it does not pin
+ * a new wallet's first sync near 74% (#389). */
 function phasePercent(s: SyncStatus): number | null {
   const known = s.phases.filter((p) => p.targetHeight !== null && p.targetHeight > 0);
   if (known.length === 0) return null;
-  const sum = known.reduce((acc, p) => acc + (p.done ? 1 : Math.min(1, (p.currentHeight ?? 0) / p.targetHeight!)), 0);
-  return (sum / known.length) * 100;
+  const reporting = known.filter((p) => !(p.phase === "masternodes" && !p.done && (p.currentHeight ?? 0) === 0));
+  const included = reporting.length > 0 ? reporting : known;
+  const sum = included.reduce((acc, p) => acc + (p.done ? 1 : Math.min(1, (p.currentHeight ?? 0) / p.targetHeight!)), 0);
+  return (sum / included.length) * 100;
 }
 
 /** The most a not-caught-up sync shows. */
