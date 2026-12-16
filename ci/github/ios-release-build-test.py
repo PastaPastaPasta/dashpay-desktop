@@ -17,7 +17,7 @@ def run_case(packages=True, cargo_fails=False):
         root = Path(temp)
         scripts = root / "ci/github"
         scripts.mkdir(parents=True)
-        for name in ("ios-release-build.sh", "mobile-version.sh"):
+        for name in ("ios-release-build.sh", "ios-swift-pins.py", "mobile-version.sh"):
             shutil.copy2(HERE / name, scripts / name)
         crate = root / "tauri"
         swift = crate / "mobile/ios-api/Package.swift"
@@ -67,5 +67,5 @@ result, archived = run_case(cargo_fails=True)
 assert result.returncode == 7 and not archived, result.stderr
 print("ok   cargo metadata failure stops the archive")
 result, archived = run_case(packages=False)
-assert result.returncode != 0 and not archived and "found no iOS Swift package" in result.stderr, result.stderr
+assert result.returncode != 0 and not archived and "found no Swift Package.swift" in result.stderr, result.stderr
 print("ok   missing Swift packages stop the archive")
