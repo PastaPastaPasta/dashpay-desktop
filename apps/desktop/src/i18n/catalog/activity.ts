@@ -3,16 +3,27 @@ import type { Tree } from "../core";
 export const activity = {
   /** Activity on a phone: one search field, the filters in a sheet, the active ones as chips. */
   list: {
+    title: "Activity",
     search: "Search",
+    searchLabel: "Search address, transaction id or label",
     /** A phone's narrower field. */
     exportCsv: "Export CSV",
+    exporting: "Exporting…",
+    exportEmpty: "There are no transactions to export yet.",
+    exportRemoveRouteFilter: "Remove the masternode filter to export.",
+    view: "View",
+    modeList: "List",
+    modeTable: "Table",
     filter: "Filters",
     /** The Filter button's name while filters are on. */
     filterOn: { one: "Filters, {count} on", other: "Filters, {count} on" },
     filterTitle: "Filters",
     type: "Type",
+    transactionType: "Transaction type",
     date: "Date",
     minAmount: "Minimum amount",
+    minAmountShort: "Min amount",
+    minAmountInvalid: "Not an amount in {unit}: ignored",
     /** The chip of the minimum-amount filter; {amount} as typed, with its unit. */
     minAmountChip: "At least {amount}",
     /** A chip's remove button; {name} is the chip's text. */
@@ -24,6 +35,27 @@ export const activity = {
     /** The tax category filter (history/taxCategory.ts), in the sheet and the window's filter row. */
     taxCategory: "Tax category",
     allCategories: "All categories",
+    coinbaseIncome: "Coinbase income",
+    loadFailed: "Could not load transactions",
+    loading: "Loading transactions",
+    loadingMore: "Loading more transactions…",
+    loadMoreFailed: "Could not load more transactions: {error}",
+    countFooter: { one: "{count} transaction", other: "{count} transactions" },
+    categories: {
+      all: "All",
+      sent: "Sent",
+      received: "Received",
+      mixing: "CoinJoin",
+      rewards: "Rewards",
+    },
+    dateChoices: {
+      all: "All",
+      today: "Today",
+      thisWeek: "This week",
+      thisMonth: "This month",
+      lastMonth: "Last month",
+      thisYear: "This year",
+    },
   },
   /** A transaction's label (QT-093); a phone calls it its note. */
   label: {

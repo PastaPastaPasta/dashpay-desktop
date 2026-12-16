@@ -12,7 +12,7 @@ import { useLocalDay } from "../app/localDay";
 import { navigate, ui, useUi, type ActivityFilter } from "../app/ui";
 import { useDebounced } from "../app/useDebounced";
 import { useCompact } from "../app/layout";
-import { useT } from "../i18n";
+import { t as tNow, useT } from "../i18n";
 import { VectorIcon } from "../components/icons/vector";
 import { SearchField } from "../components/SearchField";
 import { SelectMenu } from "../components/SelectMenu";
@@ -38,18 +38,18 @@ import { Page } from "./Routes";
 const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE_MS = 250;
 
-const CATEGORIES: { id: string; title: string; categories: TxCategoryName[] }[] = [
-  { id: "all", title: "All", categories: [] },
-  { id: "sent", title: "Sent", categories: ["sent", "internalTransfer"] },
-  { id: "received", title: "Received", categories: ["received"] },
-  { id: "mixing", title: "CoinJoin", categories: ["coinJoin"] },
-  { id: "rewards", title: "Rewards", categories: ["reward"] },
+const CATEGORIES: { id: string; readonly title: string; categories: TxCategoryName[] }[] = [
+  { id: "all", get title() { return tNow("activity.list.categories.all"); }, categories: [] },
+  { id: "sent", get title() { return tNow("activity.list.categories.sent"); }, categories: ["sent", "internalTransfer"] },
+  { id: "received", get title() { return tNow("activity.list.categories.received"); }, categories: ["received"] },
+  { id: "mixing", get title() { return tNow("activity.list.categories.mixing"); }, categories: ["coinJoin"] },
+  { id: "rewards", get title() { return tNow("activity.list.categories.rewards"); }, categories: ["reward"] },
 ];
 
 type Mode = "list" | "table";
 
 /** Masternodes' filter (MG-10 §1.9) over the loaded Core rows; the pages keep loading under it. */
-const routeFilterTitle = (f: ActivityFilter) => (f.kind === "generated" ? "Coinbase income" : f.title);
+const routeFilterTitle = (f: ActivityFilter) => (f.kind === "generated" ? tNow("activity.list.coinbaseIncome") : f.title);
 function keepRow(f: ActivityFilter): (r: TxRow) => boolean {
   if (f.kind === "generated") return (r) => r.txType === "generated";
   const txids = new Set(f.txids);
@@ -239,21 +239,21 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // nothing still explains why Export is off, and still counts the zero, but only once every
   // source has answered: until then the list is still arriving.
   const counted = listShowsCount(historyList, filtered);
-  const exportWhy = exporting ? "Exporting…" : counted && !coreTotal ? "There are no transactions to export yet." : routeFilter ? "Remove the masternode filter to export." : null;
+  const exportWhy = exporting ? t("activity.list.exporting") : counted && !coreTotal ? t("activity.list.exportEmpty") : routeFilter ? t("activity.list.exportRemoveRouteFilter") : null;
   const exportOff = exporting || !coreTotal || routeFilter !== null;
   return (
     <Page
       route="activity"
-      title="Activity"
+      title={t("activity.list.title")}
       actions={
         <>
           <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exportOff} why={exportWhy} whyId="tx-export-why" onClick={() => setExportOpen(true)}>
-            Export CSV
+            {t("activity.list.exportCsv")}
           </DashButton>
-          <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
+          <div className="segmented" role="group" aria-label={t("activity.list.view")} data-testid="tx-mode">
             {(["list", "table"] as const).map((m) => (
               <button key={m} type="button" className="segment" aria-pressed={chosenMode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
-                {m === "list" ? "List" : "Table"}
+                {m === "list" ? t("activity.list.modeList") : t("activity.list.modeTable")}
               </button>
             ))}
           </div>
@@ -277,7 +277,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       <div className="tx-filter-bar" data-testid="tx-filter-bar">
         <div className="tx-filter-row">
           {compact ? (
-            <SearchField ref={searchRef} className="verbatim" testId="tx-search" label={t("activity.list.search")} aria-label="Search address, transaction id or label" value={search} onChange={setSearch} />
+            <SearchField ref={searchRef} className="verbatim" testId="tx-search" label={t("activity.list.search")} aria-label={t("activity.list.searchLabel")} value={search} onChange={setSearch} />
           ) : (
             <label className="search-field" data-testid="tx-search">
               <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
@@ -287,15 +287,15 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
                 type="search"
                 value={search}
                 placeholder={t("activity.list.search")}
-                aria-label="Search address, transaction id or label"
+                aria-label={t("activity.list.searchLabel")}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
           )}
           <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
           <div className="filter-select">
-            <span id={`${filterId}-date`}>Date</span>
-            <SelectMenu label="Date" labelledBy={`${filterId}-date`} testId="tx-date" value={date} options={DATE_CHOICES.map((c) => ({ value: c.id, label: c.title }))} onChange={setDate} />
+            <span id={`${filterId}-date`}>{t("activity.list.date")}</span>
+            <SelectMenu label={t("activity.list.date")} labelledBy={`${filterId}-date`} testId="tx-date" value={date} options={DATE_CHOICES.map((c) => ({ value: c.id, label: c.title }))} onChange={setDate} />
           </div>
           <div className="filter-select">
             <span id={`${filterId}-tax`}>{t("activity.list.taxCategory")}</span>
@@ -309,7 +309,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             />
           </div>
           <label className="filter-select">
-            <span>Min amount</span>
+            <span>{t("activity.list.minAmountShort")}</span>
             <input
               data-testid="tx-min-amount"
               className="filter-amount"
@@ -326,12 +326,12 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           {exportWhy && <span className="field-hint" id="tx-export-why" data-testid="tx-export-why">{exportWhy}</span>}
           {minError && (
             <span id="tx-min-amount-error" className="field-error" data-testid="tx-min-amount-error">
-              Not an amount in {UNIT_LABEL[shown.unit]}: ignored
+              {t("activity.list.minAmountInvalid", { unit: UNIT_LABEL[shown.unit] })}
             </span>
           )}
         </div>
         <ActiveFilters filters={active} onClearAll={resetFilters} />
-        <div className="filter-chips" role="group" aria-label="Transaction type" data-testid="tx-categories">
+        <div className="filter-chips" role="group" aria-label={t("activity.list.transactionType")} data-testid="tx-categories">
           {CATEGORIES.map((c) => (
             <button
               key={c.id}
@@ -348,7 +348,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             <button
               type="button"
               className="filter-chip is-selected"
-              aria-label={`Remove the filter ${routeFilterTitle(routeFilter)}`}
+              aria-label={t("activity.list.removeFilter", { name: routeFilterTitle(routeFilter) })}
               data-testid="tx-route-filter"
               data-txids={routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined}
               onClick={() => ui.set({ activityFilter: null })}
@@ -391,7 +391,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
                 </span>
               </span>
               <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
-                {minError ? `Not an amount in ${shown.name}: ignored` : ""}
+                {minError ? t("activity.list.minAmountInvalid", { unit: shown.name }) : ""}
               </span>
             </>
           }
@@ -412,19 +412,19 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         <EmptyState
           testId="tx-error"
           art={compact ? "error" : undefined}
-          title="Could not load transactions"
+          title={t("activity.list.loadFailed")}
           message={errorMessage(gaps[0].error)}
           action={
             <DashButton variant="tintedBlue" data-testid="tx-retry" onClick={retryGaps}>
-              Try again
+              {t("app.tryAgain")}
             </DashButton>
           }
         />
       )}
       {historyList.kind === "arriving" && historyList.why === "pending" ? (
-        <LoadingState testId="tx-loading" text="Loading transactions" />
+        <LoadingState testId="tx-loading" text={t("activity.list.loading")} />
       ) : routeLoading ? (
-        <LoadingState testId="tx-loading" text="Loading transactions" />
+        <LoadingState testId="tx-loading" text={t("activity.list.loading")} />
       ) : historyList.kind === "rows" && mode === "list" ? (
         <div data-testid="tx-list">
           <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="tx" decorate={decorate} />
@@ -447,12 +447,12 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       )}
       <RouteSheet walletId={walletId} network={network} />
       <div ref={sentinel} className="tx-sentinel">
-        {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
+        {isFetchingNextPage && <LoadingState testId="tx-loading-more" text={t("activity.list.loadingMore")} />}
         {isFetchNextPageError && (
           <p className="tx-more-error" role="alert">
-            Could not load more transactions: {errorMessage(history.error)}{" "}
+            {t("activity.list.loadMoreFailed", { error: errorMessage(history.error) })}{" "}
             <DashButton variant="tintedBlue" size="small" onClick={() => void fetchNextPage()}>
-              Try again
+              {t("app.tryAgain")}
             </DashButton>
           </p>
         )}
@@ -460,7 +460,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       {/* A phone counts only what the list does not already say: not none (the empty card says so), not one row. */}
       {total !== null && counted && !(compact && total < 2) && (
         <footer className="tx-footer" data-testid="tx-footer">
-          {total === 1 ? "1 transaction" : `${total.toLocaleString(backend.locale)} transactions`}
+          {t("activity.list.countFooter", { count: total })}
         </footer>
       )}
     </Page>
