@@ -13,8 +13,10 @@ export interface InfoRow {
   title: string;
   value: string;
   note?: string;
-  /** A version, path or user agent: shown left to right in every language. */
+  /** A version, path, user agent or diagnostic date: shown left to right in every language. */
   ltr?: true;
+  /** A localized date or time value that needs bidi isolation (<bdi>) in RTL layouts (#264). */
+  isolate?: true;
   /** A file system path: shown only where the device shows paths (`capabilities.fileManager`). */
   path?: true;
   /** Nothing to show here, only why (a full node's figure, no local address): a phone leaves it out. */
@@ -95,7 +97,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
         { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true, computerOnly: true },
         { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
-        row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)),
+        { ...row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)), ltr: true },
       ],
     },
     {
@@ -122,7 +124,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       title: t("tools.information.sections.blockChain"),
       rows: [
         row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
-        row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)),
+        { ...row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)), ltr: true },
         row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE),
       ],
     },
@@ -140,10 +142,13 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       rows: [
         row(t("tools.information.rows.masternodes"), counts(info.masternodes)),
         row(t("tools.information.rows.evonodes"), counts(info.evonodes)),
-        row(
-          t("tools.information.rows.chainLocks"),
-          lock ? [String(lock.height), lock.blockTime === null ? null : dateText(lock.blockTime, timeZone), lock.blockHash].filter((x) => x !== null).join(", ") : NONE,
-        ),
+        {
+          ...row(
+            t("tools.information.rows.chainLocks"),
+            lock ? [String(lock.height), lock.blockTime === null ? null : dateText(lock.blockTime, timeZone), lock.blockHash].filter((x) => x !== null).join(", ") : NONE,
+          ),
+          ltr: true,
+        },
       ],
     },
   ];

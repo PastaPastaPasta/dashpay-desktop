@@ -43,7 +43,7 @@ import {
   type TxIcon,
   type MixingGroup,
 } from "../format/tx";
-import { t as tNow, useT } from "../i18n";
+import { formatLocale, t as tNow, useT } from "../i18n";
 import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
@@ -70,10 +70,11 @@ export interface RowContext {
 
 /** Display unit, locale, clock and price the rows of a screen format with. */
 export function useRowContext(network: NetworkInfo): RowContext {
+  useT();
   const backend = useBackend();
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
-  return { display: useDisplay(network), locale: backend.locale, now: backend.now(), fiat, discreet };
+  return { display: useDisplay(network), locale: formatLocale(backend.locale), now: backend.now(), fiat, discreet };
 }
 
 /** Test id of a row: stable across engines and runs for the same transaction record. */
@@ -134,7 +135,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
               ·
             </span>
           )}
-          {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
+          {date && <span className="tx-row-time"><bdi>{timeOfDay(date, ctx.locale)}</bdi></span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (
             <Chip tone={isProblem(row.status) ? "danger" : "info"} quiet={chip === TxTitle.chipInstantSend}>
@@ -185,7 +186,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           <span className="tx-row-text">
             <span className="tx-row-title">{t("components.history.mixingGroup", { count: group.rows.length })}</span>
             <span className="tx-row-subtitle">
-              {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
+              {date && <span className="tx-row-time"><bdi>{timeOfDay(date, ctx.locale)}</bdi></span>}
               {chip && <Chip tone="info">{chip}</Chip>}
             </span>
           </span>
@@ -356,7 +357,7 @@ export function TxTable({
                     e.stopPropagation();
                     onOpen(row);
                   }}>
-                    {date ? detailDate(date, ctx.locale) : t("components.history.undated")}
+                    {date ? <bdi>{detailDate(date, ctx.locale)}</bdi> : t("components.history.undated")}
                   </button>
                 </td>
                 <td className="tx-table-type">{tableTypeTitle(row.txType)}</td>

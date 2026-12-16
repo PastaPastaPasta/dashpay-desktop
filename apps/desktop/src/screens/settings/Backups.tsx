@@ -18,7 +18,7 @@ import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
@@ -262,18 +262,18 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         <ul className="settings-backup-list" data-testid="settings-backup-list">
           {backups.data.map((b) => {
             const name = <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} />;
-            const when = detailDate(new Date(b.createdAt * 1000), backend.locale);
+            const when = detailDate(new Date(b.createdAt * 1000), formatLocale(backend.locale));
             // A phone: a row of the group, the date its title and the wallet its value, on the group's text edge.
             return compact ? (
               <li key={b.path} className="settings-backup ph-item ph-row">
                 <RowIcon name="document" tone="gray" />
-                <span className="ph-item-title">{when}</span>
+                <span className="ph-item-title"><bdi>{when}</bdi></span>
                 <span className="ph-item-value">{name}</span>
               </li>
             ) : (
               <li key={b.path} className="settings-backup">
                 <span>
-                  {name} · {when}
+                  {name} · <bdi>{when}</bdi>
                 </span>
                 {paths && <CopyValue value={b.path} label="backup path" mono />}
               </li>
@@ -294,7 +294,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
   return (failures.data ?? []).map(({ walletId, failedAt }) => {
     const wallet = own.find((w) => w.walletId === walletId);
     if (!wallet) return null;
-    const date = detailDate(new Date(failedAt * 1000), backend.locale);
+    const date = detailDate(new Date(failedAt * 1000), formatLocale(backend.locale));
     return (
       <div key={walletId} className="settings-backup-failed" data-testid="settings-backup-failed">
         <p className="settings-backup-failed-title">{t("settings.backups.automaticFailed.title")}</p>

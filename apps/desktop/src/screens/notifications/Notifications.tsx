@@ -20,7 +20,7 @@ import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { useNotificationPermission } from "../../app/notifyPermission";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { eventLink, eventText, feedOf, inbox, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
 import { useReceived } from "../../payments/received";
@@ -310,7 +310,7 @@ function Requests({
                     </span>
                   )}
                 </span>
-                {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
+                {request && <span className="bell-row-sub"><bdi>{detailDate(new Date(request.event.at * 1000), formatLocale(locale))}</bdi></span>}
               </button>
               <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
             </li>
@@ -392,7 +392,7 @@ function Events({
               {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>{rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}</span>
+                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), formatLocale(locale))}><bdi>{rowWhen(new Date(e.at * 1000), now, formatLocale(locale), timeOnly)}</bdi></span>
               </span>
             </>
           );

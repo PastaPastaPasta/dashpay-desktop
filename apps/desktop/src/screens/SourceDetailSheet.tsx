@@ -21,7 +21,7 @@ import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "..
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
 import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
-import { useT } from "../i18n";
+import { formatLocale, useT } from "../i18n";
 
 function Address({ value }: { value: string }) {
   const t = useT();
@@ -171,7 +171,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const unknown = isSettledUnknownRow(row);
   const shown = shownAmount(row.amount, figureType(row));
   const date = rowDate(row);
-  const whenText = date ? detailDate(date, backend.locale) : detailBoundDate(row, backend.locale);
+  const locale = formatLocale(backend.locale);
+  const whenText = date ? detailDate(date, locale) : detailBoundDate(row, locale);
   const status = unknown
     ? settledUnknownText(row).text
     : replaced
@@ -217,7 +218,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
-              {whenText}
+              <bdi>{whenText}</bdi>
             </span>
           )}
           <span className={problem ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="source-detail-status">

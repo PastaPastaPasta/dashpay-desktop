@@ -10,7 +10,7 @@ import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import { detailDate, rowWhen } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { t, useT } from "../../i18n";
+import { formatLocale, t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
 import { isDead, isSettled, useSettled } from "../../payments/settled";
 
@@ -182,7 +182,7 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
                 {fresh && <span className="bell-dot" aria-hidden="true" />}
                 <span className="bell-row-text">
                   <span className="bell-row-title">{reading.settled.has(p.txid) ? receivedText(p.duffs, shown, discreet) : reading.dead.has(p.txid) ? deadText(p.duffs, shown, discreet) : seenText(p.duffs, shown, discreet)}</span>
-                  <span className="bell-row-sub" title={detailDate(new Date(p.at), locale)}>{rowWhen(new Date(p.at), now, locale)}</span>
+                  <span className="bell-row-sub" title={detailDate(new Date(p.at), formatLocale(locale))}><bdi>{rowWhen(new Date(p.at), now, formatLocale(locale))}</bdi></span>
                 </span>
               </button>
             </li>

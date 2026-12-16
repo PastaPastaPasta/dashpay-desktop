@@ -20,7 +20,7 @@ import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle } from "../../contacts/model";
 import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, paneActions, type DetailsForm } from "../../contacts/pane";
 import { useContactActivity, useContactDetail } from "../../contacts/queries";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
@@ -110,7 +110,7 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
         <>
           {/* When the row's time was: a contact's start, else its request's. */}
           <dt>{t(`contacts.pane.since.${c.relation}`)}</dt>
-          <dd>{detailDate(new Date(c.since * 1000), locale)}</dd>
+          <dd><bdi>{detailDate(new Date(c.since * 1000), formatLocale(locale))}</bdi></dd>
         </>
       )}
     </dl>
@@ -400,7 +400,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
         <span className="tx-row-text">
           <span className="tx-row-title">{row.title}</span>
           <span className="tx-row-subtitle">
-            <span className="tx-row-time">{row.pending ? t("contacts.activity.pending") : at ? (byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)) : ""}</span>
+            <span className="tx-row-time">{row.pending ? t("contacts.activity.pending") : at ? <bdi>{byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)}</bdi> : ""}</span>
           </span>
         </span>
         <span className="tx-row-trailing">

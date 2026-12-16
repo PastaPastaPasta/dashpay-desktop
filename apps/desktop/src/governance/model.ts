@@ -60,10 +60,11 @@ const dateFormats = new Map<Intl.DateTimeFormatOptions, Map<string | undefined, 
 /** `secs` formatted with `options` for `locale`, with one formatter per pair: a governance render
  * formats many dates, and building a formatter is slow in WebKit. */
 function formatDate(secs: number, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
+  const resolved = formatLocale(locale);
   let byLocale = dateFormats.get(options);
   if (!byLocale) dateFormats.set(options, (byLocale = new Map()));
-  let format = byLocale.get(locale);
-  if (!format) byLocale.set(locale, (format = new Intl.DateTimeFormat(locale, options)));
+  let format = byLocale.get(resolved);
+  if (!format) byLocale.set(resolved, (format = new Intl.DateTimeFormat(resolved, options)));
   return format.format(secs * 1000);
 }
 

@@ -5,9 +5,10 @@
 import { useId, type ReactNode } from "react";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
+import { useBackend } from "../api/queries";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
-import { t as tNow, useT } from "../i18n";
+import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
 import { AmountText } from "./basics";
@@ -38,7 +39,8 @@ function status(u: Utxo): string {
   return u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "";
 }
 
-const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+export const coinDate = (u: Utxo, locale?: string) =>
+  u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(formatLocale(locale), { dateStyle: "short", timeStyle: "short" });
 
 function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
   const t = useT();
@@ -120,6 +122,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
 
 export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
+  const locale = formatLocale(useBackend().locale);
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
@@ -139,7 +142,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
         { id: "label", header: columnTitle("label"), cell: coinLabel, phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
-        { id: "date", header: columnTitle("date"), cell: coinDate, phone: "trailingSub", sortable: true },
+        { id: "date", header: columnTitle("date"), cell: (u) => (u.timestamp === null ? "—" : <bdi>{coinDate(u, locale)}</bdi>), phone: "trailingSub", sortable: true },
         conf,
         statusColumn,
         { id: "actions", header: t("tools.coins.columns.actions"), headerHidden: true, className: "coin-actions", cell: (u) => detail.actions(u), phone: "none" },

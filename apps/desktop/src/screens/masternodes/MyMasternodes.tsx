@@ -498,7 +498,7 @@ function Facts({ row, detail, shown }: { row: MasternodeRow; detail: MasternodeD
           "last-payout",
           lastPayoutTitle(last),
           last.unattributed ? (
-            last.timestamp !== null && shortDate(last.timestamp)
+            last.timestamp !== null && <bdi>{shortDate(last.timestamp)}</bdi>
           ) : last.timestamp !== null ? (
             t.rich("masternodes.myMasternodes.fact.lastPayoutValue", { amount: <AmountText text={shown.brief(last.amount)} unitName={shown.name} />, date: shortDate(last.timestamp) })
           ) : (
