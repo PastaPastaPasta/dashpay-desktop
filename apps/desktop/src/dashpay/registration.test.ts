@@ -23,6 +23,10 @@ import { INSTANT_COPY } from "./instantOffer";
 import { PAY_WITH_COPY } from "./payWith";
 import { COPY, heldWithBoth, waitLine } from "./status";
 import { t } from "../i18n";
+import { installDeviceBridge, webDeviceInfo } from "../app/device";
+
+const ANDROID_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
+const MAC_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
 const VOTE = "1 hour 30 minutes";
@@ -267,6 +271,28 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(kinds(unfunded)).toEqual(["retry", "continue", "another"]);
     expect(screenModel(unfunded, I).lines).toContain("Not enough Dash to pay for the username: 0.0300226 tDASH needed, 0.01 tDASH available.");
     expect(screenModel(unfunded, { ...I, discreet: true }).lines.join(" ")).not.toContain("0.01 tDASH");
+  });
+
+  it("on a phone, a funded row's short recovery line stands only beside Open Repair; a retry without it keeps the way to finish", () => {
+    installDeviceBridge({ info: webDeviceInfo(ANDROID_AGENT, "") });
+    try {
+      const full = t("dashpay.registration.recovery");
+      expect(full).toContain("Tools ▸ Repair");
+      const states = {
+        fundingUnknown: screenModel(row({ waiting: "fundingUnknown" }), I),
+        needsFinish: screenModel(row({ waiting: "needsFinish" }), I),
+        stopped: screenModel(row({ phase: "failed", waiting: null, failure: failure("registration.islock_timeout", { retryable: false }) }), I),
+        retry: screenModel(row({ phase: "failed", waiting: null, failure: failure("platform.unavailable") }), I),
+      };
+      for (const [name, model] of Object.entries(states)) {
+        const repair = model.actions.some((a) => a.kind === "repair");
+        expect(repair, name).toBe(name !== "retry");
+        expect(model.lines, name).toContain(repair ? "Your funds are safe." : full);
+        expect(model.lines, name).not.toContain(repair ? full : "Your funds are safe.");
+      }
+    } finally {
+      installDeviceBridge({ info: webDeviceInfo(MAC_AGENT, "") });
+    }
   });
 
   it("R7, R8: failed for good: another username if nothing is committed, else the recovery copy and Repair", () => {

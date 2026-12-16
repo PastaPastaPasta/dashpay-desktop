@@ -91,8 +91,9 @@ export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "don
     /** The chosen source holds less than the amount; `null` in discreet mode. */
     over: (available: string | null) => (available === null ? t("dashpay.topUp.amount.overHidden") : t("dashpay.topUp.amount.over", { available })),
   }),
-  confirm: withTable(top("confirm", ["message", "amount", "fee", "total", "quoting", "back", "pay"]), {
-    adds: (amount: string, estimate: string) => t("dashpay.topUp.confirm.adds", { amount, estimate }),
+  confirm: withTable(top("confirm", ["from", "amount", "fee", "total", "quoting", "back", "pay"]), {
+    /** What the credits buy follows it, in its own span. */
+    adds: (amount: string) => t("dashpay.topUp.confirm.adds", { amount }),
   }),
   running: top("running", ["title", "text"]),
   get repair() {
@@ -220,6 +221,8 @@ export class TopUpFlow extends Model {
   /** The identity the flow tops up. */
   identity: string | null = null;
   choice: AmountChoice = { kind: "preset", duffs: PRESETS[0] };
+  /** The choice before "Other amount": a phone's Back from the custom step returns to it, after Confirm too. */
+  beforeOther: Exclude<AmountChoice, { kind: "other" }> = { kind: "preset", duffs: PRESETS[0] };
   /** "Pay with": the Dash wallet every time the sheet opens, never kept (C3-8). */
   source: TopUpSource = "core";
   /** The amount the confirm step quotes; `null` with `source` Platform is Max. */
@@ -273,6 +276,7 @@ export class TopUpFlow extends Model {
     this.identity = identity;
     this.step = "amount";
     this.choice = { kind: "preset", duffs: PRESETS[0] };
+    this.beforeOther = { kind: "preset", duffs: PRESETS[0] };
     this.source = "core";
     this.duffs = null;
     this.outcome = null;
@@ -284,6 +288,7 @@ export class TopUpFlow extends Model {
   }
 
   choose(choice: AmountChoice) {
+    if (choice.kind === "other" && this.choice.kind !== "other") this.beforeOther = this.choice;
     this.choice = choice;
     this.changed();
   }
@@ -293,6 +298,7 @@ export class TopUpFlow extends Model {
     if (this.running) return;
     this.source = source;
     if (source !== "platform" && this.choice.kind === "max") this.choice = { kind: "preset", duffs: PRESETS[0] };
+    if (source !== "platform" && this.beforeOther.kind === "max") this.beforeOther = { kind: "preset", duffs: PRESETS[0] };
     this.shieldedPhase = null;
     this.unshieldOutcome = null;
     this.changed();

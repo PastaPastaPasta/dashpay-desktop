@@ -47,6 +47,7 @@ export function PeersTab() {
       <ToolCard
         title={t("tools.peers.title")}
         testId="peers-card"
+        repeatsPage
         actions={
           <DashButton variant="tintedBlue" size="small" data-testid="peers-rotate" disabled={model.rotating} onClick={() => void model.rotate()}>
             {model.rotating ? t("tools.peers.rotating") : t("tools.peers.rotate")}

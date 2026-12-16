@@ -298,7 +298,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   };
 
   return (
-    <Sheet title={t(`${P}.title`)} width="large" testId="sh-start" focusKey={step} onClose={onClose}>
+    <Sheet title={t(`${P}.title`)} width="large" stepped testId="sh-start" focusKey={step} onClose={onClose}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -322,8 +322,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
           </div>
         </div>
         <footer className="mg-sheet-footer mg-sheet-footer-sticky">
-          <span className="mg-sheet-footer-note">{path.length > 1 && t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(path.length) })}</span>
-          <span className="mg-actions">
+          <span className="mg-sheet-footer-note">{path.length > 1 && <span className="mg-step-of">{t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(path.length) })}</span>}</span>
+          <span className="mg-actions ph-footer is-pair">
             {index > 0 ? (
               <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || back()}>
                 {t(`${P}.setup.back`)}

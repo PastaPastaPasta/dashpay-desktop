@@ -296,6 +296,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
  * every platform (audit C-02). The early-release notice once acknowledged stays acknowledged. */
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
+  const compact = useCompact();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
@@ -321,10 +322,11 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
           <p className="sheet-text">{OptionsText.resetMessage}</p>
           <Problem text={problem} testId="settings-reset-error" />
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" data-autofocus onClick={() => setResetting(false)}>
+            {/* Only closes: a phone's × is it. No autofocus on Reset: Enter on opening must not reset. */}
+            <DashButton variant="tintedGray" data-autofocus={!compact || undefined} data-dismiss data-testid="settings-reset-cancel" onClick={() => setResetting(false)}>
               {t("common.cancel")}
             </DashButton>
-            <DashButton variant="filledBlue" data-testid="settings-reset-confirm" onClick={reset}>
+            <DashButton variant="filledBlue" size={compact ? "large" : undefined} data-testid="settings-reset-confirm" onClick={reset}>
               {t("settings.general.reset")}
             </DashButton>
           </div>

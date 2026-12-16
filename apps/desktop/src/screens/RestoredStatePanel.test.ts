@@ -72,19 +72,21 @@ function expectStyledClasses(html: string) {
 }
 
 /** The panel as Home renders it, with RESTORED, `restore_status` and the wallet list as read. */
-function panel(restored: boolean | undefined, s: RestoreStatus | null | undefined, wallets = [{ walletId: W, name: "Main" }]) {
+function panel(restored: boolean | undefined, s: RestoreStatus | null | undefined, wallets = [{ walletId: W, name: "Main" }], where: "home" | "sheet" = "home") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (restored !== undefined) client.setQueryData(keys.restored, restored);
   if (s !== undefined) client.setQueryData(keys.restoreStatus, s);
   client.setQueryData(keys.wallets, wallets);
   const backend = { kind: "fixture", activeNetwork: () => new Promise(noop), restoreStatus: () => new Promise(noop), listWallets: () => new Promise(noop) } as unknown as Backend;
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(RestoredStatePanel))));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(RestoredStatePanel, { in: where }))));
 }
 
-/** Home's panel on `client`'s reads, with the app's actions for that client. */
+/** The panel on `client`'s reads, with the app's actions for that client: on Home or in the restored
+ * banner's sheet, wherever it shows. */
 function panelOn(client: QueryClient) {
   const backend = { kind: "fixture", activeNetwork: () => new Promise(noop), restoreStatus: () => new Promise(noop), listWallets: () => new Promise(noop) } as unknown as Backend;
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(RestoredStatePanel))));
+  const at = (where: "home" | "sheet") => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(RestoredStatePanel, { in: where }))));
+  return at("home") + at("sheet");
 }
 
 afterEach(() => {
@@ -226,7 +228,16 @@ describe("the restored state panel", () => {
 
   it("shows while RESTORED is set and restore_status says something, or while it holds only Platform and Shielded funds", () => {
     const waiting = status({ waiting: ["coreSync"] });
-    expect(panel(true, waiting)).toContain('data-testid="restored-state"');
+    // A plain wait is in the restored banner's sheet; Home's banner says it once.
+    expect(panel(true, waiting)).toBe("");
+    expect(panel(true, waiting, undefined, "sheet")).toContain('data-testid="restored-state"');
+    // A failure is on Home, and not again in the sheet.
+    for (const failed of [status({ clearFailed: true }), status({ historyWallets: [W] })]) {
+      expect(panel(true, failed)).toContain('data-testid="restored-state"');
+      expect(panel(true, failed, undefined, "sheet")).toBe("");
+    }
+    // With no banner (only Platform and Shielded held), Home shows it.
+    expect(panel(false, PLATFORM_ONLY, undefined, "sheet")).toBe("");
     expect(panel(false, PLATFORM_ONLY)).toContain('data-testid="restored-platform-only"');
     expect(panel(false, null)).toBe("");
     expect(panel(false, waiting)).toBe("");

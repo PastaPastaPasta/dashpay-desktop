@@ -64,11 +64,11 @@ export function CopyDashButton({ text, children, style, ...rest }: { text: strin
 }
 
 /** The small icon button beside a value. Copy confirmation also uses the shared toast. */
-export function CopyIconButton({ text, label, title, size = 20, testId, secret = false }: { text: string; label: string; title?: string; size?: number; testId?: string; secret?: boolean }) {
+export function CopyIconButton({ text, label, title, size = 20, testId, secret = false, describedBy }: { text: string; label: string; title?: string; size?: number; testId?: string; secret?: boolean; describedBy?: string }) {
   const { copied, copy } = useCopy(COPIED_MS, secret);
   const style = { width: size, height: size, "--copy-icon-url": `url("${iconFiles.copy.light}")` } as CSSProperties;
   return (
-    <button type="button" className="copy-button" aria-label={label} title={title ?? label} data-copied={copied || undefined} data-testid={testId} onClick={() => void copy(text)}>
+    <button type="button" className="copy-button" aria-label={label} aria-describedby={describedBy} title={title ?? label} data-copied={copied || undefined} data-testid={testId} onClick={() => void copy(text)}>
       <span className={copied ? "copy-icon-check" : "copy-icon"} style={style} aria-hidden="true">
         {copied ? "✓" : null}
       </span>
