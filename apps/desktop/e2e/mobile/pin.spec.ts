@@ -749,6 +749,27 @@ test.describe("credential prompts", () => {
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
   });
 
+  test("hardware keyboard never enters PIN digits while the pad is scrolled off screen (#2486)", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 340 });
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&textScale=1.3");
+    await toReview(page);
+    await expect(page.getByTestId("pay-confirm-pin-keys")).toBeVisible();
+    // Scroll the review sheet to the top so the PIN pad sits below the fold.
+    await page.getByTestId("pay-confirm").locator(".sheet-body").evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const keysTop = await page.getByTestId("pay-confirm-pin-keys").evaluate((el) => el.getBoundingClientRect().top);
+    const bodyBottom = await page.getByTestId("pay-confirm").locator(".sheet-body").evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(keysTop, "PIN keys start below the fold").toBeGreaterThanOrEqual(bodyBottom);
+    await page.keyboard.press("1");
+    await expect(dots(page, "pay-confirm-pin")).toHaveAttribute("data-count", "0");
+    // Once Total and the pad are scrolled into view, keyboard digits enter the PIN normally.
+    await page.getByTestId("pay-confirm-total").scrollIntoViewIfNeeded();
+    await page.getByTestId("pay-confirm-pin-keys").scrollIntoViewIfNeeded();
+    await page.keyboard.press("1");
+    await expect(dots(page, "pay-confirm-pin")).toHaveAttribute("data-count", "1");
+  });
+
   test("a phone never offers to copy the recovery words", async ({ page }) => {
     const words = (id: string) => page.getByTestId(id).locator(".phrase-word").first();
     // Onboarding: the new wallet's phrase.
