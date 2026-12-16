@@ -608,7 +608,9 @@ pub(crate) fn abandon_settled(
     if state != ProTxOperationState::Sent
         || !matches!(
             kind_of(&row.kind),
-            ProTxOperationKind::Registration | ProTxOperationKind::UpdateRegistrar
+            ProTxOperationKind::Registration
+                | ProTxOperationKind::UpdateRegistrar
+                | ProTxOperationKind::UpdateShare
         )
     {
         return state;
@@ -751,6 +753,9 @@ pub(crate) struct Seam {
     /// Stands in for the SPV client's state as the shared recovery read
     /// sees it: running, and connected peers.
     pub spv: std::sync::Mutex<Option<(bool, u32)>>,
+    /// Overrides previous-output lookups when verifying co-participant
+    /// signatures before signing a shared registration (#1232).
+    pub prevouts: std::sync::Mutex<Option<HashMap<Txid, Transaction>>>,
 }
 
 #[cfg(test)]
@@ -988,7 +993,9 @@ impl NetworkSession {
         let abandoned = self.abandoned_txids(wallet).await?;
         let covered = matches!(
             kind_of(&row.kind),
-            ProTxOperationKind::Registration | ProTxOperationKind::UpdateRegistrar
+            ProTxOperationKind::Registration
+                | ProTxOperationKind::UpdateRegistrar
+                | ProTxOperationKind::UpdateShare
         );
         let marked = covered
             && (row.txid.as_deref())

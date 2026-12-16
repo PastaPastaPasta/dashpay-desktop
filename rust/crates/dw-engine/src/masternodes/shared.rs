@@ -13,6 +13,7 @@
 //! the lease.
 
 pub(super) use self::dissolve::{list_settled, row_debit};
+pub(crate) use self::flow::{REFUND_LABEL, REWARD_LABEL};
 pub(super) use self::store::check_session_id;
 
 mod build;

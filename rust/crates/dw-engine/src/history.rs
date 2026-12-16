@@ -3789,7 +3789,16 @@ pub(crate) fn records_of(
             label: tx_label.clone().or_else(|| {
                 p.address
                     .as_ref()
-                    .and_then(|a| labels.address.get(a).cloned())
+                    .and_then(|a| labels.address.get(a))
+                    .map(|label| {
+                        if tx_type == TxType::Generated
+                            && label == crate::masternodes::shared::REFUND_LABEL
+                        {
+                            crate::masternodes::shared::REWARD_LABEL.to_owned()
+                        } else {
+                            label.clone()
+                        }
+                    })
             }),
             counts_toward_balance: counts,
             involves_watch_only: false,
@@ -5044,6 +5053,44 @@ mod tests {
         assert_eq!(d.parts[0].tx_type, TxType::DataTransaction);
         assert_eq!(d.parts[0].amount, -10_000, "fee only");
         assert_eq!(op_return_payload(&data).as_deref(), Some("dead"));
+    }
+
+    #[test]
+    fn shared_mn_payout_to_refund_address_reads_as_reward_while_refund_stays_refund() {
+        let mut f = Fixture::new();
+        let refund_addr = hash_addr(1);
+        let mut labels = Labels::default();
+        labels.address.insert(
+            refund_addr.to_string(),
+            crate::masternodes::shared::REFUND_LABEL.to_owned(),
+        );
+
+        // Coinbase masternode reward paid to the share's refund address (#625).
+        let mut cb_in = foreign_input(0);
+        cb_in.previous_output = OutPoint::null();
+        let reward_tx = tx(vec![cb_in], vec![out(87_000_000, &refund_addr)]);
+        let reward_id = f.add(entry(reward_tx, in_block(10, 10)));
+        let (records, _, _) = records_of(&reward_id, &f.history[&reward_id], &f.view(120), &labels);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].tx_type, TxType::Generated);
+        assert_eq!(
+            records[0].label.as_deref(),
+            Some(crate::masternodes::shared::REWARD_LABEL)
+        );
+
+        // Non-coinbase dissolution refund to the same address still reads as refund.
+        let refund_tx = tx(
+            vec![foreign_input(7)],
+            vec![out(40_000_000_000, &refund_addr)],
+        );
+        let refund_id = f.add(entry(refund_tx, in_block(20, 20)));
+        let (records, _, _) = records_of(&refund_id, &f.history[&refund_id], &f.view(120), &labels);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].tx_type, TxType::RecvWithAddress);
+        assert_eq!(
+            records[0].label.as_deref(),
+            Some(crate::masternodes::shared::REFUND_LABEL)
+        );
     }
 
     /// rates-engine §6: the stamp a transaction was first seen with rides
