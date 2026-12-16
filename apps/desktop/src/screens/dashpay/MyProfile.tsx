@@ -612,7 +612,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
       }}
     />
   );
-  const tokens = <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date, credits: feeInDash(shown, inputs.discreet) }} />;
+  const tokens = <TokensCard key={main.identity} walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date, credits: feeInDash(shown, inputs.discreet) }} />;
   const sheets = (
     <>
       <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
