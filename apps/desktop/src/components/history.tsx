@@ -422,8 +422,10 @@ export function EmptyState({
 }
 
 /** A history read that failed: the screen says so in one sentence; what the read answered goes to the log, never the screen. */
+/** Logs a failed History read with the message the error state once showed; with the balance hidden, nothing. */
 export function useLogHistoryFailure(error: unknown) {
-  const message = error === undefined || error === null ? null : errorMessage(error);
+  const discreet = useUi((s) => s.discreet);
+  const message = discreet || error === undefined || error === null ? null : errorMessage(error);
   useEffect(() => {
     if (message !== null) console.warn("history read failed:", message);
   }, [message]);

@@ -825,3 +825,25 @@ test("each failed read of the next page of Activity is announced: two failures i
   await expect(page.locator('[data-testid="page-activity"] .tx-row').nth(200)).toBeAttached();
   expect(errors).toEqual([]);
 });
+
+test("a failed History read is logged on Activity as on Home, and not at all while the balance is hidden", async ({ page }) => {
+  const logged: string[] = [];
+  page.on("console", (m) => m.text().startsWith("history read failed:") && logged.push(m.text()));
+  await open(page, "large", "light");
+  await page.getByTestId("toolbar-discreet").click();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", "rpc"));
+  await page.getByTestId("sidebar-activity").click();
+  await expect(page.getByTestId("tx-error")).toBeVisible();
+  // The next page fails too: still nothing.
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+  await page.getByTestId("tx-error").getByRole("button", { name: "Try again" }).click();
+  await page.locator('[data-testid="page-activity"] .tx-row').first().waitFor();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", "rpc"));
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(page.locator(".tx-more-error")).toBeVisible();
+  expect(logged).toEqual([]);
+  // Shown again, the balance's failures are logged as before.
+  await page.getByTestId("toolbar-discreet").click();
+  await page.locator(".tx-more-error").getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => logged.length).toBeGreaterThan(0);
+});
