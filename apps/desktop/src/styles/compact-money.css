@@ -2597,6 +2597,14 @@
   word-break: break-all;
 }
 
+/* Who is paid in a review of rows (the Shielded route's review, an unfinished payment): whole on one line, its type
+   stepping down to the address's room, never wrapped. */
+[data-layout="compact"] .review-rows .detail-value > .address-full > .address-line:not(.is-ends) {
+  font-size: min(var(--dw-type-callout-size), calc(100cqi / (var(--address-chars) * 0.64)));
+  white-space: nowrap;
+  word-break: normal;
+}
+
 [data-layout="compact"] :is(.confirm, .review-rows):dir(rtl) .address-line {
   text-align: left;
 }

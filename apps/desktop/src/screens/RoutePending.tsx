@@ -200,7 +200,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className={compact ? "detail-value" : "detail-value withdraw-to"} data-testid="route-sheet-to">
-            {compact ? <AddressLine address={v.recipient} /> : v.recipient}
+            {compact ? <span className="address-full"><AddressLine address={v.recipient} /></span> : v.recipient}
           </dd>
         </div>
         <div className="detail-row">
