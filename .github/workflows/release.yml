@@ -184,6 +184,7 @@ jobs:
       - run: ci/github/release-build-facts-test.sh
       - run: ci/github/release-preempt-test.sh
       - run: python3 -I ci/github/android-registrar-check-test.py
+      - run: python3 -I ci/github/ios-release-build-test.py
       - run: python3 -I ci/github/release-checksums-test.py
 
   script-tests-macos:
@@ -872,11 +873,10 @@ jobs:
     needs: decide
     if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 150
-    # Serialize overlapping release runs' Android builds so two runs do not hammer Maven Central at once or starve
-    # runner capacity (#2422). Never cancels an in-progress build.
+    # Run one Android release build at a time to limit runner and Maven Central load.
     concurrency:
       group: release-android
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1022,8 +1022,6 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/github/release-version.sh
-      # Pinned to one released Xcode version on macos-26 so an image update cannot silently switch toolchains or
-      # pick a beta (#2283). Moving to another version (for example Xcode 27) is a commit here.
       - name: Xcode (pinned 26.6)
         run: |
           ls -d /Applications/Xcode*.app

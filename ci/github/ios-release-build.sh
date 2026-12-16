@@ -11,7 +11,7 @@
 # under Payload/ as an .ipa.
 # SwiftPM resolves one remote package while the Tauri plugins' Swift code builds: swift-rs, which Tauri's iOS API
 # package names `from: "1.0.9"`. Every Package.resolved the build leaves must pin it, and anything else it resolves, to
-# a revision listed in SWIFT_PINS below, or the build fails before anything is staged.
+# the revision pinned below, or the build fails before anything is staged.
 # Needs macOS with Xcode (DEVELOPER_DIR or xcode-select), rustup with rust/rust-toolchain.toml's toolchain and the
 # aarch64-apple-ios target, node and pnpm with apps/desktop's packages installed, and the pinned-sources protoc.
 # Signing for TestFlight or the App Store is not here: see "Signed iOS builds (later)" in MOBILE-CANDIDATES.md.
@@ -24,7 +24,6 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 apple=$root/rust/crates/dw-app/gen/apple
 # repository revision (git commit) and version of every remote Swift package the build may resolve.
-SWIFT_PINS="https://github.com/brendonovich/swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
 SWIFT_RS_URL="https://github.com/Brendonovich/swift-rs"
 SWIFT_RS_REV="207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
 SWIFT_RS_VERSION="1.0.9"
@@ -46,61 +45,57 @@ PROTOC=${PROTOC:-$(command -v protoc)} NODE_BINARY=${NODE_BINARY:-$(command -v n
 export PROTOC NODE_BINARY
 echo "ios-release-build: protoc $PROTOC, node $NODE_BINARY, pnpm $(command -v pnpm), cargo $(command -v cargo)" >&2
 
-# Pin swift-rs BEFORE SwiftPM resolves anything (#2283): unpack every iOS dependency crate with `cargo metadata`
-# and seed a Package.resolved next to every Swift package in the graph (Tauri's mobile/ios-api, the plugins' ios/,
-# and rust/crates/tauri-plugin-dw-device/ios). Clean up any seeded file inside the repo checkout on exit.
-seeded=()
+# Unpack the iOS crates and pin SwiftPM before Xcode starts. Track the files
+# created here so a failed build also leaves the checkout and registry clean.
 cleanup_seeded() {
-  for f in "${seeded[@]+"${seeded[@]}"}"; do
-    [[ "$f" == "$root/"* ]] && rm -f "$f"
-  done
+  while IFS= read -r path; do rm -f -- "$path"; done < "$work/seeded"
 }
+touch "$work/marker" "$work/seeded"
 trap cleanup_seeded EXIT
-
-touch "$work/marker"
-while IFS= read -r f; do
-  [[ -n "$f" ]] && seeded+=("$f")
-done < <(
-  cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
-    --filter-platform aarch64-apple-ios --locked --format-version 1 |
-  python3 -I - "$SWIFT_RS_URL" "$SWIFT_RS_REV" "$SWIFT_RS_VERSION" <<'PY'
+cargo metadata --manifest-path "$root/rust/crates/dw-app/Cargo.toml" \
+  --filter-platform aarch64-apple-ios --locked --format-version 1 > "$work/metadata.json"
+python3 -I - "$work" "$SWIFT_RS_URL" "$SWIFT_RS_REV" "$SWIFT_RS_VERSION" > "$work/locks" <<'PY'
 import json, pathlib, sys
-url, rev, ver = sys.argv[1], sys.argv[2], sys.argv[3]
-meta = json.load(sys.stdin)
-resolved_doc = json.dumps({
-    "pins": [
-        {
-            "identity": "swiftrs",
-            "kind": "remoteSourceControl",
-            "location": url,
-            "state": {
-                "revision": rev,
-                "version": ver,
-            },
-        }
-    ],
-    "version": 2,
-}, indent=2) + "\n"
-written = []
-seen = set()
-for pkg in meta.get("packages", []):
-    pkg_dir = pathlib.Path(pkg["manifest_path"]).parent
-    for ps in sorted(pkg_dir.rglob("Package.swift")):
-        if ".build" in ps.parts or "target" in ps.parts:
-            continue
-        target = ps.parent / "Package.resolved"
-        if target in seen:
-            continue
-        seen.add(target)
-        target.write_text(resolved_doc, encoding="utf-8")
-        written.append(str(target))
-if not written:
-    sys.exit("::error::ios-release-build: found no Swift Package.swift in the iOS dependency graph to pin")
-for path in written:
-    print(path)
+
+work = pathlib.Path(sys.argv[1])
+url, revision, version = sys.argv[2:]
+metadata = json.loads((work / "metadata.json").read_text())
+pin = {
+    "package": "SwiftRs",
+    "repositoryURL": url,
+    "state": {"branch": None, "revision": revision, "version": version},
+}
+# Tauri's Swift tools version writes the version 1 lockfile format.
+resolved = json.dumps({"object": {"pins": [pin]}, "version": 1}, indent=2) + "\n"
+# Tauri's iOS API is built through local paths from the plugins' packages, so
+# both the API and the plugin roots that resolve it need the pin.
+manifests = {
+    pathlib.Path(pkg["manifest_path"]).parent / relative
+    for pkg in metadata["packages"]
+    if pkg["name"] == "tauri" or pkg["name"].startswith("tauri-plugin-")
+    for relative in ("mobile/ios-api/Package.swift", "ios/Package.swift")
+}
+manifests = sorted(path for path in manifests if path.is_file())
+if not any(url.lower() in path.read_text().lower() for path in manifests):
+    sys.exit("::error::ios-release-build: found no iOS Swift package that declares swift-rs")
+with (work / "seeded").open("a") as seeded:
+    for manifest in manifests:
+        lock = manifest.with_name("Package.resolved")
+        if lock.exists() or lock.is_symlink():
+            doc = json.loads(lock.read_text())
+            entries = doc.get("pins") or doc.get("object", {}).get("pins") or []
+            entry = entries[0] if len(entries) == 1 else {}
+            location = (entry.get("location") or entry.get("repositoryURL") or "").lower()
+            state = entry.get("state") or {}
+            if location != url.lower() or state.get("revision") != revision or state.get("version") != version:
+                sys.exit(f"::error::ios-release-build: {lock} disagrees with the swift-rs pin")
+        else:
+            with lock.open("x") as file:
+                print(lock, file=seeded, flush=True)
+                file.write(resolved)
+        print(lock)
 PY
-)
-echo "ios-release-build: seeded Package.resolved before resolution for ${#seeded[@]} Swift package(s)" >&2
+echo "ios-release-build: pinned swift-rs before resolution for $(wc -l < "$work/locks") Swift package(s)" >&2
 
 DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
   -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$work/DashPay.xcarchive" \
@@ -115,17 +110,17 @@ while IFS= read -r f; do
   [[ -n "$f" ]] && resolved+=("$f")
 done < <(
   {
-    printf '%s\n' "${seeded[@]}"
+    cat "$work/locks"
     find "${places[@]}" \( -path "$HOME/hostedtoolcache" -o -path "$HOME/Library" -o -path '*/.build/checkouts' \) -prune \
       -o -name Package.resolved -newer "$work/marker" -print 2>/dev/null
   } | LC_ALL=C sort -u
 )
 ((${#resolved[@]})) || { echo "::error::ios-release-build: the build wrote no Package.resolved: cannot check the Swift pins" >&2; exit 1; }
-python3 -I - "$SWIFT_PINS" "${resolved[@]}" >&2 <<'PY'
+python3 -I - "$SWIFT_RS_URL" "$SWIFT_RS_REV" "${resolved[@]}" >&2 <<'PY'
 import json, sys
-pins = dict(zip(*[iter(sys.argv[1].split())] * 2))
+url, revision = sys.argv[1].lower(), sys.argv[2]
 seen = set()
-for path in sys.argv[2:]:
+for path in sys.argv[3:]:
     doc = json.load(open(path))
     entries = doc.get("pins") or doc.get("object", {}).get("pins") or []
     for p in entries:
@@ -134,10 +129,10 @@ for path in sys.argv[2:]:
         loc = loc[:-4] if loc.endswith(".git") else loc
         rev = (p.get("state") or {}).get("revision")
         print(f"ios-release-build: {path}: {p.get('identity') or p.get('package')} {loc} {(p.get('state') or {}).get('version')} {rev}")
-        if pins.get(loc) != rev:
-            sys.exit(f"::error::ios-release-build: {path} resolves {loc} at {rev}, not a pinned revision ({pins.get(loc)})")
+        if loc != url or rev != revision:
+            sys.exit(f"::error::ios-release-build: {path} resolves {loc} at {rev}, not a pinned revision ({revision})")
         seen.add(loc)
-if "https://github.com/brendonovich/swift-rs" not in seen:
+if url not in seen:
     sys.exit("::error::ios-release-build: no Package.resolved names swift-rs: the Swift pins were not checked")
 PY
 

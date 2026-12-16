@@ -3209,8 +3209,9 @@ for want in ("!cancelled()", "needs.decide.result == 'success'", "needs.macos.re
              "needs.decide.outputs.detached != 'true'))"):
     assert want in ck_if, f"checksums if: lacks {want}"
 assert "flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}" in ck.group(1), "checksums must output flatpak_missing"
-assert 'if [[ "$FLATPAK_RESULT" == success ]]; then' in ck.group(1) and "rm -f ./*.flatpak" in ck.group(1) and "::warning::" in ck.group(1), \
-    "checksums must count 7 files after a Flatpak, 6 without (dropping a failed job's bundle) and warn"
+assert "merge-multiple: false" in ck.group(1) and \
+    'python3 -I ci/github/release-checksums.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$VERSION"' in ck.group(1), \
+    "checksums must validate each dist-* artifact separately before staging"
 assert m.group(1).count("DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}\n") == 2, \
     "prepare and publish must both get DW_FLATPAK_MISSING"
 # The phone builds: decide outputs mobile and sign_android; android and ios build without a secret; android-sign alone
