@@ -88,9 +88,14 @@ async function rgb(page: Page, png: Buffer): Promise<number[]> {
 /** Two pixels read alike: gradients are dithered, and a layer drawn again may land a level apart. */
 const alike = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
 
-for (const hidden of [false, true])
-  test(`L03: at its top, Home's scroller paints the band's colour where a pull past the top would show it, and nowhere else${hidden ? " (balances hidden)" : ""}`, async ({ page }) => {
-    await openPhone(page, "fiat-testnet-dash-only");
+for (const theme of ["light", "dark"] as const)
+  for (const notice of [false, true])
+    for (const hidden of [false, true])
+  test(`L03 ${theme}${notice ? ", with a notice" : ""}: at its top, Home's scroller paints the band's colour where a pull past the top would show it, and nowhere else${hidden ? " (balances hidden)" : ""}`, async ({ page }) => {
+    // A notice under the action card: the backup reminder, due long ago.
+    if (notice) await page.addInitScript((walletId) => localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [walletId]: { fundedAt: 1 } })), FIXTURE_WALLET_ID);
+    await openPhone(page, notice ? "funded" : "fiat-testnet-dash-only", theme);
+    if (notice) await page.getByTestId("home-backup-reminder").waitFor();
     await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling");
     if (hidden) await page.getByTestId("compact-discreet").tap();
     await settle(page);
