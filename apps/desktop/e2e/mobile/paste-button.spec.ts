@@ -157,7 +157,7 @@ test("PSBT on a phone: Paste is its glyph's square beside Load", async ({ page }
 
 // A page's slide cut short: Send's push held at its start (Paste still off the screen's edge) until the
 // app clears `data-nav`, which cancels it and jumps the page into place with no `animationend`. A first
-// render so late that the slide never ran is tried again.
+// render so late that the slide never ran, or a mark missed between frames, is tried again.
 test("a slide cut short still ends with the system Paste over Paste", async ({ page }) => {
   await countReads(page);
   let held = false;
@@ -169,6 +169,7 @@ test("a slide cut short still ends with the system Paste over Paste", async ({ p
       const w = window as unknown as { __held: Promise<boolean> };
       w.__held = new Promise<boolean>((resolve) => {
         let navSeen = false;
+        const since = performance.now();
         const hold = () => {
           const nav = document.documentElement.dataset.nav;
           if (nav === "push") navSeen = true;
@@ -178,7 +179,7 @@ test("a slide cut short still ends with the system Paste over Paste", async ({ p
             push.currentTime = 0;
             return resolve(true);
           }
-          if (navSeen && !nav) return resolve(false);
+          if ((navSeen && !nav) || performance.now() - since > 3000) return resolve(false);
           requestAnimationFrame(hold);
         };
         hold();
