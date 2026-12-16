@@ -46,9 +46,11 @@ test("an ATM's detail shows every line of its address, a kiosk on the second", a
 });
 
 test("a gift card's QR, open for the cashier, is drawn again when the layout changes to a phone's", async ({ page }) => {
+  // A whole purchase before the cashier view opens.
+  test.slow();
   await open(page);
   await page.getByTestId("sidebar-settings").click();
-  await page.getByRole("checkbox", { name: "Bitrefill", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("checkbox", { name: "Bitrefill", exact: true }).check();
   await page.getByTestId("sidebar-explore").click();
   if (await page.getByTestId("explore-my-cards-back").isVisible()) await page.getByTestId("explore-my-cards-back").click();
   await page.getByTestId("explore-scope-all").click();
@@ -71,13 +73,23 @@ test("a gift card's QR, open for the cashier, is drawn again when the layout cha
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("gift-redeem-code")).toHaveAttribute("data-format", "qr");
   await page.getByTestId("gift-redeem-code").click();
-  const qr = () => page.getByTestId("gift-barcode-qr").last();
-  await expect(qr()).toBeVisible();
+  // The cashier sheet's own QR, not the smaller one on the card under it.
+  const qr = page.getByTestId("gift-cashier-sheet").getByTestId("gift-barcode-qr");
+  await expect(qr).toBeVisible();
   await page.setViewportSize(NARROW);
   await expect.poll(() => compact(page)).toBe(true);
-  // The cashier's QR is measured to its box on a phone: it is drawn, not left an empty box.
-  await expect(qr()).toBeVisible();
-  await expect.poll(async () => (await qr().boundingBox())?.width ?? 0).toBeGreaterThan(150);
+  // On a phone the cashier's QR is measured to its box: drawn as wide as the box allows (up to 360 px), short of it
+  // only by the whole device pixels each module is drawn in; not left an empty box.
+  await expect(qr).toBeVisible();
+  const drawn = () =>
+    qr.evaluate((svg) => {
+      const box = svg.closest<HTMLElement>(".gift-barcode-box");
+      const cap = Math.min(box?.clientWidth ?? 0, 360);
+      const modules = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const width = svg.getBoundingClientRect().width;
+      return { inBox: box !== null, fits: width <= cap + 0.5, short: cap - width < modules / devicePixelRatio };
+    });
+  await expect.poll(drawn).toEqual({ inBox: true, fits: true, short: true });
 });
 
 for (const [from, to] of [[1, 0], [0, 1]] as const)
