@@ -40,6 +40,11 @@ function separators(locale: string | undefined): { group: string; decimal: strin
   };
 }
 
+/** The locale's thousands and decimal separators, as `formatTokenAmount` writes them. */
+export function amountSeparators(locale: string | undefined = formatLocale(undefined)): { group: string; decimal: string } {
+  return separators(locale);
+}
+
 /** `raw` (whole units of the token's smallest denomination, as text) with the point `decimals`
  * places from the right, the whole part grouped and trailing fractional zeros dropped. Text that
  * is not a whole number comes back unchanged. */
