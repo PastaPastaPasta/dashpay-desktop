@@ -300,6 +300,37 @@ fn voting_masternodes_offers_keychain_then_attached_voting_keys() {
     );
 }
 
+/// #540: a stale voting key id left in `app.sqlite` after mnemonic recovery
+/// (the vault no longer holds the attached secret) is not offered as votable.
+#[test]
+fn voting_masternodes_omits_attached_key_missing_from_vault() {
+    let v = voting();
+    let offered = |v: &Voting| {
+        v.f.engine
+            .block_on(v.gov.voting_masternodes(v.f.wallet, v.proposal.clone()))
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.pro_tx_hash, m.key))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        offered(&v)
+            .iter()
+            .any(|(h, k)| h == &display_hex(&C) && *k == NameVotingKey::Attached)
+    );
+    // Simulate mnemonic recovery replacing the vault while app.sqlite retains C's key id.
+    v.f.engine
+        .block_on(
+            v.f.session
+                .vault_op(|vault| vault.delete_masternode_keys(&C, Some("voting"))),
+        )
+        .unwrap();
+    assert!(
+        !offered(&v).iter().any(|(h, _)| h == &display_hex(&C)),
+        "stale key id in app.sqlite must not be offered when vault lacks the secret"
+    );
+}
+
 /// Whole-call errors come before the lease: the grant is not consumed and
 /// votes afterwards.
 #[test]

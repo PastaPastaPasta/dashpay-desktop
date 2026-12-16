@@ -18,6 +18,7 @@ codes! {
         KeyMismatch = "masternodes.key_mismatch",
         /// `data` gives the role.
         KeyExists = "masternodes.key_exists",
+        KeysChanged = "masternodes.keys_changed",
         NotEvonode = "masternodes.not_evonode",
         NoIdentity = "masternodes.no_identity",
         PlatformUnavailable = "masternodes.platform_unavailable",
@@ -76,6 +77,7 @@ impl From<MasternodesError> for AppError {
                 C::KeyExists,
                 Some(ErrorData::MasternodeKey { role: role.into() }),
             ),
+            M::KeysChanged => (C::KeysChanged, None),
             M::Unsupported { feature, field } => (
                 C::Unsupported,
                 Some(ErrorData::Unsupported { feature, field }),
@@ -168,6 +170,7 @@ mod tests {
             M::KeyExists {
                 role: AttachedKeyRole::Voting,
             },
+            M::KeysChanged,
             M::NotEvonode,
             M::NoIdentity,
             M::PlatformUnavailable { detail: s() },

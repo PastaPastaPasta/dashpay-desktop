@@ -38,6 +38,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "not bound: always refuses collateral_lookup (MG-03 D11)",
     ),
     ("Masternodes::update_share", "deferred (MG-10 S6)"),
+    (
+        "Masternodes::untrack_checked",
+        "stale-sheet guard variant of untrack (#684); UI binding wired separately",
+    ),
+    (
+        "Masternodes::detach_key_checked",
+        "stale-sheet guard variant of detach_key (#684); UI binding wired separately",
+    ),
 ];
 
 commands! {
