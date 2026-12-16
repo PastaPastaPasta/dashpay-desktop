@@ -147,4 +147,17 @@ test("move mixed coins to Shielded: one Details, with every fee and the coins it
   const details = page.getByTestId("move-mixed-plan-details-sheet");
   await expect(details.getByTestId("move-mixed-pool-fee")).toBeVisible();
   await expect(details.getByTestId("move-mixed-fully")).toContainText("0.20");
+  // One row design: every row in a card as the fee rows are, its label and figure drawn alike (the fees' total aside).
+  const rows = await details.locator(".detail-row:not(.review-fee-parts-total)").evaluateAll((all) =>
+    all.map((row) => {
+      const style = (sel: string) => {
+        const s = getComputedStyle(row.querySelector(sel)!);
+        return `${s.fontSize} ${s.fontWeight} ${s.color}`;
+      };
+      return { card: row.parentElement!.classList.contains("review-fee-sheet-parts"), padding: getComputedStyle(row).padding, label: style(".detail-label"), value: style(".detail-value") };
+    }),
+  );
+  expect(rows.length).toBeGreaterThanOrEqual(4);
+  expect(rows.every((r) => r.card), "every row in a card").toBe(true);
+  expect([...new Set(rows.map((r) => JSON.stringify({ ...r, card: true })))], "one row design").toHaveLength(1);
 });
