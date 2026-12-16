@@ -145,7 +145,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
-        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={figure.text} unitName={ctx.display.name} />}
+        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : figure.text} unitName={ctx.display.name} />}
         {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={figure.below ? 1 : ctx.display.shownDuffs(figure.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
@@ -191,7 +191,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           </span>
           {shown && (
             <span className="tx-row-trailing">
-              <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
+              <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
               <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} orZero />
             </span>
           )}
@@ -364,7 +364,7 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{figure.text}</bdi>
+                  <bdi dir="ltr">{ctx.discreet ? ctx.display.masked() : figure.text}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>
