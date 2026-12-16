@@ -55,6 +55,12 @@ async function noLabelWithoutFigure(page: Page, pools: string[]) {
   }
   const names: Record<string, string> = { shielded: "Shielded", platform: "Platform" };
   for (const pool of pools) await expect(strip.getByText(names[pool]!, { exact: true })).toHaveCount(0);
+  // Each held slot is a quiet loading row: its two still bars and no words, hidden from a screen reader.
+  const held = await strip.locator(".breakdown-room[data-loading]").evaluateAll((els) =>
+    els.map((el) => ({ bars: [...el.querySelectorAll(".breakdown-bar")].filter((b) => getComputedStyle(b).visibility === "visible" && b.getBoundingClientRect().width > 0).length, text: (el.textContent ?? "").replace(/\u00a0/g, "").trim(), hidden: el.getAttribute("aria-hidden"), focusable: el.matches("[tabindex], button, a") })),
+  );
+  expect(held.length).toBeGreaterThanOrEqual(pools.length);
+  for (const slot of held) expect(slot).toEqual({ bars: 2, text: "", hidden: "true", focusable: false });
 }
 
 for (const scale of ["1", "1.3"]) {

@@ -2228,14 +2228,26 @@
   visibility: hidden;
 }
 
-/* A balance still awaiting its first figure holds its own slot as room: the card keeps its height
-   and shows nothing there, no label, no bar, no line. */
+/* A balance still awaiting its first figure holds its own slot: the card keeps its height, and the
+   slot shows no label and no figure. */
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room > * {
   visibility: hidden;
 }
 
-[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room::before {
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room:not([data-loading])::before {
   content: none;
+}
+
+/* A held slot whose balance is still read: its divider, and two still bars where its label and figure
+   will be, in the tone a figure being read has always had. No icon, no words, no motion. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-bar {
+  display: inline-block;
+  visibility: visible;
+  inline-size: 4.5em;
+  block-size: 0.9em;
+  vertical-align: middle;
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {

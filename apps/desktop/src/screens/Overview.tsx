@@ -447,7 +447,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
               return (
                 <Fragment key={slot.pool}>
                   {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
-                  <RoomCell className="breakdown-room" />
+                  <RoomCell className="breakdown-room" loading />
                 </Fragment>
               );
             if (slot.kind !== "row") {
@@ -539,13 +539,16 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
 }
 
 /** A row's room in Home's band: a row's own build with nothing in it, so it holds a row's height. */
-function RoomCell({ className }: { className?: string }) {
+/** A row's room: as tall as a row, nothing in it; `loading`, a held slot whose balance is still read, draws
+ * its divider and two still bars where its label and figure will be, and no words. */
+function RoomCell({ className, loading = false }: { className?: string; loading?: boolean }) {
+  const fill = loading ? <span className="breakdown-bar" /> : "\u00a0";
   return (
-    <div className={className ? `breakdown-cell ${className}` : "breakdown-cell"} aria-hidden="true">
+    <div className={className ? `breakdown-cell ${className}` : "breakdown-cell"} data-loading={loading || undefined} aria-hidden="true">
       <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
-      <span className="breakdown-title">{"\u00a0"}</span>
+      <span className="breakdown-title">{fill}</span>
       <span className="breakdown-amounts">
-        <span className="breakdown-amount">{"\u00a0"}</span>
+        <span className="breakdown-amount">{fill}</span>
       </span>
       <span className="breakdown-subtitle">{"\u00a0"}</span>
     </div>
