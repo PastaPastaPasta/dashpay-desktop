@@ -20,7 +20,7 @@ vi.mock("react", async (importOriginal) => {
 
 const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 const ID = "a".repeat(64);
-const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, hasMnemonic: true, legacyIssued: false };
+const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, hasMnemonic: true, legacyIssued: false, raisedLookahead: false };
 const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
 type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number };
@@ -50,6 +50,14 @@ describe("Remove wallet on a funded wallet", () => {
     expect(html).toMatch(/data-testid="settings-remove-funded"><bdi>Wallet 1<\/bdi> holds /);
     // One warning: the question that says the same is not under it.
     expect(html).not.toContain("Remove <bdi>Wallet 1</bdi> from this computer?");
+  });
+
+  it("warns about raised address lookahead on a funded mnemonic wallet (#1116)", () => {
+    const html = render({
+      row: { ...ROW, raisedLookahead: true },
+      balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 },
+    });
+    expect(funded(html)).toMatch(/^Wallet 1 holds 1\.00 tDASH\..*raised address lookahead.*backup or export/);
   });
 
   it("counts what Home counts: pending Core and Platform too", () => {

@@ -36,7 +36,7 @@ export const WalletsText = withTable(
     get oneOpensAtStart() {
       return t("onboarding.failure.last_startup_wallet");
     },
-    removeQuestion: (row: Pick<WalletRow, "name" | "watchOnly" | "hasMnemonic" | "legacyIssued">) => t(removeQuestionKey(row), { name: row.name }),
+    removeQuestion: (row: Pick<WalletRow, "name" | "watchOnly" | "hasMnemonic" | "legacyIssued" | "raisedLookahead">) => t(removeQuestionKey(row), { name: row.name }),
     removed: (name: string) => t("settings.wallets.removed", { name }),
     /** Why `remove_wallet` refused (`shielded_spend_unresolved`, its `shieldedHold` reason). One
      * without a reason is the removal's last check, after the wallet's keys were deleted. */
@@ -46,21 +46,25 @@ export const WalletsText = withTable(
   },
 );
 
-/** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase, or only from a backup. */
-export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) {
+/** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase (with
+ * or without a raised lookahead warning, #1116), or only from a backup. */
+export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued, raisedLookahead }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued" | "raisedLookahead">) {
   if (watchOnly) return "settings.wallets.removeWatchOnlyQuestion" as const;
-  if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
+  if (hasMnemonic && legacyIssued === false) {
+    return raisedLookahead ? ("settings.wallets.removeLookaheadQuestion" as const) : ("settings.wallets.removeQuestion" as const);
+  }
   return "settings.wallets.removeBackupQuestion" as const;
 }
 
 const FUNDED_KEY = {
   "settings.wallets.removeQuestion": "settings.wallets.removeFunded",
+  "settings.wallets.removeLookaheadQuestion": "settings.wallets.removeFundedLookahead",
   "settings.wallets.removeBackupQuestion": "settings.wallets.removeFundedBackup",
   "settings.wallets.removeWatchOnlyQuestion": "settings.wallets.removeFundedWatchOnly",
 } as const;
 
 /** The line that says what a funded wallet holds, worded like its Remove question. */
-export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) => FUNDED_KEY[removeQuestionKey(row)];
+export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued" | "raisedLookahead">) => FUNDED_KEY[removeQuestionKey(row)];
 
 export interface WalletRow {
   walletId: string;
@@ -72,6 +76,7 @@ export interface WalletRow {
   watchOnly: boolean;
   hasMnemonic: boolean | null;
   legacyIssued: boolean | null;
+  raisedLookahead: boolean | null;
 }
 
 const MAX_NAME = 64;
@@ -120,9 +125,9 @@ export class WalletsModel extends Model {
       this.rows = states
         ? states.map((s) => {
             const summary = open.get(s.walletId);
-            return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null };
+            return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null, raisedLookahead: summary?.raisedLookahead ?? null };
           })
-        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, hasMnemonic, legacyIssued }));
+        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, hasMnemonic, legacyIssued, raisedLookahead }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, hasMnemonic, legacyIssued, raisedLookahead }));
       if (this.#readFailed) this.error = null;
       this.#readFailed = false;
     } catch (e) {
