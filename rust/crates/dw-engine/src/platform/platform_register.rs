@@ -158,6 +158,22 @@ pub(crate) async fn register_fund<'w>(
             Some(at) => settled(session, net, &moves, at, (identity_id, &seen)).await,
             None => unsigned(session, net, &moves, &id, (identity_id, &seen)).await,
         };
+        // #676: a create that failed inside its block took only the fee;
+        // mark its register move record failed so activity does not report a
+        // completed move to an identity.
+        if outcome == RegisterOutcome::PaidFailure
+            && let Some(at) = mine
+        {
+            let record = &mut moves[at];
+            if record.state != PlatformActivityState::Failed || record.can_land {
+                record.paid_failure(&seen);
+                store.commit(vec![move_write(record)?]).await?;
+                session
+                    .hub
+                    .pump
+                    .mark_platform(wallet_id, [PlatformChange::PlatformAddresses]);
+            }
+        }
         return Ok(outcome);
     }
     if taken > 0 {

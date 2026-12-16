@@ -933,3 +933,40 @@ fn mainnet_refuses_a_platform_resume_before_redeeming_its_grant() {
         )
         .expect("the refused resume left its grant unredeemed");
 }
+
+/// #677: a Platform-funded row at KeysPrepared with a stored plan whose last
+/// run parked for authority reports `authorize` (or `unlock`), not the
+/// payment wait from its stored records.
+#[test]
+fn a_platform_row_parked_for_approval_reports_authorize_instead_of_payment_wait() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
+    script(
+        &lib,
+        [(
+            false,
+            Err(CreditsError::Platform(PlatformError::NeedsGrant {
+                purpose: BudgetPurpose::Credits,
+            })),
+        )],
+    );
+    f.drive(&lib, draft, None, false);
+    let status = f.status(&lib, draft);
+    assert_eq!(status.phase, RegistrationPhase::KeysPrepared);
+    assert_eq!(
+        status.waiting,
+        Some(RegistrationWait::Authorize),
+        "row parked for approval must prompt to authorize, not show payment wait"
+    );
+
+    // When the funding step itself parks on PaymentHeld, the status still
+    // shows PaymentHeld (via the stored record) rather than Authorize.
+    let draft2 = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
+    script(&lib, [(false, Ok(RegisterOutcome::Held))]);
+    f.drive(&lib, draft2, None, false);
+    assert!(matches!(
+        f.status(&lib, draft2).waiting,
+        Some(RegistrationWait::PaymentUnknown | RegistrationWait::PaymentHeld)
+    ));
+}

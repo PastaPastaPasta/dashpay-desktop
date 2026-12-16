@@ -1548,11 +1548,17 @@ pub(crate) async fn statuses<L: RegistrationLib>(
             (Some(_), _) if !awaiting => None,
             (None, Some(Phase::Done)) => None,
             _ if state.running() => state.wait,
-            // C-funding F7, F22: what its create's record reads.
+            // C-funding F7, F22: what its create's record reads, unless the
+            // last run parked for authority (#677).
             _ if phase == Some(Phase::KeysPrepared) && flow::platform_committed(row) => Some(
-                match super::platform_moves::register_held(session, wallet, row.id).await {
-                    Ok(true) => RegistrationWait::PaymentHeld,
-                    _ => RegistrationWait::PaymentUnknown,
+                match state.parked {
+                    Some(RegistrationWait::Authorize | RegistrationWait::Unlock) => {
+                        flow::authority_wait(session)
+                    }
+                    _ => match super::platform_moves::register_held(session, wallet, row.id).await {
+                        Ok(true) => RegistrationWait::PaymentHeld,
+                        _ => RegistrationWait::PaymentUnknown,
+                    },
                 },
             ),
             // C-funding F12: its create named an identity; only evidence
@@ -1904,10 +1910,12 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
     .map_err(RegistrationError::from)
     .and_then(|judged| judged.map_err(invalid));
     if let Err(e) = decided {
-        // Refused (funded since the first look), or the decision failed:
-        // the run it took goes on.
+        // Refused (funded since the first look), or the decision failed on a
+        // live wallet: the run it took goes on. When the wallet closed
+        // meanwhile, never restart a polling loop for it (#413).
         drop(claim);
-        if preempted.ran {
+        if preempted.ran && !matches!(e, RegistrationError::Platform(PlatformError::WalletNotFound))
+        {
             flow::start_run(session, wallet, lib, row.id, preempted.lease).await?;
         }
         return Err(e);

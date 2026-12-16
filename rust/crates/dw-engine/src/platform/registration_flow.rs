@@ -678,6 +678,9 @@ pub(crate) struct FlowState {
     pub(crate) in_call: bool,
     /// What the flow waits for, set when it parks or starts a wait.
     pub(crate) wait: Option<RegistrationWait>,
+    /// What the last run parked on (#677), kept after the claim drops until
+    /// another run claims the flow or advances past it.
+    pub(crate) parked: Option<RegistrationWait>,
     /// The InstantSend window's end, from an in-memory instant taken at the
     /// funding call (never `updated_at`, §3.4).
     pub(crate) is_until: Option<Instant>,
@@ -760,6 +763,9 @@ pub(crate) struct Flows {
     /// Storage faults a test set for the tap's next lock records.
     #[cfg(test)]
     tap_write_faults: std::sync::atomic::AtomicU32,
+    /// Startup faults a test set for the next registration actor thread spawns (#2395).
+    #[cfg(test)]
+    spawn_faults: std::sync::atomic::AtomicU32,
 }
 
 impl Flows {
@@ -805,26 +811,64 @@ impl Flows {
             .unwrap_or_default()
     }
 
-    /// Sends `job` to `wallet`'s actor, which starts with the first.
-    fn send(&self, wallet: WalletId, job: Job) {
+    #[cfg(test)]
+    fn take_spawn_fault(&self) -> bool {
+        self.spawn_faults
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+    }
+
+    fn spawn_actor(
+        &self,
+        rx: std::sync::mpsc::Receiver<Job>,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        #[cfg(test)]
+        if self.take_spawn_fault() {
+            return Err(std::io::Error::other(
+                "injected registration actor start failure",
+            ));
+        }
+        std::thread::Builder::new()
+            .name("dw-registrations".into())
+            .spawn(move || {
+                // Ends with the session's `Flows`, the last sender.
+                for job in rx {
+                    // A job that panics fails its own sender only.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                }
+            })
+    }
+
+    /// Sends `job` to `wallet`'s actor, starting one if none is cached.
+    /// Leaves no cached sender after a failed start or a disconnected channel
+    /// (#2395), so a subsequent call on the same wallet can start a fresh worker.
+    fn send(&self, wallet: WalletId, job: Job) -> Result<(), PlatformError> {
         let mut actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
-        let actor = actors.entry(wallet).or_insert_with(|| {
-            let (tx, rx) = std::sync::mpsc::channel::<Job>();
-            let started = std::thread::Builder::new()
-                .name("dw-registrations".into())
-                .spawn(move || {
-                    // Ends with the session's `Flows`, the last sender.
-                    for job in rx {
-                        // A job that panics fails its own sender only.
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                    }
-                });
-            if let Err(e) = started {
-                tracing::error!(error = %e, "could not start the registration actor");
-            }
-            tx
-        });
-        let _ = actor.send(job);
+        if let Some(actor) = actors.get(&wallet) {
+            return match actor.send(job) {
+                Ok(()) => Ok(()),
+                Err(_) => {
+                    actors.remove(&wallet);
+                    Err(PlatformError::Internal {
+                        detail: "could not deliver the registration job".into(),
+                    })
+                }
+            };
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        if let Err(e) = self.spawn_actor(rx) {
+            tracing::error!(error = %e, "could not start the registration actor");
+            return Err(PlatformError::Internal {
+                detail: format!("could not start the registration actor: {e}"),
+            });
+        }
+        if tx.send(job).is_err() {
+            return Err(PlatformError::Internal {
+                detail: "could not deliver the registration job".into(),
+            });
+        }
+        actors.insert(wallet, tx);
+        Ok(())
     }
 
     /// Runs `f` on `wallet`'s actor, after every job sent before it.
@@ -839,7 +883,7 @@ impl Flows {
             Box::new(move || {
                 let _ = tx.send(f());
             }),
-        );
+        )?;
         rx.await.map_err(|_| PlatformError::Internal {
             detail: "the registration job failed".into(),
         })
@@ -859,7 +903,8 @@ impl Flows {
             Box::new(move || {
                 let _ = tx.send(f());
             }),
-        );
+        )
+        .ok()?;
         rx.recv().ok()
     }
 
@@ -868,6 +913,7 @@ impl Flows {
         s.holder = Some(Holder { run, kind });
         s.offered = None;
         s.wait = None;
+        s.parked = None;
         Claim {
             flows: Arc::clone(self),
             key,
@@ -1022,10 +1068,14 @@ impl Flows {
                 *w != wallet
             });
         };
-        let actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut actors = self.actors.lock().unwrap_or_else(PoisonError::into_inner);
         match actors.get(&wallet) {
             Some(actor) => {
-                let _ = actor.send(Box::new(clear));
+                if let Err(std::sync::mpsc::SendError(job)) = actor.send(Box::new(clear)) {
+                    actors.remove(&wallet);
+                    drop(actors);
+                    job();
+                }
             }
             // No job is queued, and none can be while the queues are held.
             None => clear(),
@@ -1814,9 +1864,17 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     };
                     tokio::time::sleep(pause).await;
                 }
-                Step::Wait(wait) | Step::Park(wait) => {
+                Step::Wait(wait) => {
                     tracing::info!(draft, phase = %row.phase, ?wait, "registration parked");
                     self.flows().with_held(self.claim, |s| s.wait = Some(wait));
+                    return Ok(());
+                }
+                Step::Park(wait) => {
+                    tracing::info!(draft, phase = %row.phase, ?wait, "registration parked");
+                    self.flows().with_held(self.claim, |s| {
+                        s.wait = Some(wait);
+                        s.parked = Some(wait);
+                    });
                     return Ok(());
                 }
                 Step::Fail(code, retryable) => {
@@ -4485,12 +4543,14 @@ mod flows_tests {
     async fn a_claim_sent_before_an_unload_is_forgotten_with_it() {
         let flows = Arc::new(Flows::default());
         let (gate, wait) = std::sync::mpsc::channel::<()>();
-        flows.send(
-            KEY.0,
-            Box::new(move || {
-                let _ = wait.recv();
-            }),
-        );
+        flows
+            .send(
+                KEY.0,
+                Box::new(move || {
+                    let _ = wait.recv();
+                }),
+            )
+            .unwrap();
         let early = {
             let flows = Arc::clone(&flows);
             tokio::spawn(async move {
@@ -4514,5 +4574,94 @@ mod flows_tests {
             flows.enter_call(early.as_ref().unwrap()).err(),
             Some(Step::Stop)
         );
+    }
+
+    /// #2395: a failed actor start leaves no cached sender, reports a startup
+    /// failure distinctly from a job panic, lets the next call start a live
+    /// worker (including the blocking changeset path), and a panic on that
+    /// live worker still leaves it usable.
+    #[tokio::test]
+    async fn actor_startup_failure_leaves_no_cached_sender_and_allows_retry() {
+        let flows = Arc::new(Flows::default());
+        flows.spawn_faults.store(1, Ordering::SeqCst);
+
+        let ran = Arc::new(AtomicU64::new(0));
+        let first_ran = Arc::clone(&ran);
+        let err = flows
+            .act(KEY.0, move || {
+                first_ran.fetch_add(1, Ordering::SeqCst);
+                1u32
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "first job must never run");
+        assert!(
+            matches!(&err, PlatformError::Internal { detail } if detail.contains("could not start")),
+            "expected startup error, got {err:?}"
+        );
+        assert!(
+            !flows.actors.lock().unwrap().contains_key(&KEY.0),
+            "failed start must not cache a disconnected sender"
+        );
+
+        // Next call starts a worker and runs once.
+        let second_ran = Arc::clone(&ran);
+        let value = flows
+            .act(KEY.0, move || {
+                second_ran.fetch_add(1, Ordering::SeqCst);
+                42u32
+            })
+            .await
+            .unwrap();
+        assert_eq!(value, 42);
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+
+        // A panic on the live worker reports the job failure error (distinct
+        // from startup/delivery) and leaves the worker usable.
+        let panic_err = flows
+            .act::<()>(KEY.0, || panic!("boom"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&panic_err, PlatformError::Internal { detail } if detail == "the registration job failed"),
+            "expected job panic error, got {panic_err:?}"
+        );
+        assert_eq!(flows.act(KEY.0, || 99u32).await.unwrap(), 99);
+
+        // Disconnected sender is evicted and the next call starts a new worker.
+        let (dead_tx, dead_rx) = std::sync::mpsc::channel::<Job>();
+        drop(dead_rx);
+        flows.actors.lock().unwrap().insert(KEY.0, dead_tx);
+        let deliver_err = flows.act(KEY.0, || 1u32).await.unwrap_err();
+        assert!(
+            matches!(&deliver_err, PlatformError::Internal { detail } if detail.contains("could not deliver")),
+            "expected delivery error, got {deliver_err:?}"
+        );
+        assert!(!flows.actors.lock().unwrap().contains_key(&KEY.0));
+        assert_eq!(flows.act(KEY.0, || 7u32).await.unwrap(), 7);
+
+        // Blocking changeset path recovers after an injected startup failure.
+        let other = WalletId([9; 32]);
+        flows.spawn_faults.store(1, Ordering::SeqCst);
+        let blocking_ran = Arc::new(AtomicU64::new(0));
+        let b1 = Arc::clone(&blocking_ran);
+        assert_eq!(
+            flows.act_blocking(other, move || {
+                b1.fetch_add(1, Ordering::SeqCst);
+                1u32
+            }),
+            None
+        );
+        assert_eq!(blocking_ran.load(Ordering::SeqCst), 0);
+        assert!(!flows.actors.lock().unwrap().contains_key(&other));
+        let b2 = Arc::clone(&blocking_ran);
+        assert_eq!(
+            flows.act_blocking(other, move || {
+                b2.fetch_add(1, Ordering::SeqCst);
+                2u32
+            }),
+            Some(2)
+        );
+        assert_eq!(blocking_ran.load(Ordering::SeqCst), 1);
     }
 }

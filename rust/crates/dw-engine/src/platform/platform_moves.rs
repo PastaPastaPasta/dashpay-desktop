@@ -1632,6 +1632,19 @@ impl MoveRecord {
         }
         self.group = Some(GroupOutcome { debit, to });
     }
+
+    /// Failed inside its block with only the fee taken (`PaidFailure`, #676).
+    pub(super) fn paid_failure(&mut self, seen: &Seen) {
+        self.state = PlatformActivityState::Failed;
+        self.can_land = false;
+        let before: Option<u64> = (self.inputs.iter())
+            .map(|i| (i.before > 0).then_some(i.before))
+            .sum();
+        let after: u64 = (self.inputs.iter())
+            .map(|i| seen.credits(&i.address).unwrap_or(0))
+            .sum();
+        self.fee_taken = before.and_then(|b| b.checked_sub(after));
+    }
 }
 
 /// Settles the moves that hold their inputs against `seen` (module doc);

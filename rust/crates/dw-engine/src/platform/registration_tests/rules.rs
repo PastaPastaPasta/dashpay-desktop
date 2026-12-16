@@ -29,6 +29,8 @@ struct Hooked {
     /// Runs before a `tracked_locks` read once it returns `true`, then
     /// never again.
     before_locks: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
+    /// Scripted `identities()` errors, popped in order; `None` delegates to `fake`.
+    identities_results: Mutex<std::collections::VecDeque<Option<PlatformError>>>,
 }
 
 impl Hooked {
@@ -42,6 +44,7 @@ impl Hooked {
             own_lock_away: false,
             profile_reads: Mutex::default(),
             before_locks: Mutex::new(None),
+            identities_results: Mutex::default(),
         }
     }
 }
@@ -58,6 +61,9 @@ impl RegistrationLib for Hooked {
     }
 
     async fn identities(&self) -> Result<Vec<(u32, String)>, PlatformError> {
+        if let Some(Some(err)) = self.identities_results.lock().unwrap().pop_front() {
+            return Err(err);
+        }
         self.fake.identities().await
     }
 
@@ -1404,6 +1410,73 @@ fn every_adoption_path_follows_the_one_ownership_rule() {
     let l = Ledger::new(vec![built], vec![], vec![a.clone()], vec![], vec![]);
     assert_eq!(l.standing(&a), Standing::Unfunded);
     assert_eq!(l.index_owner(&a, 0), IndexOwner::Lock(mine));
+}
+
+/// #413: when the wallet closes while an unfunded draft is being discarded
+/// (second `identities()` returns `WalletNotFound`), `discard` returns
+/// `wallet_not_found`, leaves the draft unclaimed, and does not restart its run.
+#[test]
+fn a_discard_after_wallet_close_does_not_restart_the_run() {
+    let f = fixture(false);
+    let fake = f.fake();
+    // Hold the run in a sync wait so it stays active between calls.
+    fake.w().funding_hold = Some(RegistrationWait::Sync);
+    let draft = f.insert(prepared_row(1));
+    let lib = Arc::new(Hooked::new(&fake));
+    // Start a live run waiting on sync.
+    f.engine
+        .block_on(registration::resume(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            &draft.to_string(),
+            None,
+        ))
+        .unwrap();
+    // Wait briefly until the spawned run claims the draft.
+    for _ in 0..50 {
+        if f.session
+            .platform
+            .registrations
+            .get((f.wallet, draft))
+            .running()
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        f.session
+            .platform
+            .registrations
+            .get((f.wallet, draft))
+            .running(),
+        "run should be active before discard"
+    );
+    // First identities() call in discard succeeds; second returns WalletNotFound.
+    {
+        let mut q = lib.identities_results.lock().unwrap();
+        q.push_back(None);
+        q.push_back(Some(PlatformError::WalletNotFound));
+    }
+    let err = f
+        .engine
+        .block_on(registration::discard(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            &draft.to_string(),
+        ))
+        .unwrap_err();
+    assert_eq!(err.code(), "wallet_not_found");
+    assert!(
+        !f.session
+            .platform
+            .registrations
+            .get((f.wallet, draft))
+            .running(),
+        "discard after wallet close must leave draft unclaimed with no run restarted"
+    );
 }
 
 /// DP1-02 §11.2: the r8 regressions on the ledger.

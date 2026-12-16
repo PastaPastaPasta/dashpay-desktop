@@ -594,6 +594,16 @@ fn the_way_out_and_a_paid_failure_settle_by_their_documents() {
         w.pass(&mut row, true).unwrap(),
         RegisterOutcome::PaidFailure
     );
+    // #676: a paid failure marks the register move record Failed (never Done)
+    // with the fee taken so Platform activity reports a failed registration.
+    let rec = &w.registers()[0];
+    assert_eq!(rec.state, PlatformActivityState::Failed);
+    assert!(!rec.can_land);
+    assert_eq!(rec.fee_taken, Some(w.net.fee.load(Ordering::SeqCst)));
+    let act = find(&w.activity(), PlatformActivityKind::ToIdentity).clone();
+    assert_eq!(act.state, PlatformActivityState::Failed);
+    assert!(!act.may_land);
+    assert_eq!(act.fee_credits, Some(w.net.fee.load(Ordering::SeqCst)));
     // An identity read that fails decides nothing.
     w.net.documents_down.store(true, Ordering::SeqCst);
     assert_eq!(w.pass(&mut row, true).unwrap(), RegisterOutcome::Unknown);
