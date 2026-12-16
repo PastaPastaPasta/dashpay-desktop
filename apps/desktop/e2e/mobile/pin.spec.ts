@@ -1266,3 +1266,73 @@ test.describe("a second refusal in a row is said again", () => {
     await eachRefusalIsSaid(page, "onboarding-pin", "onboarding-pin-status", "654321", "Doesn't match");
   });
 });
+
+// A PIN step that takes its review's place (a grant's: Withdraw; a masternode sheet's: a vote) keeps
+// main's PIN behaviour: a wrong PIN that starts a wait says so at once and holds the keys, and a lock
+// while the step shows closes every sheet and authorises nothing.
+async function withdrawStep(page: Page, extra = "") {
+  await openPhone(page, "dashpay-registered", "light", `&unlock=pin-nobio${extra}`);
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-withdraw").tap();
+  await page.getByTestId("withdraw-next").tap();
+  await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.getByTestId("withdraw-go").tap();
+  await expect(page.getByTestId("grant-sheet-pin-key-1")).toBeEnabled();
+}
+
+async function voteStep(page: Page, extra = "") {
+  await openPhone(page, "governance", "light", `&unlock=pin-nobio${extra}`);
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+  await page.getByTestId("proposal-vote").tap();
+  await page.getByTestId("vote-outcome-yes").tap();
+  await page.getByTestId("vote-send").tap();
+  await expect(page.getByTestId("vote-pin-key-1")).toBeEnabled();
+}
+
+const calledAny = (page: Page, names: RegExp) => page.evaluate((src) => window.__dwFixture!.calls.filter((c) => new RegExp(src).test(c)).length, names.source);
+/** A grant asked for with the PIN typed (a refused PIN asks once), or the action itself. */
+const authorised = (page: Page) => calledAny(page, /^(grant|authorize|credits_withdraw|governance_vote)$/);
+const acted = (page: Page) => calledAny(page, /^(credits_withdraw|governance_vote)$/);
+
+test.describe("a PIN step in a review's place", () => {
+  test("the wrong PIN that starts a wait shows its countdown in the step at once and holds its keys", async ({ page }) => {
+    for (const [open, pad] of [
+      [withdrawStep, "grant-sheet-pin"],
+      [voteStep, "vote-pin"],
+    ] as const) {
+      await open(page, "&pinFailed=2");
+      await enterPin(page, pad, "000000");
+      await expect(page.getByTestId(`${pad}-status`)).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
+      await expect(page.getByTestId(`${pad}-key-1`)).toBeDisabled();
+      expect(await acted(page)).toBe(0);
+    }
+  });
+
+  test("a lock while the step shows closes every sheet and authorises nothing; after the unlock, as on main", async ({ page }) => {
+    for (const [open, pad] of [
+      [withdrawStep, "grant-sheet-pin"],
+      [voteStep, "vote-pin"],
+    ] as const) {
+      await open(page);
+      await enterPin(page, pad, "123");
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+      await expect(page.getByTestId("lock-screen")).toBeVisible();
+      await expect(page.locator(".sheet")).toHaveCount(0);
+      await enterPin(page, "lock-pin", PIN);
+      await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+      await settle(page);
+      if (pad === "grant-sheet-pin") {
+        // As on main: Withdraw's grant is still asked for, its step back with nothing typed.
+        await expect(page.getByTestId("grant-sheet-pin-dots")).toHaveAttribute("data-count", "0");
+      } else {
+        // As on main: the vote's sheet stays closed.
+        await expect(page.getByTestId("vote-sheet")).toHaveCount(0);
+      }
+      expect(await authorised(page)).toBe(0);
+    }
+  });
+});
