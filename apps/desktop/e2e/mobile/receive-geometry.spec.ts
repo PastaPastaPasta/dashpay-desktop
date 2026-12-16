@@ -3,6 +3,9 @@ import { groupedRows, expectGroupedRows } from "./listGeometry";
 import { openPhone, settle } from "./phone";
 import { box, expectCentredX, expectGap, expectSameBox, inkBox } from "./stateGeometry";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // Receive on a phone holds its geometry (audit B): a payment arriving and a change of kind move
 // nothing (Share, the rows, the list under them); the address is centred on the code; the kind

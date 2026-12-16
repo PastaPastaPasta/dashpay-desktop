@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { failOnResizeLoops } from "../resizeLoops";
 import { fromMore, openPhone, settle } from "./phone";
+
+failOnResizeLoops();
 
 // Receive's request amount on a phone is the shared amount row: its placeholder follows the entry (a currency's
 // "0.00" while fiat is typed), and a refused amount is said in one short line that never wraps and is never cut,
@@ -68,3 +71,22 @@ for (const lang of LANGS)
       expect(m.scrollWidth, `"${m.text}" whole, nothing cut`).toBeLessThanOrEqual(m.clientWidth + 0.5);
       expect(await place(), "the line keeps its place and height").toEqual(before);
     });
+
+for (const open of ["the request's form", "the created request's sheet"] as const)
+  test(`${open} open while the window changes size: no ResizeObserver loop`, async ({ page }, info) => {
+    test.slow();
+    await page.addInitScript(() => void (navigator.share = async () => undefined));
+    await page.setViewportSize({ width: 412, height: 800 });
+    await openRequest(page, info.project.name);
+    await keys(page, "1.5");
+    await settle(page);
+    if (open === "the created request's sheet") {
+      await page.getByTestId("request-create").tap();
+      await page.getByTestId("request-sheet").waitFor();
+      await settle(page);
+    }
+    for (const [width, height] of [[360, 740], [412, 800], [375, 667], [390, 844], [360, 640]] as const) {
+      await page.setViewportSize({ width, height });
+      await settle(page);
+    }
+  });
