@@ -239,7 +239,7 @@ async function moveLeftToFinish(page: Page, extra: string) {
 for (const lang of ["en", "ar"])
   for (const width of [360, 390])
     for (const textScale of [1, 1.3])
-      test(`A2-02: no button is drawn over a row's words, and beside them it is centred on the row (${lang}, ${width} wide, text scale ${textScale})`, async ({ page }) => {
+      test(`A2-02: no button is drawn over a row's words; beside its title a button shares the title's line and the caption runs under both (${lang}, ${width} wide, text scale ${textScale})`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await page.clock.install();
         const extra = `${lang === "en" ? "" : `&lang=${lang}`}${textScale === 1 ? "" : `&textScale=${textScale}`}`;
@@ -253,27 +253,34 @@ for (const lang of ["en", "ar"])
         for (const [testId, open] of rows) {
           await open();
           const row = page.getByTestId(testId);
-          await expect(row.locator(".home-notice-caption, .home-join-title").first()).toBeVisible();
-          const stacked = await row.locator(".home-join-open").evaluate((el) => el.hasAttribute("data-stacked"));
+          await expect(row.locator(".home-join-title")).toBeVisible();
+          const at = await row.evaluate((el) => {
+            const open = el.querySelector(".home-join-open")!;
+            const caption = el.querySelector(".home-notice-caption")?.getBoundingClientRect();
+            const top = open.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(open).paddingTop);
+            return { stacked: open.hasAttribute("data-stacked"), rtl: getComputedStyle(el).direction === "rtl", caption: caption && { top: caption.top, left: caption.left, right: caption.right }, line: caption && (top + caption.top) / 2 };
+          });
           for (const b of await buttonsOverText(row, ".home-join-title, .home-notice-caption", ".home-notice-action, .home-join-dismiss")) {
-            expect.soft(b.over, `${testId}: ${b.button}`).toEqual([]);
-            if (!stacked || b.button.includes("dismiss")) expect.soft(b.offCentre, `${testId}: ${b.button}`).toBeLessThanOrEqual(1);
-          }
-          // Its caption is the text column's: it ends where the title does, before the button.
-          const caption = row.locator(".home-notice-caption");
-          if (!stacked && (await caption.count())) {
-            const ends = await row.evaluate((el) => {
-              const rtl = getComputedStyle(el).direction === "rtl";
-              const end = (sel: string) => (rtl ? -el.querySelector(sel)!.getBoundingClientRect().left : el.querySelector(sel)!.getBoundingClientRect().right);
-              return { caption: end(".home-notice-caption"), title: end(".home-join-title") };
-            });
-            expect.soft(Math.abs(ends.caption - ends.title), `${testId}: ${JSON.stringify(ends)}`).toBeLessThanOrEqual(0.5);
+            const what = `${testId}: ${b.button} ${JSON.stringify({ ...at, box: b.box })}`;
+            expect.soft(b.over, what).toEqual([]);
+            if (b.button.includes("dismiss") || (!at.stacked && !at.caption)) expect.soft(b.offCentre, what).toBeLessThanOrEqual(1);
+            else if (!at.stacked && at.caption) {
+              // The title's line is as tall as the button, which ends where the caption starts; the caption
+              // runs from the title's leading edge to the button's trailing one.
+              expect.soft(Math.abs((b.box.top + b.box.bottom) / 2 - at.line!), what).toBeLessThanOrEqual(1);
+              expect.soft(b.box.bottom, what).toBeLessThanOrEqual(at.caption.top + 0.5);
+              expect.soft(Math.abs(at.rtl ? at.caption.left - b.box.left : at.caption.right - b.box.right), what).toBeLessThanOrEqual(0.5);
+            }
           }
         }
-        // The address is one line, its middle elided to the room it has.
+        // The address is one line, its middle elided to the room it has: enough of its start and its end to check it by.
         const address = page.getByTestId("shielded-move-needsUser").locator(".address-line");
-        const line = await address.evaluate((el) => ({ height: el.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(el).lineHeight), cut: el.querySelector("[data-cut]") !== null }));
-        expect(line.height, JSON.stringify(line)).toBeLessThanOrEqual(line.line + 0.5);
-        expect(line.cut).toBe(true);
-        await expect(address.locator(".address-line-tail")).toBeVisible();
+        const shown = await address.evaluate((el) => {
+          const head = el.querySelector(".address-line-head")!;
+          const cut = head.getAttribute("data-cut");
+          return { height: el.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(el).lineHeight), head: cut ? cut.replace(/…$/, "").length : head.textContent!.length, tail: el.querySelector(".address-line-tail")!.textContent!.length };
+        });
+        expect(shown.height, JSON.stringify(shown)).toBeLessThanOrEqual(shown.line + 0.5);
+        expect(shown, JSON.stringify(shown)).toMatchObject({ head: expect.any(Number), tail: 8 });
+        expect(shown.head, JSON.stringify(shown)).toBeGreaterThanOrEqual(6);
       });

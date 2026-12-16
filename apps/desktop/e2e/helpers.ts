@@ -475,7 +475,7 @@ export const buttonsOverText = (row: Locator, text: string, buttons: string) =>
           const m = meet(w, b);
           return m.right - m.left > 0.5 && m.bottom - m.top > 0.5;
         }).map((w) => w.text);
-        return { button: (button as HTMLElement).dataset.testid ?? button.className, over, offCentre: Math.abs(centre(b) - centre(row)) };
+        return { button: (button as HTMLElement).dataset.testid ?? button.className, over, box: { top: b.top, bottom: b.bottom, left: b.left, right: b.right }, offCentre: Math.abs(centre(b) - centre(row)) };
       });
     },
     [text, buttons] as const,
