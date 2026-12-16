@@ -252,7 +252,7 @@ function WalletChrome({
   // link or coins.
   const dropPage = (r: Route) => {
     setKept((k) => ({ ...k, routes: k.routes.filter((p) => p !== r) }));
-    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null });
+    if (r === "pay") ui.set({ payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet: null });
   };
   // Another wallet's pages are not kept (U-03 D24).
   const keptFor = wallet?.walletId ?? null;

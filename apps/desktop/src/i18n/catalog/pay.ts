@@ -167,7 +167,13 @@ export const pay = {
     },
     /** Any address: a Dash one pays here, another coin's continues in Swap. */
     placeholder: "Username, any address",
+    /** Shown when the app has another open wallet to send to directly. */
+    placeholderWithWallets: "Wallet, username, or address",
     contacts: "Contacts",
+    wallets: "My wallets",
+    myWallet: "My wallet",
+    watchOnly: "Watch-only",
+    walletClosed: "This wallet is no longer open.",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
     /** The phone's suggestion rows, under the field on focus. */

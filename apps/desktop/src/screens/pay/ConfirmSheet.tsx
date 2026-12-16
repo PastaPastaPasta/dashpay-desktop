@@ -40,9 +40,11 @@ import { full } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
 import { expiryText, paymentRequestRefused, requestErrorText, requestLive, requestUnconfirmed, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
+import { WalletName } from "../../components/walletName";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { walletChipSubtitle, type WalletPayee } from "./wallet";
 import { identityShortfall } from "../../dashpay/topup";
 import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import {
@@ -100,11 +102,14 @@ export function ConfirmSheet({
   onOutcome,
   onSend,
   contact,
+  wallet,
   tip,
   unsigned = false,
 }: {
   tip?: TipRecipient;
   contact?: ConfirmContact;
+  /** Another open wallet in this app that the payment pays directly. */
+  wallet?: WalletPayee;
   /** Advanced's Create unsigned transaction (P15): the sheet reviews a PSBT and sends nothing. */
   unsigned?: boolean;
   confirmed: Confirmed;
@@ -814,6 +819,16 @@ export function ConfirmSheet({
                 </span>
               )}
             </DetailRow>
+          ) : wallet ? (
+            <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-wallet">
+              <span className="pay-payee">
+                <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
+                <span className="pay-payee-names">
+                  <span className="confirm-label verbatim"><WalletName name={wallet.name} /></span>
+                  <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
+                </span>
+              </span>
+            </DetailRow>
           ) : many && received ? (
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
@@ -834,6 +849,7 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
+          {!isContact(recipient) && wallet && recipient.message && <DetailRow label={t("pay.confirm.note")}>{recipient.message}</DetailRow>}
           {/* Money leaving the wallet: the exact fee and total in DASH, fiat beside them (a phone too). */}
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
             <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
