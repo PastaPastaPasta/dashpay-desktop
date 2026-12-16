@@ -40,12 +40,12 @@ const NAV_MARK_MAX_MS = 1500;
 
 /** How the page just changed, for the compact layout's transition: `<html data-nav>`, cleared once
  * the slides have run. A page drawn again as it shows (a kept tab root, on Back) can hold up its first
- * frame on a phone until a fixed time would cut the slide it starts. Whether the page slides with its
- * pinned action bar (`data-nav-bar`) is read once, as the new page itself first draws (its code, or the
- * render, may come after the change's first frame): a bar that comes later changes no slide, so a page
- * change plays one.
- * Such a bar waits while the page still moves (`data-nav-sliding`), until its slide has been seen to run
- * and stop. */
+ * frame on a phone until a fixed time would cut the slide it starts, and a page whose code is still
+ * loading keeps the mark until it is there. Whether the page slides with its pinned action bar
+ * (`data-nav-bar`) is read once, as the new page is put in the document and before it is first styled
+ * (its code, or the render, may come after the change's first frame): a bar that comes later changes no
+ * slide, so a page change plays one. Such a bar waits while the page still moves (`data-nav-sliding`),
+ * until its slide has been seen to run and stop. */
 let navMark = 0;
 function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   if (typeof document === "undefined") return;
@@ -62,27 +62,37 @@ function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
   const before = document.querySelector(".app-page > main");
   let readFrom: Element | null = null;
   let slid = false;
+  const read = () => {
+    const page = document.querySelector(".app-page > main");
+    if (!page || page === readFrom || (readFrom !== null && readFrom !== before)) return page;
+    readFrom = page;
+    slid = false;
+    if (page.querySelector(".action-bar")) root.dataset.navBar = "";
+    else delete root.dataset.navBar;
+    return page;
+  };
+  // Read as the page goes in, before the frame that styles it: a slide chosen a frame late would start again.
+  const arriving = new MutationObserver(() => {
+    if (mark === navMark) read();
+    else arriving.disconnect();
+  });
+  arriving.observe(document.body, { childList: true, subtree: true });
   const clear = () => {
+    arriving.disconnect();
     delete root.dataset.nav;
     delete root.dataset.navBar;
     delete root.dataset.navSliding;
   };
   const step = (now: number) => {
-    if (mark !== navMark) return;
+    if (mark !== navMark) return void arriving.disconnect();
     // A window widened out of the phone layout mid-change has no slide to wait for.
     if (layoutClass() !== "compact") return void clear();
-    const page = document.querySelector(".app-page > main");
-    if (page && page !== readFrom && (readFrom === null || readFrom === before)) {
-      readFrom = page;
-      slid = false;
-      if (page.querySelector(".action-bar")) root.dataset.navBar = "";
-      else delete root.dataset.navBar;
-    }
+    const page = read();
     const running = [...document.querySelectorAll(SLIDES)].some((el) => el.getAnimations().some((a) => a.playState === "running"));
     // The page read from has slid and is still: a bar held back from the slide shows now, not when the mark goes.
     slid ||= running;
     if (slid && !running) delete root.dataset.navSliding;
-    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running)) return void clear();
+    if (now - start > NAV_MARK_MAX_MS || (now - start > NAV_MARK_MIN_MS && !running && page)) return void clear();
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
