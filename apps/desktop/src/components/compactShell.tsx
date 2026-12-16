@@ -97,7 +97,7 @@ export function CompactTopBar({
             {wallets.length > 1 ? (
               <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
             ) : (
-              top !== "more" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+              top !== "more" && top !== "activity" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
@@ -116,14 +116,17 @@ export function CompactTopBar({
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-              <VectorIcon name="bell" size={24} />
-              {!!unread && (
-                <span className="toolbar-badge" aria-hidden="true">
-                  {badgeText(unread)}
-                </span>
-              )}
-            </button>
+            {/* More and Activity carry no bell: Home has it, and More's search finds Notifications. */}
+            {top !== "more" && top !== "activity" && (
+              <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                <VectorIcon name="bell" size={24} />
+                {!!unread && (
+                  <span className="toolbar-badge" aria-hidden="true">
+                    {badgeText(unread)}
+                  </span>
+                )}
+              </button>
+            )}
           </span>
         </>
       )}
