@@ -163,4 +163,5 @@ export const de: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "Masternode-Aktualisierung",
   "activity.tx.table.assetLock": "Asset Lock",
   "activity.tx.table.otherType": "Sonstiges",
+  "lock.device.unsupported": "Dieses Telefon kann diese Wallet derzeit nicht entsperren. Stelle sie mit deiner Wiederherstellungsphrase wieder her.",
 };

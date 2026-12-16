@@ -163,4 +163,5 @@ export const es: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "Actualización de masternode",
   "activity.tx.table.assetLock": "Bloqueo de activos",
   "activity.tx.table.otherType": "Otro",
+  "lock.device.unsupported": "Este teléfono no puede desbloquear esta billetera ahora mismo. Restáurala con tu frase de recuperación.",
 };

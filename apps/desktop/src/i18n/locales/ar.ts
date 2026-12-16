@@ -163,4 +163,5 @@ export const ar: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "تحديث ماسترنود",
   "activity.tx.table.assetLock": "قفل أصول",
   "activity.tx.table.otherType": "أخرى",
+  "lock.device.unsupported": "لا يمكن لهذا الهاتف فتح قفل هذه المحفظة الآن. استعدها باستخدام عبارة الاسترداد.",
 };

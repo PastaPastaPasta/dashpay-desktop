@@ -162,4 +162,5 @@ export const zh: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "主节点更新",
   "activity.tx.table.assetLock": "资产锁定",
   "activity.tx.table.otherType": "其他",
+  "lock.device.unsupported": "此手机目前无法解锁此钱包。请使用助记词恢复。",
 };

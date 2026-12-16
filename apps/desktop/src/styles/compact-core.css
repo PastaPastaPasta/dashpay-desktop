@@ -213,7 +213,7 @@
 
 [data-layout="compact"] .filter-sheet-legend {
   margin-bottom: var(--dw-space-xs);
-  padding: 0 var(--dw-space-xxs);
+  padding: 0;
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);

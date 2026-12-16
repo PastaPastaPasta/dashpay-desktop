@@ -163,4 +163,5 @@ export const tr: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "Masternode Güncellemesi",
   "activity.tx.table.assetLock": "Varlık Kilidi",
   "activity.tx.table.otherType": "Diğer",
+  "lock.device.unsupported": "Bu telefon şu anda bu cüzdanın kilidini açamıyor. Kurtarma ifadenizle geri yükleyin.",
 };

@@ -163,4 +163,5 @@ export const ko: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "마스터노드 업데이트",
   "activity.tx.table.assetLock": "자산 잠금",
   "activity.tx.table.otherType": "기타",
+  "lock.device.unsupported": "이 휴대전화에서는 지금 이 지갑의 잠금을 해제할 수 없습니다. 복구 문구로 복원하세요.",
 };

@@ -163,4 +163,5 @@ export const fr: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "Mise à jour de masternode",
   "activity.tx.table.assetLock": "Verrouillage d’actif",
   "activity.tx.table.otherType": "Autre",
+  "lock.device.unsupported": "Ce téléphone ne peut pas déverrouiller ce portefeuille pour le moment. Restaurez-le avec votre phrase de récupération.",
 };

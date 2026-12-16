@@ -163,4 +163,5 @@ export const ja: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "マスターノード更新",
   "activity.tx.table.assetLock": "アセットロック",
   "activity.tx.table.otherType": "その他",
+  "lock.device.unsupported": "この端末では現在このウォレットのロックを解除できません。リカバリーフレーズで復元してください。",
 };

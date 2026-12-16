@@ -163,4 +163,5 @@ export const ru: Record<string, Message> = {
   "activity.tx.table.masternodeUpdate": "Обновление мастерноды",
   "activity.tx.table.assetLock": "Блокировка активов",
   "activity.tx.table.otherType": "Другое",
+  "lock.device.unsupported": "Этот телефон сейчас не может разблокировать этот кошелёк. Восстановите его с помощью фразы восстановления.",
 };
