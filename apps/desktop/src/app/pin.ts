@@ -16,9 +16,10 @@ export function triesLeftText(t: Translate, left: number): string {
   return t(left <= FEW_PIN_TRIES ? "lock.pin.lastTries" : "lock.pin.triesLeft", { count: left });
 }
 
-/** A wrong PIN's one line: "Wrong PIN · 7 tries left", and for the last few what the last try does. */
+/** A wrong PIN's one line: "Wrong PIN" alone while more than a few tries remain; for the last few,
+ * what the last try does ("2 tries, then you need your phrase"). */
 export function wrongPinText(t: Translate, left: number): string {
-  return left <= FEW_PIN_TRIES ? t("lock.pin.lastTries", { count: left }) : t("components.pin.wrongLeft", { left: t("lock.pin.triesLeft", { count: left }) });
+  return left <= FEW_PIN_TRIES ? t("lock.pin.lastTries", { count: left }) : t("components.pin.wrong");
 }
 
 export const isPinWallet = (status: DeviceUnlockStatus | null | undefined): boolean => status?.pin === true;

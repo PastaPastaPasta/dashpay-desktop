@@ -87,11 +87,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "06-set-pin-advanced",
+    name: "06-set-pin-passphrase",
     scenario: "no-wallet",
     go: async (p) => {
       await create(p);
-      await p.getByTestId("onboarding-pin-advanced").tap();
+      await p.getByTestId("onboarding-use-passphrase").tap();
     },
   },
   {

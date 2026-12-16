@@ -6,7 +6,7 @@
 import { biometricMethod, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
 import { PinAdvanced } from "../components/PinAdvanced";
-import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
+import { PinDots, PinKeys, PinStatus, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -835,11 +835,11 @@ function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingMode
   // The title changes in place: focus stays on the step, and a screen reader hears the new title.
   return (
     <div className="pin-step" data-testid="onboarding-pin">
-      <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
-      <PinDots entry={entry} testId="onboarding-pin" />
-      <p className="pin-status" role="alert" data-testid="onboarding-pin-status">
-        {mismatch ? t("lock.pin.mismatch") : model.passphraseError}
-      </p>
+      <div className="pin-step-head">
+        <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
+        <PinDots entry={entry} testId="onboarding-pin" />
+        <PinStatus testId="onboarding-pin-status" status={mismatch ? t("lock.pin.mismatch") : model.passphraseError} refusal={entry.shake} />
+      </div>
       <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
       <PinAdvanced testId="onboarding" disabled={model.busy} onPassphrase={onPassphrase} />
     </div>
@@ -875,7 +875,7 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
   return (
     <>
       <span className="onboarding-protect-art" aria-hidden="true">
-        <VectorIcon name="backup" size={40} />
+        <VectorIcon name="key" size={48} stroke={1.2} className="onboarding-protect-key" />
       </span>
       <Title>{t("onboarding.backup.title")}</Title>
       <p className="onboarding-text" data-testid="onboarding-backup-why">
@@ -885,8 +885,8 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
         <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-backup-now" onClick={() => model.backUpNow()}>
           {t("onboarding.backup.now")}
         </DashButton>
-        <DashButton variant="tintedGray" size="large" fill disabled={model.busy} data-testid="onboarding-backup-later" onClick={() => void model.backUpLater()}>
-          {t("onboarding.backup.later")}
+        <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-backup-later" onClick={() => void model.backUpLater()}>
+          {t("lock.pin.notNow")}
         </DashButton>
       </div>
     </>
@@ -1142,11 +1142,14 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
             {model.birthDateError}
           </p>
         ) : (
+          // A phone says only where a chosen date or height starts the scan; the beginning needs no line.
           <>
-            <p className="form-hint" data-testid="restore-scan-start">
-              {birthHeight ? t("onboarding.options.startsAt", { height: birthHeight }) : t("onboarding.options.startsAtFirst")}
-            </p>
-            {!birthHeight && (
+            {(!compact || scan !== "genesis") && (
+              <p className="form-hint" data-testid="restore-scan-start">
+                {birthHeight ? t("onboarding.options.startsAt", { height: birthHeight }) : t("onboarding.options.startsAtFirst")}
+              </p>
+            )}
+            {!birthHeight && !compact && (
               <p className="form-hint" data-testid="restore-first-block-slow">
                 {t("onboarding.options.firstBlockSlow")}
               </p>
