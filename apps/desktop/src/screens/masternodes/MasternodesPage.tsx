@@ -13,7 +13,7 @@ import { useLaunch } from "../../app/App";
 import { useCompact } from "../../app/layout";
 import { ui, useUi } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { AmountText, DashButton, Icon } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph, Icon } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -495,7 +495,7 @@ function ProposalRowButton({
   const t = useT();
   const compact = useCompact();
   const you = youSummary(nodes);
-  const ask = { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} />, payments: paymentsSuffix(row.paymentsRequested) };
+  const ask = { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />, payments: paymentsSuffix(row.paymentsRequested) };
   const margin = marginText(row, info.passingThreshold);
   return (
     <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`proposal-row-${row.name}`} onClick={onSelect}>

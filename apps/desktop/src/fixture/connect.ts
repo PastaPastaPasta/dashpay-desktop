@@ -58,6 +58,8 @@ export const CONNECT_LINKS = {
   tokenCostUnknown: "a99c000000000000000000000000000d",
   /** Advances through keys, confirm and send with delays between each step. */
   slowSteps: "a99c000000000000000000000000000e",
+  /** Its group also covers a document type and a token. */
+  groupTokens: "a99c000000000000000000000000000f",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_LINKS;
@@ -210,6 +212,11 @@ function bindingsOf(l: FixtureConnect): ConnectBinding[] {
       i === 0
         ? { ...b, tokenCost: { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: false } }
         : b,
+    );
+  }
+  if (l.outcome === "groupTokens") {
+    return BINDINGS.map((b): ConnectBinding =>
+      b.scope.kind === "group" ? { ...b, scope: { kind: "group", group: { ...b.scope.group, documentTypes: [{ contract: LIKES, documentType: "like" }], tokens: [{ contract: POSTS, position: 0 }] } } } : b,
     );
   }
   if (l.outcome === "tokenCostUnknown") {

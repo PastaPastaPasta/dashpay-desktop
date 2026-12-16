@@ -838,7 +838,7 @@ function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingMode
       <div className="pin-step-head">
         <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
         <PinDots entry={entry} testId="onboarding-pin" />
-        <PinStatus testId="onboarding-pin-status" status={mismatch ? t("lock.pin.mismatch") : model.passphraseError} />
+        <PinStatus testId="onboarding-pin-status" status={mismatch ? t("lock.pin.mismatch") : model.passphraseError} refusal={entry.shake} />
       </div>
       <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
       <PinAdvanced testId="onboarding" disabled={model.busy} onPassphrase={onPassphrase} />

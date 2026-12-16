@@ -153,7 +153,10 @@ export function usePinEntry({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
-      if (padCovered(root.current)) return;
+      // Only a pad that is drawn and on top takes the keys: with none drawn, or one under a sheet
+      // or inert, a digit is not a PIN.
+      const pad = root.current;
+      if (!pad || pad.getClientRects().length === 0 || padCovered(pad)) return;
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === "Backspace") remove();
       else return;
@@ -208,7 +211,7 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
     </button>
   );
   return (
-    <div className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
+    <div ref={entry.root} className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}
       {biometric ? (
         <button
@@ -295,7 +298,7 @@ export function PinPadView({
     <div ref={entry.root} className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
-      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} />
+      <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} refusal={entry.shake} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
   );
@@ -363,12 +366,16 @@ export function PinStatus({
   attemptsLeft,
   waitSecs,
   wrong = false,
+  refusal = 0,
 }: {
   testId: string;
   status?: string | null;
   attemptsLeft?: number | null;
   waitSecs?: number | null;
   wrong?: boolean;
+  /** The pad's count of refusals (`PinEntry.shake`): each one is a new alert, so a screen reader says
+   * it again even when the words are the same as the last. */
+  refusal?: number;
 }) {
   const t = useT();
   // Before a try, only the last few are said (what the last one does); a wrong one says the count.
@@ -394,7 +401,7 @@ export function PinStatus({
           {shown}
         </p>
       ) : (
-        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
+        <p key={refusal} className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
           {line}
         </p>
       )}

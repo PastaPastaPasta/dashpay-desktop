@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Utxo } from "../api/generated/types";
 import { display } from "../format/display";
 import { LANGUAGES } from "../i18n";
-import { CoinTable, dayAndTime } from "./coins";
+import { CoinTable, dayAndTime, longestFigure } from "./coins";
 
 const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   outpoint: { txid: "ab".repeat(32), vout },
@@ -40,6 +40,15 @@ const statusCells = (coins: Utxo[]) => {
   );
   return coins.map((_, vout) => html.split(`data-testid="coin-abababab-${vout}"`)[1]?.split("</tr>")[0] ?? "");
 };
+
+describe("the coin table's figure column", () => {
+  it("measures a wallet's whole list, longer than any call's argument limit", () => {
+    const shown = display({ unit: "dash", decimalDigits: 2 }, { kind: "testnet", dirName: "testnet", unitName: "tDASH" });
+    const coins = Array.from({ length: 500_000 }, (_, i) => ({ ...coin(i, null), amount: i === 123_456 ? 2_000_000_000 : 10_000_100 }));
+    expect(longestFigure(coins, shown.full)).toBe(shown.full(2_000_000_000).length);
+    expect(longestFigure([], shown.full)).toBe(0);
+  });
+});
 
 describe("coin status (#1684)", () => {
   it("names a CoinJoin coin's rounds without calling an unfinished coin mixed", () => {

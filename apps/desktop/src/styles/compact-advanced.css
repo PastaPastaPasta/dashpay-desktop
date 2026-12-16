@@ -290,11 +290,11 @@
   text-overflow: ellipsis;
 }
 
+/* The group's total stays whole; its count goes under it where the header has no room for both. */
 [data-layout="compact"] .page-tools .coin-group-total {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   text-align: end;
-  white-space: nowrap;
 }
 
 /* Coin control's figures are exact: every decimal and the unit, in figures that line up (C2-35). */
@@ -303,8 +303,52 @@
   white-space: nowrap;
 }
 
+/* Each coin's figure ends where the table's longest one ends (its width in figures, `--coin-figure`):
+   with tabular digits and one number of decimals, their decimal points share a column. */
+[data-layout="compact"] .coin-figure .amount-number {
+  display: inline-block;
+  min-width: var(--coin-figure);
+  white-space: nowrap;
+  text-align: end;
+}
+
+/* Where a row is too narrow for a figure, its unit, its date and its chevron side by side, every row
+   of the table is drawn cramped (components/coins.tsx `useCrampedRows`): a unit written out (mDASH,
+   μDASH, duffs) goes under its figure's end, and the date takes a line of its own under the figure,
+   the chevron beside both. The figures keep one column, each amount reads as one, and the row stays
+   inside its card. */
+[data-layout="compact"] .coin-figure[data-cramped] .coin-amount-exact:has(> .amount-unit) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 2px;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-text {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-trailing {
+  grid-area: 2 / 1;
+  align-items: flex-start;
+  max-width: none;
+  min-width: 0;
+  text-align: start;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-chevron {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
 /* The exact figure is never cut: a coin row's text is at least as wide as its amount, the label under
-   it takes what is left, and the date at the end wraps between its words to make room. */
+   it takes what is left, and the date at the end wraps between its day and its time to make room,
+   never narrower than either. */
 [data-layout="compact"] [data-testid="coin-table"] .data-list-text {
   min-width: min-content;
 }
@@ -315,7 +359,7 @@
 
 [data-layout="compact"] [data-testid="coin-table"] .data-list-trailing {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 [data-layout="compact"] [data-testid="coin-table"] .data-list-trailing > .data-list-subtitle {
@@ -816,8 +860,8 @@
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+/* Not clipped: a row's More menu is drawn over the rows under it and past the card's edge. */
 [data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .mg-list {
-  overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
 }

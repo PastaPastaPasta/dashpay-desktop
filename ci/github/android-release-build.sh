@@ -99,5 +99,6 @@ mkdir -p "$out"
 dest="$(cd "$out" && pwd)/dashpay-mobile-$version-android-arm64-unsigned.apk"
 cp "$apk" "$dest"
 "$here/android-apk-check.sh" "$dest" "$version" unsigned >&2
+python3 -I "$here/android-registrar-check.py" "$dest" >&2
 python3 -I "$here/android-gradle-sbom.py" "$gen" "$version" "$(dirname "$dest")/dashpay-mobile-$version-android-sbom-gradle.cdx.json"
 echo "$dest"

@@ -2,7 +2,8 @@
 // Tools ▸ Coin Selection render these, over the same `txid:vout` selection. Coin Selection adds
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
-import { useId, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useCompact } from "../app/layout";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
@@ -10,7 +11,7 @@ import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
-import { AmountText } from "./basics";
+import { AmountText, drawsGlyph } from "./basics";
 
 /** Coin Selection's view of the table. */
 export interface CoinTableDetail {
@@ -39,6 +40,91 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+/** The length of the longest of `coins`' figures as `full` writes them: the largest coin's, as a
+ * figure only grows with its value (a wallet's whole list: compared one by one, never spread into one
+ * call, and one figure written). */
+export function longestFigure(coins: readonly Utxo[], full: (duffs: number) => string): number {
+  if (coins.length === 0) return 0;
+  let most = coins[0].amount;
+  for (const u of coins) if (u.amount > most) most = u.amount;
+  return full(most).length;
+}
+
+/** Where any row of a table is too narrow for its figure, its unit, its date and its chevron side by
+ * side, every row is drawn cramped (`data-cramped`): a written-out unit (mDASH, μDASH, duffs) goes
+ * under its figure and the date takes a line of its own, so the figures keep one column, left to right
+ * and right to left, and every row stays inside its card. Checked as the table is drawn, when its
+ * figures are drawn anew, and when the list's width or the text size changes, a frame later: what it
+ * watches (the list's width and a figure's height) never changes by the rows growing, so a check never
+ * sets off another, and nothing is checked at rest. `key` is what else changes the answer (the unit,
+ * the longest figure, the number of rows). */
+function useCrampedRows(figures: string, on: boolean, key: string) {
+  useLayoutEffect(() => {
+    if (!on || typeof ResizeObserver === "undefined") return;
+    const all = () => [...document.querySelectorAll<HTMLElement>(`[data-figures="${figures}"]`)];
+    const check = () => {
+      const each = all();
+      for (const f of each) f.removeAttribute("data-cramped");
+      const cramped = each.some((f) => {
+        const main = f.closest<HTMLElement>(".data-list-main");
+        const row = f.closest<HTMLElement>(".data-list-row");
+        const date = main?.querySelector(".data-list-trailing")?.getBoundingClientRect();
+        if (!main || !row || !date) return false;
+        const amount = f.getBoundingClientRect();
+        const over = (e: HTMLElement) => e.scrollWidth > e.clientWidth + 0.5;
+        return over(main) || over(row) || (amount.left < date.right - 0.5 && date.left < amount.right - 0.5);
+      });
+      for (const f of each) f.toggleAttribute("data-cramped", cramped);
+    };
+    check();
+    const now = () => {
+      const first = all()[0];
+      return `${first?.closest(".data-list")?.clientWidth ?? 0} ${first?.querySelector(".amount-number")?.getBoundingClientRect().height ?? 0}`;
+    };
+    let seen = now();
+    let frame = 0;
+    const again = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const at = now();
+        if (at === seen) return;
+        seen = at;
+        check();
+      });
+    };
+    const watch = new ResizeObserver(again);
+    const observeFirst = () => {
+      watch.disconnect();
+      const first = all()[0];
+      const list = first?.closest(".data-list");
+      const number = first?.querySelector(".amount-number");
+      if (list) watch.observe(list);
+      if (number) watch.observe(number);
+    };
+    observeFirst();
+    // Figures drawn anew (List and Tree, a coin swapped for another) carry no decision: decided again.
+    const selector = `[data-figures="${figures}"]`;
+    const holds = (n: Node) => n instanceof Element && (n.matches(selector) || n.querySelector(selector) !== null);
+    const redrawn = new MutationObserver((records) => {
+      if (!records.some((r) => [...r.addedNodes, ...r.removedNodes].some(holds))) return;
+      observeFirst();
+      seen = now();
+      check();
+    });
+    redrawn.observe(document.body, { childList: true, subtree: true });
+    // A web font that arrives after the table is drawn changes its widths without changing a size
+    // watched here: checked once more then.
+    let live = true;
+    void document.fonts?.ready.then(() => live && check());
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+      redrawn.disconnect();
+    };
+  }, [figures, on, key]);
+}
+
 /** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
  * `formatToParts`) put the separator before the time: the day with the separator's own characters,
  * the space the line may break at, and the time with its day period. Joined, they are `text`.
@@ -147,7 +233,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
         {g.label} <bdi className="mono">{shortAddress(g.address)}</bdi>
       </span>
       <span className="coin-group-total">
-        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} /> · {t("components.coins.count", { count: g.coins.length })}
+        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} glyph={drawsGlyph(shown.name)} /> · {t("components.coins.count", { count: g.coins.length })}
       </span>
     </div>
   );
@@ -158,8 +244,17 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
-  // decimals and the unit, in figures that line up.
-  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} />;
+  // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
+  const compact = useCompact();
+  const longest = useMemo(() => (compact ? longestFigure(coins, shown.full) : 0), [compact, coins, shown]);
+  const figure = useMemo(() => ({ "--coin-figure": `${longest}ch` }) as CSSProperties, [longest]);
+  const figures = useId();
+  useCrampedRows(figures, compact, `${shown.name} ${longest} ${coins.length}`);
+  const phoneAmount = (u: Utxo) => (
+    <span className="coin-figure" data-figures={figures} style={figure}>
+      <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
+    </span>
+  );
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",

@@ -165,3 +165,57 @@ for (const [name, size] of [["SE", { width: 375, height: 667 }], ["360 × 640", 
       });
       expect(gap, "the line reads apart from the dots, not stuck to them").toBeGreaterThanOrEqual(11);
     });
+
+for (const lang of ["en", "ar"])
+  for (const [sizeName, size, textScale] of [["360 × 640", { width: 360, height: 640 }, "1.3"], ["390 × 844", { width: 390, height: 844 }, "1"]] as const)
+    for (const pick of [[0], [0, 1, -1]])
+      test(`the lock report's list in ${lang} at ${sizeName}, text ${textScale}, ${pick.length} item(s): centred as a block, each bullet beside its line`, async ({ page }, info) => {
+        await page.setViewportSize(size);
+        await openPhone(page, "lock-report-omitted", "light", `&prompt=cancel&textScale=${textScale}&lang=${lang}`, info.project.name === "android-chromium" ? "android" : "ios");
+        await page.evaluate((idx) => {
+          const w = window.__dwFixture!.world;
+          w.cut = { flows: idx.map((i) => w.cut.flows.at(i)!), flowsOmitted: 0 };
+        }, pick);
+        await fromMore(page, "lock");
+        await expect(page.getByTestId("lock-report-flow")).toHaveCount(pick.length);
+        await settle(page);
+        const faults = await page.getByTestId("lock-screen").evaluate((root) => {
+          const out: string[] = [];
+          const list = root.querySelector<HTMLElement>(".lock-report-flows")!;
+          const column = (list.closest(".phone-column") ?? root) as HTMLElement;
+          const cs = getComputedStyle(column);
+          const c = column.getBoundingClientRect();
+          const inner = { left: c.left + parseFloat(cs.paddingLeft), right: c.right - parseFloat(cs.paddingRight) };
+          const l = list.getBoundingClientRect();
+          if (Math.abs((l.left + l.right) / 2 - (inner.left + inner.right) / 2) > 1) out.push(`list off centre by ${((l.left + l.right) / 2 - (inner.left + inner.right) / 2).toFixed(1)}`);
+          const rtl = getComputedStyle(list).direction === "rtl";
+          for (const li of list.querySelectorAll<HTMLElement>("li")) {
+            const em = parseFloat(getComputedStyle(li).fontSize);
+            const box = li.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(li);
+            // One line can hold several rects (an English name isolated in Arabic): group them by line,
+            // and take each line's start-most edge.
+            const byLine = new Map<number, DOMRect[]>();
+            for (const r of text.getClientRects()) if (r.width > 0) byLine.set(Math.round(r.top), [...(byLine.get(Math.round(r.top)) ?? []), r]);
+            const starts = [...byLine.entries()].sort(([a], [b]) => a - b).map(([, rs]) => (rtl ? Math.max(...rs.map((r) => r.right)) : Math.min(...rs.map((r) => r.left))));
+            // The marker sits just outside the item's start edge: the text must start there too.
+            const fromStart = rtl ? box.right - starts[0] : starts[0] - box.left;
+            if (fromStart > em) out.push(`"${li.textContent}" starts ${fromStart.toFixed(1)} px from its bullet`);
+            if (Math.max(...starts) - Math.min(...starts) > 1) out.push(`"${li.textContent}" wraps to a different start`);
+          }
+          const report = root.querySelector("[data-testid=lock-report]")!.getBoundingClientRect();
+          for (const sel of ["h1:not(.sr-only)", "[data-testid=lock-pin-dots]", "[data-testid=lock-forgot]"]) {
+            const el = root.querySelector(sel);
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            if (Math.min(r.bottom, report.bottom) - Math.max(r.top, report.top) > 0.5 && Math.min(r.right, report.right) - Math.max(r.left, report.left) > 0.5) out.push(`report over ${sel}`);
+          }
+          return out;
+        });
+        expect(faults).toEqual([]);
+        const report = page.getByTestId("lock-report");
+        await page.getByTestId("lock-screen").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await report.scrollIntoViewIfNeeded();
+        await expect(report).toBeInViewport({ ratio: 1 });
+      });

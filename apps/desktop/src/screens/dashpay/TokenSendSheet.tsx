@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { cloneElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ShieldedSpendQuote, TokenBalance, TokenInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
+import { ChoiceOnPhone } from "../../components/adaptive";
+import { AddressLine } from "../../components/AddressLine";
+import { AmountInput, useKeypad } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
+import { PasteButton } from "../../components/PasteButton";
+import { pasteGuard } from "./pasteGuard";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
@@ -13,6 +20,19 @@ import { GrantSheet } from "../tools/common";
 import type { TokenShow } from "./TokensCard";
 
 const IDENTITY_FEE_CAP = "300000000";
+
+/** A transfer as Review shows it: what is sent, to whom, from where. */
+interface Transfer {
+  source: SendSource;
+  /** The identity an Identity transfer is sent from; `null` for a Shielded one. */
+  identity: string | null;
+  recipient: string;
+  /** In the token's smallest unit, as sent. */
+  raw: string;
+  /** As typed, as Review shows it. */
+  amount: string;
+  note: string | null;
+}
 
 const PROBLEM_COPY = {
   invalidAmount: "tokens.detail.sendSheet.invalidAmount",
@@ -27,14 +47,18 @@ const PROBLEM_COPY = {
 export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
+  const compact = useCompact();
+  const keypad = useKeypad();
   const client = useQueryClient();
   const [source, setSource] = useState<SendSource>(token.hasShieldedPool || !identity ? "shielded" : "identity");
   const [recipient, setRecipient] = useState("");
+  const [pasted, setPasted] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [review, setReview] = useState(false);
+  // What Review shows, the quote is for and Confirm sends: fixed when Review opens.
+  const [review, setReview] = useState<Transfer | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [quote, setQuote] = useState<ShieldedSpendQuote | null>(null);
+  const [quote, setQuote] = useState<{ for: Transfer; quote: ShieldedSpendQuote } | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [outcome, setOutcome] = useState<"done" | "pending" | null>(null);
@@ -46,34 +70,53 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const problem = sendProblem({ source, recipient: to, amount, note: withNote ? note : "", token, row, identity });
   const raw = tokenUnits(amount, token.decimals);
   const name = tokenName(token);
+  const sources: { value: SendSource; label: string }[] = [
+    ...(token.hasShieldedPool ? [{ value: "shielded" as const, label: t("tokens.detail.sendSheet.shielded") }] : []),
+    ...(identity ? [{ value: "identity" as const, label: t("tokens.detail.sendSheet.identity") }] : []),
+  ];
+  const recipientSet = to !== "" && problem !== "unavailableSource" && problem !== "invalidRecipient" && problem !== "ownIdentity";
 
   const quoteRun = useRef(0);
-  const fetchQuote = async () => {
+  const fetchQuote = async (transfer: Transfer) => {
     const run = ++quoteRun.current;
     setQuote(null);
     try {
-      const next = await b.shieldedTokenQuote(walletId, token.tokenId, raw!, to);
-      if (run === quoteRun.current) setQuote(next);
+      const next = await b.shieldedTokenQuote(walletId, token.tokenId, transfer.raw, transfer.recipient);
+      if (run === quoteRun.current) setQuote({ for: transfer, quote: next });
     } catch (e) {
       if (run === quoteRun.current) setError(sendErrorText(e, "quote"));
     }
   };
 
   const startReview = () => {
+    if (problem !== null || raw === null) return;
+    const transfer: Transfer = { source, identity: source === "identity" ? identity : null, recipient: to, raw, amount, note: withNote && note ? note : null };
     setError(null);
-    setReview(true);
-    if (source === "shielded") void fetchQuote();
+    setReview(transfer);
+    if (transfer.source === "shielded") void fetchQuote(transfer);
   };
 
+  const quoted = review !== null && quote?.for === review ? quote.quote : null;
+
   const submit = async () => {
-    if (inFlight.current || raw === null || (source === "shielded" && quote === null)) return;
+    const transfer = review;
+    if (inFlight.current || transfer === null) return;
+    // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
+    // taken for exactly it.
+    const sender = transfer.source === "identity" ? identity : null;
+    const now = sender === transfer.identity ? sendProblem({ source: transfer.source, recipient: transfer.recipient, amount: transfer.amount, note: transfer.note ?? "", token, row, identity }) : "unavailableSource";
+    if (now !== null || tokenUnits(transfer.amount, token.decimals) !== transfer.raw) {
+      setError(t(PROBLEM_COPY[now ?? "invalidAmount"]));
+      return;
+    }
+    if (transfer.source === "shielded" && quote?.for !== transfer) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const maxCredits = source === "shielded" ? quote!.totalCredits : IDENTITY_FEE_CAP;
+      const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
-        b.tokenTransfer(walletId, source === "identity" ? identity : null, token.tokenId, raw, to, source, withNote && note ? note : null, g.id),
+        b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
         setOutcome(result.value.state);
@@ -86,7 +129,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
         return;
       }
       setError(sendErrorText(e, "send"));
-      if (source === "shielded") void fetchQuote();
+      if (transfer.source === "shielded") void fetchQuote(transfer);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -114,11 +157,11 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
         {review ? (
           <TokenSendReview
             token={token}
-            source={source}
-            recipient={to}
-            amount={amount}
-            note={withNote && note ? note : null}
-            quote={quote}
+            source={review.source}
+            recipient={review.recipient}
+            amount={review.amount}
+            note={review.note}
+            quote={quoted}
             error={error}
             busy={busy}
             show={show}
@@ -126,7 +169,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               quoteRun.current++;
               setQuote(null);
               setError(null);
-              setReview(false);
+              setReview(null);
             }}
             onConfirm={() => void submit()}
           />
@@ -135,29 +178,67 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             className="tokens-add-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!problem) startReview();
+              startReview();
             }}
           >
-            <fieldset className="topup-choices">
-              <legend>{t("tokens.detail.sendSheet.source")}</legend>
-              <label className="topup-choice">
-                <input type="radio" name="token-send-source" checked={source === "shielded"} onChange={() => setSource("shielded")} disabled={!token.hasShieldedPool} />
-                {t("tokens.detail.sendSheet.shielded")}
+            {compact ? (
+              <div className="ph-group token-send-source">
+                <ChoiceOnPhone title={t("tokens.detail.sendSheet.source")} choices={sources} current={source} onPick={setSource} disabled={sources.length < 2} testId="token-send-source">
+                  {null}
+                </ChoiceOnPhone>
+              </div>
+            ) : (
+              <fieldset className="topup-choices">
+                <legend>{t("tokens.detail.sendSheet.source")}</legend>
+                <label className="topup-choice">
+                  <input type="radio" name="token-send-source" checked={source === "shielded"} onChange={() => setSource("shielded")} disabled={!token.hasShieldedPool} />
+                  {t("tokens.detail.sendSheet.shielded")}
+                </label>
+                <label className="topup-choice">
+                  <input type="radio" name="token-send-source" checked={source === "identity"} onChange={() => setSource("identity")} disabled={!identity} />
+                  {t("tokens.detail.sendSheet.identity")}
+                </label>
+              </fieldset>
+            )}
+            <TokenField
+              label={t("tokens.detail.sendSheet.recipient")}
+              shown={recipient}
+              paste={(text) => {
+                if (!text) return;
+                setRecipient(text);
+                setPasted(true);
+              }}
+              pasteTestId="token-send-paste"
+            >
+              <input
+                className="mono"
+                data-testid="token-send-recipient"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={source === "identity" ? t("tokens.detail.sendSheet.identityPlaceholder") : t("tokens.detail.sendSheet.shieldedPlaceholder")}
+                value={recipient}
+                onChange={(e) => {
+                  setRecipient(e.target.value);
+                  setPasted(false);
+                }}
+              />
+            </TokenField>
+            {keypad ? (
+              <div className="ph-amount-row token-send-amount">
+                <label className="form-field ph-amount-track">
+                  {t("tokens.detail.sendSheet.amount")}
+                  <AmountInput data-testid="token-send-amount" autoComplete="off" placeholder="0" dock={pasted && recipientSet && amount === ""} value={amount} onValue={setAmount} />
+                </label>
+                <p className="ph-amount-sub" data-testid="token-send-unit">
+                  <bdi>{name}</bdi>
+                </p>
+              </div>
+            ) : (
+              <label className="form-field">
+                {t("tokens.detail.sendSheet.amount")}
+                <AmountInput data-testid="token-send-amount" value={amount} onValue={setAmount} />
               </label>
-              <label className="topup-choice">
-                <input type="radio" name="token-send-source" checked={source === "identity"} onChange={() => setSource("identity")} disabled={!identity} />
-                {t("tokens.detail.sendSheet.identity")}
-              </label>
-            </fieldset>
-            <label className="form-field">
-              {t("tokens.detail.sendSheet.recipient")}
-              <input className="mono" data-testid="token-send-recipient" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
-              <span className="field-hint">{source === "identity" ? t("tokens.detail.sendSheet.identityHint") : t("tokens.detail.sendSheet.shieldedHint")}</span>
-            </label>
-            <label className="form-field">
-              {t("tokens.detail.sendSheet.amount")}
-              <input inputMode="decimal" data-testid="token-send-amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </label>
+            )}
             {withNote && (
               <label className="form-field">
                 {t("tokens.detail.sendSheet.note")}
@@ -169,7 +250,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               {(recipient || amount) && problem ? t(PROBLEM_COPY[problem]) : ""}
             </p>
             <div className="sheet-actions">
-              <DashButton variant="tintedGray" type="button" onClick={onClose}>
+              <DashButton variant="tintedGray" type="button" data-dismiss onClick={onClose}>
                 {t("tokens.detail.sendSheet.cancel")}
               </DashButton>
               <DashButton variant="filledBlue" type="submit" data-testid="token-send-review" disabled={problem !== null}>
@@ -229,6 +310,57 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
         <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting} onClick={onConfirm}>
           {busy ? t("tokens.detail.sendSheet.sending") : t("tokens.detail.sendSheet.confirm")}
         </DashButton>
+      </div>
+    </div>
+  );
+}
+
+/** A field and its label. On a phone the label is read out, not shown (the field's placeholder says
+ * what it takes), and where the clipboard can be read Paste sits at the field's end. */
+export function TokenField({ label, shown, paste, pasteTestId, children }: { label: string; shown: string; paste: (text: string | null) => void; pasteTestId: string; children: ReactElement<InputHTMLAttributes<HTMLInputElement>> }) {
+  const t = useT();
+  const id = useId();
+  const [editing, setEditing] = useState(false);
+  const [guard] = useState(pasteGuard);
+  const control = useRef<HTMLDivElement>(null);
+  // A submit is the field's value taken as it is: a Paste still out is as stale as after a hand edit.
+  useEffect(() => {
+    const form = control.current?.closest("form");
+    form?.addEventListener("submit", guard.edit);
+    return () => form?.removeEventListener("submit", guard.edit);
+  }, [guard]);
+  if (!useCompact()) {
+    return (
+      <label className="form-field">
+        {label}
+        {children}
+      </label>
+    );
+  }
+  return (
+    <div className="form-field tokens-field">
+      <label className="sr-only" htmlFor={id}>
+        {label}
+      </label>
+      <div ref={control} className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
+        {cloneElement(children, { id })}
+        {!editing && shown.trim() !== "" && (
+          <span className="tokens-field-shown" aria-hidden="true">
+            <AddressLine address={shown.trim()} mono />
+          </span>
+        )}
+        {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+          <span className="pay-recipient-tools">
+            <PasteButton
+              className="pay-recipient-tool"
+              data-testid={pasteTestId}
+              label={t("components.scanner.paste")}
+              onMouseDown={(e) => e.preventDefault()}
+              onPress={guard.start}
+              onText={(text) => guard.accept() && paste(text)}
+            />
+          </span>
+        )}
       </div>
     </div>
   );
