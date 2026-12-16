@@ -667,7 +667,7 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
 export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
-  const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
+  const notSent = ["send.held_until_restart", "app.unknown_handle", "app.dex_not_sent", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
   return notSent.some((c) => hasCode(e, c));
 }
 

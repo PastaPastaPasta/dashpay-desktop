@@ -49,7 +49,8 @@ type Mode =
   | { kind: "buy"; step: "amount" | "refund" | "deposit" }
   | SellMode;
 
-const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
+const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "incompleteDeposit", "pending", "swapping"]);
+const UNPAID_EXPIRE_GRACE_SECS = 3_600;
 const ACTIVE_ORDER_POLL_MS = 5_000;
 const POLL_INTERVAL_MS = 30_000;
 
@@ -302,6 +303,7 @@ function previewBackend(b: Backend): Backend {
     dexPrepareSellDraft: refused,
     dexSellBroadcast: refused,
     dexRecordSellOrder: refused,
+    dexDismissMaybeSent: refused,
   };
   return new Proxy(b, { get: (target, key, receiver) => (Object.hasOwn(overrides, key) ? overrides[key as keyof Backend] : Reflect.get(target, key, receiver)) });
 }
@@ -351,15 +353,30 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   const nearError = catalog.data?.nearError ?? null;
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
+  const persistedMaybeSent = useMemo(
+    () => orders.find((o) => o.status === "maybeSent") ?? null,
+    [orders],
+  );
+  const activeUnsettled =
+    unsettled ??
+    (persistedMaybeSent
+      ? {
+          kind: "sent" as const,
+          txid: persistedMaybeSent.dashTxid ?? persistedMaybeSent.id,
+          known: false,
+          inFlight: false,
+        }
+      : null);
 
   useEffect(() => {
     if (!dexPrefill) return;
     if (catalog.isLoading) return;
     // A deposit that may have gone is read first: a handoff while one is unread is dropped, not
     // kept for later (or for another wallet).
-    if (depositPending || unsettled || mode.kind === "sent") {
+    if (depositPending || activeUnsettled || mode.kind === "sent") {
       ui.set({ dexPrefill: null });
-      showToast(t("dex.sell.handoffDropped"));
+      const known = (activeUnsettled && activeUnsettled.known) || (mode.kind === "sent" && mode.known);
+      showToast(t(known ? "dex.sell.handoffDroppedSent" : "dex.sell.handoffDropped"));
       return;
     }
     const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
@@ -383,16 +400,24 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   // plus 30-second background polling for any other active swap orders while on Swap.
   // Also keep polling recent Buy orders completed heuristically (no provider outboundTxHash yet)
   // so NEAR's authoritative payout hash or refund status reconciles automatically.
-  const needsProviderPoll = useCallback(
-    (o: DexOrder) =>
+  const needsProviderPoll = useCallback((o: DexOrder) => {
+    if (
+      o.direction === "buy" &&
+      o.status === "awaitingDeposit" &&
+      o.expiresAt !== null &&
+      Math.floor(Date.now() / 1000) > o.expiresAt + UNPAID_EXPIRE_GRACE_SECS
+    ) {
+      return false;
+    }
+    return (
       ACTIVE_STATUSES.has(o.status) ||
       (o.direction === "buy" &&
         o.provider === "near" &&
         o.status === "completed" &&
         !o.outboundTxHash &&
-        Math.floor(Date.now() / 1000) - o.createdAt < 86_400),
-    [],
-  );
+        Math.floor(Date.now() / 1000) - o.createdAt < 86_400)
+    );
+  }, []);
 
   const watchedActiveOrderId = useMemo(() => {
     if (mode.kind === "order") {
@@ -531,14 +556,24 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   }
 
   // The portal is the way into every new swap: an unread deposit that may have gone stands in its place.
-  if (mode.kind === "portal" && unsettled) {
+  if (mode.kind === "portal" && activeUnsettled) {
     return (
       <SentUnrecordedView
-        key={unsettled.txid}
-        txid={unsettled.txid}
-        known={unsettled.known}
-        inFlight={unsettled.inFlight}
-        onBack={() => acknowledgeSell(walletId, unsettled.txid)}
+        key={activeUnsettled.txid}
+        txid={activeUnsettled.txid}
+        known={activeUnsettled.known}
+        inFlight={activeUnsettled.inFlight}
+        onBack={() => {
+          acknowledgeSell(walletId, activeUnsettled.txid);
+          if (
+            persistedMaybeSent &&
+            (persistedMaybeSent.dashTxid === activeUnsettled.txid || persistedMaybeSent.id === activeUnsettled.txid)
+          ) {
+            void b.dexDismissMaybeSent(walletId, persistedMaybeSent.id).finally(() => {
+              void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
+            });
+          }
+        }}
       />
     );
   }
@@ -1761,9 +1796,11 @@ function BuyProgressCard({
       ? t("dex.buy.swappingSubtitle")
       : isAwaiting
         ? null
-        : status === "expired"
-          ? t("dex.buy.expired")
-          : order?.refundReason ?? t(`dex.order.status.${status}`);
+        : status === "incompleteDeposit"
+          ? t("dex.buy.incompleteDeposit")
+          : status === "expired"
+            ? t("dex.buy.expired")
+            : order?.refundReason ?? t(`dex.order.status.${status}`);
 
   const stage1State = isAwaiting ? "is-active" : isTerminalProblem && status === "expired" ? "is-stopped" : "is-done";
   const stage2State = isSwapping

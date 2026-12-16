@@ -38,7 +38,7 @@ describe("swap quote expiry", () => {
     expect(stored).toBe("expired");
     expect(buyRefreshOffered("expired", stored)).toBe(true);
     expect(buyRefreshOffered("awaitingDeposit", buyDepositStatus("awaitingDeposit", now - 60, now))).toBe(true);
-    for (const active of ["awaitingDeposit", "pending", "swapping"] as const) expect(buyRefreshOffered(active, active)).toBe(true);
+    for (const active of ["awaitingDeposit", "incompleteDeposit", "pending", "swapping"] as const) expect(buyRefreshOffered(active, active)).toBe(true);
     for (const done of ["completed", "refunded", "failed"] as const) expect(buyRefreshOffered(done, done)).toBe(false);
   });
 });

@@ -19,5 +19,11 @@ export function buyDepositStatus(status: DexOrderStatus, expiresAt: number | nul
 /** Whether the Buy deposit screen offers Refresh status: while the stored order is active, and for
  * an expired one (shown or stored), so a deposit sent late can still be found. */
 export function buyRefreshOffered(orderStatus: DexOrderStatus, shown: DexOrderStatus): boolean {
-  return orderStatus === "awaitingDeposit" || orderStatus === "pending" || orderStatus === "swapping" || shown === "expired";
+  return (
+    orderStatus === "awaitingDeposit" ||
+    orderStatus === "incompleteDeposit" ||
+    orderStatus === "pending" ||
+    orderStatus === "swapping" ||
+    shown === "expired"
+  );
 }

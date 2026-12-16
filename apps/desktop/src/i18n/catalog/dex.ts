@@ -87,6 +87,7 @@ export const dex = {
     delivered: "Delivered",
     requestedFromPay: "Requested on the Send screen",
     handoffDropped: "A swap may already be sent. Check Recent swaps before you continue.",
+    handoffDroppedSent: "A swap was sent but not recorded yet. Check Recent swaps before you continue.",
     requestedShortfall: "The recipient may get less than the {requested} {symbol} entered on the Send screen.",
   },
   buy: {
@@ -119,6 +120,7 @@ export const dex = {
     memoWarning: "Include this memo with your deposit, or the swap can't complete.",
     expiresIn: "Expires in {time}",
     expired: "This deposit address expired. Don't send to it. If you already sent, refresh the status. Otherwise start a new order.",
+    incompleteDeposit: "Less than the quoted amount arrived. Send the rest before the deadline, or wait for the provider to refund your deposit.",
     receivingAddress: "Receiving DASH address",
     unavailable: "Buy Dash isn't available right now.",
   },
@@ -142,7 +144,9 @@ export const dex = {
     close: "Back",
     buyReceivedBanner: "Received {amount} DASH in this wallet.",
     status: {
+      maybeSent: "May have been sent",
       awaitingDeposit: "Awaiting deposit",
+      incompleteDeposit: "Incomplete deposit",
       pending: "Pending",
       swapping: "Swapping",
       completed: "Completed",

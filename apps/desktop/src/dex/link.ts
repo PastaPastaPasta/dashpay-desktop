@@ -50,7 +50,13 @@ export function dexOrderRowTitle(order: DexOrder): string {
   if (order.status === "completed") {
     return t("dex.history.sellTitle", { amount, symbol: order.symbol });
   }
-  if (order.status === "awaitingDeposit" || order.status === "pending" || order.status === "swapping") {
+  if (
+    order.status === "maybeSent" ||
+    order.status === "awaitingDeposit" ||
+    order.status === "incompleteDeposit" ||
+    order.status === "pending" ||
+    order.status === "swapping"
+  ) {
     return t("dex.history.sellPendingTitle", { amount, symbol: order.symbol });
   }
   return t("dex.history.sellOtherTitle", { amount, symbol: order.symbol });
