@@ -8385,3 +8385,67 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         s.platform.shielded_refreshes.end(ask);
     });
 }
+
+/// #2295: a read-only background shielded pass parked in a quorum wait is
+/// preempted promptly when a spend calls `hold_passes`; a pass with pending
+/// redrives is never preempted; and fairness protects the next pass after a
+/// preemption so a stream of sends cannot starve sync.
+#[test]
+fn hold_passes_preempts_read_only_pass_in_quorum_wait_respecting_redrives_and_fairness() {
+    use super::trust::{Cut, WaitBound};
+
+    let fx = Fixture::new(0);
+    let s = Arc::clone(&fx.s);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        // 1. Read-only pass parked on a quorum wait: `hold_passes` cancels it
+        //    and acquires the lock well within 1 s.
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let s_pass = Arc::clone(&s);
+        let pass = tokio::spawn(async move {
+            let _spends = s_pass.platform.shielded_spends.read().await;
+            pool::with_pass_wait_bound(&s_pass, false, async move {
+                let bound = WaitBound::current().expect("read-only pass has WaitBound");
+                let _ = entered_tx.send(());
+                bound.ended().await
+            })
+            .await
+        });
+        entered_rx.await.unwrap();
+        let started = std::time::Instant::now();
+        let held = pool::hold_passes(&s).await.unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "send took too long: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(pass.await.unwrap(), Cut::Cancel);
+        drop(held);
+
+        // 2. Fairness: the very next read-only pass after a cancelled pass runs
+        //    without a cancellable bound so a stream of sends cannot starve it.
+        let s_fair = Arc::clone(&s);
+        let has_bound = pool::with_pass_wait_bound(&s_fair, false, async {
+            WaitBound::current().is_some()
+        })
+        .await;
+        assert!(!has_bound, "pass immediately after a cancel must not be preemptible");
+
+        // 3. After the fairness pass finishes, preemption is re-enabled, except
+        //    when `has_redrives == true` (a redrive's broadcast is never cut).
+        let has_bound_redrive = pool::with_pass_wait_bound(&s, true, async {
+            WaitBound::current().is_some()
+        })
+        .await;
+        assert!(!has_bound_redrive, "pass with pending redrives must never be preemptible");
+
+        let has_bound_again = pool::with_pass_wait_bound(&s, false, async {
+            WaitBound::current().is_some()
+        })
+        .await;
+        assert!(has_bound_again, "subsequent read-only pass is preemptible again");
+    });
+}

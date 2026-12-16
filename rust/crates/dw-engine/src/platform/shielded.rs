@@ -614,6 +614,11 @@ pub struct ShieldedActivity {
     /// contact payout's row, else by the destination address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<Counterparty>,
+    /// The note saved with a Shielded contact payment (#570): read strictly
+    /// from the payout row that names the withdrawal's transition, never from
+    /// an address match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// A spend whose outcome the wallet holds open (#444): held while it
     /// cannot rule out that the spend executes (a refusal at its broadcast,
     /// a sent spend whose outcome the journal does not hold yet, or one it

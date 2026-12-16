@@ -276,9 +276,11 @@ impl NetworkSession {
         ))
     }
 
-    /// Whether a re-send of transition `st_hash` keeps P6: every payout row
-    /// of `wallet` that names it holds its recorded dispatch
-    /// ([`Self::confirm_payout_dispatch`]). A read that fails refuses.
+    /// Whether a re-send of transition `st_hash` keeps P6 (#664): every payout
+    /// row of `wallet` that names it is still pending AND holds its recorded
+    /// dispatch ([`Self::confirm_payout_dispatch`]). Refuses settled (`not_sent`
+    /// or `sent`) payout rows as well as unrecorded dispatches. A read that
+    /// fails refuses.
     pub(crate) async fn payout_dispatch_recorded(
         &self,
         wallet: WalletId,
@@ -286,26 +288,33 @@ impl NetworkSession {
     ) -> Result<(), String> {
         let (w, named) = (wallet.to_string(), hex::encode(st_hash));
         let scope = dw_appdb::local_scope(&w);
-        let unrecorded = self
+        let refused = self
             .appdb_op(move |db| {
                 for row in db.dp_contact_payouts(&w)? {
                     if row.st_hash.as_deref() != Some(named.as_str()) {
                         continue;
                     }
+                    if row.state != "pending" {
+                        return Ok(Some(format!(
+                            "the contact payout {} is already settled ({})",
+                            row.reference, row.state
+                        )));
+                    }
                     let key = dw_appdb::dp_payout_dispatched(&row.reference);
                     if db.setting(&scope, &key)?.is_none() {
-                        return Ok(Some(row.reference));
+                        return Ok(Some(format!(
+                            "the contact payout {}'s dispatch was not recorded",
+                            row.reference
+                        )));
                     }
                 }
                 Ok(None)
             })
             .await
             .map_err(|e| format!("the contact payouts could not be read: {e}"))?;
-        match unrecorded {
+        match refused {
             None => Ok(()),
-            Some(reference) => Err(format!(
-                "the contact payout {reference}'s dispatch was not recorded"
-            )),
+            Some(reason) => Err(reason),
         }
     }
 
@@ -382,6 +391,24 @@ impl NetworkSession {
             Err(e) => e,
         };
         // A read failure is not proof: the contact stays held.
+        // #664: when Platform definitively refused for the pool floor (the
+        // library kept no holds so `send_armed` returned `Err(PoolTooSmall)`),
+        // ensure the journal artifact is settled `NotExecuted` so the payout
+        // settles `not_sent` and frees the contact (address stays consumed).
+        if matches!(e, ShieldedError::PoolTooSmall { .. })
+            && let Some(hash) = named
+        {
+            let _ = self
+                .leases
+                .settle_shielded_artifact(
+                    wallet,
+                    hash,
+                    ArtifactStatus::NotExecuted,
+                    Some(("not_executed", Some("pool_too_small"))),
+                    false,
+                )
+                .await;
+        }
         let evidence = match named {
             None => PayoutEvidence::NotSent { give_back: true },
             Some(hash) => self.shielded_payout_evidence(wallet, reference, hash).await,
@@ -525,13 +552,14 @@ impl NetworkSession {
             .await
             .unwrap_or_default();
         let w = wallet.to_string();
-        let hashes: Vec<(String, String)> = (self.appdb_op(move |db| db.dp_contact_payouts(&w)))
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|r| r.source == "shielded")
-            .filter_map(|r| Some((r.st_hash?, r.reference)))
-            .collect();
+        let payout_rows: Vec<(String, String, Option<String>)> =
+            (self.appdb_op(move |db| db.dp_contact_payouts(&w)))
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|r| r.source == "shielded")
+                .filter_map(|r| Some((r.st_hash?, r.reference, r.note)))
+                .collect();
         let Ok(manager) = self.manager() else {
             return;
         };
@@ -546,12 +574,20 @@ impl NetworkSession {
             .iter_mut()
             .filter(|r| r.kind == ShieldedActivityKind::Withdrawal)
         {
-            let by_row = (hex::decode(&row.id).ok())
+            let matched = (hex::decode(&row.id).ok())
                 .and_then(|id| artifacts.iter().find(|a| a.activity[..] == id[..]))
                 .and_then(|a| a.st_hash)
-                .and_then(|h| hashes.iter().find(|(s, _)| *s == hex::encode(h)))
-                .and_then(|(_, reference)| payouts.iter().find(|p| p.reference == *reference))
+                .and_then(|h| payout_rows.iter().find(|(s, _, _)| *s == hex::encode(h)));
+            let by_row = matched
+                .and_then(|(_, reference, _)| payouts.iter().find(|p| p.reference == *reference))
                 .map(|p| p.pair.1);
+            // #570: populate the contact payout's saved note strictly from the
+            // payout row naming this withdrawal's transition, never from an
+            // address match.
+            row.note = matched
+                .and_then(|(_, _, note)| note.as_deref())
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned);
             let by_address = || {
                 let address = row.counterparty.as_deref()?.parse::<Address<_>>().ok()?;
                 let script = address.require_network(network).ok()?.script_pubkey();
@@ -619,6 +655,7 @@ mod own_withdrawal_tests {
             status: ShieldedActivityStatus::Confirmed,
             created_at: None,
             contact: None,
+            note: None,
             refusal: None,
             core_txid: None,
             not_before: None,

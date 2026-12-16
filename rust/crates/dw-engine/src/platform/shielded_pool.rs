@@ -540,6 +540,12 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// says so; finishing a shield already sent, sync and the balance are
     /// unaffected.
     fn keyset_spends(&self) -> bool;
+    /// Settles any library-reported spend outcomes into the dispatch journal
+    /// immediately (#1610, #664), called when a spend is refused before delivery
+    /// so a restart before the next 60s pass does not leave its notes held.
+    fn settle_outcomes_now(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
     /// The account's spends whose notes the library holds with no record to
     /// re-send and no proof of either outcome, each by its activity id.
     fn held_spends(&self) -> impl Future<Output = Result<HashSet<[u8; 32]>, PlatformError>> + Send;
@@ -1555,6 +1561,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         },
         created_at: (e.created_at_ms != 0).then_some(e.created_at_ms / 1000),
         contact: None,
+        note: None,
         refusal: None,
         core_txid: None,
         not_before: None,
@@ -1883,7 +1890,16 @@ pub(super) async fn authority(
     match session.lease_for(&wallet, grant) {
         Some(lease) => {
             let lease = lease?;
-            if lease.flow() != flow {
+            // #664 F1: refuse a `ContactPayFromBalance` lease issued for another
+            // source (e.g. Platform, carrying no shielded spend key) with
+            // `platform.grant_invalid` before anything is reserved.
+            if lease.flow() != flow
+                || (flow == FlowKind::ContactPayFromBalance
+                    && matches!(
+                        lease.call_shielded_spend_key(),
+                        Err(super::lease::LeaseError::NeedsGrant(_))
+                    ))
+            {
                 return Err(PlatformError::GrantInvalid);
             }
             Ok(lease)
@@ -2453,6 +2469,11 @@ pub(super) async fn send_armed(
                      transition; it stays pending and a sync pass may send it"
                 );
             } else if held.is_subset(&held_before) {
+                // #1610, #664: the library refused before delivery and already
+                // cleared its holds and marked its in-memory row Failed. Settle
+                // the artifact into the journal before returning so a restart
+                // before the next pass keeps the Failed row and frees the notes.
+                lib.settle_outcomes_now().await;
                 return Err(spend_error(*e));
             } else {
                 tracing::warn!(
@@ -4736,8 +4757,12 @@ impl ShieldedDispatch for EngineDispatch {
         if session.leases.background(&wallet).is_none() {
             return Err(refused("the wallet does not hold its background lease"));
         }
-        let artifact = (session.leases.shielded_artifact(wallet, activity_id).await)
+        // #1610: read only unarchived artifacts so one malformed archived row
+        // cannot block an unrelated re-send.
+        let artifact = (session.leases.unarchived_shielded_artifacts(wallet).await)
             .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
+            .into_iter()
+            .find(|a| a.activity == activity_id)
             .ok_or_else(|| refused("the spend has no artifact"))?;
         let accepted = artifact.source_account == account_index
             && artifact.origin == ArtifactOrigin::Dispatched
@@ -6111,6 +6136,10 @@ impl ShieldedLib for PwShielded {
     ) -> Result<(), PlatformError> {
         let wallet = self.pw.wallet_id;
         (self.on_appdb(move |db| write_rest_clock(db, wallet, &seen, at, scanned))).await
+    }
+
+    async fn settle_outcomes_now(&self) {
+        settle_outcomes(&self.pw.session, &self.coordinator, self.pw.wallet_id).await;
     }
 
     async fn held_spends(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
@@ -7763,6 +7792,116 @@ const BIND_PASS_WAIT: Duration = Duration::from_secs(5);
 /// earlier move's own pass, which the spend waits out.
 const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 
+/// Per-session preemption state for background shielded sync passes parked in
+/// a quorum wait (#2295). Keyed by session pointer address and cleaned up by
+/// [`PassBoundGuard`].
+#[derive(Default)]
+struct PassPreempt {
+    active: Option<Arc<super::trust::WaitBound>>,
+    /// Fairness (#2295): when the previous read-only pass was cancelled by a
+    /// send, the next pass runs uncancelled so a stream of sends cannot starve
+    /// shielded sync.
+    last_cancelled: bool,
+}
+
+fn pass_preempt() -> &'static std::sync::Mutex<HashMap<usize, PassPreempt>> {
+    static STATE: std::sync::OnceLock<std::sync::Mutex<HashMap<usize, PassPreempt>>> =
+        std::sync::OnceLock::new();
+    STATE.get_or_init(Default::default)
+}
+
+fn session_preempt_key(session: &NetworkSession) -> usize {
+    std::ptr::from_ref(session) as usize
+}
+
+/// Cancels any active read-only shielded sync pass's quorum wait so a waiting
+/// send does not sit behind a 120 s quorum lookup (#2295). Passes with pending
+/// redrives register no bound and are never cancelled.
+fn cancel_active_pass_wait(session: &NetworkSession) {
+    let key = session_preempt_key(session);
+    let active = (pass_preempt().lock())
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .and_then(|state| state.active.clone());
+    if let Some(bound) = active {
+        bound.cancel();
+    }
+}
+
+struct PassBoundGuard {
+    key: usize,
+    bound: Option<Arc<super::trust::WaitBound>>,
+    cleared_fairness: bool,
+}
+
+impl Drop for PassBoundGuard {
+    fn drop(&mut self) {
+        let mut map = pass_preempt()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(state) = map.get_mut(&self.key) else {
+            return;
+        };
+        if let Some(bound) = &self.bound {
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|cur| Arc::ptr_eq(cur, bound))
+            {
+                state.active = None;
+            }
+            state.last_cancelled = bound.cut() == Some(super::trust::Cut::Cancel);
+        } else if self.cleared_fairness {
+            state.last_cancelled = false;
+        }
+        if state.active.is_none() && !state.last_cancelled {
+            map.remove(&self.key);
+        }
+    }
+}
+
+/// Runs a pass's library sync under a cancellable quorum-wait bound when the
+/// pass has no pending redrives to broadcast and was not preceded by a
+/// cancelled pass (#2295).
+pub(super) async fn with_pass_wait_bound<F: Future>(
+    session: &NetworkSession,
+    has_redrives: bool,
+    fut: F,
+) -> F::Output {
+    let key = session_preempt_key(session);
+    let guard = {
+        let mut map = pass_preempt()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let state = map.entry(key).or_default();
+        if has_redrives {
+            PassBoundGuard {
+                key,
+                bound: None,
+                cleared_fairness: false,
+            }
+        } else if state.last_cancelled {
+            PassBoundGuard {
+                key,
+                bound: None,
+                cleared_fairness: true,
+            }
+        } else {
+            let bound = super::trust::WaitBound::new(super::trust::UNKNOWN_QUORUM_WAIT);
+            state.active = Some(Arc::clone(&bound));
+            PassBoundGuard {
+                key,
+                bound: Some(bound),
+                cleared_fairness: false,
+            }
+        }
+    };
+    match &guard.bound {
+        Some(bound) => super::trust::WaitBound::scope(Arc::clone(bound), fut).await,
+        None => fut.await,
+    }
+}
+
 /// Holds the shielded passes off, from a spend's library call until the
 /// library's call has returned and its outcome is read; `platform.unavailable`
 /// (retry) when a pass in flight does not end within [`SPEND_PASS_WAIT`], or
@@ -7770,6 +7909,9 @@ const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 pub(super) async fn hold_passes(
     session: &NetworkSession,
 ) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, ShieldedError> {
+    // #2295: wake any read-only pass parked in a quorum wait so the send does
+    // not block for 60-300 s behind it.
+    cancel_active_pass_wait(session);
     let spends = session.platform.shielded_spends.write();
     tokio::pin!(spends);
     if let Ok(held) = tokio::time::timeout(SPEND_PASS_WAIT, &mut spends).await {
@@ -8175,7 +8317,17 @@ async fn pass(
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let force = !matches!(trigger, PassTrigger::Periodic(_));
-    let summary = manager.shielded_sync().sync_now(force).await;
+    // #2295: under `_spends` read lock no spend can start, so if there are no
+    // pending redrives now, `sync_now` performs only read phases and may be
+    // preempted when a send arrives; passes with pending redrives are never
+    // preempted so a broadcast result is never cut.
+    let has_redrives = !no_pending_redrives(&*coordinator.store().read().await, &wallets);
+    let summary = with_pass_wait_bound(
+        session,
+        has_redrives,
+        manager.shielded_sync().sync_now(force),
+    )
+    .await;
     end_unreported_scan(session, manager);
     phases.library_sync_ms = lap.next();
     if summary.error_count() > 0 {

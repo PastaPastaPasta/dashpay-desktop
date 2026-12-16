@@ -4369,3 +4369,192 @@ fn a_tip_account_spend_stages_its_kept_row_across_restart() {
     assert_eq!(merged[0].status, ShieldedActivityStatus::Confirmed);
     assert_eq!(merged[0].created_at_ms, expected_row.created_at_ms);
 }
+
+/// #664: re-dispatching the transition of a payout row that already settled
+/// `not_sent` is refused by `admit`, even if its artifact and dispatch marker
+/// still exist.
+#[test]
+fn admit_refuses_transition_of_a_settled_not_sent_payout() {
+    let h = Hooked::new();
+    h.lease();
+    let payload = h.staged_as(1, &[1], ShieldedDispatchKind::Withdraw);
+    let st_hash = payload.st_hash;
+    let w = h.f.wallet.to_string();
+    let row = dw_appdb::DpContactPayoutRow {
+        reference: "sh-settled".into(),
+        identity: "id".into(),
+        contact: "bob".into(),
+        source: "shielded".into(),
+        st_hash: None,
+        address: core_address(3).to_string(),
+        credits: NOTE,
+        expected_duffs: 1,
+        note: None,
+        state: "pending".into(),
+        since: 1,
+    };
+    h.f.engine
+        .block_on(h.f.session.appdb_op({
+            let w = w.clone();
+            move |db| db.insert_dp_contact_payout_durable(&w, &row)
+        }))
+        .unwrap();
+    let _arm = h.f.session.arm_payout(h.f.wallet, "sh-settled");
+    assert_eq!(h.dispatch(payload), Ok(()));
+    drop(_arm);
+    // While pending, re-dispatch is admitted.
+    assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, st_hash), Ok(()));
+    // Once the payout row settles `not_sent`, `admit` must refuse re-dispatch.
+    h.f.engine
+        .block_on(h.f.session.appdb_op(move |db| {
+            db.set_dp_contact_payout_state_durable(&w, "sh-settled", "not_sent")
+        }))
+        .unwrap();
+    let refused = h.admit(SHIELDED_ACCOUNT, 1, st_hash).unwrap_err();
+    assert!(refused.contains("already settled"), "{refused}");
+}
+
+/// #664: when a contact payout is armed, dispatching an Unshield is refused
+/// before writing any artifact or staging any `FromShieldedRecord`.
+#[test]
+fn armed_payout_refuses_unshield_with_no_artifact_and_no_from_shielded_staged() {
+    let h = Hooked::new();
+    h.lease();
+    let fee = UNSHIELD_FEE;
+    let payload = h.staged_unshield(
+        1,
+        &[1],
+        unshield_bytes(1, &[1], own_platform(), NOTE / 2 + fee),
+    );
+    h.intend(own_platform(), NOTE / 2);
+    let _arm = h.f.session.arm_payout(h.f.wallet, "sh-armed-overlap");
+    let refused = h.dispatch(payload).unwrap_err();
+    assert!(refused.contains("withdrawal to Core"), "{refused}");
+    assert_eq!(h.artifact(1), None, "no artifact written");
+    assert!(h.records().is_empty(), "no FromShielded record staged");
+}
+
+/// #629: when an unshield to Platform passes the dispatch hook and then ends
+/// in `BroadcastUnknown`, its armed `FromShieldedRecord` is already persisted
+/// in `app.sqlite` as pending, and settles `Done` on an executed artifact and
+/// `Failed` on a not-executed artifact.
+#[test]
+fn unshield_broadcast_unknown_has_armed_from_shielded_record_that_settles_on_evidence() {
+    use super::super::platform_moves::PlatformActivityState;
+
+    let h = Hooked::new();
+    let fee = UNSHIELD_FEE;
+    let payload = h.staged_unshield(
+        1,
+        &[1],
+        unshield_bytes(1, &[1], own_platform(), NOTE / 2 + fee),
+    );
+    let hash = payload.st_hash;
+    h.intend(own_platform(), NOTE / 2);
+    assert_eq!(h.dispatch(payload), Ok(()));
+
+    // After signing/dispatch (even if `held_spends`/`unresolved` subsequently
+    // fail with `BroadcastUnknown`), the armed pending record stands.
+    let records = h.records();
+    assert_eq!(records.len(), 1);
+    assert!(records[0].armed);
+    assert_eq!(records[0].state, PlatformActivityState::Pending);
+
+    // Settling the artifact `Executed` proves execution and settles Done.
+    h.f.engine
+        .block_on(h.f.session.leases.settle_shielded_artifact(
+            h.f.wallet,
+            hash,
+            ArtifactStatus::Executed,
+            Some(("executed", None)),
+            false,
+        ))
+        .unwrap();
+    let s = Arc::clone(&h.f.session);
+    let w = h.f.wallet;
+    let activity = h
+        .f
+        .engine
+        .block_on(async move {
+            super::super::platform_moves::from_shielded_records(&s, w).await
+        });
+    assert_eq!(activity.len(), 1);
+    assert!(super::super::shielded_release::proves_execution(
+        &h.artifact(1).unwrap()
+    ));
+
+    // A second unshield whose artifact settles `NotExecuted` reads NotExecuted
+    // for settlement to Failed.
+    let payload2 = h.staged_unshield(
+        2,
+        &[2],
+        unshield_bytes(2, &[2], own_platform(), NOTE / 2 + fee),
+    );
+    let hash2 = payload2.st_hash;
+    h.intend(own_platform(), NOTE / 2);
+    assert_eq!(h.dispatch(payload2), Ok(()));
+    h.f.engine
+        .block_on(h.f.session.leases.settle_shielded_artifact(
+            h.f.wallet,
+            hash2,
+            ArtifactStatus::NotExecuted,
+            Some(("not_executed", Some("pruned"))),
+            false,
+        ))
+        .unwrap();
+    assert_eq!(h.artifact(2).unwrap().status, ArtifactStatus::NotExecuted);
+}
+
+/// #1610: when a spend is refused before delivery (the library clears its
+/// holds and marks its in-memory row `Failed`), calling `settle_outcomes`
+/// before returning immediately records `NotExecuted` in the journal so a
+/// restart before the next 60s pass keeps the Failed row and leaves no notes
+/// held.
+#[test]
+fn refused_before_delivery_settles_artifact_before_restart() {
+    let h = Hooked::new();
+    h.lease();
+    let payload = h.staged(1, &[1]);
+    let activity_id = payload.activity_id;
+    assert_eq!(h.dispatch(payload), Ok(()));
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Registered);
+
+    // Simulate library refusing before delivery: pending redrive & note hold
+    // cleared, in-memory activity row marked `Failed`.
+    h.f.engine.block_on(async {
+        let mut store = h.coordinator.store().write().await;
+        store
+            .clear_pending(h.subwallet(), &note(1, NOTE).nullifier)
+            .unwrap();
+        store.clear_redrive(h.subwallet(), &activity_id).unwrap();
+        let row = store
+            .get_activity_by_entry_id(h.subwallet(), &activity_id)
+            .unwrap()
+            .unwrap();
+        store
+            .save_activity(
+                h.subwallet(),
+                &ShieldedActivityEntry {
+                    status: ShieldedActivityStatus::Failed,
+                    ..row
+                },
+            )
+            .unwrap();
+    });
+
+    // `send_armed` calls `settle_outcomes` before returning on
+    // `held.is_subset(&held_before)`.
+    h.f.engine
+        .block_on(pool::settle_outcomes(&h.f.session, &h.coordinator, h.f.wallet));
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
+    assert!(
+        !h.f.engine
+            .block_on(pool::journal_pending(
+                &h.f.session,
+                h.f.wallet,
+                SHIELDED_ACCOUNT
+            ))
+            .unwrap(),
+        "no notes remain held after immediate settlement (#1610)"
+    );
+}
