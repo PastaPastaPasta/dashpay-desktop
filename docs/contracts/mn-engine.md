@@ -139,9 +139,11 @@ Every call here sends §6's event after it changes something.
 |---|---|---|---|
 | `track(pro_tx_hash: String, label: Option<String>)` | async | Adds a masternode of the synced list to platform-wallet's registry (wallet.sqlite; it belongs to the network, D13). Returns its `ListedMasternode`. Refusals in order: `invalid_argument` (hash, or a label over `MAX_MASTERNODE_LABEL` characters after trimming), `masternodes.list_unavailable`, `masternodes.not_found` (not in the list, D7), `masternodes.already_tracked`. **Implemented.** | `MasternodesError` |
 | `untrack(pro_tx_hash: String)` | async | Deletes the attached keys first, then the registry row (MG-00 D22). Returns `UntrackOutcome { keys_deleted }`; the keys' recorded ids go too (D24). `invalid_argument`, `masternodes.not_tracked`; a vault that can't delete (locked: `vault`) leaves it tracked. The event is sent once keys were deleted, even if the registry row then couldn't be removed. **Implemented.** | `MasternodesError` |
+| `untrack_checked(pro_tx_hash: String, expected_roles: Option<Vec<AttachedKeyRole>>)` | async | Like `untrack`, but when `expected_roles` is `Some`, refuses with `masternodes.keys_changed` before deleting anything if the vault's attached roles for `pro_tx_hash` differ from `expected_roles` (#684). **Implemented.** | `MasternodesError` |
 | `set_label(pro_tx_hash: String, label: Option<String>)` | async | Trims the label; blank or `None` clears it (back to the default name, `type_index`). A tracked masternode's label is the registry's; a loaded wallet's masternode's or a listed one's is kept in app.sqlite (D12). Refusals in order: `invalid_argument` for a malformed hash or a label over `MAX_MASTERNODE_LABEL` characters, then for any other hash `masternodes.not_found`, or `masternodes.list_unavailable` while the list that might hold it isn't synced (D27). **Implemented.** | `MasternodesError` |
 | `attach_key(pro_tx_hash: String, role: AttachedKeyRole, key: Zeroizing<String>)` | async | Stores a compressed WIF (mainnet's for mainnet, a test network's otherwise; an uncompressed one is refused, D36) or 64-hex secp256k1 secret for `role` of a tracked masternode, never over a key already attached for `role` (`masternodes.key_exists{role}`; `detach_key` first, so no key is lost without a copy). Checked first (MG-00 D13): `voting` against the synced list's voting key id (`masternodes.list_unavailable` while it isn't synced; `unchecked` when the list no longer holds it); `owner` against the owner key id of a ProRegTx/ProUpRegTx a loaded wallet holds, otherwise `unchecked`; `payout` is `matched` when it pays that wallet's P2PKH payout script, otherwise `unchecked`, never refused (that script can be stale, D19). The hash160 of its public key is recorded in app.sqlite: the old id is cleared, durably (D34), before the vault write and the new one recorded after it succeeds, and every read compares it again (§5, D24). After a failed vault write no id is recorded: the key may be stored all the same, so it reads `key_id: None`, `unchecked`, holding nothing, until a later session's read records the id of the key the vault holds (D31). Tracking changes (`track`, `untrack`, `set_label`, `attach_key`, `detach_key`) run one at a time per session, so a key can't be stored for a masternode an `untrack` is removing. Returns `KeyCheck`. Refusals in order: `invalid_argument` (hash, key), `masternodes.not_tracked`, `vault` (locked or unlocked for mixing only: refused before any recorded id is cleared), `masternodes.key_exists{role}` (checked under the tracking mutation), `masternodes.list_unavailable`, `masternodes.key_mismatch{role}`, then the vault's write. **Implemented.** | `MasternodesError` |
 | `detach_key(pro_tx_hash: String, role: AttachedKeyRole)` | async | Deletes the key attached for `role`, then its recorded id. Returns whether there was one. `invalid_argument`, `masternodes.not_tracked`, then the vault's. **Implemented.** | `MasternodesError` |
+| `detach_key_checked(pro_tx_hash: String, role: AttachedKeyRole, expected_key_id: Option<[u8; 20]>)` | async | Like `detach_key`, but when `expected_key_id` is `Some`, refuses with `masternodes.keys_changed` before deleting anything if the recorded key id for `role` does not match `expected_key_id` (#684). **Implemented.** | `MasternodesError` |
 
 ### 2.3 ProTx owner flows (MG-04)
 
@@ -362,6 +364,7 @@ pub enum MasternodesError {
     NotTracked,
     KeyMismatch { role: AttachedKeyRole },
     KeyExists { role: AttachedKeyRole },
+    KeysChanged,
     NotEvonode,
     NoIdentity,
     PlatformUnavailable { detail: String },
@@ -411,7 +414,7 @@ impl From<tokio::task::JoinError> for MasternodesError;
 // src/masternodes/mod.rs
 pub use shared::standby_file_transactions;
 pub use errors::MasternodesError;
-pub use protx_records::{ CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice, OwnerKeySource, PayoutChoice, PlatformFacts, PlatformNodeChoice, ProTxKeys, ProTxOperation, ProTxOperationKind, ProTxOperationState, ProTxTerms, RegistrationPreview, RegistrationRequest, SignRequest, UpdateRegistrarPreview, UpdateRegistrarRequest, VotingChoice, };
+pub use protx_records::{ CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice, OwnerKeySource, P2SH_PAYOUT_WARNING, PayoutChoice, PlatformFacts, PlatformNodeChoice, ProTxKeys, ProTxOperation, ProTxOperationKind, ProTxOperationState, ProTxTerms, RegistrationPreview, RegistrationRequest, SignRequest, UpdateRegistrarPreview, UpdateRegistrarRequest, VotingChoice, };
 pub use records::{ AttachedKey, AttachedKeyRole, CollateralCoin, CollateralState, EvonodeCredits, HeldShares, KeyCheck, ListFacts, ListedMasternode, MasternodeDetail, MasternodeListState, MasternodeOverview, MasternodePayout, MasternodeRoles, MasternodeRow, MasternodeStatus, MasternodeType, RegistrarCapability, RegistrarSigner, RegistrationFacts, UntrackOutcome, };
 pub use shared_records::{ AbandonSpend, AbandonSpendState, Activation, Blocked, BlockedReason, DeadReason, DissolvePreview, DissolveRequest, HandoffError, HandoffErrorOutcome, HandoffTx, JoinSharedRequest, KeyBase, KeyChangeRequest, KeyChangeView, MaintenanceSent, RecoveryAction, RewardAttempt, RewardAttemptState, RewardChoice, RewardDestination, RewardUpdate, SettledBy, Settlement, ShareFact, ShareReturn, ShareRow, ShareSlot, ShareTerms, ShareTermsView, SharedCapability, SharedEligibility, SharedImport, SharedKind, SharedMessage, SharedNext, SharedOutcome, SharedRecovery, SharedRole, SharedSession, SharedShares, SharedStage, SharedWarning, Standby, StandbyDescription, StandbyFile, StandbySource, StandbyVariant, StartSharedRequest, UnreadableSession, UpdateSharePreview, UpdateShareRequest, };
 pub use tracking::MAX_MASTERNODE_LABEL;
@@ -527,12 +530,14 @@ pub struct ProTxTerms {
     pub platform: Option<PlatformFacts>,
     pub platform_node_index: Option<u32>,
 }
+pub const P2SH_PAYOUT_WARNING: &str;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistrationPreview {
     pub terms: ProTxTerms,
     pub fee: u64,
     pub total_debit: u64,
     pub collateral_amount: u64,
+    pub p2sh_payout_warning: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
@@ -564,6 +569,7 @@ pub struct UpdateRegistrarPreview {
     pub voting_changes: bool,
     pub payout_changes: Option<bool>,
     pub pose_bans: bool,
+    pub p2sh_payout_warning: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProTxKeys {
@@ -1292,9 +1298,11 @@ pub const MAX_MASTERNODE_LABEL: usize;
 impl Masternodes {
     pub async fn track(&self, pro_tx_hash: String, label: Option<String>) -> Result<ListedMasternode, MasternodesError>;
     pub async fn untrack(&self, pro_tx_hash: String) -> Result<UntrackOutcome, MasternodesError>;
+    pub async fn untrack_checked(&self, pro_tx_hash: String, expected_roles: Option<Vec<AttachedKeyRole>>) -> Result<UntrackOutcome, MasternodesError>;
     pub async fn set_label(&self, pro_tx_hash: String, label: Option<String>) -> Result<(), MasternodesError>;
     pub async fn attach_key(&self, pro_tx_hash: String, role: AttachedKeyRole, key: Zeroizing<String>) -> Result<KeyCheck, MasternodesError>;
     pub async fn detach_key(&self, pro_tx_hash: String, role: AttachedKeyRole) -> Result<bool, MasternodesError>;
+    pub async fn detach_key_checked(&self, pro_tx_hash: String, role: AttachedKeyRole, expected_key_id: Option<[u8 ; 20]>) -> Result<bool, MasternodesError>;
 }
 // src/masternodes/withdrawal_records.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1452,7 +1460,7 @@ impl Masternodes {
 
 | Error enum | Codes |
 |---|---|
-| `MasternodesError` | `masternodes.list_unavailable`, `masternodes.not_found`, `masternodes.already_tracked`, `masternodes.not_tracked`, `masternodes.key_mismatch`, `masternodes.key_exists`, `masternodes.not_evonode`, `masternodes.no_identity`, `masternodes.platform_unavailable`, `masternodes.unsupported`, `masternodes.not_implemented`, `masternodes.protx_refused`, `masternodes.collateral_unavailable`, `masternodes.signature_mismatch`, `masternodes.operation_not_found`, `masternodes.operation_state`, `masternodes.in_flight`, `masternodes.keys_exhausted`, `masternodes.no_owner_key`, `masternodes.update_pending`, `masternodes.update_superseded`, `masternodes.update_abandoned_pending`, `masternodes.shared_session_not_found`, `masternodes.shared_stage`, `masternodes.shared_message`, `masternodes.shared_funding_mismatch`, `masternodes.share_not_mine`, `masternodes.shared_too_early`, `masternodes.shared_registration_unknown`, `masternodes.shared_actor_fee`, `masternodes.withdrawal_key_missing`, `masternodes.withdrawal_shared`, `masternodes.withdrawal_no_payout_key`, `masternodes.withdrawal_destination_checking`, `masternodes.withdrawal_pending`, `masternodes.withdrawal_unverified`, `masternodes.withdrawal_retry_state`, `masternodes.withdraw_target_mismatch`, `masternodes.withdraw_destination_changed`, `masternodes.withdrawal_mark_state`, `masternodes.withdrawal_not_found`, `masternodes.withdrawal_amount_out_of_range`, `masternodes.withdrawal_amount_insufficient` |
+| `MasternodesError` | `masternodes.list_unavailable`, `masternodes.not_found`, `masternodes.already_tracked`, `masternodes.not_tracked`, `masternodes.key_mismatch`, `masternodes.key_exists`, `masternodes.keys_changed`, `masternodes.not_evonode`, `masternodes.no_identity`, `masternodes.platform_unavailable`, `masternodes.unsupported`, `masternodes.not_implemented`, `masternodes.protx_refused`, `masternodes.collateral_unavailable`, `masternodes.signature_mismatch`, `masternodes.operation_not_found`, `masternodes.operation_state`, `masternodes.in_flight`, `masternodes.keys_exhausted`, `masternodes.no_owner_key`, `masternodes.update_pending`, `masternodes.update_superseded`, `masternodes.update_abandoned_pending`, `masternodes.shared_session_not_found`, `masternodes.shared_stage`, `masternodes.shared_message`, `masternodes.shared_funding_mismatch`, `masternodes.share_not_mine`, `masternodes.shared_too_early`, `masternodes.shared_registration_unknown`, `masternodes.shared_actor_fee`, `masternodes.withdrawal_key_missing`, `masternodes.withdrawal_shared`, `masternodes.withdrawal_no_payout_key`, `masternodes.withdrawal_destination_checking`, `masternodes.withdrawal_pending`, `masternodes.withdrawal_unverified`, `masternodes.withdrawal_retry_state`, `masternodes.withdraw_target_mismatch`, `masternodes.withdraw_destination_changed`, `masternodes.withdrawal_mark_state`, `masternodes.withdrawal_not_found`, `masternodes.withdrawal_amount_out_of_range`, `masternodes.withdrawal_amount_insufficient` |
 
 - `masternodes.list_unavailable`: the call needs the synced SPV list and there is none yet (or it is still syncing).
 No code carries a hash, a key or a wallet id the caller passed, and no message repeats one: a pasted private key has
@@ -1462,6 +1470,7 @@ a hash's shape (D23).
 - `masternodes.already_tracked` / `masternodes.not_tracked`.
 - `masternodes.key_mismatch{role}`: the key is not the masternode's key for `role`.
 - `masternodes.key_exists{role}`: a key is already attached for `role`; `attach_key` never replaces one.
+- `masternodes.keys_changed`: the masternode's attached keys changed after the confirmation read (`untrack_checked`, `detach_key_checked`).
 - `masternodes.not_evonode`: a regular masternode has no claimable credits.
 - `masternodes.no_identity`: Platform has no identity for the evonode (registered before Platform).
 - `masternodes.platform_unavailable{detail}`: the session runs without Platform, or the proved read failed.

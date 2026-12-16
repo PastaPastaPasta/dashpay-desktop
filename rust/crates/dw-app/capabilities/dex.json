@@ -15,6 +15,7 @@
     "allow-dex-prepare-sell-draft",
     "allow-dex-sell-broadcast",
     "allow-dex-record-sell-order",
+    "allow-dex-dismiss-maybe-sent",
     "allow-dex-open-explorer"
   ]
 }
