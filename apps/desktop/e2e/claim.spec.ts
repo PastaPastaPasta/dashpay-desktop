@@ -125,13 +125,13 @@ test("the confirmation heading keeps keyboard focus while the claim starts", asy
   await open(page, "invitation-valid");
   await openSaved(page);
   await toConfirm(page);
-  await page.evaluate(() => { window.__dwFixture!.hold("start_registration"); });
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("start_registration"));
   const pay = page.getByTestId("registration-pay");
-  await armed(pay);
+  await expect(pay).toBeEnabled();
   await authorize(page, async () => { await pay.press("Enter"); });
   await expect(pay).toBeDisabled();
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
-  await page.evaluate(() => window.__dwFixture!.release("start_registration"));
+  await release.evaluate((resume) => resume());
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
 });
 
