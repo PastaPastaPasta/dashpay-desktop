@@ -1,6 +1,8 @@
-// Wallets created on this install (#2398): a brand-new wallet has no DashPay identity yet, so
+// Wallets created on this install (issue 2398): a brand-new wallet has no DashPay identity yet, so
 // during its first sync it goes straight to "Join DashPay" (both on Home and in the sidebar)
-// instead of showing "Looking for your DashPay account…" or a red lookup failure.
+// instead of showing "Looking for your DashPay account…" or a red lookup failure. The mark lasts
+// until the wallet has an identity or a registration; any other way a wallet with this id comes
+// back (a restore, an import) or goes drops it.
 
 import type { DashPayStatus, SyncStatus } from "../api/generated/types";
 
@@ -40,9 +42,15 @@ export function isCreatedWallet(walletId: string): boolean {
   return read().includes(walletId);
 }
 
+/** Drops the mark once a status names an identity or a registration: a "no identity yet" read
+ * keeps it, so a later snapshot read during the same first sync still shows Join. */
+export function settleCreatedWallet(walletId: string | undefined, status: DashPayStatus | undefined) {
+  if (walletId && (status?.kind === "ready" || status?.kind === "registering" || status?.kind === "contestPending")) forgetCreatedWallet(walletId);
+}
+
 /** For a freshly created wallet, a startup discovery state (anything except an unverified seed
  * binding) reads as `noIdentity` so Home and the sidebar show "Join DashPay" during first sync
- * instead of a lookup spinner or error (#2398). Matches the engine (`platform/banner.rs`): the
+ * instead of a lookup spinner or error. Matches the engine (`platform/banner.rs`): the
  * waiting reason stays until sync is affirmatively caught up (`sync?.caughtUp === true`), even
  * when sync is unread or stopped. */
 export function effectiveDashPayStatus(

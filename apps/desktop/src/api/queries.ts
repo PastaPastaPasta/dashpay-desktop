@@ -2,7 +2,7 @@
 // signal names exactly the queries to refetch (events.ts).
 
 import { mark } from "../app/startup";
-import { effectiveDashPayStatus, forgetCreatedWallet } from "../app/createdWallet";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
@@ -1052,9 +1052,7 @@ export function useDashPayShell(walletId: string | undefined) {
     enabled: !!walletId,
   });
   const sync = useSyncStatus().data;
-  useEffect(() => {
-    if (walletId && status.data && status.data.kind !== "startupIncomplete") forgetCreatedWallet(walletId);
-  }, [walletId, status.data]);
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
   const effective = effectiveDashPayStatus(walletId, status.data, sync);
   const main = mainIdentityOf(effective);
   const identities = useQuery({

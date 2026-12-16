@@ -12,6 +12,7 @@ import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { productName } from "../i18n/deviceCopy";
 import { completeBackupReminder } from "../app/backupReminder";
+import { forgetCreatedWallet } from "../app/createdWallet";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
@@ -351,6 +352,7 @@ export class ImportFileModel extends Model {
             : await this.api.importWalletDat(this.path, plan.passphrase ? passphrase : null, options(name));
         this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       }
+      this.done.walletIds.forEach(forgetCreatedWallet);
       this.#go("done");
     } catch (e) {
       this.failure = e;
@@ -419,6 +421,7 @@ export class ImportKeysModel extends Model {
     try {
       const report = await this.api.importKeyMaterial(material, options(name));
       this.done = { walletIds: [report.walletId], lines: importLines(report), report };
+      forgetCreatedWallet(report.walletId);
     } catch (e) {
       this.error = failureText(e);
     }

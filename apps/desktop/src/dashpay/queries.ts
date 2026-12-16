@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
-import { effectiveDashPayStatus, forgetCreatedWallet } from "../app/createdWallet";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
@@ -316,9 +316,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
   const sync = useSyncStatus().data;
   const syncing = !!sync && isSyncing(sync);
-  useEffect(() => {
-    if (status.data && status.data.kind !== "startupIncomplete") forgetCreatedWallet(walletId);
-  }, [walletId, status.data]);
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
   const effective = effectiveDashPayStatus(walletId, status.data, sync);
   const main = mainIdentityOf(effective);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
