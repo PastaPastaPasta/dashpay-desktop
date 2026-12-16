@@ -246,3 +246,60 @@ for (const [width, height, scale] of [[375, 667, "1"], [375, 667, "1.3"], [360, 
     const box = await line.boundingBox();
     expect(box!.y + box!.height, "the line whole over Start").toBeLessThanOrEqual(start!.y + 0.5);
   });
+
+// Mixing's held form is taken off to the fraction of a pixel where the body cannot hold it (narrowed with the keypad up,
+// text size 1.3, no status or home bar): the sheet then stands at its full height, its top on the top of the room the
+// scrim leaves it. Taken off by `scrollHeight`, which rounds, it came off a fraction too far and the sheet stopped short.
+for (const unit of ["dash", "microDash"] as const)
+  test(`Mixing in ${unit} at text size 1.3, narrowed 412 → 360 with the keypad up: the sheet at its full height, not a fraction short`, async ({ page }) => {
+    await page.setViewportSize(WIDE);
+    await openPhone(page, "funded", "light", `${unit === "dash" ? "" : `&unit=${unit}`}&textScale=1.3&coinjoin=on`, os(test.info().project.name));
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await pick(page, "to", "mixing");
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await page.setViewportSize(NARROW);
+    await settle(page);
+    const short = await page.evaluate(() => {
+      const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]')!;
+      const scrim = sheet.closest<HTMLElement>(".sheet-scrim")!;
+      return sheet.getBoundingClientRect().top - scrim.getBoundingClientRect().top - parseFloat(getComputedStyle(scrim).paddingTop);
+    });
+    expect(short, "how far the sheet's top stands below the top of its room").toBeLessThanOrEqual(0.01);
+  });
+
+// Mixing marks the swap covered while the header covers it, as the amount routes do: scrolled through the step, at a
+// phone too short for From and To both, the mark follows the swap's place under the header.
+for (const scale of ["1.3"] as const)
+  test(`Mixing, 360×640 at text size ${scale}: the swap's covered mark follows the header as the step scrolls`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPhone(page, "funded", "light", `&textScale=${scale}${insets()}`, os(test.info().project.name));
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await pick(page, "to", "mixing");
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    const marks = await page.evaluate(async () => {
+      const body = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"] .sheet-body')!;
+      const ends = body.querySelector<HTMLElement>(".transfer-ends")!;
+      const swap = ends.querySelector<HTMLElement>(".transfer-swap")!;
+      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const out: { at: number; covered: boolean; marked: boolean }[] = [];
+      // The user's own scroll (a finger on the body), which the step leaves where it is.
+      body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      const end = body.scrollHeight - body.clientHeight;
+      for (const at of [0, end / 2, end, 0]) {
+        body.scrollTop = at;
+        await frame();
+        out.push({ at: body.scrollTop, covered: swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5, marked: ends.hasAttribute("data-swap-covered") });
+      }
+      return out;
+    });
+    expect(marks.some((m) => m.covered), "the step scrolls far enough for the header to cover the swap").toBe(true);
+    for (const m of marks) expect(m.marked, `scrolled ${m.at}: marked as the swap is covered`).toBe(m.covered);
+  });
