@@ -836,8 +836,8 @@
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+/* Not clipped: a row's More menu is drawn over the rows under it and past the card's edge. */
 [data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .mg-list {
-  overflow: hidden;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
 }

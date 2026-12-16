@@ -86,8 +86,22 @@ function useUnitsUnder(figures: string, on: boolean, key: string) {
     };
     window.addEventListener("resize", again);
     const watch = new ResizeObserver(again);
-    const number = all()[0]?.querySelector(".amount-number");
-    if (number) watch.observe(number);
+    const observeFirst = () => {
+      watch.disconnect();
+      const number = all()[0]?.querySelector(".amount-number");
+      if (number) watch.observe(number);
+    };
+    observeFirst();
+    // Figures drawn anew (List and Tree, a coin swapped for another) carry no decision: decided again.
+    const selector = `[data-figures="${figures}"]`;
+    const holds = (n: Node) => n instanceof Element && (n.matches(selector) || n.querySelector(selector) !== null);
+    const redrawn = new MutationObserver((records) => {
+      if (!records.some((r) => [...r.addedNodes, ...r.removedNodes].some(holds))) return;
+      observeFirst();
+      seen = now();
+      check();
+    });
+    redrawn.observe(document.body, { childList: true, subtree: true });
     // A web font that arrives after the table is drawn changes its widths without changing a size
     // watched here: checked once more then.
     let live = true;
@@ -96,6 +110,7 @@ function useUnitsUnder(figures: string, on: boolean, key: string) {
       live = false;
       window.removeEventListener("resize", again);
       watch.disconnect();
+      redrawn.disconnect();
     };
   }, [figures, on, key]);
 }

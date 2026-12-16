@@ -130,6 +130,30 @@ for (const { unit, name } of UNITS) {
     }
     expect(await errors(page)).toEqual([]);
   });
+  test(`${name}: List, Tree and List again decide for the figures each draws, as a table drawn anew would`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await coinSelection(page, unit, { width: 360, height: 740 }, 1.3);
+    await atRest(page);
+    const decided = () => page.locator(".coin-figure").evaluateAll((els) => ({ figures: els.length, under: els.filter((e) => e.hasAttribute("data-unit-under")).length }));
+    const list = await decided();
+    expect(list.under).toBe(list.figures);
+    await page.getByTestId("coins-mode-tree").tap();
+    await atRest(page);
+    const tree = await decided();
+    await clear(page);
+    await page.getByTestId("coins-mode-list").tap();
+    await atRest(page);
+    expect(await decided()).toEqual(list);
+    await clear(page);
+    // Tree drawn anew (the view is kept): what the switch decided.
+    await page.getByTestId("coins-mode-tree").tap();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+    await fromMore(page, "tools-coinSelection");
+    await expect(page.getByTestId("coins-mode-tree")).toHaveAttribute("aria-pressed", "true");
+    await atRest(page);
+    expect(await decided()).toEqual(tree);
+    expect(await errors(page)).toEqual([]);
+  });
 }
 
 for (const size of [

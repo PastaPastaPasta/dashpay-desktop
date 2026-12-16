@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { OFFICE } from "../../src/fixture/masternodes";
+import { OFFICE, OP_INPUTS_SPENT, OP_NEEDS_SIGNATURE, OP_NOT_SENT } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Masternodes and Governance on a phone, as a designer reads them (audit C-27, C-28, C-31, C-32,
@@ -178,3 +178,41 @@ test("a name that fits the title is not said again in the vote sheet", async ({ 
   await settle(page);
   await expect(page.getByTestId("vote-name")).toHaveCount(0);
 });
+
+// The In progress card is a rounded card; a row's More menu opens over the rows under it and past
+// the card's edge. On mainnet a row has no primary action, so it is one line tall and its menu holds
+// Discard alone: that Discard is still whole and opens its sheet.
+for (const [kind, id] of [
+  ["needs_signature", OP_NEEDS_SIGNATURE],
+  ["inputs_spent", OP_INPUTS_SPENT],
+  ["not_sent", OP_NOT_SENT],
+] as const)
+  test(`the only In progress row on mainnet (${kind}): More ▸ Discard is whole and opens its sheet`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, "mn-ops", "light", "&network=mainnet");
+    await page.evaluate((id) => {
+      const f = window.__dwFixture!;
+      f.world.masternodes!.operations = f.world.masternodes!.operations.filter((o) => o.id === id);
+      f.relaunch();
+    }, id);
+    await page.locator('[data-testid="compact-topbar"]').first().waitFor();
+    await fromMore(page, "masternodes");
+    await page.getByTestId("page-masternodes").waitFor();
+    await expect(page.locator('[data-testid^="mn-op-"][data-state]')).toHaveCount(1);
+    await page.getByTestId(`mn-op-more-${id}`).tap();
+    const discard = page.getByTestId(`mn-op-more-${id}-discard`);
+    await expect(discard).toBeVisible();
+    await settle(page);
+    // Its top, middle and bottom on its centre line (the menu's rounded corners stay out of it).
+    const reached = await discard.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = (r.left + r.right) / 2;
+      return [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3].map((y) => {
+        const at = document.elementFromPoint(x, y);
+        return !!at && el.contains(at);
+      });
+    });
+    expect(reached).toEqual([true, true, true]);
+    await discard.tap();
+    await expect(page.getByTestId("mn-op-discard-sheet")).toBeVisible();
+  });
