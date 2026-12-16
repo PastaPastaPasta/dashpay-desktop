@@ -169,11 +169,11 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
   }, [walletId, locked, exposed, section, shownIds]);
   if (payments.length === 0) return null;
   return (
-    <section ref={setSection} className="bell-section" aria-labelledby={titleId} data-testid="bell-payments">
-      <h3 className="bell-section-title" id={titleId}>
+    <section ref={setSection} className="bell-section ph-section" aria-labelledby={titleId} data-testid="bell-payments">
+      <h3 className="bell-section-title ph-group-title" id={titleId}>
         {t("notifications.section.payments")}
       </h3>
-      <ul className="bell-rows">
+      <ul className="bell-rows ph-group">
         {rows.map((p) => {
           const fresh = !seen.has(p.id);
           return (

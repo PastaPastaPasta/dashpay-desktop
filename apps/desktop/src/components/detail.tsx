@@ -1,6 +1,6 @@
 // Detail lists (UX-SPEC C11 DetailList): a label and its value, and a value with a copy button.
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { AddressLine } from "./AddressLine";
@@ -60,17 +60,25 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
  * sentence around the noun `label`. `line`: on a phone the value is one line, whole when it fits and
  * elided in its middle when not (AddressLine); a window shows it whole. A `truncate` value keeps its
  * tap-to-reveal identifier in a window and is one line on a phone. */
-export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false, secret = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean; secret?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
+/** `describe`: one of several alike copy buttons on screen, described by the value it copies, after `describedBy`'s. */
+export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false, secret = false, describe = false, describedBy }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean; secret?: boolean; describe?: boolean; describedBy?: string } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
   const t = useT();
   const compact = useCompact();
   const copied = suffix ? `${value}${suffix}` : value;
   const shown = display ?? copied;
   // A phone shows every long value one way: one line, its middle elided (AddressLine).
   const asLine = compact && (line || truncate);
+  const valueId = useId();
+  const description = describe ? [describedBy, valueId].filter(Boolean).join(" ") : undefined;
   return (
     <span className={asLine ? "copy-value copy-value-line" : "copy-value"}>
       {asLine ? <AddressLine address={truncate ? copied : shown} mono={mono} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
-      <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} secret={secret} />
+      {describe && (
+        <span id={valueId} hidden>
+          {copied}
+        </span>
+      )}
+      <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} secret={secret} describedBy={description} />
     </span>
   );
 }
