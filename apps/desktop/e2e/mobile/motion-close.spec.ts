@@ -232,3 +232,72 @@ test("About's licenses slide out on back too", async ({ page }) => {
   await expect(page.getByTestId("compact-title")).toHaveText("About");
   await expect(page.getByTestId("settings-licenses")).toHaveCount(0);
 });
+
+const TOAST = '[data-testid="toast"]';
+
+/** Receive's Copy address: a wallet toast that runs out on its own. */
+async function copyAddress(page: Page) {
+  await openPhone(page);
+  await page.getByTestId("shortcut-receive").tap();
+  await page.getByTestId("receive-copy-address").waitFor();
+  await settle(page);
+  await page.getByTestId("receive-copy-address").tap();
+  await page.locator(TOAST).waitFor();
+}
+
+test("a toast whose time runs out fades away", async ({ page }) => {
+  await copyAddress(page);
+  await watchClosing(page, TOAST);
+  await expect.poll(async () => (await closings(page)).length, { timeout: 5_000 }).toBe(1);
+  const [first] = await closings(page);
+  expect(first.animations).toContain("compact-toast-out");
+  await expect(page.locator(TOAST)).toHaveCount(0);
+  const [done] = await closings(page);
+  expect(done.gone! - done.at).toBeLessThan(500);
+});
+
+test("a fading toast is hidden from assistive tech and gives way to the next one at once", async ({ page }) => {
+  await copyAddress(page);
+  await holdExit(page);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
+  await expect(page.locator(TOAST)).toHaveAttribute("aria-hidden", "true");
+  await page.evaluate(() => (window as unknown as { __restore: () => void }).__restore());
+  await page.getByTestId("receive-copy-address").tap();
+  // The new one shows in its place, not beside it, and is not leaving.
+  await expect(page.locator(TOAST)).toHaveCount(1);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(0);
+  await expect(page.locator(TOAST)).not.toHaveAttribute("aria-hidden", "true");
+});
+
+test("a toast the lock drops goes at once", async ({ page }) => {
+  await copyAddress(page);
+  await watchClosing(page, TOAST);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await expect(page.locator(TOAST)).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("a toast fading as the app goes to the background goes at once", async ({ page }) => {
+  await copyAddress(page);
+  await holdExit(page);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
+  const left = await page.evaluate(
+    () =>
+      new Promise<number>((r) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        requestAnimationFrame(() => r(document.querySelectorAll('[data-testid="toast"]').length));
+      }),
+  );
+  expect(left).toBe(0);
+});
+
+test("with reduced motion a toast goes at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await copyAddress(page);
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 5_000 });
+  expect(await closings(page)).toEqual([]);
+});
