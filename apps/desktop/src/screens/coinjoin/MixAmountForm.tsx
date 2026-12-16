@@ -180,6 +180,9 @@ export function MixAmountForm({
         ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs))
         : MIX_AMOUNT_COPY.mixAmount(discreet ? shown.masked() : `${shown.brief(amount)} ${shown.name}`);
   const Actions = onCancel ? PlainActions : ActionBar;
+  // The app's one amount row is CoinJoin's page's. In Transfer's sheet (`onCancel`) the row keeps its own geometry,
+  // one height at every size: the sheet fits itself round it.
+  const phoneRow = compact && !onCancel;
   return (
     <div className="topup-form">
     <form
@@ -212,8 +215,8 @@ export function MixAmountForm({
           {intro}
         </p>
       )}
-      <div className={compact ? "transfer-amount-row ph-amount-row" : "transfer-amount-row"}>
-        <label className={compact ? "form-field ph-amount-track" : "form-field"}>
+      <div className={phoneRow ? "transfer-amount-row ph-amount-row" : "transfer-amount-row"}>
+        <label className={phoneRow ? "form-field ph-amount-track" : "form-field"}>
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="mix-amount-amount"
@@ -236,7 +239,7 @@ export function MixAmountForm({
             {...keepsKeypad}
             variant="tintedBlue"
             size="medium"
-            className={compact ? "ph-amount-max" : undefined}
+            className={phoneRow ? "ph-amount-max" : undefined}
             aria-pressed={compact ? flow.text !== "" && flow.maxText === flow.text : undefined}
             data-testid="mix-amount-max"
             disabled={flow.busy || most === null || coreDuffs === 0}
@@ -247,7 +250,7 @@ export function MixAmountForm({
             {T.max}
           </DashButton>
         )}
-        {compact && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
+        {phoneRow && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
       </div>
       {compact ? (
         <div className="mix-amount-slot">

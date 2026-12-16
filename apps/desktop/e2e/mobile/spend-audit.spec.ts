@@ -1005,16 +1005,64 @@ test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Trans
   expect(await wholeAmount(page)).toMatchObject({ text: "30196982.87", field: true, sizer: true });
 });
 
-// Each figure takes a smaller size at 360 than at 412 in every engine; at 412 it has the size its count gives.
-for (const [typed, counted] of [["12345", "l"], ["30196982.8", "s"]] as const)
-  test(`B2-09: Mix's amount ${typed} resting in the field returns to its own size when the room widens again, three times, whole in every frame (Transfer, μDASH, text size 1.3)`, async ({ page }) => {
+// Transfer's sheet fits itself round the Mix amount row as round its own: in the sheet that row is one height at every
+// size, text size and tight level (Transfer's `data-tight`, forced here and read before any observer runs), as on main.
+for (const [width, height] of [[360, 640], [360, 740], [375, 667], [390, 844]] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`B2-09: Transfer ▸ To Mixing's amount row is 60 px at every tight level (${width}×${height}, text size ${textScale})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+      await openMix(page, "transfer");
+      await expect(page.getByTestId("mix-amount-max")).toBeVisible();
+      await settle(page);
+      const heights = await page.evaluate(() => {
+        const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]')!;
+        const row = sheet.querySelector<HTMLElement>(".transfer-amount-row")!;
+        const was = sheet.dataset.tight;
+        const read = () => Math.round(row.getBoundingClientRect().height * 10) / 10;
+        const out: Record<string, number> = { settled: read() };
+        for (const level of ["0", "1", "2", "3", "4"]) {
+          if (level === "0") delete sheet.dataset.tight;
+          else sheet.dataset.tight = level;
+          out[`tight ${level}`] = read();
+        }
+        if (was === undefined) delete sheet.dataset.tight;
+        else sheet.dataset.tight = was;
+        return out;
+      });
+      expect(heights).toEqual({ settled: 60, "tight 0": 60, "tight 1": 60, "tight 2": 60, "tight 3": 60, "tight 4": 60 });
+    });
+
+test("B2-09: CoinJoin's page draws Mix's amount as the app's amount row with its money line; Transfer's sheet as its own row", async ({ page }) => {
+  // A wallet with a money rate, so the line under the amount has a figure to say.
+  await openPhone(page, "fiat-testnet", "light", "&coinjoin=on", os());
+  const form = await openMix(page, "page");
+  await expect(form.locator(".transfer-amount-row")).toHaveClass(/\bph-amount-row\b/);
+  await form.getByTestId("mix-amount-amount").tap();
+  await page.keyboard.type("2");
+  await expect(form.getByTestId("mix-amount-fiat")).toBeVisible();
+  await page.getByTestId("compact-back").tap();
+  await openMix(page, "transfer");
+  const sheet = page.getByTestId("transfer-body");
+  await expect(sheet.locator(".transfer-amount-row")).toBeVisible();
+  await expect(sheet.locator(".transfer-amount-row")).not.toHaveClass(/\bph-amount-row\b/);
+  await sheet.getByTestId("mix-amount-amount").tap();
+  await page.keyboard.type("2");
+  await expect(sheet.getByTestId("mix-amount-amount")).toHaveValue("2");
+  await expect(sheet.getByTestId("mix-amount-fiat")).toHaveCount(0);
+});
+
+// On CoinJoin's page, the app's amount row: the figure takes a smaller size at 360 than at 412 in every engine; at
+// 412 it has the size its count gives. (Transfer's sheet keeps its own row, whose box is the figure's own width.)
+for (const [typed, counted] of [["30196982.8", "s"]] as const)
+  test(`B2-09: Mix's amount ${typed} resting in the field returns to its own size when the room widens again, three times, whole in every frame (CoinJoin, μDASH, text size 1.3)`, async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 800 });
     await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
     await fromMore(page, "settings-general");
     await page.getByTestId("settings-unit-row").tap();
     await page.getByTestId("settings-unit-microDash").tap();
     await page.getByTestId("compact-back").tap();
-    await openMix(page, "transfer");
+    await openMix(page, "page");
     await expect(page.getByTestId("mix-amount-max")).toBeVisible();
     await page.getByTestId("mix-amount-amount").tap();
     await page.keyboard.type(typed);
