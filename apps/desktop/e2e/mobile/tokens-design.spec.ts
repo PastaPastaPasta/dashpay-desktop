@@ -410,3 +410,21 @@ test.describe("a narrow desktop window", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("token Review shows the source and sending identity (#2439)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-tokens", "light");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await row(page, TOKEN.gem).tap();
+  await page.getByTestId("token-send").tap();
+  await page.getByTestId("token-send-source").tap();
+  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Identity" }).tap();
+  await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+  await page.getByTestId("token-send-amount").fill("2.5");
+  await page.getByTestId("token-send-review").tap();
+  const review = page.getByTestId("token-send-review-step");
+  await expect(review.getByTestId("token-send-source-review")).toContainText("Identity");
+  await expect(review.getByTestId("token-send-identity-review")).toContainText(IDENTITY.alice);
+  expect(errors).toEqual([]);
+});
