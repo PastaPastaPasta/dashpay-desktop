@@ -13,6 +13,55 @@ import { EXPLORE_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 
 const os = () => (test.info().project.name.startsWith("android") ? "android" : "ios");
 
+// No test here may see a ResizeObserver loop error: from the console, as a page error, or as the window's
+// "error" event (reported through a binding, so it is heard across reloads).
+const RESIZE_LOOP = /ResizeObserver loop/;
+const resizeLoops = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }) => {
+  const seen: string[] = [];
+  resizeLoops.set(page, seen);
+  page.on("console", (m) => {
+    if (RESIZE_LOOP.test(m.text())) seen.push(`console: ${m.text()}`);
+  });
+  page.on("pageerror", (e) => {
+    if (RESIZE_LOOP.test(e.message)) seen.push(`pageerror: ${e.message}`);
+  });
+  await page.exposeBinding("__dwResizeLoop", (_source, message: string) => {
+    seen.push(`window error: ${message}`);
+  });
+  await page.addInitScript(() => {
+    window.addEventListener(
+      "error",
+      (e) => {
+        if (/ResizeObserver loop/.test(e.message)) (window as unknown as { __dwResizeLoop: (m: string) => void }).__dwResizeLoop(e.message);
+      },
+      true,
+    );
+  });
+});
+test.afterEach(async ({ page }) => {
+  await page.waitForTimeout(50).catch(() => undefined);
+  expect(resizeLoops.get(page), "no ResizeObserver loop error").toEqual([]);
+});
+
+test("the ResizeObserver loop guard hears a forced loop", async ({ page }) => {
+  await openPhone(page, "funded", "light", "", os());
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.style.width = "10px";
+    document.body.append(box);
+    let n = 0;
+    new ResizeObserver(() => {
+      if (n++ < 3) box.style.width = `${10 + n}px`;
+    }).observe(box);
+  });
+  const seen = resizeLoops.get(page)!;
+  await expect.poll(() => seen.length).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  expect(seen.some((m) => m.startsWith("window error: ")), `heard as the window's error event: ${seen.join(" | ")}`).toBe(true);
+  seen.length = 0;
+});
+
 async function phone(page: Page, scenario = "funded", extra = "&network=mainnet") {
   await stubMapTiles(page);
   await openPhone(page, scenario, "light", extra, os());
@@ -674,10 +723,11 @@ test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Trans
   await openMix(page, "transfer");
   await expect(page.getByTestId("mix-amount-max")).toBeVisible();
   await settle(page);
-  // The phone turns narrower with the form on screen: the placeholder and a typed figure stay whole.
+  // The phone turns narrower with the form on screen: the placeholder and a typed figure stay whole, read
+  // once two frames have been drawn at the new width (a headless engine may skip frames for a while).
   await page.setViewportSize({ width: 360, height: 740 });
   await settle(page);
-  await settle(page);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const rest = await wholeAmount(page);
   expect(rest, `placeholder "${rest.text}" after the room narrowed`).toMatchObject({ field: true, sizer: true });
   await page.getByTestId("mix-amount-amount").tap();
@@ -686,53 +736,124 @@ test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Trans
   expect(await wholeAmount(page)).toMatchObject({ text: "30196982.87", field: true, sizer: true });
 });
 
-for (const place of ["page", "transfer"] as const)
-  for (const textScale of ["1", "1.3"])
-    test(`B-24: Mix's button shows no hint of its own: at rest and across four keys its top and the sheet's stay put (${place}, text size ${textScale})`, async ({ page }) => {
-      await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
-      await openMix(page, place);
-      const start = page.getByTestId("mix-amount-start");
-      await expect(start).toBeVisible();
-      await expect(page.getByTestId("mix-amount-line")).not.toHaveText(/Reading/);
-      await settle(page);
-      // No hint line beside the button; a screen reader hears the line under the amount instead.
-      await expect(page.locator(".dash-button-why")).toHaveCount(0);
-      const lineId = await page.getByTestId("mix-amount-line").getAttribute("id");
-      if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", lineId!);
-      const watch = () =>
-        page.evaluate(() => {
-          const w = window as unknown as { __tops: string[]; __watch: boolean };
-          w.__tops = [];
-          w.__watch = true;
-          const tick = () => {
-            const b = document.querySelector('[data-testid="mix-amount-start"]')?.getBoundingClientRect().top;
-            const sheet = document.querySelector('[data-testid="transfer-sheet"]')?.getBoundingClientRect().top;
-            w.__tops.push(`${Math.round(b ?? -1)}/${Math.round(sheet ?? -1)}`);
-            if (w.__watch) requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        });
-      const seen = () =>
-        page.evaluate(() => {
-          const w = window as unknown as { __tops: string[]; __watch: boolean };
-          w.__watch = false;
-          return [...new Set(w.__tops)];
-        });
-      // At rest.
-      await watch();
-      await page.waitForTimeout(400);
-      expect(await seen(), "at rest: the button's top / the sheet's top").toHaveLength(1);
-      // The keypad up (it lifts a pinned button once), then four keys.
-      await page.getByTestId("mix-amount-amount").tap();
-      await settle(page);
-      await watch();
-      for (const k of ["3", "0", "5", "1"]) {
-        await page.keyboard.type(k);
-        await page.waitForTimeout(120);
-      }
-      await settle(page);
-      expect(await seen(), "across four keys: the button's top / the sheet's top, every frame").toHaveLength(1);
+// Each figure takes a smaller size at 360 than at 412 in every engine; at 412 it has the size its count gives.
+for (const [typed, counted] of [["12345", "l"], ["30196982.8", "s"]] as const)
+  test(`B2-09: Mix's amount ${typed} resting in the field returns to its own size when the room widens again, three times, whole in every frame (Transfer, μDASH, text size 1.3)`, async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 800 });
+    await openPhone(page, "funded", "light", "&coinjoin=on&textScale=1.3", os());
+    await fromMore(page, "settings-general");
+    await page.getByTestId("settings-unit-row").tap();
+    await page.getByTestId("settings-unit-microDash").tap();
+    await page.getByTestId("compact-back").tap();
+    await openMix(page, "transfer");
+    await expect(page.getByTestId("mix-amount-max")).toBeVisible();
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.keyboard.type(typed);
+    await settle(page);
+    await settle(page);
+    const drawnAs = () =>
+      page.getByTestId("mix-amount-amount").evaluate((el: HTMLInputElement) => `${el.closest(".amount-display")!.getAttribute("data-size")} ${getComputedStyle(el).fontSize}`);
+    const wide = await drawnAs();
+    expect(wide.split(" ")[0], "at 412 the size its count gives").toBe(counted);
+    expect(await wholeAmount(page)).toMatchObject({ text: typed, field: true, sizer: true });
+    // Every painted frame, read at the start of the next one, while the box has the width its observers saw.
+    await page.evaluate(() => {
+      const w = window as unknown as { __frames: { as: string; cut: boolean }[]; __watch: boolean };
+      w.__frames = [];
+      w.__watch = true;
+      const input = document.querySelector<HTMLInputElement>('[data-testid="mix-amount-amount"]')!;
+      let box = input.closest(".amount-display")!.parentElement!;
+      while (getComputedStyle(box).display === "contents") box = box.parentElement!;
+      let seen = box.getBoundingClientRect().width;
+      new ResizeObserver(() => {
+        seen = box.getBoundingClientRect().width;
+      }).observe(box);
+      const tick = () => {
+        if (box.getBoundingClientRect().width === seen) {
+          const sizer = input.parentElement!;
+          w.__frames.push({
+            as: `${input.closest(".amount-display")!.getAttribute("data-size")} ${getComputedStyle(input).fontSize}`,
+            cut: input.scrollWidth > input.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5,
+          });
+        }
+        if (w.__watch) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
     });
+    // The watcher has painted the resting size before the room changes.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames.length)).toBeGreaterThan(2);
+    let narrow = "";
+    // Each step waits for a frame painted at the new width (a headless engine may skip frames for a while).
+    const painted = () => page.evaluate(() => (window as unknown as { __frames: { as: string }[] }).__frames.at(-1)?.as);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expect.poll(painted, `cycle ${cycle}: narrower, a smaller size`).not.toBe(wide);
+      await page.waitForTimeout(300);
+      if (cycle === 1) narrow = await drawnAs();
+      expect(await painted(), `cycle ${cycle}: the same smaller size each time`).toBe(narrow);
+      await page.setViewportSize({ width: 412, height: 800 });
+      await expect.poll(painted, `cycle ${cycle}: wider again, the size its count gives`).toBe(wide);
+      await page.waitForTimeout(300);
+      expect(await painted(), `cycle ${cycle}: it stays at that size`).toBe(wide);
+    }
+    const frames = await page.evaluate(() => {
+      const w = window as unknown as { __frames: { as: string; cut: boolean }[]; __watch: boolean };
+      w.__watch = false;
+      return w.__frames;
+    });
+    expect(frames.filter((f) => f.cut), "no frame with the amount cut").toEqual([]);
+    const runs = frames.map((f) => f.as).filter((as, i, all) => i === 0 || as !== all[i - 1]);
+    expect(runs, "the painted sizes: wide, narrow, three times over, and nothing between").toEqual([wide, narrow, wide, narrow, wide, narrow, wide]);
+    expect(await wholeAmount(page)).toMatchObject({ text: typed, field: true, sizer: true });
+  });
+
+  for (const place of ["page", "transfer"] as const)
+    for (const textScale of ["1", "1.3"])
+      test(`B-24: Mix's button shows no hint of its own: at rest and across four keys its top and the sheet's stay put (${place}, text size ${textScale})`, async ({ page }) => {
+        await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+        await openMix(page, place);
+        const start = page.getByTestId("mix-amount-start");
+        await expect(start).toBeVisible();
+        await expect(page.getByTestId("mix-amount-line")).not.toHaveText(/Reading/);
+        await settle(page);
+        // No hint line beside the button; a screen reader hears the line under the amount instead.
+        await expect(page.locator(".dash-button-why")).toHaveCount(0);
+        const lineId = await page.getByTestId("mix-amount-line").getAttribute("id");
+        if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", lineId!);
+        const watch = () =>
+          page.evaluate(() => {
+            const w = window as unknown as { __tops: string[]; __watch: boolean };
+            w.__tops = [];
+            w.__watch = true;
+            const tick = () => {
+              const b = document.querySelector('[data-testid="mix-amount-start"]')?.getBoundingClientRect().top;
+              const sheet = document.querySelector('[data-testid="transfer-sheet"]')?.getBoundingClientRect().top;
+              w.__tops.push(`${Math.round(b ?? -1)}/${Math.round(sheet ?? -1)}`);
+              if (w.__watch) requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+        const seen = () =>
+          page.evaluate(() => {
+            const w = window as unknown as { __tops: string[]; __watch: boolean };
+            w.__watch = false;
+            return [...new Set(w.__tops)];
+          });
+        // At rest.
+        await watch();
+        await page.waitForTimeout(400);
+        expect(await seen(), "at rest: the button's top / the sheet's top").toHaveLength(1);
+        // The keypad up (it lifts a pinned button once), then four keys.
+        await page.getByTestId("mix-amount-amount").tap();
+        await settle(page);
+        await watch();
+        for (const k of ["3", "0", "5", "1"]) {
+          await page.keyboard.type(k);
+          await page.waitForTimeout(120);
+        }
+        await settle(page);
+        expect(await seen(), "across four keys: the button's top / the sheet's top, every frame").toHaveLength(1);
+      });
 
 test("B2-09: Swap ▸ Buy's largest figure shrinks to fit beside its unit, never cut", async ({ page }) => {
   await phone(page);
