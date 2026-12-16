@@ -11,7 +11,7 @@
 import type { AppError, MoveToCoreQuote, SendRouteQuote, SendRouteSource, SendRouteView, ShieldedSpendQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
-import { pendingHandler } from "./pending";
+import { pendingHandlers } from "./pending";
 import { FIXTURE_NOW } from "./wallet";
 
 /** dw-engine `route_step2_fee`: the minimum relay fee for a 1,000-byte payment. */
@@ -33,7 +33,7 @@ const routesOf = (ctx: Ctx, walletId: string): SendRouteView[] => {
 
 /** A fixture command by name: dw-app's (HANDLERS) or one of those pending.ts keeps. */
 const call = (cmd: string, args: unknown, ctx: Ctx): unknown => {
-  const handler = ((HANDLERS as Record<string, unknown>)[cmd] ?? pendingHandler(cmd)) as (a: unknown, c: Ctx) => unknown;
+  const handler = ((HANDLERS as Record<string, unknown>)[cmd] ?? pendingHandlers()[cmd]) as (a: unknown, c: Ctx) => unknown;
   return handler(args, ctx);
 };
 

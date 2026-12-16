@@ -28,7 +28,7 @@ import {
   type StoreScreenName,
   type UpgradeNoticeName,
 } from "./errors";
-import { landSend, pendingHandler, switchedWorld } from "./pending";
+import { landSend, pendingHandlers, switchedWorld } from "./pending";
 import { landIncoming } from "./incoming";
 import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
 import { acceptOutgoing, HANDLERS, recordPhraseBackup, registrationRun, type Ctx } from "./handlers";
@@ -402,7 +402,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         : null;
       // A held call that is set to fail fails late, as it answers.
       if (cls && !held.has(key) && !progress) throw sampleError(cls);
-      const handler = (HANDLERS[cmd as CommandName] ?? pendingHandler(cmd)) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
+      const handler = (HANDLERS[cmd as CommandName] ?? pendingHandlers()[cmd]) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
       if (!handler) throw notImplemented(cmd);
       // The phone's system prompt comes first, as dw-app shows it before it reads the device secret.
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);

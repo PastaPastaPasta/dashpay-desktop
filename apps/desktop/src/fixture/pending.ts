@@ -1250,7 +1250,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
   },
 });
 
-let pendingHandlers: Record<string, PendingHandler> | undefined;
-export function pendingHandler(command: string): PendingHandler | undefined {
-  return (pendingHandlers ??= buildPendingHandlers())[command];
+let handlerTable: Record<string, PendingHandler> | undefined;
+export function pendingHandlers(): Record<string, PendingHandler> {
+  return handlerTable ??= buildPendingHandlers();
 }
