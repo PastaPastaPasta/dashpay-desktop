@@ -12685,25 +12685,6 @@ html:not([data-layout="compact"]) .compact-only {
   display: none;
 }
 
-.sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,
-.sheet[data-authorizing] .sheet-body > .sheet-actions {
-  display: none;
-}
-
-.grant-in-place,
-:root .grant-in-place.action-bar {
-  display: flex;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: var(--dw-space-l);
-}
-
-/* Above the compact layout's own action-bar rules (compact.css), which come later. */
-:root [data-authorizing] [data-gives-way] {
-  display: none;
-}
-
 /* A grant step that draws a PIN pad in a sheet takes the sheet's place, as a PIN-only sheet's PIN
    step does (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in
    the sheet's unchanged height with the step's Cancel, whole on a small phone. Cancel brings the
@@ -12742,4 +12723,23 @@ html:not([data-layout="compact"]) .compact-only {
   flex: 1 0 auto;
   flex-direction: column;
   justify-content: flex-end;
+}
+
+.sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,
+.sheet[data-authorizing] .sheet-body > .sheet-actions {
+  display: none;
+}
+
+.grant-in-place,
+:root .grant-in-place.action-bar {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--dw-space-l);
+}
+
+/* Above the compact layout's own action-bar rules (compact.css), which come later. */
+:root [data-authorizing] [data-gives-way] {
+  display: none;
 }
