@@ -104,4 +104,5 @@ export const fr: Record<string, Message> = {
   "pay.route.refused.changed": "Les frais ont changé. Vérifiez les montants et recommencez.",
   "pay.route.refused.cancelled": "Ce paiement a été annulé.",
   "pay.recipient.myself": "Moi-même",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Terminez d’abord la restauration de ce portefeuille : utilisez à nouveau Oublié et sa phrase de récupération.",
 };

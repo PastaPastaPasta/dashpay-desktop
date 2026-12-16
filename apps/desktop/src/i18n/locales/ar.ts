@@ -104,4 +104,5 @@ export const ar: Record<string, Message> = {
   "pay.route.refused.changed": "تغيّرت الرسوم. راجع المبالغ وابدأ من جديد.",
   "pay.route.refused.cancelled": "أُلغيت هذه الدفعة.",
   "pay.recipient.myself": "إلى نفسي",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "أكمل استعادة هذه المحفظة أولاً: استخدم نسيت وعبارة الاسترداد الخاصة بها مرة أخرى.",
 };

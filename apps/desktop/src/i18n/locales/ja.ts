@@ -104,4 +104,5 @@ export const ja: Record<string, Message> = {
   "pay.route.refused.changed": "手数料が変わりました。金額を確認して、もう一度開始してください。",
   "pay.route.refused.cancelled": "この支払いはキャンセルされました。",
   "pay.recipient.myself": "自分へ",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "まずこのウォレットの復元を完了してください。「忘れた場合」とリカバリーフレーズをもう一度使用します。",
 };

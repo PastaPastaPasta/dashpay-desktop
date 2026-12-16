@@ -327,6 +327,7 @@ export const onboarding = {
       device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
       device_unlock_required: "This wallet unlocks with the phone's lock.",
       device_unlock_restart: "Close and reopen the app to finish.",
+      device_unlock_recovery_unfinished: "Finish restoring this wallet first: use Forgot and its recovery phrase again.",
       /** The app PIN (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"): the pad says most of it. */
       pin_wrong: "Wrong PIN",
       pin_wait: "Too many attempts. Wait, then try again.",

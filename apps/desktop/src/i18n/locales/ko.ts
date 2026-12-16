@@ -104,4 +104,5 @@ export const ko: Record<string, Message> = {
   "pay.route.refused.changed": "수수료가 바뀌었습니다. 금액을 확인하고 다시 시작하세요.",
   "pay.route.refused.cancelled": "이 결제는 취소되었습니다.",
   "pay.recipient.myself": "나에게",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "먼저 이 지갑의 복원을 완료하세요. 비밀번호 찾기와 복구 구문을 다시 사용하세요.",
 };

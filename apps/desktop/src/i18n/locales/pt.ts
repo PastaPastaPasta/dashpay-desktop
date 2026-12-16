@@ -104,4 +104,5 @@ export const pt: Record<string, Message> = {
   "pay.route.refused.changed": "As taxas mudaram. Confira os valores e comece de novo.",
   "pay.route.refused.cancelled": "Este pagamento foi cancelado.",
   "pay.recipient.myself": "Para mim",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Conclua a restauração desta carteira primeiro: use Esqueci e a frase de recuperação dela novamente.",
 };

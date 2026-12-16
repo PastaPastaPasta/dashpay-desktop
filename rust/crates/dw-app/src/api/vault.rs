@@ -2210,6 +2210,7 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
+        state.device.require_recovery_finished(&session, SlotKind::Device).await?;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
         let dir = session.data_dir().to_owned();
         let was_marked = state.device.mark_superseding(&dir, SlotKind::Device, &slot, true).await?;
@@ -2570,6 +2571,7 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
+        state.device.require_recovery_finished(&session, SlotKind::Pin).await?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
         // A "Set a PIN" that never committed: its secret is shown to open the vault before its

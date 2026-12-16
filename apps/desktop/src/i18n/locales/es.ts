@@ -104,4 +104,5 @@ export const es: Record<string, Message> = {
   "pay.route.refused.changed": "Las comisiones cambiaron. Revisa los importes y vuelve a empezar.",
   "pay.route.refused.cancelled": "Este pago se canceló.",
   "pay.recipient.myself": "A mí mismo",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Termina de restaurar esta billetera primero: usa Olvidé y su frase de recuperación otra vez.",
 };

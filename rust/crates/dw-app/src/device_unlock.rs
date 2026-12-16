@@ -494,6 +494,15 @@ impl Index {
         }
     }
 
+    /// Whether this index holds an unfinished recovery targeting `vault_id`:
+    /// a pending entry (`vault_id` not recorded yet) replacing `vault_id` or
+    /// keeping `vault_id` as its `previous` slot (#2430).
+    fn has_unfinished_recovery(&self, vault_id: &str) -> bool {
+        self.vault_id.is_none()
+            && (self.replaces.as_deref() == Some(vault_id)
+                || self.previous.as_ref().is_some_and(|p| p.vault_id == vault_id))
+    }
+
     fn labels(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&*self.slot).chain(self.previous.as_ref().map(|p| &*p.slot))
     }
@@ -952,6 +961,34 @@ impl DeviceUnlock {
             return Err(AppError::app(
                 AppCode::DeviceUnlockRestart,
                 "an earlier vault write may have finished: restart the app",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuses with [`AppCode::DeviceUnlockRecoveryUnfinished`] when `kind`'s
+    /// index holds an unfinished recovery whose target is `session`'s open
+    /// vault (#2430). Checked before showing the phone's prompt or spending a
+    /// PIN attempt.
+    pub(crate) async fn require_recovery_finished(
+        &self,
+        session: &Arc<NetworkSession>,
+        kind: SlotKind,
+    ) -> Result<(), AppError> {
+        let Some(vault_id) = session.vault().vault_id() else {
+            return Ok(());
+        };
+        let id = hex::encode(vault_id);
+        let dir = session.data_dir().to_owned();
+        let unfinished = blocking(move || match read_index(&dir, kind) {
+            Ok(Some(index)) => Ok(index.has_unfinished_recovery(&id)),
+            Ok(None) | Err(_) => Ok(false),
+        })
+        .await?;
+        if unfinished {
+            return Err(AppError::app(
+                AppCode::DeviceUnlockRecoveryUnfinished,
+                "finish restoring this wallet before changing its unlock method",
             ));
         }
         Ok(())

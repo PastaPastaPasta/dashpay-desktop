@@ -104,4 +104,5 @@ export const tr: Record<string, Message> = {
   "pay.route.refused.changed": "Ücretler değişti. Tutarları kontrol edip yeniden başlayın.",
   "pay.route.refused.cancelled": "Bu ödeme iptal edildi.",
   "pay.recipient.myself": "Kendime",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Önce bu cüzdanı geri yüklemeyi tamamlayın: Unuttum seçeneğini ve kurtarma ifadesini yeniden kullanın.",
 };

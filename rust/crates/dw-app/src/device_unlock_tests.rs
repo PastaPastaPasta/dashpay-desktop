@@ -1486,3 +1486,31 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
         "the vault 10 s after a 1 s unlock_for"
     );
 }
+
+/// "Add a passphrase" after an unfinished recovery refuses with
+/// `app.device_unlock_recovery_unfinished` before prompting the OS store (#2430).
+#[test]
+fn add_passphrase_refuses_unfinished_recovery_before_prompt() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let current = index(&demo).expect("device index");
+    let pending = json!({
+        "version": 1,
+        "slot": "dw-unlock-11111111111111111111111111111111",
+        "vaultId": null,
+        "previous": { "slot": current["slot"], "vaultId": current["vaultId"] },
+        "replaces": current["vaultId"],
+    });
+    std::fs::write(
+        data_dir(&demo).join("device-unlock.json"),
+        serde_json::to_string_pretty(&pending).unwrap(),
+    )
+    .unwrap();
+    let prompts = store.prompt_count();
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+        "app.device_unlock_recovery_unfinished",
+    );
+    assert_eq!(store.prompt_count(), prompts, "no prompt shown");
+}

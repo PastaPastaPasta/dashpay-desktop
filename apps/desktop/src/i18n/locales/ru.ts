@@ -104,4 +104,5 @@ export const ru: Record<string, Message> = {
   "pay.route.refused.changed": "Комиссии изменились. Проверьте суммы и начните заново.",
   "pay.route.refused.cancelled": "Этот платёж отменён.",
   "pay.recipient.myself": "Себе",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Сначала завершите восстановление этого кошелька: снова воспользуйтесь разделом «Забыли» и его фразой восстановления.",
 };

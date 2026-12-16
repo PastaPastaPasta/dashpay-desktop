@@ -80,6 +80,8 @@ export interface PhoneWorld {
   /** System prompts shown so far, for e2e. */
   prompts: number;
   promptMs: number;
+  /** An earlier recovery from the phrase never finished saving: refuse passphrase switch before prompting (#2430). */
+  recoveryUnfinished?: boolean;
 }
 
 /** The device secret a protected vault is encrypted with; no typed passphrase matches it. */
@@ -249,8 +251,9 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
     case "recover_with_device":
       return prompt ? { prompt, biometricOnly: false } : null;
     case "unlock_with_device":
-    case "add_passphrase":
       return prompt && isProtected ? { prompt, biometricOnly: false } : null;
+    case "add_passphrase":
+      return prompt && isProtected && !phone.recoveryUnfinished ? { prompt, biometricOnly: false } : null;
     case "reset_pin_with_biometric":
       return prompt && phone.pin && world.lock.quickUnlockEnrolled && phone.lock === "biometric" ? { prompt, biometricOnly: true } : null;
     case "unlock_with_biometrics":
