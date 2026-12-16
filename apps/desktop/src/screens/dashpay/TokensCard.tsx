@@ -87,8 +87,12 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const read = useTokenBalances(walletId, identity);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [sendActive, setSendActive] = useState(false);
+  const lastOpened = useRef<TokenBalance | null>(null);
   const rows = read.data ?? [];
-  const opened = rows.find((r) => r.tokenId === open) ?? null;
+  const liveOpened = open ? (rows.find((r) => r.tokenId === open) ?? null) : null;
+  if (liveOpened) lastOpened.current = liveOpened;
+  const opened = liveOpened ?? (open && sendActive ? lastOpened.current : null);
   const compact = useCompact();
   const known = read.data !== undefined;
   const empty = (compact ? known : read.isSuccess) && rows.length === 0 && (
@@ -163,7 +167,21 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
           </div>
         </>
       )}
-      {opened && <TokenSheet walletId={walletId} identity={identity} row={opened} show={show} onClose={() => setOpen(null)} />}
+      {opened && (
+        <TokenSheet
+          walletId={walletId}
+          identity={identity}
+          row={opened}
+          rowGone={liveOpened === null}
+          show={show}
+          onSendActive={setSendActive}
+          onClose={() => {
+            setSendActive(false);
+            lastOpened.current = null;
+            setOpen(null);
+          }}
+        />
+      )}
       {adding && <AddTokenSheet walletId={walletId} rows={rows} onClose={() => setAdding(false)} />}
     </section>
   );
@@ -356,13 +374,17 @@ function TokenDetails({ identity, row }: { identity: string | null; row: TokenBa
   );
 }
 
-function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; show: TokenShow; onClose: () => void }) {
+function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; rowGone?: boolean; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void }) {
   const t = useT();
   const compact = useCompact();
   const token = row.token;
   const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
   const remove = useRemoveToken(walletId);
   const [sending, setSending] = useState(false);
+  const [sendLocked, setSendLocked] = useState(false);
+  const sendToken = useRef(token);
+  if (token) sendToken.current = token;
+  const activeToken = token ?? (sendLocked ? sendToken.current : null);
   const name = rowName(row);
   const onRemove = () =>
     remove.mutate(row.tokenId, {
@@ -371,7 +393,26 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         onClose();
       },
     });
-  if (sending && token) return <TokenSendSheet walletId={walletId} identity={identity} row={row} token={token} show={show} onClose={() => setSending(false)} />;
+  if (sending && activeToken)
+    return (
+      <TokenSendSheet
+        walletId={walletId}
+        identity={identity}
+        row={row}
+        token={activeToken}
+        show={show}
+        onSendActive={(active) => {
+          setSendLocked(active);
+          onSendActive?.(active);
+        }}
+        onClose={() => {
+          setSendLocked(false);
+          onSendActive?.(false);
+          setSending(false);
+          if (rowGone) onClose();
+        }}
+      />
+    );
   const hasFacts = !!token?.hasShieldedPool || (!!token && row.shieldedReserved !== "0") || !!identity;
   const facts = (
     <>

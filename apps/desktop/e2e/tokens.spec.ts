@@ -292,3 +292,62 @@ test("tokens: an add that answers after its sheet was left neither says so nor c
   await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.unnamed);
   expect(errors).toEqual([]);
 });
+
+test("tokens: send outcome is shown even if the token row disappears or turns unreadable while in flight", async ({ page }) => {
+  for (const mode of ["gone", "unreadable"] as const) {
+    await page.clock.install();
+    const errors = await openProfile(page, "dashpay-tokens");
+    await page.evaluate((m) => {
+      const w = window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> };
+        __releaseSend?: () => void;
+        __dropRow?: boolean;
+        __droppedReads?: number;
+      };
+      const orig = w.__TAURI_INTERNALS__.invoke.bind(w.__TAURI_INTERNALS__);
+      w.__dropRow = false;
+      w.__droppedReads = 0;
+      w.__TAURI_INTERNALS__.invoke = (c, a, o) => {
+        if (c === "token_transfer") {
+          return new Promise((resolve, reject) => {
+            w.__releaseSend = () => orig(c, a, o).then(resolve, reject);
+          });
+        }
+        if (c === "token_balances" && w.__dropRow) {
+          w.__droppedReads = (w.__droppedReads ?? 0) + 1;
+          return orig(c, a, o).then((list) => {
+            const rows = list as { tokenId: string; token: unknown; unreadable: string | null }[];
+            return m === "gone" ? [] : rows.map((r) => ({ ...r, token: null, unreadable: "unverified" }));
+          });
+        }
+        return orig(c, a, o);
+      };
+    }, mode);
+
+    await row(page, TOKEN.gem).click();
+    await page.getByTestId("token-send").click();
+    await page.locator('input[name="token-send-source"]').nth(1).check();
+    await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+    await page.getByTestId("token-send-amount").fill("1");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-source-review")).toContainText("Identity");
+    await expect(page.getByTestId("token-send-identity-review")).toContainText(IDENTITY.alice);
+    await authorize(page, page.getByTestId("token-send-confirm"));
+    await expect(page.getByTestId("token-send-confirm")).toHaveText("Sending…");
+
+    // Background balance refresh drops or invalidates the token row while the send is in flight.
+    await page.evaluate(() => {
+      (window as unknown as { __dropRow?: boolean }).__dropRow = true;
+    });
+    await page.clock.runFor(65_000);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __droppedReads?: number }).__droppedReads ?? 0)).toBeGreaterThan(0);
+    await expect(page.getByTestId("token-send-sheet")).toBeVisible();
+
+    // Release the send and confirm the outcome is shown.
+    await page.evaluate(() => (window as unknown as { __releaseSend?: () => void }).__releaseSend?.());
+    await expect(page.getByTestId("token-send-success")).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("token-send-sheet")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  }
+});
