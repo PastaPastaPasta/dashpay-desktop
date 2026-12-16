@@ -489,9 +489,12 @@ export const masternodes = {
     watched: "{role} (watched)",
     registrar: {
       registration_unavailable: "This wallet doesn't hold this masternode's registration, so it can't change keys.",
-      /** An evonode with an owner or payout key a dwcli import left (the app adds voting keys only). */
+      /** An evonode with a matched owner or payout key: withdrawal is available. */
       registrationUnavailableWithdraw:
         "This wallet doesn't hold this masternode's registration, so it can't change keys. You can still withdraw evonode rewards.",
+      /** An evonode with an unchecked owner or payout key: Platform checks it when withdrawing. */
+      registrationUnavailableWithdrawUnchecked:
+        "This wallet doesn't hold this masternode's registration, so it can't change keys. Platform checks your added key when you withdraw evonode rewards.",
       no_owner_key: "This wallet doesn't hold this masternode's owner key.",
       vault_locked: "Unlock to check the keys you added.",
     },
@@ -660,6 +663,7 @@ export const masternodes = {
       mismatch: "This key doesn't belong to this masternode.",
       invalid: "Enter the private key as a compressed WIF for this network, or as 64 hex characters.",
       locked: "Unlock to add a key.",
+      lockReadFailed: "Couldn't check whether the wallet is locked.",
       /** A key already attached for the role: Add key never replaces one. `role`: a `roleWord`. */
       exists: "A {role} key is already added for this masternode. Remove it first.",
       added: "Keys you added",
