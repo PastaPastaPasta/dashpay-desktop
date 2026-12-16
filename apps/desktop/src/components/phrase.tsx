@@ -211,9 +211,9 @@ export function PhraseInput({
   const typing = partialWord(text) !== "" && !blurred && (!compact || entry.pending || !deadEndWord(text));
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
-  // A finished phrase needs no suggestions on a phone: nothing floats over what follows it, and
-  // nothing completes a word the screen did not offer.
-  const offered = entry.suggestions.length > 0 && !(compact && entry.valid);
+  // A complete valid phrase needs no suggestions in any window width: nothing floats over what
+  // follows it, and pressing Tab moves focus instead of altering a valid last word (#2449).
+  const offered = entry.suggestions.length > 0 && !entry.valid;
   const [pasteNote, setPasteNote] = useState(false);
   const count = text.split(/\s+/u).filter(Boolean).length;
   const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);

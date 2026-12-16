@@ -9,6 +9,7 @@ import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { dismissBackupReminder } from "../app/backupReminder";
 import { noteBip39Restore } from "../app/bip39Restore";
+import { forgetCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
@@ -643,9 +644,13 @@ export class OnboardingModel extends Model {
       if (withBip39) noteBip39Restore(id);
       // A phrase typed in to restore is a phrase the user holds: Home asks for no backup of it.
       if (this.flow === "restore") dismissBackupReminder(id, Math.floor(this.#now().getTime() / 1000));
-      // A wallet made here has no Shielded or Platform balance yet: Home counts them as zero from its
-      // first frame, with nothing to wait for (a restore reads them).
-      if (this.flow === "create") await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
+      // A wallet made here has no Shielded, Platform, or DashPay identity yet: Home counts pools as
+      // zero and goes straight to "Join DashPay" from its first frame. A restore or an import of the
+      // same seed gets the same id and looks its identity up, as any restore does.
+      if (this.flow === "create") {
+        noteCreatedWallet(id);
+        await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
+      } else forgetCreatedWallet(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();

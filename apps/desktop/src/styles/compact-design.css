@@ -715,8 +715,9 @@
   transition: inline-size var(--dw-motion-standard) ease-out;
 }
 
-/* The hero says the wallet is syncing; the History header does not say it again. */
-[data-layout="compact"] .page-overview:has(.hero-sync[data-running]) .history-syncing {
+/* The hero says the wallet is syncing (its chip, once that has lasted a second); the History header
+   does not say it again, meanwhile either. */
+[data-layout="compact"] .page-overview:has(.hero[data-sync-running]) .history-syncing {
   display: none;
 }
 
