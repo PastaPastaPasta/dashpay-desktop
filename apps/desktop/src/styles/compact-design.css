@@ -1769,10 +1769,11 @@
   line-height: var(--ph-footnote-line);
 }
 
-/* An action that may sign or send: its own button beside the title, its label on one line. Its caption
-   (where the rest goes, or why the action is off) runs on under the button, so an address keeps its
-   room. The text has 12 above and below; the disc and the button take no more height than a line of
-   it, so one line fits the 48 pt row. The row opens no sheet, so its title is never cut. */
+/* An action that may sign or send: its own button beside the text, its label on one line, centred on
+   the row as the × is. The text is a column, title over caption (where the rest goes, or why the action
+   is off), and ends before the button; nothing is drawn over anything else. The text has 12 above and
+   below; the disc and the button take no more height than a line of it, so one line fits the 48 pt row.
+   The row opens no sheet, so its title is never cut. */
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1810,14 +1811,14 @@
 }
 
 [data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-notice-caption {
-  grid-column: 2 / 4;
+  grid-column: 2;
   grid-row: 2;
 }
 
 [data-layout="compact"] .home-notice-action {
   grid-column: 3;
-  grid-row: 1;
-  /* As tall as the title's line, so the title row is the text's, not the button's. */
+  grid-row: 1 / span 2;
+  /* As tall as the title's line, so the row's height is the text's, not the button's. */
   margin-block: calc((var(--ph-subhead-line) - var(--ph-button-small)) / 2);
 }
 
@@ -1839,6 +1840,7 @@
 }
 
 [data-layout="compact"] .home-join-open[data-stacked] .home-notice-caption {
+  grid-column: 2 / 4;
   grid-row: 3;
 }
 

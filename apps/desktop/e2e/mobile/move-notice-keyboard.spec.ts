@@ -106,10 +106,14 @@ test(`a phone's move row with Finish and ×: Finish comes before × by keyboard,
   });
   expect(Math.min(fit.above, fit.below), JSON.stringify(fit)).toBeGreaterThanOrEqual(11.5);
   expect(Math.abs(fit.above - fit.below), JSON.stringify(fit)).toBeLessThanOrEqual(1);
-  // Finish and × are 8 apart: a thumb aimed at Finish never stops the move.
+  // Finish and × are 8 apart, edge to edge: a thumb aimed at Finish never stops the move.
   const finish = (await row.getByTestId("shielded-move-needsUser-action").boundingBox())!;
   const x = (await row.getByTestId("shielded-move-needsUser-dismiss").boundingBox())!;
-  // Beside each other, or Finish under the title: 8 or more apart either way.
-  const apart = finish.y >= x.y + x.height || x.y >= finish.y + finish.height ? 8 : x.x - (finish.x + finish.width);
-  expect(apart).toBeGreaterThanOrEqual(8);
+  const across = Math.max(x.x - (finish.x + finish.width), finish.x - (x.x + x.width), 0);
+  const down = Math.max(x.y - (finish.y + finish.height), finish.y - (x.y + x.height), 0);
+  const stacked = await row.locator(".home-join-open").evaluate((el) => el.hasAttribute("data-stacked"));
+  const geometry = JSON.stringify({ stacked, across, down, finish, x });
+  expect(Math.hypot(across, down), geometry).toBeGreaterThanOrEqual(8);
+  // Beside the text, Finish is centred on the row as × is: they are apart across the row only.
+  if (!stacked) expect({ down, centres: Math.abs(finish.y + finish.height / 2 - (x.y + x.height / 2)) <= 1 }, geometry).toEqual({ down: 0, centres: true });
 });

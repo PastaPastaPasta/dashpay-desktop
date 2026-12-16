@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { authorize, buttonsOverText } from "../helpers";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // Home's notices on a phone, as a designer measures them: one row for each, whose title has room
@@ -204,3 +205,59 @@ test("A2-02: across a resize the first frame at the new width already has the bu
   expect(frames.find((f) => f.width === 320)?.stacked).toBe(true);
   expect(frames.find((f) => f.width === 412)?.stacked).toBe(false);
 });
+
+/** A move out of Shielded left for the user to finish: its row has a caption (where the rest goes) and Finish. */
+async function moveLeftToFinish(page: Page, extra: string) {
+  await home(page, "shielded-nine-notes-stops", extra);
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-max").tap();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("shielded-quote")).toBeVisible();
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
+  await settle(page);
+}
+
+for (const lang of ["en", "ar"])
+  for (const width of [360, 390])
+    for (const textScale of [1, 1.3])
+      test(`A2-02: no button is drawn over a row's words, and beside them it is centred on the row (${lang}, ${width} wide, text scale ${textScale})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.clock.install();
+        const extra = `${lang === "en" ? "" : `&lang=${lang}`}${textScale === 1 ? "" : `&textScale=${textScale}`}`;
+        const rows: [string, () => Promise<void>][] = [
+          ["pending-failed", () => home(page, "home-pending-failed", extra)],
+          ["pending-checking", () => home(page, "shielded-checking", extra)],
+          // Finish is off until Shielded has synced: why is the row's second line.
+          ["pending-late", async () => (await home(page, "shielded-syncing-pending", extra), await page.clock.runFor(21 * 60_000))],
+          ["shielded-move-needsUser", () => moveLeftToFinish(page, extra)],
+        ];
+        for (const [testId, open] of rows) {
+          await open();
+          const row = page.getByTestId(testId);
+          await expect(row.locator(".home-notice-caption, .home-join-title").first()).toBeVisible();
+          const stacked = await row.locator(".home-join-open").evaluate((el) => el.hasAttribute("data-stacked"));
+          for (const b of await buttonsOverText(row, ".home-join-title, .home-notice-caption", ".home-notice-action, .home-join-dismiss")) {
+            expect.soft(b.over, `${testId}: ${b.button}`).toEqual([]);
+            if (!stacked || b.button.includes("dismiss")) expect.soft(b.offCentre, `${testId}: ${b.button}`).toBeLessThanOrEqual(1);
+          }
+          // Its caption is the text column's: it ends where the title does, before the button.
+          const caption = row.locator(".home-notice-caption");
+          if (!stacked && (await caption.count())) {
+            const ends = await row.evaluate((el) => {
+              const rtl = getComputedStyle(el).direction === "rtl";
+              const end = (sel: string) => (rtl ? -el.querySelector(sel)!.getBoundingClientRect().left : el.querySelector(sel)!.getBoundingClientRect().right);
+              return { caption: end(".home-notice-caption"), title: end(".home-join-title") };
+            });
+            expect.soft(Math.abs(ends.caption - ends.title), `${testId}: ${JSON.stringify(ends)}`).toBeLessThanOrEqual(0.5);
+          }
+        }
+        // The address is one line, its middle elided to the room it has.
+        const address = page.getByTestId("shielded-move-needsUser").locator(".address-line");
+        const line = await address.evaluate((el) => ({ height: el.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(el).lineHeight), cut: el.querySelector("[data-cut]") !== null }));
+        expect(line.height, JSON.stringify(line)).toBeLessThanOrEqual(line.line + 0.5);
+        expect(line.cut).toBe(true);
+        await expect(address.locator(".address-line-tail")).toBeVisible();
+      });
