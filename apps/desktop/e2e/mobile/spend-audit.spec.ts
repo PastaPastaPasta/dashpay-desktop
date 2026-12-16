@@ -489,11 +489,11 @@ const wholeAmount = (page: Page) =>
     return { text: el.value || el.placeholder, field: el.scrollWidth <= el.clientWidth, sizer: sizer.scrollWidth <= sizer.clientWidth + 0.5 };
   });
 
-for (const [unit, longest] of [
-  ["dash", "30.19698287"],
-  ["milliDash", "30196.98287"],
-  ["microDash", "30196982.87"],
-  ["duffs", "3019698287"],
+for (const [unit, longest, largest] of [
+  ["dash", "30.19698287", "21000000.00000000"],
+  ["milliDash", "30196.98287", "21000000000.00000"],
+  ["microDash", "30196982.87", "21000000000000.00"],
+  ["duffs", "3019698287", "2100000000000000"],
 ] as const)
   for (const place of ["page", "transfer"] as const)
     for (const textScale of ["1", "1.3"])
@@ -515,6 +515,31 @@ for (const [unit, longest] of [
         const typed = await wholeAmount(page);
         expect(typed.text).toBe(longest);
         expect(typed, `typed "${typed.text}"`).toMatchObject({ field: true, sizer: true });
+        // The largest amount the unit can write (all the Dash there will be), typed key by key: no frame
+        // shows a digit cut.
+        await page.getByTestId("mix-amount-amount").fill("");
+        await page.evaluate(() => {
+          const w = window as unknown as { __cut: string[]; __watch: boolean };
+          w.__cut = [];
+          w.__watch = true;
+          const tick = () => {
+            const el = document.querySelector<HTMLInputElement>('[data-testid="mix-amount-amount"]');
+            const sizer = el?.parentElement;
+            if (el && sizer && (el.scrollWidth > el.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5)) w.__cut.push(el.value || el.placeholder);
+            if (w.__watch) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        await page.keyboard.type(largest, { delay: 40 });
+        await settle(page);
+        const cut = await page.evaluate(() => {
+          const w = window as unknown as { __cut: string[]; __watch: boolean };
+          w.__watch = false;
+          return w.__cut;
+        });
+        expect(cut, "frames with a cut digit").toEqual([]);
+        const biggest = await wholeAmount(page);
+        expect(biggest, `largest "${biggest.text}"`).toMatchObject({ text: largest, field: true, sizer: true });
         if (unit === "duffs") {
           // A refused figure (not whole Dash) stays whole too.
           await page.getByTestId("mix-amount-amount").fill("250000000");
