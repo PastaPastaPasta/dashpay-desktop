@@ -104,7 +104,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const pin = isPinWallet(useDeviceUnlock());
   if (pin && request.named !== NOTHING_REVIEWED) assertNamed(before.summary, host.panel.dataset.testid ?? "a review");
   const compact = useCompact();
-  const takesPlace = pin && compact && before.summary.head !== "";
+  // A page (a step in its action bar) keeps its own review on screen above the step.
+  const takesPlace = pin && compact && before.summary.head !== "" && host.panel.classList.contains("sheet");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -146,7 +147,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   }, [host]);
   // A sheet whose review the step takes the place of keeps its height (it only grows, to the step),
   // and Back finds the review scrolled where it was.
-  useLayoutEffect(() => (takesPlace && host.panel.classList.contains("sheet") ? holdPlace(host.panel, place) : undefined), [takesPlace, host, place]);
+  useLayoutEffect(() => (takesPlace ? holdPlace(host.panel, place) : undefined), [takesPlace, host, place]);
   const back = () => {
     if (grants.lock.working) return;
     grants.cancel();
@@ -166,7 +167,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const page = !host.panel.classList.contains("sheet");
   // A phone's PIN step in a sheet leaves by Back, as a masternode's does: nothing is authorised and
   // the review comes back, the sheet still open. Elsewhere it is the request's Cancel.
-  const leave = takesPlace && !page ? t("shell.mobile.back") : t("common.cancel");
+  const leave = takesPlace ? t("shell.mobile.back") : t("common.cancel");
   return createPortal(
     <div
       ref={step}

@@ -52,11 +52,9 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const compact = useCompact();
   const lineText = useMoveLineText(network);
   const display = useDisplay(network);
-  // A Finish's PIN step names the move by what its grant caps, and where it goes.
-  mover.describe = (m) => ({
-    head: tr("components.pinStep.action.move", { amount: display.withUnit(creditsToDuffs(m.remainingCredits)) }),
-    tail: m.address ? tr("components.pinStep.tail.move", { who: m.address }) : "",
-  });
+  // A Finish's PIN step names the move by what its grant caps; where it goes is the step's own
+  // line, the address whole.
+  mover.describe = (m) => ({ head: tr("components.pinStep.action.move", { amount: display.withUnit(creditsToDuffs(m.remainingCredits)) }), tail: "" });
   const lines = mover.lines.filter((l) => l.kind !== "stopped" || BigInt(l.moved) > 0n);
   if (lines.length === 0) return null;
   const busy = flow.running || flow.quietRunning || mover.busy;

@@ -12946,6 +12946,12 @@ html:not([data-layout="compact"]) .compact-only {
   white-space: nowrap;
 }
 
+/* Each part keeps its spaces: a space where the name is split is not dropped at the part's edge. */
+.middle-cut-start,
+.middle-cut-end {
+  white-space: pre;
+}
+
 .middle-cut-start {
   min-width: 0;
   overflow: hidden;
