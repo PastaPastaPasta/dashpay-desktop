@@ -152,9 +152,15 @@ test("a custom amount reviews as the preset of that amount does; Continue waits 
   await page.getByTestId("topup-other").tap();
   await page.getByTestId("topup-other-step").waitFor();
   await expect(page.getByTestId("topup-next"), "empty").toBeDisabled();
-  await page.getByTestId("topup-other-field").fill("0.05");
-  // Typed, but its parse (after a 300 ms pause in typing) has not arrived: Continue waits.
-  expect(await page.getByTestId("topup-next").isDisabled(), "its parse has not arrived").toBe(true);
+  const field = page.getByTestId("topup-other-field");
+  await field.fill("0.5");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  // A new amount whose parse has not arrived: the last one's parse is stale, so Continue waits at once, and even
+  // a forced submit in that moment carries nothing to the review.
+  await field.fill("0.05");
+  expect(await page.getByTestId("topup-next").isDisabled(), "0.5's parse is stale").toBe(true);
+  await page.getByTestId("topup-other-step").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
   await expect(page.getByTestId("topup-next")).toBeEnabled();
   await page.getByTestId("topup-next").tap();
   await expect(page.getByTestId("topup-pay")).toBeEnabled();
@@ -218,7 +224,7 @@ for (const scale of ["1", "1.3"])
         ["", async () => undefined],
         [u.typed, () => expect(page.getByTestId("topup-next")).toBeEnabled()],
         [u.longest, () => expect(page.getByTestId("topup-amount-problem")).not.toBeEmpty()],
-        [u.refused, () => expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up")],
+        [u.refused, () => expect(page.getByTestId("topup-amount-problem")).toContainText(new RegExp(`^The smallest top-up is .+ ${u.name}\\.$`))],
       ] as const) {
         await field.fill(typed);
         await wait();
@@ -246,6 +252,21 @@ for (const scale of ["1", "1.3"])
       expect(typedReview).toEqual(await reviewFigures(page));
       expect(typedReview[0]).toContain(u.name);
     });
+
+test("more than the source holds is refused in the display unit, with the source's own balance", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
+  await showUnit(page, "milliDash");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-top-up").tap();
+  await page.getByTestId("topup-source-platform").tap();
+  const balance = (await page.getByTestId("topup-source-platform").locator(".topup-choice-buys bdi").textContent())!.trim();
+  expect(balance).toMatch(/ mtDASH$/);
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-field").fill("100000");
+  await expect(page.getByTestId("topup-amount-problem")).toHaveText(`Not enough here: ${balance} available.`);
+  await expect(page.getByTestId("topup-next")).toBeDisabled();
+});
 
 test("in duffs a typed point is no amount", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
