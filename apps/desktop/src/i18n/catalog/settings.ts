@@ -247,10 +247,13 @@ export const settings = {
       keepConfirm: "Delete backups",
       keepOff: "Turning automatic backups off deletes every automatic backup in {dir} now, and no new ones are made.",
       keepOffDefault: "Turning automatic backups off deletes every automatic backup in the backup folder now, and no new ones are made.",
+      "keepOffDefault@mobile": "Turning automatic backups off deletes every automatic backup on this device now, and no new ones are made.",
       keepOffCount: "Turning automatic backups off deletes every automatic backup in {dir} now, and no new ones are made. The list shown counts {shown} of them; there can be more.",
       keepOffCountNone: "Turning automatic backups off deletes every automatic backup in {dir} now, and no new ones are made. The list shown counts none of them; there can be more.",
       keepOffDefaultCount: "Turning automatic backups off deletes every automatic backup in the backup folder now, and no new ones are made. The list shown counts {shown} of them; there can be more.",
+      "keepOffDefaultCount@mobile": "Turning automatic backups off deletes every automatic backup on this device now, and no new ones are made. The list shown counts {shown} of them; there can be more.",
       keepOffDefaultCountNone: "Turning automatic backups off deletes every automatic backup in the backup folder now, and no new ones are made. The list shown counts none of them; there can be more.",
+      "keepOffDefaultCountNone@mobile": "Turning automatic backups off deletes every automatic backup on this device now, and no new ones are made. The list shown counts none of them; there can be more.",
       keepCount: {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
         other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in {dir} now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
@@ -258,6 +261,10 @@ export const settings = {
       keepCountDefault: {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
         other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+      },
+      "keepCountDefault@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.",
       },
       keepCountShown: {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in {dir} now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
@@ -271,9 +278,17 @@ export const settings = {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
         other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
       },
+      "keepCountDefaultShown@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts {shown} of them; there can be more.",
+      },
       keepCountDefaultShownNone: {
         one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
         other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups in the backup folder now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+      },
+      "keepCountDefaultShownNone@mobile": {
+        one: "Keeping {count} for each wallet deletes all but each wallet's newest automatic backup on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
+        other: "Keeping {count} for each wallet deletes all but each wallet's newest {count} automatic backups on this device now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts none of them; there can be more.",
       },
       warningMnemonicNotCoreCompatible: "Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.",
       warningCoinJoinLegacy: "Dash Core before v20 does not scan the CoinJoin account: mixed coins may not show there.",

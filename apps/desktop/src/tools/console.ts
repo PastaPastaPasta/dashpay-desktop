@@ -15,7 +15,7 @@ export const FONT_SIZES = { min: 4, max: 40, default: 12 };
 
 const SECRET_COMMANDS = new Set(["signmessagewithprivkey", "importprivkey", "sethdseed"]);
 
-/** True when a console line starts with a command that takes a private key or seed (#165). */
+/** True when a console line starts with a command that takes a private key or seed (issue 165). */
 export function isSecretConsoleInput(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed) return false;
@@ -128,7 +128,7 @@ export class ConsoleModel extends Model {
   }
 
   /** Ctrl+L: the welcome text and the anti-scam warning only. Both resolve dynamically so a
-   * language change updates them without rebuilding the console (#267). */
+   * language change updates them without rebuilding the console (issue 267). */
   clear() {
     const mac = this.mac;
     this.entries = [

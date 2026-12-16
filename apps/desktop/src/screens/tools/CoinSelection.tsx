@@ -91,7 +91,7 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
     );
   const coinCopy = coinsEmptyCopy(coins.kind === "arriving" && coins.why !== "pending" ? coins.why : "settled");
   const selected = new Set(model.selected);
-  // Compute sorted visible rows once per render and reuse for Tree grouping (#267).
+  // Compute sorted visible rows once per render and reuse for Tree grouping (issue 267).
   const visible = model.visible;
   return (
     <div className="tool-stack" data-testid="tools-coinSelection">

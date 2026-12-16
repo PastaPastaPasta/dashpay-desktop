@@ -34,7 +34,7 @@ const floorPercent = (percent: number) => Math.floor(percent + 1e-9);
 
 /** The mean of the phases that report a target, as the engine has them (up to 100). An unstarted
  * Masternodes phase reporting 0 is omitted while other phases report progress so it does not pin
- * a new wallet's first sync near 74% (#389). */
+ * a new wallet's first sync near 74% (issue 389). */
 function phasePercent(s: SyncStatus): number | null {
   const known = s.phases.filter((p) => p.targetHeight !== null && p.targetHeight > 0);
   if (known.length === 0) return null;

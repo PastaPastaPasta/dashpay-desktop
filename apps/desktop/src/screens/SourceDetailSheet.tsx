@@ -217,9 +217,9 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={discreet ? display.masked() : rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
-            <span className="tx-detail-date" data-testid="source-detail-when">
-              <bdi>{whenText}</bdi>
-            </span>
+            <bdi className="tx-detail-date" data-testid="source-detail-when">
+              {whenText}
+            </bdi>
           )}
           <span className={problem ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="source-detail-status">
             {status}

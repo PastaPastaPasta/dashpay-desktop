@@ -60,7 +60,7 @@ export interface DashPayInfoInputs {
   /** UNIX seconds. */
   now: number;
   timeZone?: string;
-  /** The UI formatting locale (`useBackend().locale`), so user-facing dates follow the UI language (#264). */
+  /** The UI formatting locale (`useBackend().locale`), so user-facing dates follow the UI language (issue 264). */
   locale?: string;
 }
 
@@ -216,7 +216,7 @@ function localDateText(secs: number, timeZone?: string, locale?: string): string
   return new Intl.DateTimeFormat(loc, { dateStyle: "medium", timeStyle: "medium", timeZone }).format(new Date(secs * 1000));
 }
 
-/** A time of today as "11:59:45", an older one in the UI language (#264). */
+/** A time of today as "11:59:45", an older one in the UI language (issue 264). */
 export function clockText(secs: number, now: number, timeZone?: string, locale?: string): string {
   const loc = formatLocale(locale) ?? "en-US";
   const day = (s: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "short", timeZone }).format(new Date(s * 1000));

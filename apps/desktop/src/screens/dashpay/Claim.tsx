@@ -152,7 +152,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   useModel(wiz);
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
-  // Keep focus on the step heading while claim start disables both buttons (#335).
+  // Keep focus on the step heading while claim start disables both buttons (issue 335).
   useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;

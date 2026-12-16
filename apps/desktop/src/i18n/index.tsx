@@ -237,7 +237,7 @@ export function messageTable<K extends string>(prefix: string, keys: readonly K[
   return table;
 }
 
-/** Joins short items with the active locale's list punctuation (no pseudo-locale brackets under en-XA, #226/#267). */
+/** Joins short items with the active locale's list punctuation (no pseudo-locale brackets under en-XA, issue 226/issue 267). */
 export function joinList(items: readonly string[], baseLocale?: string): string {
   if (items.length <= 1) return items[0] ?? "";
   try {

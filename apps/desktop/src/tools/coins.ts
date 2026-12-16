@@ -67,7 +67,7 @@ export interface CoinSort {
 export const DEFAULT_SORT: CoinSort = { column: "amount", ascending: false };
 
 export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort): Utxo[] {
-  // Resolve the localized fallback once per sort instead of on every comparison (#267).
+  // Resolve the localized fallback once per sort instead of on every comparison (issue 267).
   const v = columnValue(column, column === "label" ? CoinText.change : "");
   return coins.toSorted((a, b) => {
     const x = v(a);

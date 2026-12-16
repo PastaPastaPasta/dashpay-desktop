@@ -2,10 +2,10 @@
 // Tools ▸ Coin Selection render these, over the same `txid:vout` selection. Coin Selection adds
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ReactNode } from "react";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
-import { useBackend } from "../api/queries";
+import { BackendContext } from "../api/queries";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
@@ -122,7 +122,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
 
 export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
-  const locale = formatLocale(useBackend().locale);
+  const locale = formatLocale(useContext(BackendContext)?.locale);
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);

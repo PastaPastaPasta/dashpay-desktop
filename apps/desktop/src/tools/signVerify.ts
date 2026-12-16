@@ -21,7 +21,7 @@ export const SignVerifyText = messageTable("tools.signVerify", [
   "changedWhileSigning",
 ]);
 
-/** Catalog copy for every typed `VerifyOutcomeName` (#267). Kept separate from IPC exceptions. */
+/** Catalog copy for every typed `VerifyOutcomeName` (issue 267). Kept separate from IPC exceptions. */
 export const VerifyOutcomeText: Readonly<Record<VerifyOutcomeName, string>> = messageTable("tools.signVerify", [
   "verified",
   "invalidAddress",

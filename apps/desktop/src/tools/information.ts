@@ -15,7 +15,7 @@ export interface InfoRow {
   note?: string;
   /** A version, path, user agent or diagnostic date: shown left to right in every language. */
   ltr?: true;
-  /** A localized date or time value that needs bidi isolation (<bdi>) in RTL layouts (#264). */
+  /** A localized date or time value that needs bidi isolation (<bdi>) in RTL layouts (issue 264). */
   isolate?: true;
   /** A file system path: shown only where the device shows paths (`capabilities.fileManager`). */
   path?: true;
