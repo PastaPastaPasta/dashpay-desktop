@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAddressBalance, PlatformAddressRow, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
+import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, shortfallTopUpDuffs, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
 import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 
@@ -19,6 +19,12 @@ it("prefills enough to cover a proved shortfall and the Platform fee, rounded up
   expect(identityShortfall(appError("platform.grant_exceeded", data))).toBeNull();
   expect(topUpDuffs(1_996_000_001n, costs)).toBe(2_046_001);
   expect(topUpDuffs(1n, costs)).toBe(1_000_000);
+
+  // Shortfall top-up leaves headroom strictly above lowCredits after spending the shortfall (#1702).
+  const fullCosts = { ...costs, lowCredits: "1200000000" };
+  const suggested = shortfallTopUpDuffs(1_996_000_001n, fullCosts);
+  const netAdded = topUpCredits(suggested, fullCosts);
+  expect(netAdded - 1_996_000_001n).toBeGreaterThan(BigInt(fullCosts.lowCredits));
 });
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
