@@ -55,6 +55,13 @@ describe("shipped locales", () => {
     expect(overrides["activity.tx.contactFrom"]).not.toContain("@");
   });
 
+  it.each(SHIPPED_LOCALES)("translates the phone's one-line amount refusals in $tag", ({ overrides }) => {
+    const required = [...flatten(en).keys()].filter((key) => key.startsWith("pay.amountLine."));
+    expect(required.length).toBeGreaterThan(10);
+    expect(required.filter((key) => !overrides[key])).toEqual([]);
+    expect(overrides["pay.amountLine.notEnoughForFeeAmount"]).toContain("{fee}");
+  });
+
   it.each(SHIPPED_LOCALES)("translates the lock-screen device unlock unsupported message in $tag", ({ overrides }) => {
     expect(overrides["lock.device.unsupported"]).toBeTruthy();
   });
