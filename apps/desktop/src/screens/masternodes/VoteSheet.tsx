@@ -2,7 +2,7 @@
 // is in this wallet, a governance grant from the passphrase (MG-05), then `governance_vote`; the
 // result lists each masternode's cast, a refusal in the engine's words as a sentence.
 
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useCompact } from "../../app/layout";
@@ -105,6 +105,19 @@ function VoteForm({
       return next;
     });
   const threshold = info.data?.passingThreshold;
+  // A phone's title is the proposal's name on one line: where it is cut, the name is read in full
+  // above the ask (names run to 40 characters, and two can differ only at their end).
+  const form = useRef<HTMLFormElement>(null);
+  const [titleCut, setTitleCut] = useState(false);
+  useLayoutEffect(() => {
+    const title = form.current?.closest(".sheet")?.querySelector<HTMLElement>(".sheet-title");
+    if (!compact || !title || typeof ResizeObserver === "undefined") return;
+    const check = () => setTitleCut(title.scrollWidth > title.clientWidth + 0.5);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(title);
+    return () => watch.disconnect();
+  }, [compact]);
 
   // `busy` is state, so it changes only at the next render: two clicks in one task would both pass
   // it. The ref changes at once (MG-11 review m3).
@@ -135,6 +148,7 @@ function VoteForm({
 
   return (
     <form
+      ref={form}
       className="mg-sheet-body form-stack"
       onSubmit={(e) => {
         e.preventDefault();
@@ -142,8 +156,13 @@ function VoteForm({
       }}
     >
       {compact ? (
-        <>
-          {/* What the proposal asks, exactly (a review states its figures every duff); its standing on a line of its own. */}
+        <div className="mg-vote-head">
+          {titleCut && (
+            <p className="mg-vote-name verbatim" data-testid="vote-name">
+              {row.name}
+            </p>
+          )}
+          {/* What the proposal asks, exactly (a review states its figures every duff), then its standing, on one line where both fit. */}
           <p className="mg-muted mg-small mg-flush mg-vote-amount">
             {t.rich("masternodes.governance.vote.amountLine", {
               amount: <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />,
@@ -156,7 +175,7 @@ function VoteForm({
               votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",
             })}
           </p>
-        </>
+        </div>
       ) : (
         <p className="mg-muted mg-small mg-flush">
           {t.rich("masternodes.governance.vote.summary", {

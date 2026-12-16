@@ -139,3 +139,42 @@ for (const tab of ["governance", "myMasternodes"] as const)
     }, await actions.elementHandle());
     expect(after).toBe(true);
   });
+
+// Two 40-character names that differ only in their last word.
+const LONG_NAMES = ["community-wallet-translation-round-alpha", "community-wallet-translation-round-bravo"];
+for (const [i, name] of LONG_NAMES.entries())
+  test(`the vote sheet reads a proposal's whole name where its title cuts it, 360×740 at text ×1.3 (${name.slice(-5)})`, async ({ page }) => {
+    expect(name).toHaveLength(40);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, "governance", "light", "&textScale=1.3&safeTop=24&safeBottom=16", "android");
+    await page.evaluate((names) => {
+      const open = window.__dwFixture!.world.governance.proposals.filter((p) => p.row.status !== "lapsed");
+      open[0].row.name = names[0];
+      open[1].row.name = names[1];
+    }, LONG_NAMES);
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId(`proposal-row-${name}`).tap();
+    await page.getByTestId("proposal-vote").tap();
+    const sheet = page.getByTestId("vote-sheet");
+    await sheet.waitFor();
+    await settle(page);
+    // The title is cut on one line; the whole name is read above the ask, and it is the other's.
+    expect(await sheet.locator(".sheet-title").evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+    await expect(page.getByTestId("vote-name")).toBeVisible();
+    await expect(page.getByTestId("vote-name")).toHaveText(name);
+    await expect(page.getByTestId("vote-name")).not.toHaveText(LONG_NAMES[1 - i]);
+  });
+
+test("a name that fits the title is not said again in the vote sheet", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "governance");
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+  await page.getByTestId("proposal-vote").tap();
+  await page.getByTestId("vote-sheet").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("vote-name")).toHaveCount(0);
+});
