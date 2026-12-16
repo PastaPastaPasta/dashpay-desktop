@@ -5217,10 +5217,19 @@ export function dexPrepareSellDraft(walletId: string, depositAddress: string, am
  * Broadcasts a Sell deposit draft, at most one transaction per reviewed
  * quote: the engine records the quote's payment before the hand-off and
  * refuses a second transaction for it, and hands it off only before the
- * quote expires.
+ * quote expires. Saves a `MaybeSent` order record before the broadcast so
+ * an unknown outcome survives a restart (#1851).
  */
 export function dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("dex_sell_broadcast", { draft, prepared });
+}
+
+/**
+ * Dismisses a `MaybeSent` Sell order record once the user has checked it
+ * (#1851). Refused unless the stored order is still in `MaybeSent`.
+ */
+export function dexDismissMaybeSent(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("dex_dismiss_maybe_sent", { walletId, orderId });
 }
 
 /**
@@ -6056,6 +6065,7 @@ export type CommandArgs = {
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
   dex_sell_broadcast: { draft: number; prepared: number };
+  dex_dismiss_maybe_sent: { walletId: string; orderId: string };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
   bip70_open: { uri: string };
@@ -6677,6 +6687,7 @@ export type CommandResults = {
   dex_refresh_order: DexOrder;
   dex_prepare_sell_draft: number;
   dex_sell_broadcast: BroadcastOutcome;
+  dex_dismiss_maybe_sent: null;
   dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
   bip70_open: Bip70Open;
@@ -7300,6 +7311,7 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_refresh_order: "dex",
   dex_prepare_sell_draft: "dex",
   dex_sell_broadcast: "dex",
+  dex_dismiss_maybe_sent: "dex",
   dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
   bip70_open: "bip70",
@@ -7377,6 +7389,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.device_unlock_required",
   "app.device_unlock_restart",
   "app.device_protected_backup",
+  "app.dex_not_sent",
   "app.pin_wrong",
   "app.pin_wait",
   "app.pin_destroyed",
@@ -7688,6 +7701,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "masternodes.not_tracked",
   "masternodes.key_mismatch",
   "masternodes.key_exists",
+  "masternodes.keys_changed",
   "masternodes.not_evonode",
   "masternodes.no_identity",
   "masternodes.platform_unavailable",

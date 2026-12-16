@@ -2376,6 +2376,99 @@ fn files_go_through_the_dialog_the_user_answers() {
     );
 }
 
+/// #2037: backup and wallet-import commands refuse arbitrary renderer-supplied
+/// paths that did not come from `choose_file_path` with a matching purpose
+/// (or the session's own backup directory for backup reads/restores).
+#[test]
+fn backup_and_import_commands_require_dialog_chosen_paths() {
+    use tauri::Manager;
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let shell = Arc::clone(&demo.app.state::<crate::state::AppState>().shell);
+    let answer = Arc::new(std::sync::Mutex::new(None::<std::path::PathBuf>));
+    let a = Arc::clone(&answer);
+    shell.on_choose(Box::new(move |_| {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = tx.send(a.lock().unwrap().clone());
+        rx
+    }));
+    let dir = dw_testutil::private_tempdir();
+    let probe = dir.path().join("unpicked.dat");
+    std::fs::write(&probe, b"not a real wallet").unwrap();
+    let probe_s = probe.to_str().unwrap().to_owned();
+    let opts = json!({ "name": null, "birthHeight": 0, "coreCompat": false, "lookahead": null });
+
+    // Every read/import command refuses an arbitrary path not minted by the dialog.
+    demo.err(
+        "read_backup_header",
+        json!({ "path": probe_s }),
+        "invalid_argument",
+    );
+    demo.err(
+        "inspect_wallet_file",
+        json!({ "path": probe_s }),
+        "invalid_argument",
+    );
+    demo.err(
+        "restore_backup",
+        json!({ "path": probe_s, "passphrase": "pw" }),
+        "invalid_argument",
+    );
+    demo.err(
+        "import_dump_wallet",
+        json!({ "path": probe_s, "options": opts }),
+        "invalid_argument",
+    );
+    demo.err(
+        "import_wallet_dat",
+        json!({ "path": probe_s, "walletPassphrase": null, "options": opts }),
+        "invalid_argument",
+    );
+
+    // Choosing the same file for an unrelated purpose (psbt) does NOT authorize wallet import.
+    *answer.lock().unwrap() = Some(probe.clone());
+    assert_eq!(
+        demo.ok(
+            "choose_file_path",
+            json!({ "purpose": "psbt", "save": false, "suggestedName": null })
+        ),
+        json!(probe_s)
+    );
+    demo.err(
+        "inspect_wallet_file",
+        json!({ "path": probe_s }),
+        "invalid_argument",
+    );
+    demo.err(
+        "read_backup_header",
+        json!({ "path": probe_s }),
+        "invalid_argument",
+    );
+
+    // Choosing it with purpose `walletFile` authorizes inspecting and importing it.
+    assert_eq!(
+        demo.ok(
+            "choose_file_path",
+            json!({ "purpose": "walletFile", "save": false, "suggestedName": null })
+        ),
+        json!(probe_s)
+    );
+    assert_eq!(
+        demo.ok("inspect_wallet_file", json!({ "path": probe_s }))["kind"],
+        "unknown"
+    );
+
+    // An automatic/saved backup in the session's backup directory is accepted for header & restore.
+    let backup = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "auto-check.dwbackup", "backupPassphrase": null }),
+    );
+    let header = demo.ok("read_backup_header", json!({ "path": backup["path"] }));
+    assert_eq!(header["walletIds"], json!([wallet]));
+}
+
 /// `--selftest-link-trace`: the shell records each launch link's scheme
 /// and the renderer each route, never the link's text.
 #[cfg(feature = "selftest")]

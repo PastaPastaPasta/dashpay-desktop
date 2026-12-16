@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_protected_backup" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_unsupported" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_unlock_restart" | "app.device_protected_backup" | "app.dex_not_sent" | "app.pin_wrong" | "app.pin_wait" | "app.pin_destroyed" | "app.pin_biometric_changed" | "app.pin_biometric_unavailable" | "app.pin_required" | "app.pin_not_protected" | "app.pin_rejected" | "app.pin_unavailable" | "app.pin_invalidated";
 
 /**
  * Error returned by every command.
@@ -1606,7 +1606,7 @@ export type DexDirection = "sell" | "buy";
 
 export type DexOrder = { id: string, direction: DexDirection, provider: DexProvider, assetId: string, symbol: string, chain: string, fromAmount: string, expectedToAmount: string, actualToAmount: string | null, toAddress: string, refundAddress: string | null, depositAddress: string, depositMemo: string | null, dashTxid: string | null, outboundTxHash: string | null, explorerUrl: string | null, refundReason: string | null, status: DexOrderStatus, createdAt: number, expiresAt: number | null, updatedAt: number, };
 
-export type DexOrderStatus = "awaitingDeposit" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
+export type DexOrderStatus = "maybeSent" | "awaitingDeposit" | "incompleteDeposit" | "pending" | "swapping" | "completed" | "refunded" | "failed" | "expired";
 
 export type DexProvider = "near" | "maya";
 
@@ -2681,7 +2681,7 @@ export type MasternodeStatusName = "enabled" | "pose_banned" | "removed" | "unco
 
 export type MasternodeTypeName = "regular" | "evonode";
 
-export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdraw_destination_changed" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
+export type MasternodesCode = "masternodes.list_unavailable" | "masternodes.not_found" | "masternodes.already_tracked" | "masternodes.not_tracked" | "masternodes.key_mismatch" | "masternodes.key_exists" | "masternodes.keys_changed" | "masternodes.not_evonode" | "masternodes.no_identity" | "masternodes.platform_unavailable" | "masternodes.unsupported" | "masternodes.not_implemented" | "masternodes.protx_refused" | "masternodes.collateral_unavailable" | "masternodes.signature_mismatch" | "masternodes.operation_not_found" | "masternodes.operation_state" | "masternodes.in_flight" | "masternodes.keys_exhausted" | "masternodes.no_owner_key" | "masternodes.update_pending" | "masternodes.update_superseded" | "masternodes.update_abandoned_pending" | "masternodes.shared_session_not_found" | "masternodes.shared_stage" | "masternodes.shared_message" | "masternodes.shared_funding_mismatch" | "masternodes.share_not_mine" | "masternodes.shared_too_early" | "masternodes.shared_registration_unknown" | "masternodes.shared_actor_fee" | "masternodes.withdrawal_key_missing" | "masternodes.withdrawal_shared" | "masternodes.withdrawal_no_payout_key" | "masternodes.withdrawal_destination_checking" | "masternodes.withdrawal_pending" | "masternodes.withdrawal_unverified" | "masternodes.withdrawal_retry_state" | "masternodes.withdraw_target_mismatch" | "masternodes.withdraw_destination_changed" | "masternodes.withdrawal_mark_state" | "masternodes.withdrawal_not_found" | "masternodes.withdrawal_amount_out_of_range" | "masternodes.withdrawal_amount_insufficient";
 
 /**
  * When the Masternodes sidebar item shows (MG-00 D2, amended by MG-10 Q5).
@@ -2887,7 +2887,11 @@ export type MnRegistrationPreview = { terms: ProTxTerms, fee: number,
  * What the `masternodeOp` grant must cover; a fund-new collateral stays
  * in the wallet.
  */
-totalDebit: number, collateralAmount: number, };
+totalDebit: number, collateralAmount: number,
+/**
+ * True when registering an evonode with a P2SH payout address.
+ */
+p2shPayoutWarning: boolean, };
 
 /**
  * A ProRegTx to build (MG-04 §3).
@@ -6286,7 +6290,11 @@ payoutChanges: boolean | null,
  * A new operator key bans the masternode until the operator's service
  * update.
  */
-poseBans: boolean, };
+poseBans: boolean,
+/**
+ * True when changing an evonode's payout to a P2SH address.
+ */
+p2shPayoutWarning: boolean, };
 
 /**
  * A ProUpRegTx to build (MG-04 §3).

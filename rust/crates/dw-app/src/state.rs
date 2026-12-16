@@ -125,6 +125,9 @@ pub struct AppState {
     session_seen: StdMutex<Option<Arc<NetworkSession>>>,
     /// Recovery redirects that committed before their restart preference.
     pub(crate) recovery_choice_pending: Mutex<HashMap<DashNetwork, PathBuf>>,
+    /// Files the user picked through the OS open dialog (`choose_file_path`),
+    /// keyed by path with the purpose they were chosen for (#2037).
+    chosen_paths: StdMutex<HashMap<PathBuf, crate::shell::files::FilePurpose>>,
     /// Ends the app (`AppHandle::exit`); `selftest_report` and `quit_app`
     /// call it.
     exit: Box<dyn Fn(i32) + Send + Sync>,
@@ -782,6 +785,7 @@ impl AppState {
             session: Mutex::new(None),
             session_seen: StdMutex::new(None),
             recovery_choice_pending: Mutex::new(HashMap::new()),
+            chosen_paths: StdMutex::new(HashMap::new()),
             exit: Box::new(move |code| handle.exit(code)),
             restart: Box::new(move || restarting.request_restart()),
             sends: SendHandles::default(),
@@ -812,6 +816,34 @@ impl AppState {
             #[cfg(test)]
             spv_started: StdMutex::default(),
         })
+    }
+
+    /// Records a path returned by the OS open dialog (`choose_file_path`)
+    /// bound to its purpose (#2037).
+    pub(crate) fn note_chosen_path(
+        &self,
+        path: PathBuf,
+        purpose: crate::shell::files::FilePurpose,
+    ) {
+        let mut map = self.chosen_paths.lock().unwrap_or_else(|p| p.into_inner());
+        if map.len() >= 64
+            && !map.contains_key(&path)
+            && let Some(first) = map.keys().next().cloned()
+        {
+            map.remove(&first);
+        }
+        map.insert(path, purpose);
+    }
+
+    /// Whether `path` was minted by the OS open dialog for one of `allowed`
+    /// purposes (#2037).
+    pub(crate) fn path_chosen_for(
+        &self,
+        path: &Path,
+        allowed: &[crate::shell::files::FilePurpose],
+    ) -> bool {
+        let map = self.chosen_paths.lock().unwrap_or_else(|p| p.into_inner());
+        map.get(path).is_some_and(|p| allowed.contains(p))
     }
 
     /// Builds the engine on this thread. Tests use it; the window does not.

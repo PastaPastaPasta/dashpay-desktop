@@ -76,7 +76,14 @@ commands! {
         if !save {
             refuse_shared_open(purpose)?;
         }
-        choose(&state, purpose, save, suggested_name).await?.map(utf8).transpose()
+        let Some(path) = choose(&state, purpose, save, suggested_name).await? else {
+            return Ok(None);
+        };
+        let text = utf8(path.clone())?;
+        if !save {
+            state.note_chosen_path(path, purpose);
+        }
+        Ok(Some(text))
     }
 }
 

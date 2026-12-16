@@ -494,7 +494,8 @@ commands! {
     fn restore_backup(state, path: String, passphrase: Option<String>) -> Vec<String> {
         let passphrase = secret_bytes(passphrase);
         let session = state.session().await?;
-        let ids = session.restore_backup(PathBuf::from(path), passphrase).await?;
+        let path = authorized_backup_path(&state, Some(&session), &path)?;
+        let ids = session.restore_backup(path, passphrase).await?;
         Ok(ids.into_iter().map(|id| id.to_string()).collect())
     }
 
@@ -573,10 +574,8 @@ commands! {
     /// Decrypts nothing and opens no session.
     #[facade("dw_engine::backup::read_header")]
     fn read_backup_header(state, path: String) -> BackupFileHeader {
-        if path.is_empty() {
-            return Err(AppError::invalid_argument("empty path"));
-        }
-        let path = PathBuf::from(path);
+        let session = state.session().await.ok();
+        let path = authorized_backup_path(&state, session.as_deref(), &path)?;
         let header = tokio::task::spawn_blocking(move || dw_engine::backup::read_header(&path))
             .await
             .map_err(dw_engine::EngineError::from)??;
@@ -588,14 +587,12 @@ commands! {
     /// session.
     #[facade("Engine::inspect_wallet_file")]
     fn inspect_wallet_file(state, path: String) -> WalletFileInfo {
-        if path.is_empty() {
-            return Err(AppError::invalid_argument("empty path"));
-        }
+        let path = authorized_import_path(&state, &path)?;
         let engines = state.engine.clone();
         let kind = engines
             .wait()
             .await?
-            .inspect_wallet_file(PathBuf::from(path))
+            .inspect_wallet_file(path)
             .await?;
         Ok(kind.into())
     }
@@ -609,9 +606,10 @@ commands! {
         path: String,
         options: ImportOptions,
     ) -> CoreImportReport {
+        let path = authorized_import_path(&state, &path)?;
         let session = state.session().await?;
         Ok(session
-            .import_dump_wallet(PathBuf::from(path), options.into())
+            .import_dump_wallet(path, options.into())
             .await?
             .into())
     }
@@ -625,10 +623,11 @@ commands! {
         wallet_passphrase: Option<String>,
         options: ImportOptions,
     ) -> CoreImportReport {
+        let path = authorized_import_path(&state, &path)?;
         let passphrase = secret_bytes(wallet_passphrase);
         let session = state.session().await?;
         Ok(session
-            .import_wallet_dat(PathBuf::from(path), passphrase, options.into())
+            .import_wallet_dat(path, passphrase, options.into())
             .await?
             .into())
     }
@@ -756,6 +755,53 @@ fn shared_of(outcome: Result<bool, AppError>, certain: bool) -> Option<bool> {
             Some(false)
         }
     }
+}
+
+/// Allowed open-dialog purposes for wallet backup/import file reads (#2037).
+const IMPORT_PURPOSES: &[crate::shell::files::FilePurpose] = &[
+    crate::shell::files::FilePurpose::WalletFile,
+    crate::shell::files::FilePurpose::WalletBackup,
+];
+
+/// Verifies `raw` was chosen through the OS open dialog for a wallet/backup
+/// file (#2037).
+fn authorized_import_path(state: &crate::state::AppState, raw: &str) -> Result<PathBuf, AppError> {
+    if raw.is_empty() {
+        return Err(AppError::invalid_argument("empty path"));
+    }
+    let path = PathBuf::from(raw);
+    if state.path_chosen_for(&path, IMPORT_PURPOSES) {
+        return Ok(path);
+    }
+    Err(AppError::invalid_argument(
+        "file path was not chosen through the file dialog",
+    ))
+}
+
+/// Verifies `raw` is either an OS-dialog-chosen wallet/backup file or a direct
+/// child of the active session's backup directory (for automatic backups) (#2037).
+fn authorized_backup_path(
+    state: &crate::state::AppState,
+    session: Option<&dw_engine::NetworkSession>,
+    raw: &str,
+) -> Result<PathBuf, AppError> {
+    if raw.is_empty() {
+        return Err(AppError::invalid_argument("empty path"));
+    }
+    let path = PathBuf::from(raw);
+    if state.path_chosen_for(&path, IMPORT_PURPOSES) {
+        return Ok(path);
+    }
+    if let Some(session) = session
+        && let Some(name) = path.file_name().and_then(|n| n.to_str())
+        && backup_destination(&session.backup_directory(), name)
+            .is_ok_and(|expected| expected == path)
+    {
+        return Ok(path);
+    }
+    Err(AppError::invalid_argument(
+        "backup path was not chosen through the file dialog",
+    ))
 }
 
 #[cfg(test)]
