@@ -899,12 +899,56 @@ mod unix {
         let create = flags | OFlags::CREATE | OFlags::EXCL;
         let (fd, created) = match rustix::fs::openat(&dir.fd, name, create, raw_mode(0o600)) {
             Ok(fd) => (fd, true),
-            Err(Errno::EXIST) => match rustix::fs::openat(&dir.fd, name, flags, Mode::empty()) {
-                Ok(fd) => (fd, false),
-                // A symlink: whoever put it there chose its target.
-                Err(Errno::LOOP | Errno::MLINK) => return Ok(()),
-                Err(e) => return Err(at(&path, e)),
-            },
+            Err(Errno::EXIST) => {
+                // Inspect the existing entry via statat first so we do not open
+                // and close a plain descriptor on an already-0600 file (such as
+                // app.sqlite or dispatch.sqlite). On Unix, closing any
+                // descriptor of a file drops every POSIX fcntl record lock this
+                // process holds on it, which would release an open SQLite
+                // connection's locks (#135).
+                let stat = rustix::fs::statat(&dir.fd, name, AtFlags::SYMLINK_NOFOLLOW)
+                    .map_err(|e| at(&path, e))?;
+                if file_type(&stat) == FileType::Symlink {
+                    return Ok(());
+                }
+                if file_type(&stat) != FileType::RegularFile {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{} is not a regular file", path.display()),
+                    ));
+                }
+                let old = mode(&stat);
+                let wanted = old & !0o077;
+                if wanted == old || walk.owned_link {
+                    return Ok(());
+                }
+                let safe =
+                    dir.safe && !walk.replaceable(&dir.stat, uid(&stat)) && stat.st_nlink == 1;
+                if !safe || walk.unsafe_link {
+                    tracing::warn!(
+                        path = %path.display(),
+                        "left at mode {old:04o}: it may not be the app's (another user can replace \
+                         an entry on the way, or it has another hard link)"
+                    );
+                    return Ok(());
+                }
+                if uid(&stat) != walk.euid {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!(
+                            "{} (mode {old:04o}) belongs to uid {}, not the current user",
+                            path.display(),
+                            uid(&stat)
+                        ),
+                    ));
+                }
+                match rustix::fs::openat(&dir.fd, name, flags, Mode::empty()) {
+                    Ok(fd) => (fd, false),
+                    // A symlink: whoever put it there chose its target.
+                    Err(Errno::LOOP | Errno::MLINK) => return Ok(()),
+                    Err(e) => return Err(at(&path, e)),
+                }
+            }
             Err(e) => return Err(at(&path, e)),
         };
         let stat = rustix::fs::fstat(&fd)?;
@@ -1922,6 +1966,23 @@ mod tests {
 
         let missing = open_owner_only(&tmp.path().join("missing")).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn an_existing_private_file_is_checked_without_opening_it() {
+        let tmp = private_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        create_owned_file(&root, Path::new("app.sqlite")).unwrap();
+        let db = root.join("app.sqlite");
+        assert_eq!(mode(&db), 0o600);
+
+        let seen = record_opened();
+        create_owned_file(&root, Path::new("app.sqlite")).unwrap();
+        let seen = seen.take();
+        assert!(
+            !seen.contains(&db),
+            "existing 0600 file must not be opened (closing a descriptor drops POSIX fcntl locks): {seen:?}"
+        );
     }
 
     #[test]
