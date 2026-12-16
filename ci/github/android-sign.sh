@@ -34,10 +34,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 pin=$(tr 'A-F' 'a-f' <<<"${DW_ANDROID_RC_CERT_SHA256:-}" | tr -d ': ')
 pin_help="set the repository variable DW_ANDROID_RC_CERT_SHA256 to the candidate key's certificate SHA-256: keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f', then gh variable set DW_ANDROID_RC_CERT_SHA256 --repo ${GITHUB_REPOSITORY:-PastaPastaPasta/dashwallet-desktop} --body <that> (docs/release/MOBILE-CANDIDATES.md)"
-if [[ -n "$pin" && ! "$pin" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "::error::android-sign: DW_ANDROID_RC_CERT_SHA256 is not a SHA-256 ($DW_ANDROID_RC_CERT_SHA256): $pin_help" >&2
-  exit 1
-fi
+check_pin_format() {
+  if [[ -n "$pin" && ! "$pin" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "::error::android-sign: DW_ANDROID_RC_CERT_SHA256 is not a SHA-256 ($DW_ANDROID_RC_CERT_SHA256): $pin_help" >&2
+    exit 1
+  fi
+}
 
 case "$mode" in
 sign)
@@ -52,6 +54,7 @@ sign)
     exit 0
   fi
   ((set_count == 4)) || { echo "::error::android-sign: $set_count of the four ANDROID_RC_* secrets are set; set all four or none" >&2; exit 1; }
+  check_pin_format
   if [[ -z "$pin" ]]; then
     echo "configured=false" >>"$GITHUB_OUTPUT"
     echo "::error::android-sign: the candidate key's certificate is not pinned, so this candidate publishes no APK: $pin_help" >&2
@@ -71,6 +74,7 @@ sign)
   ;;
 verify)
   apk=${2:?} version=${3:?}
+  check_pin_format
   [[ -n "$pin" ]] || { echo "::error::android-sign: no certificate to verify against: $pin_help" >&2; exit 1; }
   "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
   "$here/android-apk-check.sh" "$apk" "$version" signed

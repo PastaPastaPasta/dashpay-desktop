@@ -101,6 +101,17 @@ const SAMPLES: Samples = {
   duffs: { code: "send.amount_exceeds_balance", data: { kind: "duffs", needed: 5_000_000_000, available: 3_019_698_287 } },
   connectFailure: { code: "connect.failed", data: { kind: "connectFailure", failure: "keyConflict" } },
   connectNetwork: { code: "connect.network", data: { kind: "connectNetwork", requested: "mainnet" } },
+  signUnknownIdentity: { code: "sign.unknown_identity", data: { kind: "signUnknownIdentity", identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF" } },
+  signWrongWallet: {
+    code: "sign.wrong_wallet",
+    data: {
+      kind: "signWrongWallet",
+      walletId: W,
+      walletName: "Savings",
+      identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
+      username: "alice",
+    },
+  },
   credits: { code: "platform.insufficient_credits", data: { kind: "credits", needed: "120000000", available: "4000000" } },
   creditRange: { code: "credits.withdrawal_out_of_range", data: { kind: "creditRange", min: "1190000", max: "50000000000000" } },
   creditMinimum: { code: "credits.send_out_of_range", data: { kind: "creditMinimum", min: "500000" } },

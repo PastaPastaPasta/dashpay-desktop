@@ -205,5 +205,6 @@ export const lock = {
     tokenTransfer: "Token transfer",
     appConnect: "App sign-in",
     appDisconnect: "Disconnecting an app",
+    appSign: "Signing a transition",
   },
 } as const satisfies Tree;

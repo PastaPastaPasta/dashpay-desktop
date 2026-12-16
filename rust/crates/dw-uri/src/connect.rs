@@ -36,7 +36,7 @@ const MAX_AUTHORITY_SCALARS: usize = 256;
 const DASHPAY_PREFIX: &str = "dashpay://";
 const DASH_KEY_PREFIX: &str = "dash-key:";
 const CONNECT_HOST: &str = "connect";
-const OTHER_KNOWN_HOSTS: [&str; 2] = ["invite", "user"];
+const OTHER_KNOWN_HOSTS: [&str; 3] = ["invite", "sign", "user"];
 
 const VERSION: u8 = 0x02;
 const PUBKEY_LEN: usize = 33;
@@ -143,14 +143,14 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn invalid(detail: impl Into<String>) -> Refusal {
+    pub(crate) fn invalid(detail: impl Into<String>) -> Refusal {
         Refusal {
             status: Status::Invalid,
             detail: detail.into(),
         }
     }
 
-    fn unsupported(detail: impl Into<String>) -> Refusal {
+    pub(crate) fn unsupported(detail: impl Into<String>) -> Refusal {
         Refusal {
             status: Status::Unsupported,
             detail: detail.into(),
@@ -187,7 +187,7 @@ pub struct Callback {
 impl Callback {
     /// Strict RFC 3986 characters only, as `URLComponents` takes them
     /// without re-encoding.
-    fn parse(text: &str) -> Result<Callback, Refusal> {
+    pub(crate) fn parse(text: &str) -> Result<Callback, Refusal> {
         let bad = || Refusal::invalid("callback is not an https URL without credentials");
         if text.encode_utf16().count() > MAX_CALLBACK_UTF16 || !is_strict_uri_text(text) {
             return Err(bad());
@@ -742,8 +742,8 @@ pub fn is_connect_link(s: &str) -> bool {
 }
 
 /// Whether `s` is a `dashpay://` link whose verb this wallet does not know
-/// (`sign`, or one a later DIP adds): the user is told it needs a newer
-/// wallet. `connect`, `invite` and `user` are known.
+/// (one a later DIP adds): the user is told it needs a newer wallet.
+/// `connect`, `sign`, `invite` and `user` are known.
 pub fn needs_newer_wallet(s: &str) -> bool {
     dashpay_host(s.trim()).is_some_and(|host| {
         !host.is_empty() && host != CONNECT_HOST && !OTHER_KNOWN_HOSTS.contains(&host.as_str())
@@ -754,7 +754,7 @@ pub fn needs_newer_wallet(s: &str) -> bool {
 /// string. A userinfo and a port are dropped, so `dashpay://connect:80` is
 /// still `connect` and refused by the parser. Only the first
 /// [`MAX_AUTHORITY_SCALARS`] scalars after the scheme are read.
-fn dashpay_host(uri: &str) -> Option<String> {
+pub(crate) fn dashpay_host(uri: &str) -> Option<String> {
     let mut chars = uri.chars();
     for expected in DASHPAY_PREFIX.chars() {
         if chars.next()?.to_ascii_lowercase() != expected {
@@ -850,12 +850,12 @@ fn parse_dash_key(uri: &str) -> Result<ConnectUri, Refusal> {
 }
 
 /// The known parameters of a query, form-decoded.
-struct Params(Vec<(String, String)>);
+pub(crate) struct Params(Vec<(String, String)>);
 
 impl Params {
     /// Split on `&`; names and values form-decoded before they are
     /// compared. A repeated known parameter is invalid; others are ignored.
-    fn read(query: &str, known: &[&str]) -> Result<Params, Refusal> {
+    pub(crate) fn read(query: &str, known: &[&str]) -> Result<Params, Refusal> {
         let mut params: Vec<(String, String)> = Vec::new();
         for item in query.split('&').filter(|item| !item.is_empty()) {
             let (name, value) = match item.split_once('=') {
@@ -876,7 +876,7 @@ impl Params {
         Ok(Params(params))
     }
 
-    fn get(&self, name: &str) -> Option<&str> {
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0
             .iter()
             .find(|(n, _)| n == name)
