@@ -5,8 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { watchPresses, watchScrolled } from "./press";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
-import { device } from "./device";
-import { screenScanModeQuery } from "../contacts/queries";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
@@ -516,13 +514,6 @@ function Shell() {
   useLayoutEffect(() => {
     if (locked) forgetWalletContent(client);
   }, [client, locked]);
-  // Ask once the vault is unlocked (and again after unlock clears the cache) whether this OS
-  // offers a screen region picker, so scan buttons and the macOS shortcut note render at their
-  // final size on first open without shifting layout.
-  useEffect(() => {
-    if (locked || !device.info.capabilities.screenCapture) return;
-    void client.prefetchQuery(screenScanModeQuery(backend));
-  }, [backend, client, locked]);
   // Read once the vault is not locked; the shell holds no wallet until then.
   const wallets = useWallets(!locked);
   // Each wallet's recovery-phrase backup is dw-app's record: the old local flag goes over once.

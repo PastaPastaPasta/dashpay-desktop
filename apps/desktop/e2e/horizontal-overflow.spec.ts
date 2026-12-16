@@ -109,16 +109,6 @@ for (const width of widths) {
         expect(await horizontalOverflow(page)).toEqual([]);
       });
     }
-    test("coinJoin enabled fits horizontally", async ({ page }) => {
-      await page.goto(fixtureUrl("coinjoin-enabled", "light"));
-      await page.getByTestId("sidebar").waitFor();
-      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
-      await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "off");
-      await page.getByTestId("coinjoin-mix-amount").waitFor();
-      await page.getByTestId("coinjoin-more").waitFor();
-      await fontsReady(page);
-      expect(await horizontalOverflow(page)).toEqual([]);
-    });
     // The Tools tabs with wide tables: a table scrolls inside its card, and nothing in it widens the window.
     for (const [tab, ready] of [["coinSelection", "coin-table"], ["peers", "peers-table"], ["addressBook", "address-book-table"]] as [ToolsTab, string][]) {
       test(`Tools ${tab} fits horizontally`, async ({ page }) => {

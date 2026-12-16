@@ -1015,7 +1015,8 @@ select.verbatim,
 :where(:root[data-layout="compact"]) .tabs {
   padding: var(--dw-space-xxxs);
   border-radius: var(--dw-radius-switcher);
-  background: var(--dw-role-neutral-tint);
+  /* The segmented control's own track and thumb: one selection look, light and dark (C2-12). */
+  background: var(--ph-segment-track);
   width: fit-content;
   flex-wrap: wrap;
 }
@@ -1057,8 +1058,8 @@ select.verbatim,
 }
 
 :where(:root[data-layout="compact"]) .tab[aria-selected="true"] {
-  background: var(--dw-role-card);
-  box-shadow: var(--dw-shadow-card);
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (width < 980px) {
@@ -1593,6 +1594,11 @@ select.verbatim,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   text-overflow: ellipsis;
+}
+
+/* A row's name and what trails it: one stack on a phone, the row's own columns in a window. */
+.contact-row-body {
+  display: contents;
 }
 
 .contact-row-trailing {
@@ -6974,26 +6980,26 @@ select.verbatim,
     grid-row: 1 / span 2;
   }
 
-  .contact-row > .contact-row-text,
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-text,
+  .contact-row > .contact-row-body > .contact-row-trailing {
     grid-column: 2 / -1;
   }
 
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-trailing {
     justify-content: flex-start;
   }
 
   /* With no chip and no note there is no second line: the row stays one line, the name level
      with the avatar. */
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-avatar {
     grid-row: auto;
   }
 
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-row-body > .contact-row-text {
     grid-column: auto;
   }
 
-  .contact-row > .contact-row-trailing:empty {
+  .contact-row > .contact-row-body > .contact-row-trailing:empty {
     display: none;
   }
 }
@@ -11530,11 +11536,6 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-/* Holds one line of .fee-warning on async quote sheets so Confirm does not shift when the note arrives. */
-.fee-warning-slot {
-  min-block-size: calc(var(--dw-type-subhead-medium-line) + 2 * var(--dw-space-s));
-}
-
 /* The tabs switch the whole page's address, above both columns. */
 .receive-selector {
   margin-bottom: var(--dw-space-l);
@@ -11833,6 +11834,10 @@ details[open]:not(.row-menu) > summary::before,
 
 .connect-group-row dd {
   margin: 0;
+}
+
+.connect-group-name {
+  display: block;
 }
 
 .connect-loading,
@@ -12695,4 +12700,9 @@ html:not([data-layout="compact"]) .compact-only {
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
 :root [data-authorizing] [data-gives-way] {
   display: none;
+}
+
+/* Top-up's review footnote: what the credits buy goes to a line of its own rather than split after a "·". */
+.topup-adds-estimate {
+  display: inline-block;
 }

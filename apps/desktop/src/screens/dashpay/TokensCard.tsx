@@ -8,7 +8,7 @@ import { TokenField, TokenSendSheet } from "./TokenSendSheet";
 import type { NetworkInfo, TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone } from "../../components/adaptive";
-import { AddressLine } from "../../components/AddressLine";
+import { AddressLine, measureIn } from "../../components/AddressLine";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
@@ -87,12 +87,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const read = useTokenBalances(walletId, identity);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [sendActive, setSendActive] = useState(false);
-  const lastOpened = useRef<TokenBalance | null>(null);
   const rows = read.data ?? [];
-  const liveOpened = open ? (rows.find((r) => r.tokenId === open) ?? null) : null;
-  if (liveOpened) lastOpened.current = liveOpened;
-  const opened = liveOpened ?? (open && sendActive ? lastOpened.current : null);
+  const opened = rows.find((r) => r.tokenId === open) ?? null;
   const compact = useCompact();
   const known = read.data !== undefined;
   const empty = (compact ? known : read.isSuccess) && rows.length === 0 && (
@@ -167,21 +163,7 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
           </div>
         </>
       )}
-      {opened && (
-        <TokenSheet
-          walletId={walletId}
-          identity={identity}
-          row={opened}
-          rowGone={liveOpened === null}
-          show={show}
-          onSendActive={setSendActive}
-          onClose={() => {
-            setSendActive(false);
-            lastOpened.current = null;
-            setOpen(null);
-          }}
-        />
-      )}
+      {opened && <TokenSheet walletId={walletId} identity={identity} row={opened} show={show} onClose={() => setOpen(null)} />}
       {adding && <AddTokenSheet walletId={walletId} rows={rows} onClose={() => setAdding(false)} />}
     </section>
   );
@@ -275,24 +257,6 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
   );
 }
 
-/** A hidden line in the page that measures text in another element's font. */
-let ruler: HTMLSpanElement | null = null;
-function measureIn(el: HTMLElement): (text: string) => number {
-  if (!ruler) {
-    ruler = document.createElement("span");
-    ruler.setAttribute("aria-hidden", "true");
-    Object.assign(ruler.style, { position: "fixed", left: "-10000px", top: "0", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" });
-    document.body.append(ruler);
-  }
-  const r = ruler;
-  const style = getComputedStyle(el);
-  for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariantNumeric", "fontKerning", "letterSpacing"] as const) r.style[k] = style[k];
-  return (text) => {
-    r.textContent = text;
-    return r.getBoundingClientRect().width;
-  };
-}
-
 /** A balance on a phone: on one line when it fits its row, else on two at the break `figureBreak`
  * picks, else wrapped wherever it must; never cut. */
 function Figure({ text }: { text: string }) {
@@ -374,17 +338,13 @@ function TokenDetails({ identity, row }: { identity: string | null; row: TokenBa
   );
 }
 
-function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; rowGone?: boolean; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void }) {
+function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; show: TokenShow; onClose: () => void }) {
   const t = useT();
   const compact = useCompact();
   const token = row.token;
   const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
   const remove = useRemoveToken(walletId);
   const [sending, setSending] = useState(false);
-  const [sendLocked, setSendLocked] = useState(false);
-  const sendToken = useRef(token);
-  if (token) sendToken.current = token;
-  const activeToken = token ?? (sendLocked ? sendToken.current : null);
   const name = rowName(row);
   const onRemove = () =>
     remove.mutate(row.tokenId, {
@@ -393,26 +353,7 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
         onClose();
       },
     });
-  if (sending && activeToken)
-    return (
-      <TokenSendSheet
-        walletId={walletId}
-        identity={identity}
-        row={row}
-        token={activeToken}
-        show={show}
-        onSendActive={(active) => {
-          setSendLocked(active);
-          onSendActive?.(active);
-        }}
-        onClose={() => {
-          setSendLocked(false);
-          onSendActive?.(false);
-          setSending(false);
-          if (rowGone) onClose();
-        }}
-      />
-    );
+  if (sending && token) return <TokenSendSheet walletId={walletId} identity={identity} row={row} token={token} show={show} onClose={() => setSending(false)} />;
   const hasFacts = !!token?.hasShieldedPool || (!!token && row.shieldedReserved !== "0") || !!identity;
   const facts = (
     <>

@@ -59,7 +59,7 @@ test("Add contact is a page: the search field, then Scan and My QR side by side;
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.getByTestId("contacts-add").tap();
-  await expect(page.getByTestId("compact-title")).toHaveText("Add a New Contact");
+  await expect(page.getByTestId("compact-title")).toHaveText("Add a new contact");
   await expect(page.getByTestId("add-contact-close")).toBeHidden();
   await expect(page.getByTestId("add-contact-tabs")).toHaveCount(0);
   const field = page.getByTestId("add-contact-search").locator("input");
@@ -159,11 +159,11 @@ for (const [w, h] of [[390, 844], [360, 780], [375, 667]] as const)
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
     const title = await box('[data-testid="page-header"]');
     const intro = await box('[data-testid="join-intro"]');
-    const about = await box('[data-testid="join-faq"]');
+    const links = await box(".join-links");
     const actions = await box(".join-actions.action-bar");
     const above = intro.y - (title.y + title.height);
-    const below = actions.y - (about.y + about.height);
-    // About DashPay is above the pinned actions, and the space is shared, not one band under it.
+    const below = actions.y - (links.y + links.height);
+    // About DashPay and Advanced are above the pinned actions, and the space is shared, not one band under them.
     expect(below).toBeGreaterThanOrEqual(0);
     expect(Math.abs(above - below)).toBeLessThan(48);
     await noOverflow(page);
@@ -233,7 +233,7 @@ test("a registration under way shows its steps again after leaving and coming ba
   await expect(page.getByTestId("registration-stepper").locator('[aria-current="step"]')).toBeVisible();
 });
 
-test("My Profile is one identity block (the code, Share, a quiet Edit) and one list of rows", async ({ page }) => {
+test("My profile is one identity block (the code, Share, a quiet Edit) and one list of rows", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
   await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
@@ -245,7 +245,7 @@ test("My Profile is one identity block (the code, Share, a quiet Edit) and one l
   await noOverflow(page);
 });
 
-test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My Profile and My QR", async ({ page }) => {
+test("a phone with the OS share sheet: Share is the primary and Copy the small icon beside it, on My profile and My QR", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __shared: unknown[] };
     w.__shared = [];

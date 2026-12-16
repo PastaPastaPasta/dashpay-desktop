@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { fakeVault } from "../../tools/testApi";
 import { appError } from "../../onboarding/testWorld";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeProgress, routeResumable, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeProgress, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -140,8 +140,8 @@ describe("two-step payment words", () => {
     expect(routeProgress(armed({ kind: "moving" }, 0), fmt)).toEqual({ kind: "sending" });
     expect(routeProgress(armed({ kind: "ready" }), fmt)).toEqual({ kind: "sending" });
     expect(routeProgress(view({ kind: "sent", txid: "a" }), fmt)).toEqual({ kind: "sent" });
-    // Short of the amount: the card's words, never a spinner, and Resume is offered since it says "Resuming will use other funds…".
-    expect(routeProgress(armed({ kind: "ready" }, 1_000), fmt)).toEqual({ kind: "stopped", text: expect.stringMatching(/^There are fewer funds available/), resume: true, ended: false });
+    // Short of the amount: the card's words, never a spinner, and Resume is not the sheet's to offer while armed.
+    expect(routeProgress(armed({ kind: "ready" }, 1_000), fmt)).toEqual({ kind: "stopped", text: expect.stringMatching(/^There are fewer funds available/), resume: false, ended: false });
     // Ready with nothing sending it: Resume is offered where its words name it.
     expect(routeProgress({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, fmt)).toEqual({ kind: "stopped", text: "Resume this payment to send it to the recipient.", resume: true, ended: false });
     expect(routeProgress({ ...armed({ kind: "ready" }), auto: { kind: "awaitingPassphrase" } }, fmt)).toEqual({ kind: "stopped", text: expect.stringContaining("Choose Resume to send now"), resume: true, ended: false });
@@ -150,35 +150,12 @@ describe("two-step payment words", () => {
       text: "Couldn't send automatically. No connection to the Dash network. The payment was not sent.",
       resume: true,
       ended: false,
-      refused: true,
     });
     // Still moving after a lock took its authorization: it waits, with nothing to resume yet.
     expect(routeProgress(view({ kind: "moving" }), fmt)).toEqual({ kind: "stopped", text: "Payment pending. This can take a few minutes.", resume: false, ended: false });
     // Ended unpaid.
     expect(routeProgress(view({ kind: "notMoved" }), fmt)).toEqual({ kind: "stopped", text: "Payment failed. Nothing was sent.", resume: false, ended: true });
     expect(routeProgress(view({ kind: "cancelled", moved: true }), fmt)).toMatchObject({ kind: "stopped", resume: false, ended: true });
-    // After step 2 binds a transaction, broadcast_unknown / held_until_restart / broadcast_rejected
-    // must never be reported as Payment sent (nor offer Resume for a duplicate payment).
-    const boundUnknownAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.broadcast_unknown" as never) } };
-    expect(routeProgress(boundUnknownAuto, fmt)).toEqual({
-      kind: "stopped",
-      text: routeErrorText(appError("send.broadcast_unknown" as never), "finish", fmt),
-      resume: false,
-      ended: false,
-      unknown: true,
-    });
-    const boundHeldAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.held_until_restart" as never) } };
-    expect(routeProgress(boundHeldAuto, fmt)).toMatchObject({ kind: "stopped", resume: false, ended: false, unknown: true });
-    const boundRejectedAuto: SendRouteView = { ...view({ kind: "sent", txid: "a" }), auto: { kind: "refused", error: appError("send.broadcast_rejected" as never) } };
-    expect(routeProgress(boundRejectedAuto, fmt)).toMatchObject({ kind: "stopped", resume: false, ended: true, refused: true });
-    // Manual Finish failing after bind is classified identically; an earlier pre-bind error is ignored once sent.
-    expect(routeProgress(view({ kind: "sent", txid: "a" }), fmt, appError("send.broadcast_unknown" as never))).toMatchObject({
-      kind: "stopped",
-      resume: false,
-      ended: false,
-      unknown: true,
-    });
-    expect(routeProgress(view({ kind: "sent", txid: "a" }), fmt, appError("send.amount_with_fee_exceeds_balance" as never))).toEqual({ kind: "sent" });
   });
 
   it("is open while moving or ready only", () => {
@@ -292,15 +269,5 @@ describe("SendRouteFlow", () => {
     expect(flow.error).toEqual({ id: "r1", call: "dismiss", error: refused("open") });
     flow.clearError();
     expect(flow.error).toBeNull();
-  });
-
-  it("marks refused automatic sending as refused and offers Resume when funds arrive short", () => {
-    const fmt = { credits: (credits: string) => credits, duffs: amount, chain: "test" as const, unit: "DASH" as const };
-    const refusedRoute: SendRouteView = { ...view({ kind: "ready" }), arrivedDuffs: 25_001_000, auto: { kind: "refused", error: appError("send.no_peers") } };
-    expect(routeProgress(refusedRoute, fmt)).toMatchObject({ kind: "stopped", refused: true, ended: false, resume: true });
-
-    const shortArmed: SendRouteView = { ...view({ kind: "ready" }), arrivedDuffs: 10_000_000, auto: { kind: "armed" } };
-    expect(routeResumable(shortArmed)).toBe(true);
-    expect(routeProgress(shortArmed, fmt)).toMatchObject({ kind: "stopped", resume: true, ended: false });
   });
 });

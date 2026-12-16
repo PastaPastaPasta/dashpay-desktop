@@ -245,19 +245,11 @@ for (const theme of FUNCTIONAL_THEMES) {
       return;
     }
     await approve.click();
-    // On a device-unlocked wallet, step 2 waits for Resume instead of sending automatically.
-    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "stopped");
-    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment pending");
-    const resume = page.getByTestId("pay-route-resume");
-    await armed(resume);
-    await resume.click();
-    await page.getByTestId("grant-device").click();
     await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sent");
-    await expect(page.getByTestId("pay-route-resume")).toHaveCount(0);
+    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);
     expect(calls.filter((call) => call === "send_route_start")).toHaveLength(1);
-    expect(calls.filter((call) => call === "send_route_finish")).toHaveLength(1);
   });
 
   test(`an unencrypted wallet cannot enroll, ${theme}`, async ({ page }) => {

@@ -16,7 +16,6 @@ import type { MixedCoinsSweepPlan, CoinJoinStatus, MixedCoinsDestination, MixedC
 import { onShieldedSettled, SHIELDED_COPY } from "../shielded/flow";
 import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
 import type { ShieldedStatus } from "../api/generated/types";
-import { clearCoinjoinTurnedOnByMix, coinjoinTurnedOnByMix, markCoinjoinTurnedOnByMix } from "./mixAmount";
 import {
   canRetry,
   combineResultText,
@@ -689,30 +688,5 @@ describe("ReturnToCoreFlow", () => {
 
   it("explains a gap_limit refusal with the receive gap-limit way out", () => {
     expect(returnRefusalText({ error: appError("gap_limit"), planFailed: false })).toBe(t("receive.dash.gapLimit"));
-  });
-
-  it("restores CoinJoin off when stopping from ReturnToCore or MoveMixed in a narrow window", async () => {
-    clearCoinjoinTurnedOnByMix();
-    markCoinjoinTurnedOnByMix();
-    installFixture({ scenario: "coinjoin-held-mixing" });
-    const api = new IpcBackend("fixture");
-    const rf = new ReturnToCoreFlow(api, W);
-    rf.begin();
-    await until(() => rf.step === "mixing");
-    await rf.stopMixing(true);
-    expect(rf.step).toBe("confirm");
-    expect((await api.coinjoinSettings()).enabled).toBe(false);
-    expect(coinjoinTurnedOnByMix()).toBe(false);
-
-    markCoinjoinTurnedOnByMix();
-    installFixture({ scenario: "coinjoin-mixing" });
-    const api2 = new IpcBackend("fixture");
-    const mf = new MoveMixedFlow(api2, W);
-    mf.begin("wallet");
-    await until(() => mf.step === "mixing");
-    await mf.stopMixing(true);
-    expect(mf.step).toBe("confirm");
-    expect((await api2.coinjoinSettings()).enabled).toBe(false);
-    expect(coinjoinTurnedOnByMix()).toBe(false);
   });
 });

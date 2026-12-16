@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
-import { effectiveDashPayStatus, forgetCreatedWallet } from "../app/createdWallet";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
@@ -314,17 +313,12 @@ export function useShownMainName(walletId: string | null, name: string | null): 
 export function useStatusInputs(walletId: string, network: NetworkInfo): { inputs: StatusInputs; retry: () => void } {
   const b = useBackend();
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
-  const sync = useSyncStatus().data;
-  const syncing = !!sync && isSyncing(sync);
-  useEffect(() => {
-    if (status.data && status.data.kind !== "startupIncomplete") forgetCreatedWallet(walletId);
-  }, [walletId, status.data]);
-  const effective = effectiveDashPayStatus(walletId, status.data, sync);
-  const main = mainIdentityOf(effective);
+  const main = mainIdentityOf(status.data);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
-  const registration = useStatusRegistration(walletId, effective);
-  const instant = useInstantInputs(walletId, effective);
+  const registration = useStatusRegistration(walletId, status.data);
+  const instant = useInstantInputs(walletId, status.data);
   const lock = useLockStatus().data;
+  const sync = useSyncStatus().data;
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const summary = mainSummaryOf(identities, main);
@@ -335,14 +329,14 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   } : summary;
   return {
     inputs: {
-      status: effective,
+      status: status.data,
       // A refetch that failed is an error too: the answer cached before it may be wrong now (D24).
       statusError: status.isError,
       main: shown,
       registration,
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
-      syncPercent: syncing ? syncPercent(sync) : null,
+      syncPercent: sync && isSyncing(sync) ? syncPercent(sync) : null,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,
       discreet,

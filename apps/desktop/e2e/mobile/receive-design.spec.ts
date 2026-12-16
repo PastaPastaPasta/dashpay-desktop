@@ -30,12 +30,10 @@ async function openReceive(page: Page, scenario = "fiat-testnet-dash-only", them
 
 const address = async (page: Page) => (await page.getByTestId("receive-address").textContent())!.replace(/\s/g, "");
 
-/** What a camera reads from the code as drawn: the element's screenshot, decoded at 1× CSS scale. */
+/** What a camera reads from the code as drawn: the element's screenshot, decoded. */
 async function decodeQr(page: Page, testId: string): Promise<string | null> {
-  const el = page.getByTestId(testId);
-  await expect(el).toBeVisible();
-  const png = await el.screenshot({ scale: "css", animations: "disabled" });
-  const { raw, width, height } = await page.evaluate(async (b64) => {
+  const png = await page.getByTestId(testId).screenshot();
+  const { data, width, height } = await page.evaluate(async (b64) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
     await img.decode();
@@ -44,13 +42,9 @@ async function decodeQr(page: Page, testId: string): Promise<string | null> {
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(img, 0, 0);
-    const bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return { raw: btoa(bin), width: canvas.width, height: canvas.height };
+    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
   }, png.toString("base64"));
-  const buf = Buffer.from(raw, "base64");
-  return jsQR(new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.byteLength), width, height)?.data ?? null;
+  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
 }
 
 for (const theme of ["light", "dark"] as const)
@@ -74,10 +68,9 @@ test("a payment is said once, on the code, then a fresh address takes its place"
   await expect(page.locator(".toast")).toHaveCount(0);
   await expect(page.getByTestId("receive-watching")).toHaveCount(0);
   await expect(moment).toHaveCount(0, { timeout: 15_000 });
-  await expect.poll(() => address(page)).not.toBe(before);
+  expect(await address(page)).not.toBe(before);
   await expect(page.getByTestId("receive-watching")).toBeVisible();
-  const next = await address(page);
-  await expect.poll(() => decodeQr(page, "receive-qr"), { timeout: 15_000 }).toBe(`dash:${next}`);
+  expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
   expect(errors).toEqual([]);
 });
 
@@ -96,10 +89,9 @@ test("an engine that still names the paid address: the phone asks for the next o
   await expect(page.getByTestId("receive-moment")).toBeVisible();
   expect(await calls()).toBe(0);
   await expect(page.getByTestId("receive-moment")).toHaveCount(0, { timeout: 15_000 });
-  await expect.poll(calls).toBe(1);
-  await expect.poll(() => address(page)).not.toBe(paid);
-  const next = await address(page);
-  await expect.poll(() => decodeQr(page, "receive-qr"), { timeout: 15_000 }).toBe(`dash:${next}`);
+  expect(await calls()).toBe(1);
+  expect(await address(page)).not.toBe(paid);
+  expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
 });
 
 test("a payment while another screen shows still comes as a toast", async ({ page }) => {

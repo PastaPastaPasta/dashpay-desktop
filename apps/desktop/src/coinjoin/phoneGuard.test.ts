@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CoinJoinSettings, CoinJoinStatus, WalletSummary } from "../api/generated/types";
-import { clearCoinjoinTurnedOnByMix, coinjoinTurnedOnByMix, markCoinjoinTurnedOnByMix } from "./mixAmount";
-import { PHONE_START_GRACE_MS, phoneGuardWork, restoreCoinJoinAfterStop, runPhoneGuard, turnOffWhenQuiet, type PhoneGuardApi } from "./phoneGuard";
+import { PHONE_START_GRACE_MS, phoneGuardWork, runPhoneGuard, turnOffWhenQuiet, type PhoneGuardApi } from "./phoneGuard";
 
 const COIN = 100_000_000;
 const settings = (enabled: boolean): CoinJoinSettings => ({ enabled, multiSession: false, maxSessions: 4, rounds: 4, targetAmountDash: 3, denomsGoal: 50, denomsHardCap: 300 });
@@ -79,28 +78,10 @@ describe("a phone's mixing guard: on only while a Mix press's run goes, and only
     await expect(runPhoneGuard(off.fake)).resolves.toBe(false);
   });
 
-  it("never turns off under another wallet that still mixes, and retains the narrow-window marker until the last wallet stops or restoration succeeds", async () => {
-    clearCoinjoinTurnedOnByMix();
-    markCoinjoinTurnedOnByMix();
-    const statuses = [status("a", "idle"), status("b", "mixing", COIN)];
-    const { fake, read } = api(settings(true), statuses);
-    // Stopping wallet a while wallet b still mixes defers turn-off and keeps the temporary-enable marker.
-    await expect(turnOffWhenQuiet(fake, ["a"])).resolves.toBe("deferred");
-    await expect(restoreCoinJoinAfterStop(fake, "a", true)).resolves.toBe("deferred");
+  it("never turns off under another wallet that still mixes", async () => {
+    const { fake, read } = api(settings(true), [status("a", "idle"), status("b", "mixing", COIN)]);
+    await turnOffWhenQuiet(fake, ["a"]);
     expect(fake.setCoinjoinSettings).not.toHaveBeenCalled();
     expect(read().enabled).toBe(true);
-    expect(coinjoinTurnedOnByMix()).toBe(true);
-
-    // A transient write failure when wallet b stops also preserves the marker instead of dropping it.
-    statuses[1] = status("b", "idle", COIN);
-    fake.setCoinjoinSettings.mockRejectedValueOnce(new Error("busy"));
-    await expect(restoreCoinJoinAfterStop(fake, "b", true)).rejects.toThrow("busy");
-    expect(read().enabled).toBe(true);
-    expect(coinjoinTurnedOnByMix()).toBe(true);
-
-    // Once restoration succeeds with no wallet mixing, CoinJoin turns off and the marker clears.
-    await expect(restoreCoinJoinAfterStop(fake, "b", true)).resolves.toBe("off");
-    expect(read().enabled).toBe(false);
-    expect(coinjoinTurnedOnByMix()).toBe(false);
   });
 });

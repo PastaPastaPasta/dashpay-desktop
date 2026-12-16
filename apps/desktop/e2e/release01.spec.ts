@@ -1194,16 +1194,12 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
     await expect(page.getByTestId("shielded-quote").locator(".review-summary-note")).toHaveCount(0);
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");
-    const withWarningY = (await page.getByTestId("shielded-go").boundingBox())!.y;
     await shot(page, "light-shielded-fee-warning");
     await page.getByTestId("shielded-back").click();
     await page.getByTestId("transfer-amount").fill("0.1");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     await expect(page.getByTestId("shielded-fee-warning")).toHaveCount(0);
-    // The fee-warning slot reserves space so Confirm stays at the same vertical position (#2153).
-    const withoutWarningY = (await page.getByTestId("shielded-go").boundingBox())!.y;
-    expect(Math.abs(withWarningY - withoutWarningY)).toBeLessThanOrEqual(1);
     // Between a tenth and a half it says how much, not "most".
     await page.getByTestId("shielded-back").click();
     await page.getByTestId("transfer-amount").fill("0.001");

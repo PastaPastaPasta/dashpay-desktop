@@ -546,8 +546,11 @@ test("mix an amount says plainly what the mixer cannot take, and starts nothing"
   expect(errors).toEqual([]);
 });
 
-test("fully unlocked shows no lock note, and unlocked for mixing only notes it on the CoinJoin page", async ({ page }) => {
-  const errors = await openPage(page, "coinjoin-enabled");
+test("with auto lock on, the page warns of it whether the wallet is fully unlocked or unlocked for mixing only", async ({ page }) => {
+  const errors = await openSettings(page, "coinjoin-enabled");
+  await page.getByTestId("settings-tabs-security").click();
+  await page.getByTestId("settings-auto-lock").selectOption("300");
+  await navigate(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toBeVisible();
   await expect(page.getByTestId("coinjoin-lock-line")).toHaveCount(0);
   await page.getByTestId("toolbar-lock").click();
@@ -570,34 +573,6 @@ test("when CoinJoin is turned off, How CoinJoin works can still be opened (#2315
   await page.getByTestId("coinjoin-explainer-close").click();
   await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
   await expect(openExplainer).toBeFocused();
-  expect(errors).toEqual([]);
-});
-
-test("in a narrow desktop window, Mix turns CoinJoin on and Stop turns it back off even after changing Multi-session (#2299)", async ({ page }) => {
-  await seedExplainerDismissed(page);
-  const errors = trackPageErrors(page);
-  await page.setViewportSize({ width: 520, height: 800 });
-  await page.goto(fixtureUrl("funded", "light"));
-  await page.getByTestId("tab-bar").waitFor();
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
-  await expect(page.getByTestId("page-coinJoin")).toBeVisible();
-  await expect(status(page)).toHaveAttribute("data-state", "disabled");
-  await page.getByTestId("mix-amount-amount").fill("2");
-  await page.getByTestId("mix-amount-start").click();
-  await expect(status(page)).toHaveAttribute("data-state", /^(starting|mixing)$/);
-  expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(true);
-  // Changing an unrelated advanced setting (Multi-session) must not lose the temporary-enable marker.
-  await page.getByTestId("coinjoin-open-settings").click();
-  await expect(page.getByTestId("settings-coinjoin")).toBeVisible();
-  await expect(page.getByTestId("settings-coinjoin-enabled")).toHaveCount(0);
-  await page.getByTestId("settings-coinjoin-multisession").click();
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.multiSession)).toBe(true);
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
-  await expect(page.getByTestId("page-coinJoin")).toBeVisible();
-  await page.getByTestId("coinjoin-action").click();
-  await page.getByTestId("coinjoin-stop-confirm").click();
-  await expect(status(page)).toHaveAttribute("data-state", "disabled");
-  expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(false);
   expect(errors).toEqual([]);
 });
 

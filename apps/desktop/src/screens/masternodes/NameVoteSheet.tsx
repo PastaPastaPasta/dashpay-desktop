@@ -190,7 +190,7 @@ function NameVoteForm({
             <label key={key} className="mg-choice" data-testid={`name-choice-${key}`}>
               <input type="radio" name="name-choice" value={key} checked={sameChoice(choice, o.choice)} disabled={busy} onChange={() => setChoice(o.choice)} />
               <span className="mg-choice-text">
-                <span className={o.identity && !o.named ? "mono" : "verbatim"} title={o.identity ?? undefined}>
+                <span className={o.identity && !o.named ? "mg-identity mono" : "mg-identity verbatim"} title={o.identity ?? undefined}>
                   {o.title}
                 </span>
                 <span className="mg-muted mg-small">{t("masternodes.names.sheet.choiceLine", { note: t(`masternodes.names.sheet.choiceNote.${o.choice.kind}`), count: o.votes })}</span>
@@ -255,7 +255,7 @@ function NameVoteForm({
         <span className="mg-sheet-footer-note" data-testid="name-vote-selection">
           {selectionNote(picked)}
         </span>
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="tintedGray" size="medium" data-testid="name-vote-cancel" disabled={busy} onClick={onCancel}>
             {t("masternodes.names.sheet.cancel")}
           </DashButton>
@@ -344,7 +344,7 @@ function NameVoteResult({
       </span>
       <footer className="mg-sheet-footer">
         <span />
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           {view.unconfirmed && (
             <DashButton variant="tintedGray" size="medium" data-testid="name-vote-check" aria-disabled={checking || undefined} onClick={() => void check()}>
               {checking ? t("masternodes.names.result.checking") : t("masternodes.names.result.checkAgain")}

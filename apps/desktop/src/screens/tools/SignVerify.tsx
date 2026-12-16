@@ -6,6 +6,7 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
 import { useT } from "../../i18n";
@@ -27,6 +28,7 @@ function Field({ label, children }: { label: string; children: (id: string) => R
 
 export function SignVerifyTab({ grants, walletId, network }: { grants: GrantModel; walletId: string; network: NetworkInfo }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const wallet = useWallets().data?.find((row) => row.walletId === walletId);
   const device = wallet?.watchOnly === true && (network.kind === "mainnet" || network.kind === "testnet");
@@ -97,13 +99,13 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
               />
             )}
           </Field>
-          <div className="tool-actions">
-            <DashButton type="submit" variant="filledBlue" size="small" data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === "" || (device && !signMessage)}>
+          <div className="tool-actions ph-footer">
+            <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "small"} data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === "" || (device && !signMessage)}>
               {device ? t(model.signing ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(model.signing ? "tools.signVerify.signing" : "tools.signVerify.signButton")}
             </DashButton>
             <DashButton
               variant="tintedGray"
-              size="small"
+              size={compact ? "large" : "small"}
               data-testid="sign-clear"
               onClick={() => {
                 setSignAddress("");
@@ -186,13 +188,13 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
               />
             )}
           </Field>
-          <div className="tool-actions">
-            <DashButton type="submit" variant="filledBlue" size="small" data-testid="verify-verify" disabled={verifyAddress.trim() === "" || signature.trim() === ""}>
+          <div className="tool-actions ph-footer">
+            <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "small"} data-testid="verify-verify" disabled={verifyAddress.trim() === "" || signature.trim() === ""}>
               {t("tools.signVerify.verifyButton")}
             </DashButton>
             <DashButton
               variant="tintedGray"
-              size="small"
+              size={compact ? "large" : "small"}
               data-testid="verify-clear"
               onClick={() => {
                 setVerifyAddress("");

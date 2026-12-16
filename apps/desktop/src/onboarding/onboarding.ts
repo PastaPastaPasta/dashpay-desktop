@@ -8,7 +8,6 @@ import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
-import { noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
@@ -641,12 +640,9 @@ export class OnboardingModel extends Model {
             lookahead: null,
           });
       if (withBip39) noteBip39Restore(id);
-      // A wallet made here has no Shielded, Platform, or DashPay identity yet: Home counts pools as
-      // zero and goes straight to "Join DashPay" from its first frame (#2398).
-      if (this.flow === "create") {
-        noteCreatedWallet(id);
-        await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
-      }
+      // A wallet made here has no Shielded or Platform balance yet: Home counts them as zero from its
+      // first frame, with nothing to wait for (a restore reads them).
+      if (this.flow === "create") await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();

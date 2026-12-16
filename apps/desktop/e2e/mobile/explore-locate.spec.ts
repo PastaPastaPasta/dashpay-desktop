@@ -3,7 +3,7 @@ import type { FixtureLocateCall } from "../../src/app/device";
 import { flatten, pseudoCatalog } from "../../src/i18n/core";
 import { en } from "../../src/i18n/en";
 import { stubMapTiles } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, openPhone } from "./phone";
 
 // "Use my location" in Spend & buy's "Where are you?" sheet asks the OS on every press, whatever it
 // said before (app/device.ts `fixtureLocate` plays the OS): not asked yet, its prompt; allowed with
@@ -115,13 +115,12 @@ test("Android: a permission dialog closed without a choice is no refusal: the ne
 });
 
 test("a recent place shows at once; a newer fix then replaces it", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=3000");
+  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=1500");
+  const tapped = Date.now();
   await page.getByTestId("explore-locate").tap();
   await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
-  // Sheet closed on the recent fix while the fresh fix is still held.
-  expect(await held(page)).toBe(1);
+  expect(Date.now() - tapped).toBeLessThan(1200);
   await expect(page.getByTestId("explore-location")).toContainText("Your location");
-  await expect.poll(() => held(page), { timeout: 10_000 }).toBe(0);
   await expect.poll(() => calls(page)).toEqual([
     { asked: null, kind: "found", recent: true },
     { asked: null, kind: "found", fresh: true },
@@ -277,7 +276,7 @@ test(`nothing in the sheet moves between ready, finding and Settings${scale ? " 
         }),
       parts,
     );
-  await settle(page);
+  await page.waitForTimeout(400);
   const ready = await boxes();
   await page.getByTestId("explore-locate").tap();
   await expect(page.getByTestId("explore-locate")).toHaveAttribute("data-mode", "locating");

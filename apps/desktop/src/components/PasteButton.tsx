@@ -11,6 +11,9 @@ import { device } from "../app/device";
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type" | "children"> & {
   /** The clipboard's text, trimmed: `""` when it held none, `null` when it could not be read. */
   onText(text: string | null): void;
+  /** A press began (a click on this button, however it came, or a tap on the system button over it):
+   * the text that answers it follows in `onText`, unless a newer press or an unmount drops it. */
+  onPress?(): void;
   /** Its name ("Paste"): read out, and shown beside the glyph in a window. */
   label: string;
   /** The system button empties the clipboard after its paste (a recovery phrase): the web view
@@ -113,11 +116,15 @@ export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" |
   return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
-export function PasteButton({ onText, label, clearAfter, disabled, className, ...rest }: Props) {
+export function PasteButton({ onText, onPress, label, clearAfter, disabled, className, ...rest }: Props) {
   const ref = useRef<HTMLButtonElement>(null);
   const b = useBackend();
   const latest = useRef(onText);
   latest.current = onText;
+  const pressed = useRef(onPress);
+  pressed.current = onPress;
+  // A tap on the system button counts as a press, and its text is taken only as that press's answer.
+  const tapped = useRef<{ id: number; answer: (take: () => void) => void } | null>(null);
   const [answers] = useState(pressAnswers);
   useEffect(() => {
     answers.mount();
@@ -158,36 +165,25 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     let unsupported = false;
     let everShown = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
-    // holds still and no ancestor animation is still moving it (or for two seconds at most).
-    const animatingAncestor = (el: HTMLElement | null): boolean => {
-      for (let node: HTMLElement | null = el; node; node = node.parentElement) {
-        if (typeof node.getAnimations === "function" && node.getAnimations().some((a) => a.playState === "running")) return true;
-      }
-      return false;
-    };
+    // holds still (or for two seconds at most).
     let seen = "";
     let following = 0;
-    let stable = 0;
-    let live = true;
     const place = () => {
       frame = 0;
       const el = ref.current;
       const box = el && !off ? tappableBox(el) : null;
       const now = JSON.stringify(box);
-      const moving = now !== seen || animatingAncestor(el);
-      if (moving) stable = 0;
-      else stable++;
-      if ((moving || stable < 2) && following < 120) {
+      if (now !== seen && following < 120) {
         seen = now;
         following++;
         frame = requestAnimationFrame(place);
-      } else {
-        following = 0;
-        stable = 0;
-      }
+      } else following = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
-        if (owner === me) owner = null;
+        if (owner === me) {
+          owner = null;
+          tapped.current = null;
+        }
         placed = "";
         return;
       }
@@ -211,10 +207,21 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       });
     };
     const soon = () => {
-      if (live && !frame) frame = requestAnimationFrame(place);
+      if (!frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
-      if (e.kind === "pasted" && owner === me) latest.current(e.text.trim());
+      if (e.kind === "pasteBegan" && owner === me) {
+        pressed.current?.();
+        tapped.current = { id: e.id, answer: answers.press() };
+      } else if (e.kind === "pasted" && owner === me) {
+        const text = e.text.trim();
+        const tap = tapped.current;
+        if (e.id === undefined) latest.current(text);
+        else if (tap?.id === e.id) {
+          tapped.current = null;
+          tap.answer(() => latest.current(text));
+        }
+      }
       // The shell takes the button away when the app goes to the background (`away`, not `covered`): placed
       // again in front.
       else if (e.kind === "presence") {
@@ -223,34 +230,19 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       }
     });
     const resized = new ResizeObserver(soon);
-    if (ref.current) {
-      resized.observe(ref.current);
-      if (ref.current.parentElement) resized.observe(ref.current.parentElement);
-    }
-    resized.observe(document.documentElement);
+    if (ref.current) resized.observe(ref.current);
     const mounted = new MutationObserver(soon);
-    mounted.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["inert", "class", "style", "hidden", "disabled", "data-state", "data-layout", "data-covered", "aria-hidden"],
-    });
-    void document.fonts?.ready.then(soon);
+    mounted.observe(document.body, { childList: true, subtree: true });
     const view = window.visualViewport;
     window.addEventListener("scroll", soon, true);
     window.addEventListener("resize", soon);
     view?.addEventListener("resize", soon);
     view?.addEventListener("scroll", soon);
-    document.addEventListener("transitionrun", soon, true);
     document.addEventListener("transitionend", soon, true);
-    document.addEventListener("transitioncancel", soon, true);
-    document.addEventListener("animationstart", soon, true);
     document.addEventListener("animationend", soon, true);
-    document.addEventListener("animationcancel", soon, true);
     document.addEventListener("click", soon, true);
     soon();
     return () => {
-      live = false;
       cancelAnimationFrame(frame);
       void stop.then((f) => f());
       resized.disconnect();
@@ -259,22 +251,20 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       window.removeEventListener("resize", soon);
       view?.removeEventListener("resize", soon);
       view?.removeEventListener("scroll", soon);
-      document.removeEventListener("transitionrun", soon, true);
       document.removeEventListener("transitionend", soon, true);
-      document.removeEventListener("transitioncancel", soon, true);
-      document.removeEventListener("animationstart", soon, true);
       document.removeEventListener("animationend", soon, true);
-      document.removeEventListener("animationcancel", soon, true);
       document.removeEventListener("click", soon, true);
+      tapped.current = null;
       if (owner === me) {
         owner = null;
         if (placed !== "") void device.placePaste(null);
       }
     };
-  }, [system, clearAfter, off, b]);
+  }, [system, clearAfter, off, b, answers]);
 
   return (
     <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => {
+        pressed.current?.();
         const answer = answers.press();
         void device.readClipboard().then((text) => answer(() => latest.current(text)));
       }}>

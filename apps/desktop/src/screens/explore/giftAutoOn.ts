@@ -14,14 +14,8 @@ import { savePrefs } from "../../settings/prefs";
 
 type GiftPrefs = { giftCardsNetworks: string[]; ctxGiftCardsNetworks: string[]; bitrefillGiftCardsNetworks: string[]; cardsrelayGiftCardsNetworks: string[] };
 
-/** Whether any gift card provider is on for the network `dir`. When `includeDefault` is false
- * (auto-on's check), testnet's built-in CardsRelay default does not count as a user choice, while
- * CardsRelay on any other network (e.g. mainnet) does (#2424). */
-export const giftCardsOn = (p: GiftPrefs, dir: string, includeDefault = true) =>
-  p.giftCardsNetworks.includes(dir) ||
-  p.ctxGiftCardsNetworks.includes(dir) ||
-  p.bitrefillGiftCardsNetworks.includes(dir) ||
-  ((includeDefault || dir !== "testnet") && p.cardsrelayGiftCardsNetworks.includes(dir));
+/** Whether any gift card provider is on for the network `dir`. */
+export const giftCardsOn = (p: GiftPrefs, dir: string) => p.giftCardsNetworks.includes(dir) || p.ctxGiftCardsNetworks.includes(dir) || p.bitrefillGiftCardsNetworks.includes(dir);
 
 /** While `active` (Stores is shown), turns the providers on once for an undecided network. A save
  * that fails leaves the network undecided, so the next visit tries again. */
@@ -29,7 +23,7 @@ export function useGiftCardsAutoOn(network: NetworkInfo, active: boolean) {
   const backend = useBackend();
   const launch = useLaunch();
   const dir = network.dirName;
-  const on = useUi((s) => giftCardsOn(s.prefs, dir, false));
+  const on = useUi((s) => giftCardsOn(s.prefs, dir));
   const tried = useRef<string | null>(null);
   useEffect(() => {
     if (!active || on || tried.current === dir || giftCardsDecided(dir)) return;

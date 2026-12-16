@@ -37,7 +37,7 @@ export function DashButton({
   const arming = !useArmed(arm, armKey ?? rest["data-testid" as keyof typeof rest]);
   const reason = rest.disabled ? why : null;
   const ownLine = !!reason && !whyId;
-  const describedBy = [rest["aria-describedby"], reason ? (whyId ?? ownId) : undefined].filter(Boolean).join(" ") || undefined;
+  const describedBy = reason ? (whyId ?? ownId) : rest["aria-describedby"];
   return (
     <>
       <button

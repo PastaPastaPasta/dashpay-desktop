@@ -38,12 +38,10 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await pay(page);
 }
 
-/** What a camera reads from the drawn QR: the element's screenshot, decoded at 1× CSS scale. */
+/** What a camera reads from the drawn QR: the element's screenshot, decoded. */
 async function decodeQr(page: Page, testId: string): Promise<string | null> {
-  const el = page.getByTestId(testId);
-  await expect(el).toBeVisible();
-  const png = await el.screenshot({ scale: "css", animations: "disabled" });
-  const { raw, width, height } = await page.evaluate(async (b64) => {
+  const png = await page.getByTestId(testId).screenshot();
+  const { data, width, height } = await page.evaluate(async (b64) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
     await img.decode();
@@ -52,13 +50,9 @@ async function decodeQr(page: Page, testId: string): Promise<string | null> {
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(img, 0, 0);
-    const bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return { raw: btoa(bin), width: canvas.width, height: canvas.height };
+    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
   }, png.toString("base64"));
-  const buf = Buffer.from(raw, "base64");
-  return jsQR(new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.byteLength), width, height)?.data ?? null;
+  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
 }
 
 async function pay(page: Page) {
@@ -79,7 +73,6 @@ async function oneLine(page: Page, testId: string) {
 
 for (const theme of THEMES) {
   test(`a PiggyCards card shows the Code 128 it names, full screen on a tap (${theme})`, async ({ page }) => {
-    test.slow();
     await stubMapTiles(page);
     await openPhone(page, "funded", theme, "&network=mainnet");
     await fromMore(page, "settings-advanced");

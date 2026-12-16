@@ -159,11 +159,10 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const starting = quote.source !== "core" && launching && authorized.current;
   // Start answers only once its own records are settled, which can be well after the recipient
   // was paid: the payment's result is shown as soon as its route says so.
-  const paidIn = (all: SendRouteView[] | undefined) => known.current === null ? undefined : all?.find((r) => !known.current?.has(r.id) && r.state.kind === "sent" && r.recipient.trim() === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
+  const paidIn = (all: SendRouteView[] | undefined) => known.current === null ? undefined : all?.find((r) => !known.current?.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
   const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
-  const finishError = route && flow.error?.call === "finish" && flow.error.id === route.id ? flow.error.error : undefined;
-  const progress: RouteProgress | null = route ? routeProgress(route, format, finishError) : starting ? { kind: "sending" } : null;
+  const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
   const onItsWay = progress?.kind === "sending";
   const paidNow = progress?.kind === "sent";
   useEffect(() => {
@@ -188,7 +187,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   // A paid route's Done (or Escape) forgets it: nothing of a finished payment stays on Send. A
   // refusal to forget it is left to its card, which shows it.
   const done = () => {
-    if (progress?.kind !== "sent" || !route) return close();
+    if (route?.state.kind !== "sent") return close();
     flow.forgetWhenIdle(route, () => {
       if (flow.error === null) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.filter((r) => r.id !== route.id));
       after();
@@ -205,10 +204,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   // before the list is read.
   const resume = async (v: SendRouteView) => {
     const paid = await flow.finish(v);
-    if (paid) {
-      setStarted(paid);
-      client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => (all ? all.map((r) => (r.id === paid.id ? paid : r)) : [paid]));
-    }
+    if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
     after();
   };
   const start = async () => {
@@ -243,20 +239,14 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   };
   if (progress) {
     const stopped = progress.kind === "stopped" ? progress : null;
-    const title =
-      progress.kind === "sending" ? t("pay.result.sendingTitle")
-      : progress.kind === "sent" ? t("pay.result.title.sent")
-      : stopped?.unknown ? t("pay.result.title.unknown")
-      : stopped?.ended || stopped?.refused ? t("pay.result.title.failed")
-      : t("pay.route.pendingTitle");
-    const routeRefused = route && flow.error?.id === route.id && !(stopped && route.state.kind === "sent") ? routeErrorText(flow.error.error, flow.error.call, format) : null;
+    const title = progress.kind === "sending" ? t("pay.result.sendingTitle") : progress.kind === "sent" ? t("pay.result.title.sent") : stopped?.ended ? t("pay.result.title.failed") : t("pay.route.pendingTitle");
     return (
       <Sheet title={title} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? done : close}>
         <RouteProgressView
           progress={progress}
           amount={pay.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
-          refused={routeRefused}
+          refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
           resuming={flow.busy === "finish"}
           onResume={() => route && void resume(route)}

@@ -6,7 +6,7 @@
 // result not seen yet: one line each, one action.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
 import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { AddressLine } from "../components/AddressLine";
@@ -298,7 +298,6 @@ function useLateTick(times: number[]) {
 /** Home's lines for what needs the user, and the sheets their actions open. */
 export function TransferAttention({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
-  const baseId = useId();
   const compact = useCompact();
   const amountOf = useNoticeAmount(network, "compact");
   const backend = useBackend();
@@ -400,17 +399,14 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
         ))}
       {!compact && lines.length > 0 && (
         <section className="platform-card card-l1 transfer-attention" data-testid="transfer-attention">
-          {lines.map((l, i) => {
-            const lineId = `${baseId}-line-${i}`;
-            return (
-              <p key={l.key} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
-                <span id={lineId} className="transfer-attention-text">{l.text}</span>
-                <DashButton variant="tintedBlue" size="small" data-testid={`${l.id}-action`} aria-describedby={lineId} disabled={l.disabled} why={l.why ?? null} onClick={l.run}>
-                  {l.action}
-                </DashButton>
-              </p>
-            );
-          })}
+          {lines.map((l) => (
+            <p key={l.key} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
+              <span className="transfer-attention-text">{l.text}</span>
+              <DashButton variant="tintedBlue" size="small" data-testid={`${l.id}-action`} disabled={l.disabled} why={l.why ?? null} onClick={l.run}>
+                {l.action}
+              </DashButton>
+            </p>
+          ))}
         </section>
       )}
       {details && <PendingTransfersSheet model={model} walletId={walletId} network={network} onClose={() => setDetails(false)} />}

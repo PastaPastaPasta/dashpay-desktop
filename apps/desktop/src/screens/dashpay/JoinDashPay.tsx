@@ -33,6 +33,7 @@ import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
 import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
+import { ActionOnPhone } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { Avatar } from "../contacts/Avatar";
 import { DashPayFaqSheet } from "./AboutDashPay";
@@ -438,12 +439,13 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {model.kind === "card" && <DashPayCard card={model.card} onAction={onAction} />}
         {model.kind === "joined" && <Membership key={`${inputs.main?.identity}:${model.username}`} walletId={walletId} main={inputs.main} />}
       </div>
-      <div className="join-links">
-        <DashButton variant="tintedBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
+      {/* A phone's About and Advanced are two rows of one group (the shared grouped row). */}
+      <div className="join-links ph-group">
+        <ActionOnPhone variant="tintedBlue" size="small" icon="info" data-testid="join-faq" onClick={() => setSheet("faq")}>
           {JOIN_COPY.faqLink}
-        </DashButton>
+        </ActionOnPhone>
         {joining && compact && model.kind === "join" && (
-          <AdvancedDisclosure testId="join-advanced" summary={tr("dashpay.identityOnly.advanced")} className="join-advanced">
+          <AdvancedDisclosure testId="join-advanced" summary={tr("dashpay.identityOnly.advanced")} className="join-advanced" icon="sliders">
             <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
             <DashButton variant="tintedGray" data-testid="join-identity-only" disabled={model.waiting} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
               {tr("dashpay.identityOnly.create")}

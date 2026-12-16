@@ -5,7 +5,6 @@
 // and reopen to its result.
 
 import { useId } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { confirmedFees, DetailsPanel, paidFee, ReviewSummary } from "../../components/ReviewSummary";
@@ -23,10 +22,10 @@ import {
   shieldResultText,
   type MoveMixedFlow,
 } from "../../coinjoin/move";
-import { useCoinJoinAmount, useMaskedAmount, useOneMixButton } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { keys, useShieldedStatus } from "../../api/queries";
+import { useShieldedStatus } from "../../api/queries";
 import { shieldedWait } from "../../shielded/syncing";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -44,8 +43,6 @@ function Row({ label, value, testId, total }: { label: string; value: string; te
 
 export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network: NetworkInfo }) {
   const t = useT();
-  const client = useQueryClient();
-  const oneMix = useOneMixButton();
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
   const plain = useCoinJoinAmount(network);
@@ -197,7 +194,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               <p className="sheet-text" role="alert" data-testid="move-mixed-mixing">
                 {MOVE_COPY.mixing.text}
               </p>
-              {actions(MOVE_COPY.mixing.stop, "move-mixed-stop", () => void flow.stopMixing(oneMix).finally(() => void client.invalidateQueries({ queryKey: keys.coinjoinAll })))}
+              {actions(MOVE_COPY.mixing.stop, "move-mixed-stop", () => void flow.stopMixing())}
             </>
           )}
           {(step === "running" || swept || (step === "done" && shieldApplied)) && (

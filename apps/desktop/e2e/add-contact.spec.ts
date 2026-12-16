@@ -14,9 +14,9 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, tra
 const NOW = Math.floor(FIXTURE_NOW.getTime() / 1000);
 const LINK = (id: string, username: string) => `dashpay://user?id=${id}&username=${username}`;
 
-async function openContacts(page: Page, scenario = "dashpay-registered", theme: Theme = "light", extra = "") {
+async function openContacts(page: Page, scenario = "dashpay-registered", theme: Theme = "light") {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl(scenario, theme, extra));
+  await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
   // The page's title takes focus in the next frame (shellBridge `focusPage`).
@@ -24,8 +24,8 @@ async function openContacts(page: Page, scenario = "dashpay-registered", theme: 
   return errors;
 }
 
-async function openAdd(page: Page, scenario = "dashpay-registered", theme: Theme = "light", extra = "") {
-  const errors = await openContacts(page, scenario, theme, extra);
+async function openAdd(page: Page, scenario = "dashpay-registered", theme: Theme = "light") {
+  const errors = await openContacts(page, scenario, theme);
   await page.getByTestId("contacts-add").click();
   await expect(page.getByTestId("add-contact")).toBeVisible();
   return errors;
@@ -68,7 +68,7 @@ const qrImage = (...codes: string[]) => ["fixture-qr:", ...codes].join("\n");
 
 test("IOS-073 finds a user by username and sends a contact request under a passphrase grant", async ({ page }) => {
   const errors = await openAdd(page);
-  await expect(add(page).getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
+  await expect(add(page).getByRole("heading", { level: 2 })).toHaveText("Add a new contact");
   await expect(tab(page, "search")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   // Every hit, with how it relates to the identity (D3).
@@ -116,10 +116,10 @@ test("IOS-073 the eligibility pre-check says why no request can go, with the one
   await pick(page, "bob", "Bob Builder");
   await expect(line).toHaveText("Already in your contacts.");
   await expect(page.getByTestId("add-contact-send")).toHaveCount(0);
-  await expect(page.getByTestId("add-contact-show")).toHaveText("Show Contact");
+  await expect(page.getByTestId("add-contact-show")).toHaveText("Show contact");
   await pick(page, "grace", "Grace Hopper");
   await expect(line).toHaveText("They sent you a contact request.");
-  await expect(page.getByTestId("add-contact-show")).toHaveText("Show Request");
+  await expect(page.getByTestId("add-contact-show")).toHaveText("Show request");
   await pick(page, "frank", "Frank");
   await expect(line).toHaveText("Contact request sent.");
   await pick(page, "ivan", "Ivan");
@@ -351,62 +351,11 @@ test("IOS-043 D10 Scan a Screen Region: the picker's region, its cancel, Cancel,
   await expect(page.getByTestId("add-contact-scan-error")).toHaveText("Take a screenshot, then open or paste it here.");
 });
 
-test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut without shifting layout", async ({ page }) => {
+test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut", async ({ page }) => {
   await openAdd(page, "dashpay-screen-shortcut");
-  // The shell prefetched screenScanMode once the lock gate opened: changing the backend fixture
-  // value now would only be observed if Scan had to fetch lazily on first open.
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
-  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "picker"));
   await tab(page, "scan").click();
+  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
   await expect(page.getByTestId("add-contact-screen-shortcut")).toHaveText("Press Control-Shift-Command-4 to copy a region of the screen, then paste it here.");
-  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
-  const drop = await page.getByTestId("add-contact-drop").boundingBox();
-  const pasteBox = await page.getByTestId("add-contact-paste").boundingBox();
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
-  expect(await page.getByTestId("add-contact-drop").boundingBox()).toEqual(drop);
-  expect(await page.getByTestId("add-contact-paste").boundingBox()).toEqual(pasteBox);
-
-  // Locking clears the query cache; unlocking must prefetch screenScanMode again before Scan opens.
-  await page.getByTestId("add-contact-close").click();
-  await expect(page.getByTestId("contacts-add")).toBeEnabled();
-  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "copyShortcut"));
-  await page.getByTestId("toolbar-lock").click();
-  await expect(page.getByTestId("lock-screen")).toBeVisible();
-  await page.getByTestId("lock-field").fill("demo");
-  await page.getByTestId("lock-submit").click();
-  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-  await expect(page.getByTestId("contacts-add")).toBeVisible();
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
-  await page.evaluate(() => (window.__dwFixture!.world.scan.mode = "picker"));
-  await page.getByTestId("contacts-add").click();
-  await tab(page, "scan").click();
-  await expect(page.getByTestId("add-contact-screen-shortcut")).toBeVisible();
-  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
-});
-
-test("IOS-043 a listed camera makes Camera the filled primary button and keeps button places steady", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: () => Promise.reject(new Error("no camera")),
-        enumerateDevices: () => Promise.resolve([{ kind: "videoinput", deviceId: "cam-1", groupId: "g1", label: "Built-in Camera", toJSON: () => ({}) }]),
-      },
-    });
-  });
-  await openAdd(page);
-  await tab(page, "scan").click();
-  const sources = page.getByTestId("add-contact-drop").locator(".qr-sources");
-  await expect(sources).toBeVisible();
-  const look = () =>
-    Promise.all(["add-contact-camera", "add-contact-screen", "add-contact-open-image"].map(async (id) => {
-      const button = page.getByTestId(id);
-      return { id, box: await button.boundingBox(), filled: await button.evaluate((el) => el.classList.contains("dash-button-filledBlue")) };
-    }));
-  const first = await look();
-  expect(first.map((b) => b.filled)).toEqual([true, false, false]);
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
-  expect(await look()).toEqual(first);
 });
 
 test("IOS-043 the Scan tab's sources show once the system has said whether there is a camera and a region picker, as they stay", async ({ page }) => {
@@ -420,13 +369,14 @@ test("IOS-043 the Scan tab's sources show once the system has said whether there
       value: { getUserMedia: () => Promise.reject(new Error("no camera")), enumerateDevices: () => asked.then(() => []) },
     });
   });
-  await openAdd(page, "dashpay-registered", "light", "&hold=screen_scan_mode");
+  await openAdd(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("screen_scan_mode"));
   await tab(page, "scan").click();
   const sources = page.getByTestId("add-contact-drop").locator(".qr-sources");
   await expect(page.getByTestId("add-contact-drop")).toBeVisible();
   const drop = await page.getByTestId("add-contact-drop").boundingBox();
   await expect(sources).toBeHidden();
-  await page.evaluate(() => window.__dwFixture!.release("screen_scan_mode"));
+  await release.evaluate((resume) => resume());
   await expect(sources).toBeHidden();
   await page.evaluate(() => (window as unknown as { __answerDevices: () => void }).__answerDevices());
   await expect(sources).toBeVisible();

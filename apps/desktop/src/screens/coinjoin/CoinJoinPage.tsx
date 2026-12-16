@@ -231,7 +231,6 @@ function WindowCoinJoinPage({ walletId, network }: { walletId: string; network: 
               {view.state === "loading" ? t("coinjoin.loading") : view.title}
               {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
             </h2>
-            {/* Off, the title and its one action say it all. */}
             {view.state === "disabled" ? null : <ViewFacts view={facts} testId="coinjoin-status" />}
           </div>
           {view.state === "disabled" && (

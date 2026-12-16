@@ -11,9 +11,8 @@ import { useCompact } from "../app/layout";
 import { navigate, useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
-import { clearCoinjoinTurnedOnByMix } from "./mixAmount";
-import { restoreCoinJoinAfterStop } from "./phoneGuard";
-import { actionFailureText, coinjoinView, sameMarks, settingsFailureText, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
+import { turnOffWhenQuiet } from "./phoneGuard";
+import { actionFailureText, coinjoinView, sameMarks, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
 
 /** CoinJoin has one Mix button that turns it on for the amount it names, and no on switch: a phone or
  * tablet in any orientation, and a narrow window. */
@@ -37,13 +36,9 @@ export function useCoinJoinSettings() {
 export function useSaveCoinJoinSettings() {
   const b = useBackend();
   const client = useQueryClient();
-  return async (settings: CoinJoinSettings, options?: { explicitEnablement?: boolean }) => {
+  return async (settings: CoinJoinSettings) => {
     try {
       await b.setCoinjoinSettings(settings);
-      // Clear the narrow-window temporary-enable marker only after a write succeeds and either
-      // turns CoinJoin off or reflects an explicit enable-switch choice; unrelated edits (such as
-      // Multi-session or rounds) and failed writes preserve it.
-      if (!settings.enabled || options?.explicitEnablement) clearCoinjoinTurnedOnByMix();
     } finally {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
     }
@@ -111,7 +106,6 @@ export function useCoinJoinStatus(walletId: string, enabled = true) {
 export function useMixingAction(walletId: string, network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
-  const oneMix = useOneMixButton();
   const amount = useCoinJoinAmount(network);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -123,29 +117,15 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
     }
     setBusy(true);
     setProblem(null);
-    let turnedOff = false;
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
-      if (kind === "stop") {
-        try {
-          turnedOff = (await restoreCoinJoinAfterStop(b, walletId, oneMix)) === "off";
-        } catch (e) {
-          // Keep the temporary-enable marker so a retry or later stop restores off, and surface
-          // the settings failure instead of swallowing it.
-          turnedOff = true;
-          setProblem(settingsFailureText(e));
-          return false;
-        }
-      }
+      if (kind === "stop" && device.info.mobile) await turnOffWhenQuiet(b, [walletId]).catch(() => null);
       return true;
     } catch (e) {
       setProblem(actionFailureText(e, amount));
       return false;
     } finally {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: turnedOff ? keys.coinjoinAll : keys.coinjoinStatus(walletId) }),
-        client.invalidateQueries({ queryKey: keys.coinsAll(walletId) }),
-      ]);
+      await Promise.all([client.invalidateQueries({ queryKey: keys.coinjoinStatus(walletId) }), client.invalidateQueries({ queryKey: keys.coinsAll(walletId) })]);
       setBusy(false);
     }
   };

@@ -124,14 +124,14 @@ async function authorizeFrom(page: Page, opener: Locator) {
 }
 
 /** Join DashPay ▸ Create username ▸ `label` ▸ Continue: Step 2 with Confirm & pay focused. */
-async function toConfirmAndPay(page: Page, label: string, expectMixFirst = false) {
+async function toConfirmAndPay(page: Page, label: string) {
   await goTo(page, "joinDashPay");
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expectAxeClean(page);
 
   await tabTo(page, page.getByTestId("join-create"));
   await page.keyboard.press("Enter");
-  await dashWalletByKeyboard(page, expectMixFirst);
+  await dashWalletByKeyboard(page);
   // Step 1: the field has focus; availability is a live status as typed.
   const field = page.getByTestId("registration-name-field");
   await expect(field).toBeFocused();
@@ -153,11 +153,7 @@ async function toConfirmAndPay(page: Page, label: string, expectMixFirst = false
 
 test("keyboard only: register a username", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");
-  // Enable CoinJoin so the "Mix Dash First" modal check in dashWalletByKeyboard actually runs (#2299).
-  await page.evaluate(() => {
-    window.__dwFixture!.world.coinjoin.settings.enabled = true;
-  });
-  const pay = await toConfirmAndPay(page, "alice-77", true);
+  const pay = await toConfirmAndPay(page, "alice-77");
   await page.keyboard.press("Enter");
   await authorizeFrom(page, pay);
 
@@ -238,7 +234,7 @@ test("keyboard only: send a contact request", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("keyboard only: Show Request in Add contact moves focus to the sender's detail (#407)", async ({ page }) => {
+test("keyboard only: Show request in Add contact moves focus to the sender's detail (#407)", async ({ page }) => {
   const errors = await open(page, "dashpay-registered");
   await goTo(page, "contacts");
   await expect(page.getByTestId("page-contacts")).toBeVisible();
@@ -250,7 +246,7 @@ test("keyboard only: Show Request in Add contact moves focus to the sender's det
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("add-contact-line")).toHaveText("They sent you a contact request.");
   const show = page.getByTestId("add-contact-show");
-  await expect(show).toHaveText("Show Request");
+  await expect(show).toHaveText("Show request");
   await tabTo(page, show);
   await page.keyboard.press("Enter");
 
@@ -263,7 +259,7 @@ test("keyboard only: Show Request in Add contact moves focus to the sender's det
   expect(errors).toEqual([]);
 });
 
-test("Show Request before the contact list has loaded: the sender's detail takes focus once it shows (#407)", async ({ page }) => {
+test("Show request before the contact list has loaded: the sender's detail takes focus once it shows (#407)", async ({ page }) => {
   const errors = await open(page, "dashpay-registered");
   // The toolbar's own reads of the list (the bell's requests) are done first, so the next read
   // held is the Contacts page's.
@@ -283,7 +279,7 @@ test("Show Request before the contact list has loaded: the sender's detail takes
   });
   await page.evaluate((identity) => window.__dwFixture!.deliverLinks([{ kind: "addContact", identity, username: "grace" }]), IDENTITY.grace);
   const show = page.getByTestId("add-contact-show");
-  await expect(show).toHaveText("Show Request");
+  await expect(show).toHaveText("Show request");
   await tabTo(page, show);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("add-contact")).toHaveCount(0);
@@ -453,7 +449,7 @@ test("keyboard only: edit my profile", async ({ page }) => {
   await tabTo(page, edit);
   await page.keyboard.press("Enter");
   const sheet = page.getByTestId("edit-profile-sheet");
-  await checkModal(page, sheet, "Edit Profile");
+  await checkModal(page, sheet, "Edit profile");
   await escapeReturnsTo(page, sheet, edit);
 
   await page.keyboard.press("Enter");
@@ -678,7 +674,7 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
 });
 
 /** "Make your username private" by keyboard: choose the Dash wallet and continue. */
-async function dashWalletByKeyboard(page: Page, expectMixFirst = false) {
+async function dashWalletByKeyboard(page: Page) {
   const core = page.getByTestId("pay-with-core").getByRole("radio");
   const radios = page.getByTestId("registration-pay-with").getByRole("radio");
   await tabTo(page, radios.first());
@@ -687,13 +683,9 @@ async function dashWalletByKeyboard(page: Page, expectMixFirst = false) {
   await expect(core).toBeFocused();
   await page.keyboard.press("Enter");
   const proceed = page.getByTestId("mix-dash-first-continue");
-  if (expectMixFirst) {
-    await expect(proceed).toBeVisible();
-  } else {
-    await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
-  }
+  await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
   if (await proceed.isVisible()) {
-    await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash First");
+    await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash first");
     await tabTo(page, proceed);
     await page.keyboard.press("Enter");
   }

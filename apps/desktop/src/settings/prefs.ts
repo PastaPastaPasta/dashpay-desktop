@@ -15,13 +15,6 @@ const changedNetworks = (a: string[], b: string[]) => [...a.filter((n) => !b.inc
 /** Reads the saved settings at launch; an engine that cannot answer leaves the defaults. */
 export async function loadPrefs(backend: Backend, launch: LaunchInfo) {
   const prefs = await backend.uiSettings().catch(() => DEFAULT_PREFS);
-  // Any network with a non-default provider already enabled carries a saved choice (#2424).
-  for (const key of GIFT_KEYS) {
-    for (const net of prefs[key]) {
-      if (key === "cardsrelayGiftCardsNetworks" && net === "testnet") continue;
-      setGiftCardsDecided(net);
-    }
-  }
   ui.set({ prefs, theme: launch.theme ?? prefs.theme, discreet: prefs.autohideBalance });
 }
 

@@ -90,7 +90,7 @@ const STATES: Record<string, { scenario?: string; extra?: string; reach: (page: 
 
 for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, reach }] of Object.entries(STATES)) {
-    test(`IOS-076 / AND-095…097 Edit Profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
+    test(`IOS-076 / AND-095…097 Edit profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openEditor(page, scenario, theme, extra);
       await reach(page);
       await fontsReady(page);
@@ -100,7 +100,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   }
 }
 
-test("IOS-076 saves the name and about text under a grant; My Profile shows them", async ({ page }) => {
+test("IOS-076 saves the name and about text under a grant; My profile shows them", async ({ page }) => {
   const errors = await openEditor(page);
   await expect(name(page)).toHaveValue("Alice Liddell");
   await name(page).fill("  Alice L. ");
@@ -177,7 +177,7 @@ test("AND-095 the counters follow the text; over a limit or empty cannot be save
   await expect(save(page)).toBeDisabled();
 });
 
-test("AND-095 Q1: closing with changes asks; Keep Editing keeps them, Discard drops them", async ({ page }) => {
+test("AND-095 Q1: closing with changes asks; Keep editing keeps them, Discard drops them", async ({ page }) => {
   await openEditor(page);
   await page.getByTestId("edit-profile-cancel").click();
   await expect(sheet(page)).toHaveCount(0);
@@ -196,7 +196,7 @@ test("AND-095 Q1: closing with changes asks; Keep Editing keeps them, Discard dr
   await expect(name(page)).toHaveValue("Alice Liddell");
 });
 
-test("AND-095 D11: leaving My Profile with changes asks first, from a shortcut or the menu", async ({ page }) => {
+test("AND-095 D11: leaving My profile with changes asks first, from a shortcut or the menu", async ({ page }) => {
   await openEditor(page);
   await name(page).fill("Alice");
   await page.keyboard.press("Control+5");

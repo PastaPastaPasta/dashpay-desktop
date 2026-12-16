@@ -118,7 +118,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`Core tips cannot start a delayed payment · ${theme}`, async ({ page }) => {
     await open(page, "contacts", theme);
     await page.getByTestId("send-tip").click();
-    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
+    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Dash" }).click();
     await page.getByTestId("pay-amount").fill("0.01");
     for (const source of ["platform", "shielded"]) {
       await page.getByTestId("pay-from-" + source).getByRole("radio").check();
@@ -147,7 +147,7 @@ for (const theme of FUNCTIONAL_THEMES) {
   test(`an address removed during confirmation stops a tip · ${theme}`, async ({ page }) => {
     await open(page, "contacts", theme);
     await page.getByTestId("send-tip").click();
-    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
+    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Dash" }).click();
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
     await page.getByTestId("pay-confirm-passphrase").fill("demo");
@@ -244,8 +244,8 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("editing the address clears the tip recipient", async ({ page }) => {
   await open(page, "contacts", "light");
   await page.getByTestId("send-tip").click();
-  await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
-  await expect(page.getByTestId("tip-payee")).toContainText("@bob");
+  await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Dash" }).click();
+  await expect(page.getByTestId("tip-payee")).toHaveText("Dash tip to @bob");
   await page.getByTestId("pay-address").fill("y" + "c".repeat(33));
   await expect(page.getByTestId("tip-payee")).toHaveCount(0);
 });

@@ -23,9 +23,7 @@ import { SHIELDED_COPY, shieldedErrorText, shieldedSettled } from "../shielded/f
 import { SHIELDED_SYNC_COPY, shieldedWait, type ShieldedWait } from "../shielded/syncing";
 import type { ShieldedStatus } from "../api/generated/types";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
-import { device } from "../app/device";
 import { CoinJoinText } from "./model";
-import { restoreCoinJoinAfterStop } from "./mixAmount";
 import { platformHoldText } from "../api/platformHold";
 
 export type MoveMixedApi = Pick<
@@ -38,10 +36,6 @@ export type MoveMixedApi = Pick<
   | "shieldMixedQuote"
   | "shieldMixedCoins"
   | "stopMixing"
-  | "coinjoinSettings"
-  | "setCoinjoinSettings"
-  | "coinjoinStatus"
-  | "listWallets"
   | "authorize"
   | "revokeGrant"
   | "lockStatus"
@@ -56,10 +50,6 @@ export type ReturnToCoreApi = Pick<
   | "returnFromMixing"
   | "resendMixedCoins"
   | "stopMixing"
-  | "coinjoinSettings"
-  | "setCoinjoinSettings"
-  | "coinjoinStatus"
-  | "listWallets"
   | "authorize"
   | "revokeGrant"
   | "lockStatus"
@@ -420,13 +410,12 @@ export class MoveMixedFlow extends Model {
   }
 
   /** Stop Mixing from the sheet, then a fresh plan once mixing has wound down. */
-  async stopMixing(oneMix = device.info.mobile) {
+  async stopMixing() {
     if (this.running) return;
     this.running = true;
     this.changed();
     try {
       await this.api.stopMixing(this.walletId);
-      await restoreCoinJoinAfterStop(this.api, this.walletId, oneMix).catch(() => null);
     } catch (e) {
       this.#fail(e);
       this.#unseen = !this.open;
@@ -729,13 +718,12 @@ export class ReturnToCoreFlow extends Model {
   }
 
   /** Stop Mixing from the sheet, then read a fresh return plan once mixing winds down. */
-  async stopMixing(oneMix = device.info.mobile) {
+  async stopMixing() {
     if (this.running) return;
     this.running = true;
     this.changed();
     try {
       await this.api.stopMixing(this.walletId);
-      await restoreCoinJoinAfterStop(this.api, this.walletId, oneMix).catch(() => null);
     } catch (e) {
       this.#fail(e);
       this.#unseen = !this.open;
