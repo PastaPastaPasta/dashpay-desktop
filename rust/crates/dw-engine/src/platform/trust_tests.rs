@@ -2252,3 +2252,47 @@ async fn a_dropped_interactive_read_ends_its_runtime_tasks_wait() {
     }
     assert_eq!(r.trusted.calls(), 0);
 }
+
+/// #2415: a protocol refresh ends its own quorum waits at its deadline. The
+/// wait for a quorum SPV has not verified blocks its thread, so the
+/// refresh's timeout alone would wait the trust wait's whole length; under
+/// the refresh's bound it refuses as a cut read does: no key, and no quorum
+/// marked failed closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_protocol_refresh_cuts_its_quorum_wait_at_its_deadline() {
+    use super::protocol::ProtocolRuntime;
+    let poll = Duration::from_millis(5);
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(5), poll)
+    });
+    r.trusted.set(A, REAL);
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let limit = Duration::from_millis(100);
+    let runtime = ProtocolRuntime::default();
+    let seen = Arc::new(Mutex::new(None));
+    let (trust, out) = (Arc::clone(&r.trust), Arc::clone(&seen));
+    *runtime.test_fetch.lock().unwrap() = Some(Arc::new(move || {
+        let deadline = WaitBound::current().map(|b| b.deadline());
+        let (lookup, at) = (trust.quorum_public_key(A.0, A.1, 1000), Instant::now());
+        *out.lock().unwrap() = Some((deadline, lookup, at));
+        Err(PlatformError::Unavailable)
+    }));
+    let sdk = dash_sdk::SdkBuilder::new_mock().build().unwrap();
+    let started = Instant::now();
+    assert_eq!(runtime.fetch_within(&sdk, limit).await, None);
+    let (deadline, lookup, at) = seen.lock().unwrap().take().expect("the read looked up");
+    assert!(
+        matches!(lookup, Err(ContextProviderError::Config(_))),
+        "the bound cut the wait, not the trust wait's own end: {lookup:?}"
+    );
+    let deadline = deadline.expect("the refresh's read runs under a bound");
+    assert!(deadline >= started + limit && deadline <= at + limit);
+    assert!(
+        at + poll >= deadline,
+        "the wait ran to the refresh's deadline"
+    );
+    assert!(r.spv.calls() >= 2, "the lookup waited for SPV");
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(!r.latched());
+    assert_eq!(runtime.observed(), None);
+}
