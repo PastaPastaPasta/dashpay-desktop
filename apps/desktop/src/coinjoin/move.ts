@@ -157,7 +157,7 @@ export const MOVE_COPY = {
     },
   },
   combine: {
-    text: (coins: number) => t("coinjoin.move.combine.text", { coins, limit: SHIELD_MOVE_MAX_COINS }),
+    text: (coins: number) => t("coinjoin.move.combine.text", { count: coins, coins: String(coins), limit: SHIELD_MOVE_MAX_COINS }),
     get after() {
       return t("coinjoin.move.combine.after");
     },
