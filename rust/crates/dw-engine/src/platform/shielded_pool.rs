@@ -4296,6 +4296,7 @@ async fn release_drained_spends(
             Ok(true) => {
                 tracing::info!(wallet_id = %wallet, pass = pass.get(),
                     "a drained shielded spend was proven never to execute; its notes are free");
+                super::shielded_release::clear_presence(session, wallet, c.st_hash).await;
                 released.insert(c.wallet);
             }
             Ok(false) => {}
@@ -4420,6 +4421,7 @@ async fn release_orphaned_dispatches(
             .await
         {
             Ok(ArtifactSettled::Settled) => {
+                super::shielded_release::clear_presence(session, c.wallet, c.st_hash).await;
                 released.insert(c.wallet.0);
             }
             Ok(ArtifactSettled::Absent | ArtifactSettled::Unclassified) => {}
@@ -6562,6 +6564,12 @@ pub(crate) async fn settle_outcomes(
                 if status == ArtifactStatus::Executed =>
             {
                 clear_dispatch_activity(session, wallet, st_hash).await;
+                super::shielded_release::clear_presence(session, wallet, st_hash).await;
+            }
+            Ok(dw_appdb::dispatch::ArtifactSettled::Settled)
+                if status == ArtifactStatus::NotExecuted =>
+            {
+                super::shielded_release::clear_presence(session, wallet, st_hash).await;
             }
             Err(e) => tracing::warn!(
                 wallet_id = %wallet,

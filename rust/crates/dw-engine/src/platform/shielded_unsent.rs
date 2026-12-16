@@ -401,6 +401,7 @@ pub(super) async fn release(
                 "a shielded spend never let go of was released: its notes read unspent"
             );
             clear_dispatch_activity(session, wallet, st_hash).await;
+            super::shielded_release::clear_presence(session, wallet, st_hash).await;
             if let Err(e) = clear_started(session, wallet, st_hash).await {
                 tracing::warn!(wallet_id = %wallet, error = %e, "a released shielded spend's start mark was not removed");
             }
