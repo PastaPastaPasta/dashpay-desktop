@@ -427,3 +427,73 @@ test("a Paste press then a system Paste tap: the press's late read does not over
   await expect(page.getByTestId("token-send-recipient")).toHaveValue(B);
   expect(errors).toEqual([]);
 });
+
+test("a system Paste answered after a sheet covered Paste changes nothing", async ({ page }, info) => {
+  const errors = await start(page, info, { extra: "&pasteButton=1" });
+  await openSend(page);
+  await page.getByTestId("token-send-recipient").fill(A);
+  await systemPasteOver(page, "token-send-paste");
+  await shell(page, { kind: "pasteBegan", id: 1 });
+  await page.getByTestId("token-send-source").tap();
+  await expect(page.getByTestId("token-send-source-sheet")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __dwPastePlaces: unknown[] }).__dwPastePlaces.at(-1) ?? null)).toBeNull();
+  await shell(page, { kind: "pasted", text: B, id: 1 });
+  await page.waitForTimeout(300);
+  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Shielded" }).tap();
+  await expect(page.getByTestId("token-send-source-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("token-send-recipient")).toHaveValue(A);
+  expect(errors).toEqual([]);
+});
+
+test("a system Paste answered after Paste was turned off (the clipboard emptied) changes nothing", async ({ page }, info) => {
+  const errors = await start(page, info, { extra: "&pasteButton=1" });
+  await openSend(page);
+  await page.getByTestId("token-send-recipient").fill(A);
+  await systemPasteOver(page, "token-send-paste");
+  await shell(page, { kind: "pasteBegan", id: 1 });
+  await page.evaluate(() => {
+    (window as unknown as { __dwPasteHint: boolean }).__dwPasteHint = false;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByTestId("token-send-paste")).toBeDisabled();
+  await shell(page, { kind: "pasted", text: B, id: 1 });
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("token-send-recipient")).toHaveValue(A);
+  expect(errors).toEqual([]);
+});
+
+test("Add a token: a Paste answered after the typed ID was submitted neither changes the field nor stops that check", async ({ page }, info) => {
+  const errors = await start(page, info);
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tokens-row").tap();
+  await page.getByTestId("tokens-add").tap();
+  await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
+  await page.getByTestId("token-add-paste").tap();
+  await expect.poll(() => reads(page)).toBe(1);
+  await hold(page, "token_add");
+  await page.getByTestId("token-add-submit").tap();
+  await expect(page.getByTestId("token-add-submit")).toHaveText(tokens.addSheet.adding);
+  await answerRead(page, 0, TOKEN.loyalty);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.unnamed);
+  expect(await calls(page, "token_add_cancel")).toEqual([]);
+  await release(page, 0);
+  await expect(page.getByTestId("token-add-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Send: a Paste answered after the address was typed and Paste went away changes nothing", async ({ page }, info) => {
+  const errors = await start(page, info);
+  const to = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-paste").tap();
+  await expect.poll(() => reads(page)).toBe(1);
+  await page.getByTestId("pay-address").fill(to);
+  await expect(page.getByTestId("pay-paste")).toHaveCount(0);
+  await answerRead(page, 0, `dash:${to}?amount=0.1`);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("pay-amount")).not.toHaveValue(/^0\.10?$/);
+  expect(errors).toEqual([]);
+});

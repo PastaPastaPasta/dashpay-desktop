@@ -322,6 +322,13 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [guard] = useState(pasteGuard);
+  const control = useRef<HTMLDivElement>(null);
+  // A submit is the field's value taken as it is: a Paste still out is as stale as after a hand edit.
+  useEffect(() => {
+    const form = control.current?.closest("form");
+    form?.addEventListener("submit", guard.edit);
+    return () => form?.removeEventListener("submit", guard.edit);
+  }, [guard]);
   if (!useCompact()) {
     return (
       <label className="form-field">
@@ -335,7 +342,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
       <label className="sr-only" htmlFor={id}>
         {label}
       </label>
-      <div className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
+      <div ref={control} className="pay-recipient-control tokens-field-control" onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onInput={guard.edit}>
         {cloneElement(children, { id })}
         {!editing && shown.trim() !== "" && (
           <span className="tokens-field-shown" aria-hidden="true">

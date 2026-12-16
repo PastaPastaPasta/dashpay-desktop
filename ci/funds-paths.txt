@@ -183,6 +183,7 @@ apps/desktop/src/screens/tools/Repair.tsx
 apps/desktop/src/screens/dashpay/TopUpSheet.tsx
 apps/desktop/src/screens/dashpay/WithdrawSheet.tsx
 apps/desktop/src/screens/dashpay/TokenSendSheet.tsx
+apps/desktop/src/screens/dashpay/pasteGuard.ts
 apps/desktop/src/screens/coinjoin/MoveMixedSheet.tsx
 apps/desktop/src/screens/settings/Backups.tsx
 apps/desktop/src/screens/tools/CoinSelection.tsx

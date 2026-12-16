@@ -180,7 +180,10 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
       } else following = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
-        if (owner === me) owner = null;
+        if (owner === me) {
+          owner = null;
+          tapped.current = null;
+        }
         placed = "";
         return;
       }
@@ -210,12 +213,11 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
       if (e.kind === "pasteBegan" && owner === me) {
         pressed.current?.();
         tapped.current = { id: e.id, answer: answers.press() };
-      } else if (e.kind === "pasted") {
+      } else if (e.kind === "pasted" && owner === me) {
         const text = e.text.trim();
         const tap = tapped.current;
-        if (e.id === undefined) {
-          if (owner === me) latest.current(text);
-        } else if (tap?.id === e.id) {
+        if (e.id === undefined) latest.current(text);
+        else if (tap?.id === e.id) {
           tapped.current = null;
           tap.answer(() => latest.current(text));
         }
@@ -252,6 +254,7 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
       document.removeEventListener("transitionend", soon, true);
       document.removeEventListener("animationend", soon, true);
       document.removeEventListener("click", soon, true);
+      tapped.current = null;
       if (owner === me) {
         owner = null;
         if (placed !== "") void device.placePaste(null);
