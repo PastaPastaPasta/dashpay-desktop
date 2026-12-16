@@ -2,6 +2,7 @@
 // signal names exactly the queries to refetch (events.ts).
 
 import { mark } from "../app/startup";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
@@ -99,6 +100,8 @@ export const keys = {
    * (history/payoutNames.ts). Outside the history's key, like `droppedNotices`; a history change
    * invalidates it by name, after the lists. */
   payoutUnlocks: (walletId: string) => ["payoutUnlocks", walletId] as const,
+  /** The wallet's Core asset locks, which a Shielded add may pair with (history/shieldLocks.ts). */
+  shieldLocks: (walletId: string) => ["shieldLocks", walletId] as const,
   txDetailAll: (walletId: string) => ["txDetail", walletId] as const,
   txDetail: (walletId: string, txid: string) => ["txDetail", walletId, txid] as const,
   /** Under the detail's key, so `historyChanged` refreshes the actions with the facts. */
@@ -1050,7 +1053,10 @@ export function useDashPayShell(walletId: string | undefined) {
     queryFn: () => b.dashpayStatus(walletId!),
     enabled: !!walletId,
   });
-  const main = mainIdentityOf(status.data);
+  const sync = useSyncStatus().data;
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
+  const effective = effectiveDashPayStatus(walletId, status.data, sync);
+  const main = mainIdentityOf(effective);
   const identities = useQuery({
     queryKey: keys.identities(walletId ?? ""),
     queryFn: () => b.identities(walletId!),
@@ -1070,7 +1076,7 @@ export function useDashPayShell(walletId: string | undefined) {
     enabled: !!walletId && main !== null,
   });
   return {
-    status: status.isError ? undefined : status.data,
+    status: status.isError ? undefined : effective,
     main: mainSummaryOf(identities, main),
     unread: unread.data ?? null,
     requests: requests.data ?? 0,

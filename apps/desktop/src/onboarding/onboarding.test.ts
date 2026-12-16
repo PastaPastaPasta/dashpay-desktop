@@ -2,7 +2,8 @@
 // `OnboardingViewModelTests`, ported by parity ID, in U-02's order (D2: create asks for the vault
 // passphrase first and adds the wallet at the last correct chip).
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectiveDashPayStatus, isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { failureText } from "./model";
 import { birthHeightFor } from "./birthHeight";
 import { OnboardingModel, OnboardingText } from "./onboarding";
@@ -892,5 +893,61 @@ describe("the one-screen restore (a phone's and, since main's, a computer's)", (
     await model.finishRestore();
     expect(steps).not.toContain("restoreOptions");
     expect(model.step).toBe("done");
+  });
+});
+
+// Issue 2398: only a wallet made by Create skips the DashPay lookup during its first sync. A wallet
+// id comes from the seed, so a restore of the same phrase gets the id a Create marked: the restore
+// drops the mark and looks its identity up, never offering Join meanwhile.
+describe("onboarding: the created-here mark", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("Create marks the new wallet; a Restore of the same phrase does not", async () => {
+    const world = unlockedWorld();
+    const create = make(world);
+    await create.startCreate();
+    create.confirmWrittenDown();
+    await solve(create);
+    expect(create.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(true);
+    const restore = make(world);
+    await restore.startRestore();
+    await restore.updateRestoreText(PHRASE);
+    await restore.finishRestore();
+    expect(restore.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
+  });
+
+  it("a phrase restore of a marked id drops the mark and never offers Join on a failed lookup", async () => {
+    noteCreatedWallet(NEXT_WALLET);
+    const model = make(unlockedWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    await model.finishRestore();
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
+    for (const startup of ["discoveryFailed", "starting", "noIdentity"] as const) {
+      expect(effectiveDashPayStatus(NEXT_WALLET, { kind: "startupIncomplete", startup }, { caughtUp: true })).toEqual({ kind: "startupIncomplete", startup });
+    }
+  });
+
+  it("a hardware import of a marked id drops the mark", async () => {
+    noteCreatedWallet(NEXT_WALLET);
+    const device = { trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })), importTrezorAccount: vi.fn(async () => NEXT_WALLET) };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    await model.confirmHardware();
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(isCreatedWallet(NEXT_WALLET)).toBe(false);
   });
 });
