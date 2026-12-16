@@ -191,6 +191,14 @@ export function applyLink(route: LinkRoute) {
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
       return;
     }
+    case "appSign": {
+      const request = { linkId: route.linkId, returnsTo: route.returnsTo };
+      const { appSign, appSignQueue } = ui.get();
+      if (appSign?.linkId === request.linkId || appSignQueue.some((q) => q.linkId === request.linkId)) return;
+      if (appSign === null) ui.set({ appSign: request, detail: null });
+      else ui.set({ appSignQueue: [...appSignQueue, request] });
+      return;
+    }
     default:
       showShellToast(linkProblem(route)!);
       return;
@@ -225,7 +233,7 @@ export async function openLinkText(
   text: string,
   options?: { only?: "appConnect" },
 ): Promise<string | null> {
-  if (options?.only === "appConnect" && isInvitationLink(text)) {
+  if (options?.only === "appConnect" && (isInvitationLink(text) || /^dashpay:\/\/sign(?:[/?#]|$)/i.test(text.trim()))) {
     return t("dashpay.connect.entry.notConnectLink");
   }
   try {

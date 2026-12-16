@@ -51,6 +51,7 @@ import { useDeviceUnlock } from "./useDeviceUnlock";
 import {
   preloadScreens,
   AppConnectSheet,
+  AppSignSheet,
   CoinJoinPage,
   ContactsPage,
   DexPage,
@@ -90,7 +91,7 @@ import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
-import { navigate, ui, useUi, type Route } from "./ui";
+import { navigate, switchWallet, ui, useUi, type Route } from "./ui";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
@@ -99,6 +100,10 @@ const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
   const [next = null, ...rest] = ui.get().appConnectQueue;
   ui.set({ appConnect: next, appConnectQueue: rest });
+};
+const closeSign = () => {
+  const [next = null, ...rest] = ui.get().appSignQueue;
+  ui.set({ appSign: next, appSignQueue: rest });
 };
 
 export { LaunchContext, useLaunch } from "./launch";
@@ -645,6 +650,8 @@ function Shell() {
   const connectScope = connect?.walletConnect?.walletId;
   const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
   const connectWallet = connect && connectTarget && !locked && !opening && !onboarding && !notice ? connectTarget : null;
+  const sign = useUi((s) => s.appSign);
+  const signWallet = sign && wallet && !connectWallet && !locked && !opening && !onboarding && !notice ? wallet : null;
   const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
@@ -653,13 +660,13 @@ function Shell() {
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,
-    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || opening !== null,
+    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || signWallet !== null || opening !== null,
   });
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
   const overScreens = dialog === "about" && !(forgot && !onboarding);
-  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet ? null : dialog;
+  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet || signWallet ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
@@ -679,7 +686,7 @@ function Shell() {
           walletsLoading={walletsLoading}
           walletsError={walletsError}
           sheet={sheet}
-          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null}
+          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null || signWallet !== null}
           layerInert={notice || onboarding}
           veiled={opening !== null}
           canLock={canLock}
@@ -695,6 +702,17 @@ function Shell() {
           network={network}
           walletConnect={connect.walletConnect}
           onClose={closeConnect}
+        />
+      )}
+      {sign && signWallet && (
+        <AppSignSheet
+          key={`${signWallet.walletId}-${sign.linkId}`}
+          walletId={signWallet.walletId}
+          linkId={sign.linkId}
+          returnsTo={sign.returnsTo}
+          network={network}
+          onSwitchWallet={switchWallet}
+          onClose={closeSign}
         />
       )}
       {drawnDialog === "openUri" && (
