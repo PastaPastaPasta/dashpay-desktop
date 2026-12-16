@@ -252,24 +252,23 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
   });
 
   for (const [size, scale] of [[{ width: 360, height: 640 }, "1"], [{ width: 360, height: 640 }, "1.3"], [null, "1"]] as const)
-    test(`A2-08: the extra-word line sits right under the field, on screen at rest${size ? ` at 360 × 640, text ${scale}` : ""}`, async ({ page }, info) => {
+    test(`A2-08, A06: Advanced options sits right under the field, on screen at rest, with no hint line${size ? ` at 360 × 640, text ${scale}` : ""}`, async ({ page }, info) => {
       if (size) await page.setViewportSize(size);
       await openPhone(page, "no-wallet", "light", `&textScale=${scale}`, osOf(info));
       await page.getByTestId("onboarding-restore").tap();
       await page.getByTestId("restore-input").waitFor();
       await settle(page);
-      const hint = page.getByTestId("restore-bip39-hint");
-      await expect(hint).toHaveText("If you added an extra recovery word, enter it under Advanced options.");
-      await expect(hint).toBeInViewport({ ratio: 1 });
-      // No hole: the field, its verdict line (kept), then the hint.
-      const gap = (await box(hint)).y - (await box(page.getByTestId("restore-input"))).bottom;
-      expect(gap, `field to hint ${gap}`).toBeLessThanOrEqual(56);
-      // Advanced options right under the line that names it.
+      await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
+      await expect(page.getByText(/extra recovery word, enter it/)).toHaveCount(0);
       const link = page.getByTestId("restore-advanced");
-      const under = (await box(link)).y - (await box(hint)).bottom;
-      expect(under, `hint to link ${under}`).toBeLessThanOrEqual(16.5);
-      // Rest, typing (the chips float over the line and the link) and filled: nothing below moves.
-      const at = async () => [await box(hint), await box(link), await box(page.getByTestId("restore-finish"))];
+      // Closed, the options name the extra recovery word they hold: a wallet made with one needs it.
+      await expect(link).toHaveText("Advanced options: extra recovery word");
+      await expect(link).toBeInViewport({ ratio: 1 });
+      // No hole: the field, its verdict line (kept), then Advanced options.
+      const gap = (await box(link)).y - (await box(page.getByTestId("restore-input"))).bottom;
+      expect(gap, `field to link ${gap}`).toBeLessThanOrEqual(56);
+      // Rest, typing (the chips float over the link) and filled: nothing below moves.
+      const at = async () => [await box(link), await box(page.getByTestId("restore-finish"))];
       const before = await at();
       await page.getByTestId("restore-input").fill("address army metal bo");
       await expect(page.getByTestId("restore-suggestion").first()).toBeVisible();
@@ -279,7 +278,7 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
       expect(await at()).toEqual(before);
     });
 
-  test("a phrase Continue can take always shows the extra-word line and Advanced options, one tap from the field", async ({ page }, info) => {
+  test("a phrase Continue can take always shows Advanced options, one tap from the field", async ({ page }, info) => {
     await restore(page, info);
     const input = page.getByTestId("restore-input");
     // A valid phrase whose last word starts other words ("act"), the field then left (the keyboard put away).
@@ -287,7 +286,7 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
     await input.blur();
     await expect(page.getByTestId("restore-finish")).toBeEnabled();
     await expect(page.getByTestId("restore-suggestion")).toHaveCount(0);
-    for (const id of ["restore-bip39-hint", "restore-advanced"]) {
+    for (const id of ["restore-advanced"]) {
       const part = page.getByTestId(id);
       await expect(part).toBeVisible();
       await expect(part).toBeInViewport({ ratio: 1 });

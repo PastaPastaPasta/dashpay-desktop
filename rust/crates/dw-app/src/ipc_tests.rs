@@ -28,36 +28,52 @@ pub(crate) struct Demo {
 }
 
 impl Drop for Demo {
-    /// The test's app ends with it: its engine shuts down and its state leaves the app, which drops
-    /// the engine with its runtime and event thread. Dropping the `App` alone keeps them: the app's
-    /// own threads and tasks hold its handle, and through it `AppState`, for the life of the test
-    /// process, and macOS refuses new threads once a process has a few thousand.
     fn drop(&mut self) {
         let handle = self.app.handle().clone();
         if let Some(state) = handle.try_state::<crate::state::AppState>() {
-            // A test may leave the engine waiting at one of its seams: the drop below closes the
-            // sessions in the background then.
-            let _ = tauri::async_runtime::block_on(async {
-                tokio::time::timeout(std::time::Duration::from_secs(5), state.shutdown_engine())
-                    .await
+            tauri::async_runtime::block_on(async {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    state.shutdown_engine().await?;
+                    state.release_for_teardown().await;
+                    Ok::<(), crate::error::AppError>(())
+                })
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        eprintln!("dw-app test teardown: engine shutdown failed: {err}")
+                    }
+                    Err(_) => eprintln!("dw-app test teardown: timed out after 5s"),
+                }
             });
         }
-        // The test's commands have all returned and its engine is shut down: nothing holds a
-        // `State<AppState>` across this.
-        #[allow(deprecated)]
-        drop(handle.unmanage::<crate::state::AppState>());
     }
 }
 
-/// The threads of this process (Linux and macOS; `None` elsewhere).
+/// On Linux, counts threads belonging to an engine runtime or event forwarder
+/// (`dw-engine*`, `dw-app-events`), ignoring idle threads of Tauri's shared
+/// blocking pool.
+#[cfg(target_os = "linux")]
+fn engine_threads() -> Option<usize> {
+    let entries = std::fs::read_dir("/proc/self/task").ok()?;
+    let mut count = 0usize;
+    for entry in entries.flatten() {
+        let Ok(name) = std::fs::read_to_string(entry.path().join("comm")) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.starts_with("dw-engine") || name == "dw-app-events" {
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
+/// The threads of this process (macOS; `None` elsewhere where `engine_threads`
+/// is used or thread counting is unavailable).
+#[cfg(not(target_os = "linux"))]
 fn live_threads() -> Option<usize> {
-    if cfg!(target_os = "linux") {
-        let status = std::fs::read_to_string("/proc/self/status").ok()?;
-        status
-            .lines()
-            .find_map(|l| l.strip_prefix("Threads:"))
-            .and_then(|n| n.trim().parse().ok())
-    } else if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         let out = std::process::Command::new("ps")
             .args(["-M", "-p", &std::process::id().to_string()])
             .output()
@@ -75,12 +91,18 @@ fn live_threads() -> Option<usize> {
 
 const ALONE: &str = "DW_DEMO_THREADS_ALONE";
 
-/// Demos end their engines' threads: six built and dropped leave the process with about the
-/// threads it had after the first (whose runtime starts the app's shared pools). Counted in a
-/// process of its own, where no other test runs.
+/// Demos end their engines' threads: six built and dropped leave no engine or
+/// event-forwarder threads behind (on macOS, total threads return to baseline
+/// after Tauri's shared blocking pool idles out). Counted in a process of its
+/// own, where no other test runs.
 #[test]
 fn a_dropped_demo_leaves_no_threads_behind() {
-    if live_threads().is_none() {
+    #[cfg(target_os = "linux")]
+    let probe = engine_threads;
+    #[cfg(not(target_os = "linux"))]
+    let probe = live_threads;
+
+    if probe().is_none() {
         return;
     }
     if std::env::var_os(ALONE).is_none() {
@@ -104,20 +126,33 @@ fn a_dropped_demo_leaves_no_threads_behind() {
     }
     drop(Demo::new());
     std::thread::sleep(std::time::Duration::from_secs(1));
-    let after_one = live_threads().unwrap();
+    let baseline = if cfg!(target_os = "linux") {
+        0
+    } else {
+        probe().unwrap()
+    };
     for _ in 0..5 {
-        drop(Demo::new());
+        let demo = Demo::new();
+        demo.open();
+        drop(demo);
     }
     // The engines' runtimes shut down on a thread of their own, just after the drop.
-    let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    let mut now = live_threads().unwrap();
-    while now > after_one + 4 && Instant::now() < deadline {
+    // Wait longer than Tokio's 10 s blocking-pool idle timeout on macOS so idle
+    // shared-pool threads cannot cause a false failure.
+    let limit = if cfg!(target_os = "linux") {
+        baseline
+    } else {
+        baseline + 4
+    };
+    let deadline = Instant::now() + std::time::Duration::from_secs(15);
+    let mut now = probe().unwrap();
+    while now > limit && Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        now = live_threads().unwrap();
+        now = probe().unwrap();
     }
     assert!(
-        now <= after_one + 4,
-        "{after_one} threads after one demo, {now} after six"
+        now <= limit,
+        "expected at most {limit} threads (baseline {baseline}), found {now} after six demos"
     );
 }
 

@@ -8,28 +8,31 @@ import { run } from "./transfer";
 // arrives there as pending. Nothing reads higher or lower than the money the wallet holds.
 
 const FUNDED = "32.04698287 tDASH";
+// Longer than HERO_FIRST_READ_MS (5 s) so a loaded WebKit runner does not time out while the
+// initial balance skeleton is legitimately still up.
+const SETTLE_TIMEOUT = 15_000;
 
 test("a move from Shielded to the Dash wallet keeps the total: it arrives as Dash pending", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   const hero = page.getByTestId("hero-amount");
-  await expect(hero).toHaveAccessibleName(FUNDED);
+  await expect(hero).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
   await openTransfer(page, "shieldedToCore");
   await page.getByTestId("transfer-amount").fill("0.5");
   await page.getByTestId("transfer-continue").click();
   await authorize(page, page.getByTestId("shielded-go"));
   await page.getByTestId("shielded-done").click();
-  await expect(page.getByTestId("breakdown-core")).toContainText("0.70 pending");
+  await expect(page.getByTestId("breakdown-core")).toContainText("0.70 pending", { timeout: SETTLE_TIMEOUT });
   // Only the move's fee (0.00275191) left the wallet; on the base the total dropped to 31.54.
-  await expect(hero).toHaveAccessibleName("32.04423096 tDASH");
+  await expect(hero).toHaveAccessibleName("32.04423096 tDASH", { timeout: SETTLE_TIMEOUT });
 });
 
 test("a proved lock on its way to Platform or Shielded is counted once", async ({ page }) => {
   for (const scenario of ["paddr-fund-resume-ended", "shielded-syncing-pending"]) {
     await page.goto(fixtureUrl(scenario, "light"));
-    await expect(page.getByTestId("breakdown-core")).toContainText("29.89");
+    await expect(page.getByTestId("breakdown-core")).toContainText("29.89", { timeout: SETTLE_TIMEOUT });
   }
   await page.goto(fixtureUrl("paddr-fund-resume-ended", "light"));
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
 });
 
 const duffsOf = (name: string | null) => Math.round(Number((name ?? "").replace(/[^\d.]/g, "")) * 1e8);
@@ -40,7 +43,7 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
   test(`${route}: on its way, the total keeps it and ${to} says pending; landed, nothing moves`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", "light"));
     const hero = page.getByTestId("hero-amount");
-    await expect(hero).toHaveAccessibleName(FUNDED);
+    await expect(hero).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
     await page.evaluate(() => window.__dwFixture!.deferArrivals());
     await run(page, route);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
@@ -68,18 +71,36 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
   });
 }
 
-test("the total waits a second at most for its first reading of what is on its way, so a quick one never jumps", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
-  await page.getByTestId("hero").waitFor();
+/** Opens Home with the page clock paused before navigation so the 1 s incoming-transfers wait and
+ * the 5 s HERO_FIRST_READ_MS bound cannot expire during a slow page load.
+ * Gives real wall time between 16 ms virtual ticks so lazy Overview chunk loading cannot exhaust
+ * the fake-clock budget. */
+async function openPausedHome(page: import("@playwright/test").Page, extra: string) {
+  const start = new Date("2026-06-01T09:00:00Z").getTime();
+  await page.clock.install({ time: start });
   await pauseSoon(page);
+  await page.goto(fixtureUrl("funded", "light", extra));
+  const hero = page.getByTestId("hero-amount");
+  let stepped = 0;
+  while (!(await hero.isVisible()) && stepped < 900) {
+    await page.clock.runFor(16);
+    stepped += 16;
+    if (await hero.isVisible()) break;
+    await hero.waitFor({ state: "visible", timeout: 250 }).catch(() => {});
+  }
+  await expect(hero).toBeVisible({ timeout: SETTLE_TIMEOUT });
+  expect(stepped, "page time before Home mounts").toBeLessThan(900);
+}
+
+test("the total waits a second at most for its first reading of what is on its way, so a quick one never jumps", async ({ page }) => {
+  await openPausedHome(page, "&hold=incoming_transfers");
   // Settling, as while a balance is read: no figure, and never "unavailable".
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
   await page.evaluate(() => window.__dwFixture!.release("incoming_transfers"));
   await page.clock.resume();
-  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "", { timeout: SETTLE_TIMEOUT });
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
 });
 
 test("while the Dash balance itself is read, the total holds its place, never says unavailable, and the same mark then shows it", async ({ page }) => {
@@ -91,8 +112,8 @@ test("while the Dash balance itself is read, the total holds its place, never sa
   const held = (await amount.boundingBox())!;
   await amount.evaluate((el) => el.setAttribute("data-first", ""));
   await page.evaluate(() => window.__dwFixture!.release("balance"));
-  await expect(amount).toHaveAccessibleName(FUNDED);
-  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(amount).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
+  await expect(amount).not.toHaveAttribute("data-settling", "", { timeout: SETTLE_TIMEOUT });
   await expect(amount).toHaveAttribute("data-first", "");
   const shown = (await amount.boundingBox())!;
   expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
@@ -109,17 +130,14 @@ test("a window narrowed to the phone layout holds the total's place while the Da
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
   const held = (await amount.boundingBox())!;
   await page.evaluate(() => window.__dwFixture!.release("balance"));
-  await expect(amount).toContainText("32.04");
-  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(amount).toContainText("32.04", { timeout: SETTLE_TIMEOUT });
+  await expect(amount).not.toHaveAttribute("data-settling", "", { timeout: SETTLE_TIMEOUT });
   const shown = (await amount.boundingBox())!;
   expect([shown.y, shown.height]).toEqual([held.y, held.height]);
 });
 
 test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, not loading for ever; the late answer still shows", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
-  await page.getByTestId("hero").waitFor();
-  await pauseSoon(page);
+  await openPausedHome(page, "&hold=balance");
   const amount = page.getByTestId("hero-amount");
   await expect(amount).toHaveAttribute("data-settling", "");
   await page.clock.runFor(2_000);
@@ -132,15 +150,12 @@ test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, n
   await expect(page.getByTestId("hero").getByRole("img", { name: "Loading" })).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.release("balance"));
   await page.clock.resume();
-  await expect(amount).toHaveAccessibleName(FUNDED);
+  await expect(amount).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
 });
 
 test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows unavailable", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
-  await page.getByTestId("hero").waitFor();
-  await pauseSoon(page);
+  await openPausedHome(page, "&hold=balance");
   await page.clock.runFor(3_000);
   await page.evaluate(() => window.__dwFixture!.release("balance"));
   for (let step = 0; step < 40; step++) {
@@ -148,16 +163,13 @@ test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows una
     await page.clock.runFor(100);
   }
   await page.clock.resume();
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
 });
 
 test("a slow reading of what is on its way holds the total one second, no more", async ({ page }) => {
-  await page.clock.install();
-  await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
-  await page.getByTestId("hero").waitFor();
-  await pauseSoon(page);
+  await openPausedHome(page, "&hold=incoming_transfers");
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
-  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "", { timeout: SETTLE_TIMEOUT });
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED, { timeout: SETTLE_TIMEOUT });
 });

@@ -272,7 +272,11 @@ fn refused_links_get_no_sheet() {
         rejected(ConnectRejected::Unsupported)
     );
     assert_eq!(
-        take(&inbox, "dashpay://sign?v=1&n=t&st=AAAA", LinkOrigin::Os),
+        take(&inbox, "dashpay://sign?v=1&n=t&exp=1800000000&st=AAAA", LinkOrigin::Os),
+        rejected(ConnectRejected::Unsupported)
+    );
+    assert_eq!(
+        take(&inbox, "dashpay://future?v=1&n=t&st=AAAA", LinkOrigin::Os),
         rejected(ConnectRejected::NeedsNewerWallet)
     );
     assert!(matches!(
@@ -917,4 +921,73 @@ fn a_reopened_request_belongs_to_the_next_approval() {
     inbox.connect.start(&id).unwrap();
     drop(first);
     assert_eq!(super::resendable(&inbox.connect, &id).err().unwrap().code_str(), "connect.answered");
+}
+
+#[test]
+fn dashpay_sign_intake_enforces_origin_limits_and_return_link_rules() {
+    let inbox = Inbox::default();
+    let small_st = base64url_encode(&[1, 2, 3, 4]);
+    let cb = "https%3A%2F%2Fgov.dashhq.org%2Fsign%3Fid%3D7";
+    let sign_uri = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={small_st}&cb={cb}");
+
+    // Entered: no return target or URL even when cb is present.
+    let entered = take(&inbox, &sign_uri, LinkOrigin::Entered);
+    let LinkRoute::AppSign { link_id: entered_id, returns_to: None } = entered else {
+        panic!("expected AppSign without returns_to, got {entered:?}");
+    };
+    assert!(inbox.sign.decline(&entered_id));
+    assert_eq!(inbox.sign.get(&entered_id).unwrap().return_url(), None);
+
+    // OS-delivered: exposes host and builds ac=<status> URL once answered.
+    let os = take(&inbox, &sign_uri, LinkOrigin::Os);
+    let LinkRoute::AppSign { link_id: os_id, returns_to } = os else {
+        panic!("expected AppSign, got {os:?}");
+    };
+    assert_eq!(returns_to.as_deref(), Some("gov.dashhq.org"));
+    assert_eq!(inbox.sign.get(&os_id).unwrap().return_url(), None);
+    inbox.sign.answer(&os_id, Status::Ok);
+    assert_eq!(
+        inbox.sign.get(&os_id).unwrap().return_url().as_deref(),
+        Some("https://gov.dashhq.org/sign?id=7&ac=ok")
+    );
+
+    // 10 KiB payload: refused when Entered (> 8 KiB), accepted when OS-delivered (<= 28 KiB).
+    let large_st = base64url_encode(&vec![0x42u8; 10 * 1024]);
+    let large_uri = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={large_st}");
+    assert_eq!(
+        take(&inbox, &large_uri, LinkOrigin::Entered),
+        LinkRoute::Rejected { reason: LinkRejected::TooLong }
+    );
+    assert!(inbox.deliver(large_uri.clone()));
+    let drained = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
+    assert_eq!(drained.len(), 1);
+    assert!(matches!(drained[0], LinkRoute::AppSign { .. }), "{drained:?}");
+
+    // > 28 KiB payload is rejected even from OS.
+    let huge_st = base64url_encode(&vec![0x42u8; 25 * 1024]);
+    let huge_uri = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={huge_st}");
+    assert!(inbox.deliver(huge_uri));
+    let drained_huge = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
+    assert_eq!(
+        drained_huge,
+        vec![LinkRoute::Rejected { reason: LinkRejected::TooLong }]
+    );
+
+    // Started or answered sign links are marked so app_sign_sheet refuses reopening them,
+    // and SignError::Credits does not reopen a started approval (bytes are already parked).
+    let live_route = take(&inbox, &sign_uri, LinkOrigin::Os);
+    let LinkRoute::AppSign { link_id: live_id, .. } = live_route else {
+        panic!("expected AppSign");
+    };
+    assert!(!inbox.sign.show(&live_id).unwrap().started);
+    assert!(inbox.sign.start(&live_id).is_some());
+    assert!(inbox.sign.show(&live_id).unwrap().started);
+    assert!(
+        !dw_engine::platform::SignError::Credits {
+            needed: 200,
+            available: 100,
+        }
+        .keeps_open()
+    );
+    assert!(!dw_engine::platform::SignError::BroadcastFailed.keeps_open());
 }
