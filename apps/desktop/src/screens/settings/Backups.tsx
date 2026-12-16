@@ -54,7 +54,7 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
   const chosen = own.find((w) => w.walletId === selection.walletId) ?? own.find((w) => w.walletId === activeWalletId) ?? own[0];
   const backup = kind === "backup";
   return (
-    <SettingsCard title={backup ? "Back up" : "Dash Core"} testId={`settings-${kind}-card`}>
+    <SettingsCard title={backup ? t("settings.backups.cardBackupTitle") : t("settings.backups.cardExportTitle")} testId={`settings-${kind}-card`}>
       {own.length > 1 && (
         <ChoiceOnPhone
           title={t("settings.backups.wallet")}
@@ -67,7 +67,7 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
         >
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={id}>
-            Wallet
+            {t("settings.backups.wallet")}
           </label>
           <select
             id={id}
@@ -98,7 +98,7 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
           )}
         </div>
       ) : (
-        <Hint>{backup ? "No wallet on this network has keys to back up." : "No wallet on this network has keys to export."}</Hint>
+        <Hint>{backup ? t("settings.backups.noWalletToBackUp") : t("settings.backups.noWalletToExport")}</Hint>
       )}
     </SettingsCard>
   );
@@ -129,7 +129,7 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       <WalletFileCard kind="backup" own={own} activeWalletId={activeWalletId} onOpen={(wallet) => setSheet({ kind: "backup", wallet })} />
       <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
       {!restoreOnly && (
-        <SettingsCard title="Import" testId="settings-import-card">
+        <SettingsCard title={t("settings.backups.cardImportTitle")} testId="settings-import-card">
           <div className="card-actions">
             {canPickFiles() && (
               <ActionOnPhone icon="fileIn" variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
@@ -192,7 +192,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
     setAsking({ keep, deleted: deletedByKeep(backups.isFetching ? undefined : backups.data, keep) });
   };
   return (
-    <SettingsCard title="Automatic backups" testId="settings-automatic-backups">
+    <SettingsCard title={t("settings.backups.cardAutomaticTitle")} testId="settings-automatic-backups">
       <AutomaticBackupFailures own={own} onBackUp={onBackUp} />
       <ChoiceOnPhone
         title={t("settings.backups.keep")}
@@ -207,7 +207,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-keep`}>
-          Backups to keep for each wallet
+          {t("settings.backups.keepForEachWallet")}
         </label>
         <select
           id={`${id}-keep`}
@@ -219,7 +219,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         >
           {KEEP_CHOICES.map((n) => (
             <option key={n} value={n}>
-              {n === 0 ? "None (off)" : n}
+              {n === 0 ? t("settings.backups.keepNoneOff") : n}
             </option>
           ))}
         </select>
@@ -229,11 +229,11 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       {asking && (
         <Sheet title={FilesText.keepTitle} width="small" testId="settings-backup-keep-sheet" closable={!saving} onClose={() => setAsking(null)}>
           <p className="sheet-warning" role="note">
-            {FilesText.keepDeletes(asking.keep, asking.deleted, directory.data ?? "the backup folder")}
+            {FilesText.keepDeletes(asking.keep, asking.deleted, directory.data ?? null)}
           </p>
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-autofocus disabled={saving} onClick={() => setAsking(null)}>
-              Cancel
+              {t("common.cancel")}
             </DashButton>
             <DashButton variant="plainRed" data-testid="settings-backup-keep-confirm" disabled={saving} onClick={() => void setKeep(asking.keep)}>
               {FilesText.keepConfirm}
@@ -244,9 +244,9 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       {paths && (
         <>
           <div className="settings-row" data-testid="settings-backup-folder">
-            <span className="settings-row-title">Folder</span>
+            <span className="settings-row-title">{t("settings.backups.folder")}</span>
             <span className="settings-row-value">
-              {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
+              {directory.data ? <CopyValue value={directory.data} action={t("settings.backups.copyFolder")} mono /> : pendingText(directory)}
             </span>
           </div>
           <div className="card-actions">
@@ -257,7 +257,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           <Problem text={folderProblem} testId="settings-show-folder-error" />
         </>
       )}
-      {backups.data && backups.data.length === 0 && <Hint>No automatic backup yet.</Hint>}
+      {backups.data && backups.data.length === 0 && <Hint>{t("settings.backups.noAutomaticYet")}</Hint>}
       {backups.data && backups.data.length > 0 && (
         <ul className="settings-backup-list" data-testid="settings-backup-list">
           {backups.data.map((b) => {
@@ -275,7 +275,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
                 <span>
                   {name} · {when}
                 </span>
-                {paths && <CopyValue value={b.path} label="backup path" mono />}
+                {paths && <CopyValue value={b.path} action={t("settings.backups.copyBackupPath")} mono />}
               </li>
             );
           })}
@@ -321,11 +321,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   }, [model.done, client]);
   return (
     <Sheet
-      title={
-        <>
-          Back up <WalletName className="verbatim" name={displayName} />
-        </>
-      }
+      title={t.rich("settings.backups.sheetTitle", { wallet: <WalletName className="verbatim" name={displayName} /> })}
       width="medium"
       testId="settings-backup-sheet"
       focusKey={String(!!model.done)}
@@ -337,8 +333,8 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
           <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
           {device.info.capabilities.fileManager && (
             <dl className="detail-list card-l1">
-              <DetailRow label="File" testId="settings-backup-path">
-                <CopyValue value={model.done.path} label="backup path" mono />
+              <DetailRow label={t("settings.backups.file")} testId="settings-backup-path">
+                <CopyValue value={model.done.path} action={t("settings.backups.copyBackupPath")} mono />
               </DetailRow>
             </dl>
           )}
@@ -353,7 +349,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               onClose();
             }}
           >
-            {model.unsure ? t("settings.backups.savedIt") : "Done"}
+            {model.unsure ? t("settings.backups.savedIt") : t("settings.backups.done")}
           </DashButton>
         </>
       ) : encrypted ? (
@@ -369,7 +365,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
             disabled={model.working}
             onClick={() => void model.backup(wallet.walletId, wallet.name, null, null)}
           >
-            Write backup
+            {t("settings.backups.writeBackup")}
           </DashButton>
         </>
       ) : (
@@ -378,7 +374,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
           <NewPassphraseForm
             testId="settings-backup-passphrase"
             error={model.error}
-            submitLabel="Write backup"
+            submitLabel={t("settings.backups.writeBackup")}
             onEdit={() => model.edited()}
             onSubmit={(text, confirmation) => model.backup(wallet.walletId, wallet.name, text, confirmation)}
           />
@@ -389,13 +385,14 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
 }
 
 function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void }) {
+  const t = useT();
   return (
     <>
       {done.lines.map((l, i) => (
         <Done key={l} text={l} testId={`settings-import-done-${i}`} />
       ))}
       <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="settings-import-close" onClick={onClose}>
-        Done
+        {t("settings.backups.done")}
       </DashButton>
     </>
   );
@@ -426,7 +423,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   };
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
   return (
-    <Sheet title="Import a wallet file" width="medium" testId="settings-import-file-sheet" focusKey={model.step} closable={!working} onClose={onClose}>
+    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={model.step} closable={!working} onClose={onClose}>
       {(model.step === "path" || model.step === "inspecting") && (
         <form
           className="secret-form"
@@ -442,7 +439,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
               {path ? path.split(/[\\/]/).pop() : t("settings.backups.browse")}
             </DashButton>
           ) : <div className="form-field">
-            <label htmlFor={`${id}-path`}>The file's full path</label>
+            <label htmlFor={`${id}-path`}>{t("settings.backups.filePathLabel")}</label>
             <span className="amount-entry">
               <input id={`${id}-path`} className="mono" data-testid="settings-import-path" data-autofocus autoComplete="off" spellCheck={false} value={path} onChange={(e) => setPath(e.target.value)} />
               <DashButton variant="tintedBlue" size="small" data-testid="settings-import-browse" disabled={working} onClick={() => void browse()}>
@@ -452,7 +449,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </div>}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
           <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
-            Continue
+            {t("settings.backups.continue")}
           </DashButton>
         </form>
       )}
@@ -491,7 +488,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
               )}
               {plan.named && (
                 <div className="form-field">
-                  <label htmlFor={`${id}-name`}>Wallet name (optional)</label>
+                  <label htmlFor={`${id}-name`}>{t("settings.backups.walletNameOptional")}</label>
                   <input id={`${id}-name`} data-testid="settings-import-name" autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
                 </div>
               )}
@@ -500,11 +497,11 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           <Problem text={model.error} testId="settings-import-error" />
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-testid="settings-import-back" disabled={working} onClick={() => model.back()}>
-              Back
+              {t("settings.backups.back")}
             </DashButton>
             {!plan.refusal && (
               <DashButton type="submit" variant="filledBlue" data-testid="settings-import-run" disabled={working}>
-                {plan.kind === "dwBackup" ? "Restore" : "Import"}
+                {plan.kind === "dwBackup" ? t("settings.backups.restore") : t("settings.backups.importAction")}
               </DashButton>
             )}
           </div>
@@ -516,6 +513,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
 }
 
 function ImportKeysSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const backend = useBackend();
   const model = useKeptSheet({ kind: "importKeys" }, () => new ImportKeysModel(backend), (m) => m.working || m.done !== null);
   useModel(model);
@@ -526,7 +524,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
   // A seed or a private key: the sheet stays empty until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   return (
-    <Sheet title="Import keys" width="medium" testId="settings-import-keys-sheet" focusKey={`${!!model.done} ${protection}`} closable={!model.working} onClose={onClose}>
+    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${!!model.done} ${protection}`} closable={!model.working} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
       ) : model.done ? (
@@ -537,12 +535,12 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
           className="secret-form"
           onSubmit={(e) => {
             e.preventDefault();
-            const t = text;
+            const raw = text;
             setText("");
-            void model.run(kind, t, name);
+            void model.run(kind, raw, name);
           }}
         >
-          <div className="segmented" role="group" aria-label="Kind of key">
+          <div className="segmented" role="group" aria-label={t("settings.backups.keyKindGroup")}>
             {KEY_KINDS.map((k) => (
               <button key={k.kind} type="button" className="segment" data-testid={`settings-keys-${k.kind}`} aria-pressed={kind === k.kind} onClick={() => setKind(k.kind)}>
                 {k.label}
@@ -550,7 +548,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div className="form-field">
-            <label htmlFor={`${id}-keys`}>{kind === "hdSeed" ? "HD seed (128 hex digits)" : KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
+            <label htmlFor={`${id}-keys`}>{kind === "hdSeed" ? t("settings.backups.hdSeedHexField") : KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
             <textarea
               id={`${id}-keys`}
               className="mono settings-textarea"
@@ -564,12 +562,12 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div className="form-field">
-            <label htmlFor={`${id}-name`}>Wallet name (optional)</label>
+            <label htmlFor={`${id}-name`}>{t("settings.backups.walletNameOptional")}</label>
             <input id={`${id}-name`} data-testid="settings-keys-name" autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <Problem text={model.error} testId="settings-keys-error" />
           <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-keys-import" disabled={model.working}>
-            Import
+            {t("settings.backups.importAction")}
           </DashButton>
         </form>
         </>
@@ -579,6 +577,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
 }
 
 function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () => void }) {
+  const t = useT();
   const backend = useBackend();
   const displayName = walletDisplayName(wallet);
   const model = useKeptSheet(
@@ -595,11 +594,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   const [format, setFormat] = useState<CoreExportFormatName>("dumpWallet");
   return (
     <Sheet
-      title={
-        <>
-          Export <WalletName className="verbatim" name={displayName} /> for Dash Core
-        </>
-      }
+      title={t.rich("settings.backups.exportSheetTitle", { wallet: <WalletName className="verbatim" name={displayName} /> })}
       width="medium"
       testId="settings-export-sheet"
       focusKey={model.step}
@@ -608,14 +603,14 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     >
       {model.step === "loading" && (
         <p className="sheet-text" role="status">
-          Checking…
+          {t("settings.backups.checking")}
         </p>
       )}
       {(model.step === "confirm" || model.step === "working") && (
         <>
-          <div className="segmented" role="group" aria-label="File format">
+          <div className="segmented" role="group" aria-label={t("settings.backups.fileFormat")}>
             <button type="button" className="segment" data-testid="settings-export-dumpwallet" aria-pressed={format === "dumpWallet"} onClick={() => setFormat("dumpWallet")}>
-              dumpwallet file
+              {t("settings.backups.formats.dumpWallet")}
             </button>
             <button
               type="button"
@@ -624,10 +619,10 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               aria-pressed={format === "importDescriptorsJson"}
               onClick={() => setFormat("importDescriptorsJson")}
             >
-              importdescriptors JSON
+              {t("settings.backups.formats.descriptors")}
             </button>
             <button type="button" className="segment" data-testid="settings-export-walletdat" aria-pressed={format === "walletDat"} onClick={() => setFormat("walletDat")}>
-              wallet.dat
+              {t("settings.backups.formats.walletDat")}
             </button>
           </div>
           <p className="sheet-warning" role="note">
@@ -645,7 +640,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               error={model.message}
               busy={model.busy}
               disabled={model.lock.blocked}
-              submitLabel="Export"
+              submitLabel={t("settings.backups.exportAction")}
               onSubmit={(p) => model.export(format, p)}
             />
           ) : (
@@ -653,7 +648,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               <Problem text={model.error} testId="settings-export-error" />
               {/* No autofocus: Enter on opening must not write the keys out (D35). */}
               <DashButton variant="filledBlue" size="large" fill data-testid="settings-export-confirm" disabled={model.busy} onClick={() => void model.export(format, "")}>
-                Export
+                {t("settings.backups.exportAction")}
               </DashButton>
             </>
           )}
@@ -669,13 +664,13 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
           ))}
           {device.info.capabilities.fileManager && (
             <dl className="detail-list card-l1">
-              <DetailRow label="File" testId="settings-export-path">
-                <CopyValue value={model.done.path} label="export path" mono />
+              <DetailRow label={t("settings.backups.file")} testId="settings-export-path">
+                <CopyValue value={model.done.path} action={t("settings.backups.copyExportPath")} mono />
               </DetailRow>
             </dl>
           )}
           <DashButton variant="filledBlue" size="large" fill data-autofocus onClick={onClose}>
-            Done
+            {t("settings.backups.done")}
           </DashButton>
         </>
       )}

@@ -84,18 +84,17 @@ export function initials(name: string): string {
 }
 
 export interface RowChip {
-  id: "settingUp" | "unavailable";
+  id: "unavailable";
   text: string;
   tone: Tone;
   /** What the chip means, for its tooltip. */
   detail: string;
 }
 
-/** A row's chips (D7): the payment channel when it is not ready. */
+/** A row's chips (D7): a payment channel that is broken. One still setting up draws none: a payment
+ * finishes its setup, so there is nothing to act on. */
 export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel">): RowChip[] {
   const chips: RowChip[] = [];
-  if (c.relation === "contact" && c.channel === "setupPending")
-    chips.push({ id: "settingUp", text: t("contacts.chips.settingUp"), tone: "info", detail: t("contacts.chips.settingUpDetail") });
   if (c.relation === "contact" && c.channel === "broken")
     chips.push({ id: "unavailable", text: t("contacts.chips.unavailable"), tone: "danger", detail: t("contacts.chips.unavailableDetail") });
   return chips;
@@ -211,16 +210,16 @@ export function channelTitle(c: ChannelStateName): string {
   return CHANNELS[c];
 }
 
-/** The pending-setup hint (D8). */
+/** The pending-setup hint (D8): only while the setup waits for a full unlock. A setup that finishes on its
+ * own says nothing. */
 export interface SetupHint {
-  kind: "unlock" | "finishing";
+  kind: "unlock";
   text: string;
 }
 
 export function setupHint(count: number | undefined, lock: LockStateName | undefined): SetupHint | null {
   if (!count || count <= 0 || lock === undefined) return null;
   if (lock === "unlockedMixingOnly") return { kind: "unlock", text: t("contacts.hint.unlock", { count }) };
-  if (lock === "unlocked" || lock === "unencrypted") return { kind: "finishing", text: t("contacts.hint.finishing", { count }) };
   return null;
 }
 

@@ -41,7 +41,7 @@ test("on the view that first reads them, a wallet with one balance draws no row,
   await home(page, "fiat-testnet-shielded-only");
   await expect(page.getByTestId("hero-amount")).toContainText("17.04");
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
-  await expect(page.locator(".page-overview .breakdown-cell[data-pending]")).toHaveCount(0);
+  await expect(page.locator(".page-overview .breakdown-room")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
   await homeAgain(page);
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
@@ -122,4 +122,41 @@ test("the band fades into the page beside the action card instead of ending in a
   expect(m.image.match(/linear-gradient/g)?.length).toBe(2);
   expect(m.image).toMatch(/(transparent|rgba\(0, 0, 0, 0\))\)$/);
   expect(Math.round(m.bottom - m.card)).toBe(parseFloat(m.overlap));
+});
+
+/** What a History wait draws: the card, its skeleton rows' width, and whether a spinner shows. */
+const waitLook = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const after = getComputedStyle(el, "::after");
+    const spinner = el.querySelector(".spinner");
+    return {
+      card: getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
+      skeleton: after.content !== "none" && parseFloat(after.width) > 100 && parseFloat(after.height) > 100,
+      spinner: !!spinner && getComputedStyle(spinner).display !== "none",
+    };
+  });
+
+test("History being loaded is the skeleton card on Home and in Activity: never a blank card or a spinner", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=history_page");
+  await page.getByTestId("history-loading").waitFor();
+  expect(await waitLook(page, "history-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+  // A hold takes a command's next call only: Activity's own read is held again.
+  await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+  await tab(page, "activity");
+  await page.getByTestId("tx-loading").waitFor();
+  expect(await waitLook(page, "tx-loading")).toEqual({ card: true, skeleton: true, spinner: false });
+});
+
+test("Activity's failed history is the card its loading one is: the same height, so the list under it never jumps", async ({ page }) => {
+  const height = async (extra: string, testId: string) => {
+    await openPhone(page, "funded", "light", `&safeTop=47&safeBottom=34${extra}`);
+    await page.getByTestId("hero-amount").waitFor();
+    if (testId === "tx-loading") await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+    await tab(page, "activity");
+    await page.getByTestId(testId).waitFor();
+    return page.getByTestId(testId).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  };
+  const loading = await height("", "tx-loading");
+  const failed = await height("&fail=history_page:rpc", "tx-error");
+  expect(failed).toBe(loading);
 });

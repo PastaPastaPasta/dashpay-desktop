@@ -59,7 +59,7 @@ export function OpenUriSheet({ network }: { network: string }) {
 export function AboutSheet({ launch }: { launch: LaunchInfo }) {
   const tr = useT();
   return (
-    <Sheet title={tr("app.about.title")} width="small" testId="about" onClose={close}>
+    <Sheet title={tr("app.about.title")} width="small" testId="about" slideOut onClose={close}>
       <dl className="about-list">
         <dt>{tr("app.about.version")}</dt>
         <dd data-testid="about-version">

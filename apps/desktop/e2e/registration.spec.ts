@@ -61,6 +61,22 @@ async function register(page: Page, label = LABEL) {
   return draftOf(page);
 }
 
+test("the confirmation heading keeps keyboard focus while registration starts", async ({ page }) => {
+  await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await chooseName(page, LABEL);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("start_registration"));
+  const pay = page.getByTestId("registration-pay");
+  await expect(pay).toBeEnabled();
+  await authorize(page, async () => { await pay.press("Enter"); });
+  await expect(pay).toBeDisabled();
+  await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
+  await release.evaluate((resume) => resume());
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+});
+
 async function identityOnly(page: Page, source: "core" | "shielded" | "platform") {
   await toJoin(page);
   const create = page.getByTestId("join-identity-only");
@@ -338,7 +354,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
   expect(errors).toEqual([]);
 });
 
-test("Mix Dash First keeps registration paused until the wallet owner continues", async ({ page }) => {
+test("Mix Dash first keeps registration paused until the wallet owner continues", async ({ page }) => {
   await open(page, "coinjoin-enabled", "light", "&network=mainnet");
   await toJoin(page);
   await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
@@ -662,7 +678,7 @@ test("R4 a failed registration whose funding is unknown goes to Repair, which re
   await expect(stuck).toContainText("alice");
   await stuck.getByRole("button").first().click();
   await authorize(page, page.getByTestId("repair-confirm-ok"));
-  await expect(page.getByTestId("repair-outcome")).toContainText("All coins were sent to yourself");
+  await expect(page.getByTestId("repair-outcome")).toHaveText(/^Coins were sent to yourself .*The registration goes on once it confirms\.$/);
   await expect(stuck).toBeHidden();
 });
 

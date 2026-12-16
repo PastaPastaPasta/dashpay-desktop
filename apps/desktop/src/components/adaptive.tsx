@@ -9,7 +9,7 @@
 //     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
 //     window renders nothing of it, so its layout stays exactly as is.
 
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
@@ -56,6 +56,54 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
   return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
 }
 
+/** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
+ * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
+ * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row
+ * taller than one line keeps its glyph on the title's first line (`data-tall`). */
+/** The share of a row's width a value beside its title may take: compact-list.css's `max-width: 55%`. */
+const VALUE_BESIDE = 0.55;
+
+function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const pen = document.createElement("canvas").getContext("2d");
+    const textWidth = (node: Element) => {
+      if (!pen) return 0;
+      const s = getComputedStyle(node);
+      pen.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      return pen.measureText(node.textContent ?? "").width;
+    };
+    const check = () => {
+      const title = el.querySelector(":scope > .ph-item-title");
+      if (!title) return;
+      const value = el.querySelector(":scope > .ph-item-value");
+      const s = getComputedStyle(el);
+      const gap = parseFloat(s.columnGap) || 0;
+      let under = false;
+      if (value) {
+        const others = [...el.children].filter((c) => c !== title && c !== value).reduce((w, c) => w + c.getBoundingClientRect().width + gap, 0);
+        const content = el.clientWidth - parseFloat(s.paddingInlineStart) - parseFloat(s.paddingInlineEnd);
+        const wide = textWidth(value);
+        under = textWidth(title) + wide > content - others - gap + 0.5 || wide > content * VALUE_BESIDE + 0.5;
+      }
+      if (under !== el.hasAttribute("data-value-under")) el.toggleAttribute("data-value-under", under);
+      const tall = under || title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 1.5;
+      if (tall !== el.hasAttribute("data-tall")) el.toggleAttribute("data-tall", tall);
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    // A new value (another language, another choice) in a row of the same size.
+    const edits = new MutationObserver(check);
+    edits.observe(el, { childList: true, characterData: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      edits.disconnect();
+    };
+  }, [row, drawn]);
+}
+
 /** An on/off setting: a checkbox in a window, a switch on a phone, named by its row's words. */
 export function SwitchRow({
   icon,
@@ -70,8 +118,10 @@ export function SwitchRow({
   children: ReactNode;
 }) {
   const name = useId();
+  const row = useRef<HTMLLabelElement>(null);
+  useRowFit(row, useCompact());
   return (
-    <label className="checkbox-row ph-item ph-row" data-testid={rowTestId}>
+    <label ref={row} className="checkbox-row ph-item ph-row" data-testid={rowTestId}>
       <SwitchInput aria-labelledby={input["aria-label"] ? undefined : name} {...input} />
       {icon && <PhoneRowIcon name={icon} tone={tone} />}
       <span id={name} className="ph-item-title">
@@ -108,11 +158,14 @@ export function ActionOnPhone({
   /** A phone's row that acts in place with no glyph: its name in the link colour, so it reads as an action. */
   link?: boolean;
 }) {
-  if (!useCompact()) return <DashButton {...button} />;
+  const compact = useCompact();
+  const row = useRef<HTMLButtonElement>(null);
+  useRowFit(row, compact);
+  if (!compact) return <DashButton {...button} />;
   const { variant, size: _size, fill: _fill, why: _why, whyId: _whyId, className: _className, children, ...rest } = button;
   const destructive = variant === "plainRed";
   return (
-    <button type="button" {...rest} className={`settings-row choice-row settings-action ph-item ph-row${destructive ? " is-destructive" : link ? " is-link" : ""}`}>
+    <button ref={row} type="button" {...rest} className={`settings-row choice-row settings-action ph-item ph-row${destructive ? " is-destructive" : link ? " is-link" : ""}`}>
       {icon && !destructive && <RowIcon name={icon} tone={tone} />}
       <span className="choice-row-title ph-item-title">{label ?? children}</span>
       {value !== undefined && value !== null && <span className="choice-row-value ph-item-value">{value}</span>}
@@ -172,11 +225,14 @@ export function ChoiceOnPhone<T>({
 }) {
   const compact = useCompact();
   const [open, setOpen] = useState(false);
-  if (!compact) return <>{children}</>;
+  const row = useRef<HTMLButtonElement>(null);
   const chosen = choices.find((c) => Object.is(c.value, current));
+  useRowFit(row, compact);
+  if (!compact) return <>{children}</>;
   return (
     <>
       <button
+        ref={row}
         type="button"
         className="settings-row choice-row ph-item ph-row"
         data-testid={testId}
@@ -225,7 +281,7 @@ export function ChoiceSheet<T>({
   const listed = searchable ? [...chosen, ...choices.filter((c) => !Object.is(c.value, current))] : choices;
   const shown = q ? listed.filter((c) => c.label.toLocaleLowerCase().includes(q) || (typeof c.value === "string" && c.value.toLocaleLowerCase().includes(q))) : listed;
   return (
-    <Sheet title={title} width="small" testId={testId} onClose={onClose}>
+    <Sheet title={title} width="small" testId={testId} slideOut onClose={onClose}>
       {searchable && <SheetSearch value={query} onChange={setQuery} testId={`${testId}-search`} />}
       {searchable && (
         <p className="choice-empty" role="status">

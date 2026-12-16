@@ -23,6 +23,8 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{43,44}$/;
 /** The two contenders of MG-07's fixture. */
 export const ID_1 = "8ZtWrmgDwJHJnwyoNNsCs5CbE5LedD8eKzmTzpRzR97P";
 export const ID_2 = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF";
+/** A 63-character unhyphenated contender spelling for issue 597 layout regression checks. */
+export const LONG_CONTEST_LABEL = "dashpaycommunitytreasurygovernanceusernameproposalexample123456";
 /** The voters: a regular masternode, an evonode, a PoSe-banned masternode with an attached key
  * (the governance fixture's MN_A–MN_C). */
 export const VOTER_A = "a1".repeat(32);
@@ -288,5 +290,15 @@ export function nameScenarios(base: (theme: ThemeName | null, patch?: (n: NamesW
       w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
       return w;
     },
+    /** A 63-character unhyphenated contender spelling with unanimous votes from every voter (issue 597). */
+    "names-long-contender": (t: ThemeName | null) =>
+      base(t, (n) => {
+        const first = n.names.contests[0];
+        first.label = LONG_CONTEST_LABEL;
+        first.contenders[0].name = LONG_CONTEST_LABEL;
+        for (const v of n.names.voters) {
+          v.current = [{ label: LONG_CONTEST_LABEL, choice: { kind: "towardsIdentity", identity: ID_1 }, votesUsed: 1 }];
+        }
+      }),
   };
 }

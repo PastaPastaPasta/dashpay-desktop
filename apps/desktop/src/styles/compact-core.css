@@ -213,7 +213,7 @@
 
 [data-layout="compact"] .filter-sheet-legend {
   margin-bottom: var(--dw-space-xs);
-  padding: 0 var(--dw-space-xxs);
+  padding: 0;
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
@@ -1659,6 +1659,26 @@
   line-height: var(--ph-body-line);
   text-align: end;
   overflow-wrap: anywhere;
+}
+
+/* A figure never breaks inside itself (A2-06): the value keeps its line beside the label, whose words
+   wrap to make room; only when even the label's longest word leaves too little does the value go under
+   it, whole, wrapping only between words. */
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row > .detail-label {
+  flex: 1 1 0%;
+}
+
+[data-layout="compact"] [data-testid="sync-sheet"] .detail-row > .detail-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow-wrap: normal;
 }
 
 [data-layout="compact"] [data-testid="sync-sheet"] .sheet-body > :is(section, dl) + :is(section, dl) {

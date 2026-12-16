@@ -64,6 +64,9 @@ test("with the pre-release notice over the PIN lock, digits on a hardware keyboa
 
 test("with the PIN gone, digits on a hardware keyboard are not a PIN", async ({ page }) => {
   await lockToPad(page, "&pinFailed=10").catch(() => undefined);
+  // The PIN-gone lock screen itself, not somewhere else without a pad.
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
   await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
   const before = await page.evaluate(() => window.__dwFixture!.calls.length);
   await typeDigits(page);

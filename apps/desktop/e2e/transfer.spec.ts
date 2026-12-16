@@ -35,10 +35,9 @@ test("both menus list each balance with its amount", async ({ page }) => {
 
   await page.getByTestId("transfer-to").click();
   await expect(picker).toBeVisible();
-  for (const pool of ["shielded", "platform"]) {
+  for (const pool of ["shielded", "platform", "mixing"]) {
     await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
   }
-  await expect(picker.getByTestId("transfer-picker-mixing").locator(".transfer-end-balance")).toHaveCount(0);
   // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
   const platformOption = picker.getByTestId("transfer-picker-platform");
   await expect(platformOption).not.toContainText(/top up|identity/i);
@@ -98,7 +97,7 @@ test("Transfer dropdowns leave the sheet and form in place", async ({ page }) =>
   await expect(picker).toBeHidden();
 });
 
-test("the To amount appears and clears without moving the form", async ({ page }) => {
+test("To shows its own balance, then what arrives, then its balance again, without moving the form; never a refused amount", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");
   await fontsReady(page);
@@ -107,8 +106,9 @@ test("the To amount appears and clears without moving the form", async ({ page }
   const received = to.locator(".transfer-end-balance");
   const boxes = () => Promise.all([received, to, amount, page.getByTestId("transfer-continue")].map((el) => el.boundingBox()));
 
-  await expect(received).toBeEmpty();
-  await expect(to).toHaveAccessibleName("To: Shielded. Transfer to");
+  const balance = /^1\.25\d* tDASH$/;
+  await expect(received).toHaveText(balance);
+  await expect(to).toHaveAccessibleName(/^To Shielded 1\.25\d* tDASH$/);
   const initial = await boxes();
   expect(initial[0]?.height).toBeGreaterThan(0);
 
@@ -118,8 +118,13 @@ test("the To amount appears and clears without moving the form", async ({ page }
   expect(await boxes()).toEqual(initial);
 
   await amount.clear();
-  await expect(received).toBeEmpty();
+  await expect(received).toHaveText(balance);
   expect(await boxes()).toEqual(initial);
+
+  // More than the Dash wallet holds: To does not promise it.
+  await amount.fill("9000");
+  await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+  await expect(received).toHaveText(balance);
 });
 
 test("the To picker excludes From, including after a source change", async ({ page }) => {
@@ -569,6 +574,38 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("transfer-amount")).toBeEnabled();
     await expect(page.getByTestId("transfer-max")).toBeEnabled();
   });
+
+  // Once the balances are read the sheet puts focus on the amount, unless the user has put it on the sheet's header (its
+  // close button) meanwhile; the loading line's Cancel goes with the line, so focus moves on from there, as from the
+  // sheet itself (a click on the loading line).
+  for (const put of ["nothing", "Cancel", "the loading line", "Close"] as const)
+    test(`the shortcut before the balances are read: with focus put on ${put}, the found route ${put === "Close" ? "leaves it there" : "focuses the amount"}`, async ({ page }) => {
+      await open(page, "funded", "&hold=shielded_status&hold=platform_addresses");
+      await page.getByTestId("shortcut-transfer").click();
+      await expect(page.getByTestId("transfer-loading")).toBeVisible();
+      const close = page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" });
+      if (put === "the loading line") {
+        await page.getByTestId("transfer-loading").click();
+        await expect(page.getByTestId("transfer-sheet")).toBeFocused();
+      }
+      // By keys, from where the sheet put focus: on to Cancel, and back to Close.
+      if (put === "Cancel" || put === "Close") {
+        const cancel = page.getByTestId("transfer-cancel");
+        for (let i = 0; i < 4 && !(await cancel.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+        await expect(cancel).toBeFocused();
+        if (put === "Close") {
+          for (let i = 0; i < 4 && !(await close.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
+          await expect(close).toBeFocused();
+        }
+      }
+      await page.evaluate(() => {
+        window.__dwFixture!.release("shielded_status");
+        window.__dwFixture!.release("platform_addresses");
+      });
+      await expect(page.getByTestId("transfer-amount")).toBeEnabled();
+      if (put === "Close") await expect(close).toBeFocused();
+      else await expect(page.getByTestId("transfer-amount")).toBeFocused();
+    });
 
   test("keyboard: every pick returns focus to the amount when the route can run, else to the end picked", async ({ page }) => {
     const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName ?? null);
