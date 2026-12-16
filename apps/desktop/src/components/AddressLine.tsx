@@ -7,7 +7,7 @@ const ELLIPSIS = "…";
 
 /** A hidden line in the page that measures text in another element's font. */
 let ruler: HTMLSpanElement | null = null;
-function measureIn(el: HTMLElement): (text: string) => number {
+export function measureIn(el: HTMLElement): (text: string) => number {
   if (!ruler) {
     ruler = document.createElement("span");
     ruler.setAttribute("aria-hidden", "true");
