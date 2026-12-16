@@ -72,7 +72,9 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
 }
 
 /** Opens Home with the page clock paused before navigation so the 1 s incoming-transfers wait and
- * the 5 s HERO_FIRST_READ_MS bound cannot expire during a slow page load. */
+ * the 5 s HERO_FIRST_READ_MS bound cannot expire during a slow page load.
+ * Gives real wall time between 16 ms virtual ticks so lazy Overview chunk loading cannot exhaust
+ * the fake-clock budget. */
 async function openPausedHome(page: import("@playwright/test").Page, extra: string) {
   const start = new Date("2026-06-01T09:00:00Z").getTime();
   await page.clock.install({ time: start });
@@ -83,8 +85,10 @@ async function openPausedHome(page: import("@playwright/test").Page, extra: stri
   while (!(await hero.isVisible()) && stepped < 900) {
     await page.clock.runFor(16);
     stepped += 16;
+    if (await hero.isVisible()) break;
+    await hero.waitFor({ state: "visible", timeout: 250 }).catch(() => {});
   }
-  await expect(hero).toBeVisible();
+  await expect(hero).toBeVisible({ timeout: SETTLE_TIMEOUT });
   expect(stepped, "page time before Home mounts").toBeLessThan(900);
 }
 

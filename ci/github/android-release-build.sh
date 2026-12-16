@@ -57,7 +57,21 @@ fi
 # JVM heap are capped so Gradle neither floods Maven Central nor crowds the Rust link out of runner memory (#2422),
 # and buildSrc's dependencies (the first Gradle resolves) are fetched, verified against the same metadata, before
 # the long Rust build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
-gradle_home=${GRADLE_USER_HOME:-$HOME/.gradle}
+# Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
+# into $HOME/.gradle/gradle.properties.
+gradle_home_tmp=""
+cleanup_gradle_home() {
+  if [[ -n "$gradle_home_tmp" ]]; then
+    "$gen/gradlew" --stop >/dev/null 2>&1 || true
+    rm -rf "$gradle_home_tmp"
+  fi
+}
+trap cleanup_gradle_home EXIT
+if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
+  gradle_home_tmp=$(mktemp -d)
+  export GRADLE_USER_HOME="$gradle_home_tmp"
+fi
+gradle_home=$GRADLE_USER_HOME
 mkdir -p "$gradle_home"
 # Kotlin compiles inside the Gradle daemon: a separate Kotlin daemon would stay resident through the library's
 # second link, the build's memory peak.
