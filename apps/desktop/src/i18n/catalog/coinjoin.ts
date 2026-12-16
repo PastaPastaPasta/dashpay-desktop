@@ -283,7 +283,8 @@ export const coinjoin = {
       title: "Return to wallet",
       planning: "Checking held coins…",
       confirm: {
-        message: "Your held coins go back to your Dash balance.",
+        message: "Your held coins go back to your Dash wallet.",
+        linking: "These coins leave Mixed and land together on a new Dash wallet address, which can link your coins.",
         heldAmount: "Held amount",
         destination: "Destination",
         destinationCore: "Dash wallet",
@@ -297,7 +298,7 @@ export const coinjoin = {
       },
       done: {
         title: "Coins on their way",
-        text: "{received} is on its way to your Dash balance. Network fee: {fee}.",
+        text: "{received} is on its way to your Dash wallet. Network fee: {fee}.",
       },
       partial: {
         title: "Not all coins returned",
