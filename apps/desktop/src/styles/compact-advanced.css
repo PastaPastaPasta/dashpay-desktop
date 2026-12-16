@@ -903,3 +903,10 @@
 [data-layout="compact"] .page-tools .tool-value.tool-figure {
   overflow-wrap: normal;
 }
+
+/* Create proposal's review stacks each label over its value on a phone, as other detail lists do,
+   so "Payments" at large text sizes never runs into its value (#2466). */
+[data-layout="compact"] .mg-step:has(> .mg-create-credential) .detail-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxxs);
+}
