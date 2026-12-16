@@ -4,7 +4,7 @@
 
 import { DetailsSheet } from "../components/DetailsSheet";
 import { SelectMenu } from "../components/SelectMenu";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
@@ -679,6 +679,44 @@ export function headingAmount(amount: number, type: TxTypeName, held: boolean): 
   return held ? { duffs: Math.abs(amount), signed: false } : shownAmount(amount, type);
 }
 
+/** The narrowest a unit written out beside the heading's figure is drawn. */
+const UNIT_MIN_PX = 11;
+
+/** A heading whose unit is written out (mDASH, μDASH, duffs) keeps one line inside the sheet's 16 px
+ * gutters: before it is painted its type steps down until figure and unit fit, the unit never under
+ * `UNIT_MIN_PX`; only past that does the unit go under the figure. A heading in Dash, its glyph beside
+ * it, is left as it is drawn. */
+function useHeadingFits(summary: RefObject<HTMLElement | null>, text: string) {
+  useLayoutEffect(() => {
+    const box = summary.current;
+    const amount = box?.querySelector<HTMLElement>(".tx-detail-amount");
+    if (!box || !amount) return;
+    const sheet = amount.closest<HTMLElement>(".sheet-body") ?? box;
+    const fit = () => {
+      amount.style.fontSize = "";
+      delete amount.dataset.unitUnder;
+      const unit = amount.querySelector<HTMLElement>(".amount-unit");
+      if (!unit) return;
+      // Layout sizes, not drawn ones: a sheet sliding in is drawn scaled.
+      const room = sheet.clientWidth - 32;
+      if (room <= 0 || amount.offsetWidth <= room) return;
+      const base = parseFloat(getComputedStyle(amount).fontSize);
+      const floor = UNIT_MIN_PX / parseFloat(getComputedStyle(unit).fontSize);
+      // Type does not scale quite in proportion: step down until it fits or the unit reaches its floor.
+      let scale = 1;
+      for (let step = 0; step < 4 && amount.offsetWidth > room && scale > floor; step++) {
+        scale = Math.max(floor, (scale * room) / amount.offsetWidth);
+        amount.style.fontSize = `${base * scale}px`;
+      }
+      if (amount.offsetWidth > room) amount.dataset.unitUnder = "";
+    };
+    fit();
+    const resized = new ResizeObserver(fit);
+    resized.observe(sheet);
+    return () => resized.disconnect();
+  }, [summary, text]);
+}
+
 /** The longest the details sheet holds a move's name and icon for the reads that may name it. */
 const HOLD_NAME_MS = 1_500;
 
@@ -755,9 +793,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
   const exact = display.full(shown.duffs, shown.signed);
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useHeadingFits(summaryRef, `${estimatedCredit ? "≈ " : ""}${exact} ${unit}`);
   return (
     <>
-      <div className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+      <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">

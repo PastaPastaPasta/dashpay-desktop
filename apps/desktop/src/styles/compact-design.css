@@ -1416,19 +1416,35 @@
   white-space: nowrap;
 }
 
-/* A row keeps a word's width for its title: where a unit written out beside the amount would take
-   it, the unit goes under its figure instead, which itself never breaks. */
-[data-layout="compact"] .tx-row {
-  grid-template-columns: var(--dw-layout-row-icon-size) minmax(min(5.5em, 100%), 1fr) auto;
+/* Where a unit is written out beside a row's figure (mDASH, μDASH, duffs), one rule holds for the
+   whole list, by its own width (text size counted): a list narrower than 22.5em puts every such unit
+   under its figure, tight and right-aligned, so its titles keep their words whole and its rows one
+   height; narrower than 17em the figure steps down and the row's gaps close up too. A figure in
+   Dash, the glyph beside it, is drawn as ever. */
+[data-layout="compact"] .tx-group-rows {
+  container: tx-rows / inline-size;
 }
 
-[data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) {
-  white-space: normal;
-  text-align: end;
+@container tx-rows (max-width: 22.5em) {
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount > .amount-unit {
+    line-height: 1.15;
+  }
 }
 
-[data-layout="compact"] .tx-row-trailing > .tx-row-amount > .amount-number {
-  white-space: nowrap;
+@container tx-rows (max-width: 17em) {
+  [data-layout="compact"] .tx-row:has(> .tx-row-trailing > .tx-row-amount > .amount-unit) {
+    column-gap: var(--dw-space-xs);
+  }
+
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) > .amount-number {
+    font-size: 0.85em;
+  }
 }
 
 [data-layout="compact"] .tx-row-amount {
@@ -2568,6 +2584,13 @@
    figure with its unit still fits Home's balance, a transaction's heading, a row and a caption. */
 [data-layout="compact"] :is(.hero-amount, .tx-detail-amount) .amount-unit {
   font-size: 0.55em;
+}
+
+/* A heading too wide even with its type at the floor (useHeadingFits) puts the unit under its figure. */
+[data-layout="compact"] .tx-detail-amount[data-unit-under] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 /* Never so small that the "m" of "mDASH" is missed: 11 px at the least. */
