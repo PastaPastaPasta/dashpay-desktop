@@ -268,8 +268,13 @@ async function lateChunk(page: Page, chunkMs: number, coinsMs: number | null) {
   await settle(page);
   await page.evaluate((coinsMs) => {
     type Frame = { page: boolean; moving: boolean; bar: boolean; shown: boolean; navBar: boolean };
-    const w = window as unknown as { __frames: Frame[] };
+    const w = window as unknown as { __frames: Frame[]; __slid: string[] };
     w.__frames = [];
+    // The slide itself, seen as it starts on the page: a loaded engine may draw no frame while it runs.
+    w.__slid = [];
+    document.addEventListener("animationstart", (e) => {
+      if ((e.target as Element).matches(".app-page > main")) w.__slid.push(e.animationName);
+    });
     const end = performance.now() + 2_500;
     const frame = () => {
       const main = document.querySelector(".app-page > main");
@@ -298,22 +303,20 @@ async function lateChunk(page: Page, chunkMs: number, coinsMs: number | null) {
   await page.getByTestId("coin-table").waitFor();
   await page.waitForTimeout(2_600);
   expect(asked.length, "the page's code was held").toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as unknown as { __slid: string[] }).__slid), "the page slid").toEqual([expect.stringMatching(/^compact-push/)]);
   return page.evaluate(() => (window as unknown as { __frames: { page: boolean; moving: boolean; bar: boolean; shown: boolean; navBar: boolean }[] }).__frames);
 }
 
 test("a page whose code comes after the change began slides with its bar, or holds the bar until it is still", async ({ page }) => {
   // The coins come with the page: its bar is there as the page first draws, so the two slide together.
-  const frames = await lateChunk(page, 90, null);
-  const sliding = frames.filter((f) => f.moving);
-  expect(sliding.length, "the page slid").toBeGreaterThan(0);
-  expect(sliding.filter((f) => f.bar && f.shown && !f.navBar)).toEqual([]);
+  const frames = await lateChunk(page, 50, null);
+  expect(frames.filter((f) => f.moving && f.bar && f.shown && !f.navBar)).toEqual([]);
   expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
 });
 
 test("a page whose code and then whose bar come after the change began never shows the bar while it moves", async ({ page }) => {
   // The coins come 50 ms after the page's loading state: its bar arrives while the page still slides.
-  const frames = await lateChunk(page, 100, 50);
-  expect(frames.filter((f) => f.moving).length, "the page slid").toBeGreaterThan(0);
+  const frames = await lateChunk(page, 60, 50);
   expect(frames.filter((f) => f.moving && f.bar && f.shown && !f.navBar)).toEqual([]);
   expect(frames.at(-1)).toMatchObject({ bar: true, shown: true });
 });
