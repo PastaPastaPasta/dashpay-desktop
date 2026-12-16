@@ -9,7 +9,7 @@ import { CopyDashButton } from "./copy";
 describe("CopyDashButton (#2059)", () => {
   it("overlays the label and an aria-hidden Copied sizer in one grid stack without exposing data-testid=copied until copied", () => {
     const html = renderToStaticMarkup(
-      createElement(CopyDashButton, { variant: "tintedBlue", text: "yAddress" }, "Copy address"),
+      createElement(CopyDashButton, { variant: "tintedBlue", text: "yAddress", children: "Copy address" }),
     );
     expect(html).toContain('class="copy-dash-label"');
     expect(html).toContain("Copy address");

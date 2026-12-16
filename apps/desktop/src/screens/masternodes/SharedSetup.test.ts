@@ -84,7 +84,7 @@ describe("SharedSessionSheet (#695, #714)", () => {
       createElement(SharedSessionSheet, {
         wallet,
         network: TESTNET,
-        open: { id: invited.id },
+        open: { id: invited.id, imported: null },
         onClose: () => {},
       }),
       (q) => {
@@ -104,7 +104,7 @@ describe("SharedSessionSheet (#695, #714)", () => {
       createElement(SharedSessionSheet, {
         wallet,
         network: TESTNET,
-        open: { id: signing.id },
+        open: { id: signing.id, imported: null },
         onClose: () => {},
       }),
       (q) => {
