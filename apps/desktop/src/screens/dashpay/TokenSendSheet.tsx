@@ -44,7 +44,7 @@ const PROBLEM_COPY = {
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
 
-export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
+export function TokenSendSheet({ walletId, identity, row, token, show, onClose, onSendActive }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void; onSendActive?: (active: boolean) => void }) {
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
@@ -65,6 +65,10 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const [grants] = useState(() => new GrantModel(b));
   useModel(grants);
   useEffect(() => () => grants.cancel(), [grants]);
+  useEffect(() => {
+    onSendActive?.(busy || outcome !== null);
+  }, [busy, outcome, onSendActive]);
+  useEffect(() => () => onSendActive?.(false), [onSendActive]);
   const to = recipient.trim();
   const withNote = source === "identity" && token.keepsTransferHistory;
   const problem = sendProblem({ source, recipient: to, amount, note: withNote ? note : "", token, row, identity });
@@ -111,6 +115,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     }
     if (transfer.source === "shielded" && quote?.for !== transfer) return;
     inFlight.current = true;
+    onSendActive?.(true);
     setBusy(true);
     setError(null);
     try {
@@ -320,16 +325,19 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
 export function TokenField({ label, shown, paste, pasteTestId, children }: { label: string; shown: string; paste: (text: string | null) => void; pasteTestId: string; children: ReactElement<InputHTMLAttributes<HTMLInputElement>> }) {
   const t = useT();
   const id = useId();
+  const compact = useCompact();
   const [editing, setEditing] = useState(false);
   const [guard] = useState(pasteGuard);
   const control = useRef<HTMLDivElement>(null);
   // A submit is the field's value taken as it is: a Paste still out is as stale as after a hand edit.
+  // Re-bind when transitioning into compact layout so a field that started wide still gets the drop (#2484).
   useEffect(() => {
+    if (!compact) return;
     const form = control.current?.closest("form");
     form?.addEventListener("submit", guard.edit);
     return () => form?.removeEventListener("submit", guard.edit);
-  }, [guard]);
-  if (!useCompact()) {
+  }, [compact, guard]);
+  if (!compact) {
     return (
       <label className="form-field">
         {label}
