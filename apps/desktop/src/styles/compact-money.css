@@ -1188,7 +1188,7 @@
 [data-layout="compact"] .confirm[data-facts-pinned] > [data-testid="pay-confirm-facts"] {
   position: sticky;
   top: var(--facts-pinned-top, 0px);
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 
 /* ------------------------------------------------------------------ the sent sheet (ResultSheet) */
