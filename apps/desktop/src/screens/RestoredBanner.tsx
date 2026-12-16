@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useRestored } from "../api/queries";
 import { useCompact } from "../app/layout";
@@ -17,6 +17,7 @@ export function RestoredBanner() {
   const tr = useT();
   const compact = useCompact();
   const [open, setOpen] = useState(false);
+  const lineId = useId();
   const actions = restoredStateActions(useBackend(), useQueryClient());
   if (restored.data !== true) return null;
   const close = () => {
@@ -50,12 +51,12 @@ export function RestoredBanner() {
         <path d="M10 6v5M10 13.5v.5" />
       </svg>
       <div className="protocol-advisory-body" role="status">
-        <p className="protocol-advisory-text" data-testid="restored-banner-paused">
+        <p className="protocol-advisory-text" data-testid="restored-banner-paused" id={lineId}>
           {tr("storeUpgrade.restore.banner")}
         </p>
       </div>
       <div className="protocol-advisory-actions">
-        <DashButton variant="tintedBlue" size="small" data-testid="restored-banner-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <DashButton variant="tintedBlue" size="small" data-testid="restored-banner-open" aria-haspopup="dialog" aria-describedby={lineId} onClick={() => setOpen(true)}>
           {tr("common.details")}
         </DashButton>
       </div>

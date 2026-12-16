@@ -394,6 +394,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
             tone={CALM_LINES.has(l.id) ? "accent" : "reward"}
             title={l.text}
             action={{ label: l.action, testId: `${l.id}-action`, run: l.run, disabled: l.disabled, why: l.why }}
+            transferAttention
           />
         ))}
       {!compact && lines.length > 0 && (

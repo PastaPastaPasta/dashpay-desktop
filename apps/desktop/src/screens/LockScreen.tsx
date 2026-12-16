@@ -15,6 +15,7 @@ import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus, useQuickUnlockProvider } from "../api/queries";
 import { device } from "../app/device";
+import type { Route } from "../app/ui";
 import { useShellCovered } from "../app/returnCover";
 import { useStatusBarOver } from "../app/statusBar";
 import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
@@ -32,6 +33,7 @@ import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { failureText, useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
+import { PhoneLock } from "./lock/PhoneLock";
 import { monotonicMs } from "../app/monotonic";
 
 const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
@@ -170,6 +172,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
   const [scan, setScan] = useState<ScanToPayState>("idle");
+  const scanBefore = useRef<Route | null>(null);
   const scanned = scanPrompt(scan);
   const compact = useCompact();
   // Main's one-action form (#2227) is a desktop window's; a tablet's regular layout keeps the phone's controls.
@@ -257,6 +260,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       // A refused key turns biometric unlock off: the button goes with it.
       void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     }
+    // A typed passphrase refused because the wallet opens with the phone's lock or a PIN: the status
+    // this screen drew from was out of date, so it is read again.
+    if (!ok && (model.code === "app.device_unlock_required" || model.code === "app.pin_required")) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     return ok;
   };
   // The listener below runs after later renders: it calls the latest `unlockWith`.
@@ -338,7 +344,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       return !PIN_REFUSALS.has(model.code ?? "");
     },
     disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
-    active: pinWallet && !covered,
+    active: pinWallet && !covered && !newPin,
     // A touch of the pad is the user moving on: a line that only said "try again" goes.
     onInput: fade,
   });
@@ -364,7 +370,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
   // this screen cannot open.
-  const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} tile={compact} /> : null;
+  const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} before={scanBefore} tile={compact} /> : null;
 
   // A cancelled prompt says nothing: the lock screen still showing is the answer.
   const message = model.code === CANCELLED ? null : model.message;
@@ -373,6 +379,40 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
+  if (compact && device.info.mobile) {
+    const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
+    return (
+      <PhoneLock
+        root={root} covered={covered} network={network} pending={unlockPending}
+        report={<LockReportNotice />} mixingContinues={mixingContinues} scanned={scanned}
+        quick={walletId && !gone && !newPin && <>
+          <QuickReceiveButton walletId={walletId} tile />
+          {scanToPay}
+        </>}
+        onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
+        line={line} faded={hidden}
+        pin={pinWallet ? {
+          entry: pinEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
+          disabled: model.working || disabled || pinWait !== null || rechecking,
+          biometric: biometric ? biometricKey : null,
+          reset: canSetNewPin ? () => setNewPin(true) : undefined,
+          setup: newPin && <NewPin testId="lock-new-pin" busy={newPinBusy} error={newPinError} onPin={setPinAgain} />,
+        } : undefined}
+        unlock={{
+          deviceLock, keyLost, biometric, fieldShown, blocked, working: model.working,
+          glyph: <MethodGlyph method={deviceLock ? unlockMethod(deviceUnlock) : biometricMethod()} />,
+          label: deviceLock ? unlockLabel : biometricLabel(t), promptUnlock, typePassphrase,
+          field, passphrase, setPassphrase, shown, setShown, submit,
+          mixing: (
+            <label className="check-row lock-check">
+              <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || (deviceLock ? keyLost : model.working)} onChange={(e) => setMixingOnly(e.target.checked)} />
+              {t("lock.mixingOnly")}
+            </label>
+          ),
+        }}
+      />
+    );
+  }
   // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
   if (device.info.mobile && unlockPending)
     return (
@@ -424,7 +464,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                       {t(scanned.key)}
                     </p>
                   ) : (
-                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} />
+                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} refusal={pinEntry.shake} />
                   )}
                   {canSetNewPin && (
                     <button type="button" className="pin-lock-link" data-testid="lock-set-new-pin" onClick={() => setNewPin(true)}>
@@ -448,7 +488,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             {!gone && !newPin && walletId && (
               <div className="pin-lock-quick" data-testid="lock-quick">
                 <QuickReceiveButton walletId={walletId} tile />
-                {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} tile /> : null}
+                {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} before={scanBefore} tile /> : null}
               </div>
             )}
           </div>
@@ -759,11 +799,14 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       ) : (
         <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
-          {t("lock.quickReceive.done")}
-        </DashButton>
-      </div>
+      {/* A phone's sheet closes by its × and a drag: no second close. */}
+      {!compact && (
+        <div className="sheet-actions">
+          <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
+            {t("lock.quickReceive.done")}
+          </DashButton>
+        </div>
+      )}
     </Sheet>
   );
 }

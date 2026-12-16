@@ -39,7 +39,7 @@ test("no secure hardware: the reset with the recovery phrase sets a passphrase, 
   await resetWithThePhrase(page, "&pin=noHardware");
   await expect(page.getByTestId("forgot-new-new")).toBeVisible();
   await expect(page.getByTestId("forgot-pin-keys")).toHaveCount(0);
-  await expect(page.getByTestId("forgot-pin-advanced")).toHaveCount(0);
+  await expect(page.getByTestId("forgot-use-passphrase")).toHaveCount(0);
   await expect(page.getByTestId("forgot-device-lock")).toHaveCount(0);
 });
 
@@ -68,18 +68,12 @@ test("no secure hardware at 360 wide and text at 130%: the step's line and form 
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
-/** Opens the step's Advanced, checks it is the sheet and nothing else, and closes it again. */
-async function advancedIsTheSheet(page: Page, prefix: "onboarding" | "forgot", newPassphrase: string) {
-  for (let i = 0; i < 5; i++) {
-    await page.getByTestId(`${prefix}-pin-advanced`).tap();
-    await expect(page.getByTestId(`${prefix}-pin-advanced-sheet`)).toBeVisible();
-    await expect(page.getByTestId(`${prefix}-use-passphrase`)).toBeVisible();
-    await expect(page.getByTestId(newPassphrase)).toHaveCount(0);
-    await page.getByTestId(`${prefix}-pin-advanced-sheet`).getByRole("button", { name: "Close" }).tap();
-    await expect(page.getByTestId(`${prefix}-pin-advanced-sheet`)).toHaveCount(0);
-  }
-  await page.getByTestId(`${prefix}-pin-advanced`).tap();
-  await page.getByTestId(`${prefix}-use-passphrase`).tap();
+/** The step's way to a passphrase is one quiet link, the same each time, straight to the passphrase. */
+async function passphraseIsTheLink(page: Page, prefix: "onboarding" | "forgot", newPassphrase: string) {
+  const link = page.getByTestId(`${prefix}-use-passphrase`);
+  await expect(link).toHaveText("Use a passphrase instead");
+  await expect(page.getByTestId(newPassphrase)).toHaveCount(0);
+  await link.tap();
   await expect(page.getByTestId(newPassphrase)).toBeVisible();
 }
 
@@ -105,24 +99,23 @@ async function reachable(page: Page): Promise<string[]> {
   );
 }
 
-/** With the step's Advanced open, a screen reader reaches the sheet (its title, Close and its one
- * choice) and nothing of the step under it: the sheet is not drawn inside the step, and the app
- * under it is inert. Closed, the step is all there again. */
-async function onlyTheSheetIsExposed(page: Page, prefix: "onboarding" | "forgot") {
-  await page.getByTestId(`${prefix}-pin-advanced`).tap();
-  const sheet = page.getByTestId(`${prefix}-pin-advanced-sheet`);
-  await expect(sheet).toBeVisible();
+/** A screen reader reaches the step's pad and its passphrase link together (the link is a button in
+ * the step, never a sheet in another tree), and a hardware keyboard's Tab reaches the link. */
+async function theLinkIsExposed(page: Page, prefix: "onboarding" | "forgot") {
   await settleAnimations(page);
-  const open = await reachable(page);
-  for (const shown of ['dialog "Advanced options"', 'heading "Advanced options"', 'button "Close"', 'button "Use a passphrase instead"']) expect(open, shown).toContain(shown);
-  for (const hidden of ['group "PIN pad"', 'button "1"', 'button "0"', 'button "Delete"', 'button "Advanced options"', 'button "Back"']) expect(open, hidden).not.toContain(hidden);
-  expect(open.filter((line) => line === 'button "Close"'), "only the sheet's Close").toHaveLength(1);
-  expect(await sheet.evaluate((el) => el.closest(".pin-step") === null && el.closest("#root") === null)).toBe(true);
+  const seen = await reachable(page);
+  for (const shown of ['group "PIN pad"', 'button "1"', 'button "0"', 'button "Use a passphrase instead"']) expect(seen, shown).toContain(shown);
   expect(await seriousAxeViolations(page)).toEqual([]);
-  await sheet.getByRole("button", { name: "Close" }).tap();
-  await expect(sheet).toHaveCount(0);
-  const closed = await reachable(page);
-  for (const back of ['group "PIN pad"', 'button "1"', 'button "Advanced options"']) expect(closed, back).toContain(back);
+  const link = page.getByTestId(`${prefix}-use-passphrase`);
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  let reached = false;
+  for (let i = 0; i < 30 && !reached; i++) {
+    await page.keyboard.press("Tab");
+    reached = await link.evaluate((el) => el === document.activeElement);
+  }
+  expect(reached, "Tab reaches the link").toBe(true);
 }
 
 /** A PIN wallet's lock screen ▸ Forgot PIN ▸ the recovery phrase ▸ Continue. */
@@ -150,24 +143,24 @@ async function toSetPin(page: Page) {
   await page.getByTestId("onboarding-pin-keys").waitFor();
 }
 
-test("Set a PIN's Advanced opens its sheet every time, and its one choice is the passphrase", async ({ page }) => {
+test("Set a PIN's way to a passphrase is one quiet link, straight to the passphrase", async ({ page }) => {
   await toSetPin(page);
-  await advancedIsTheSheet(page, "onboarding", "onboarding-passphrase-new");
+  await passphraseIsTheLink(page, "onboarding", "onboarding-passphrase-new");
 });
 
-test("the new PIN after a reset with the recovery phrase has the same Advanced: a sheet", async ({ page }) => {
+test("the new PIN after a reset with the recovery phrase has the same link", async ({ page }) => {
   await toResetNewPin(page);
-  await advancedIsTheSheet(page, "forgot", "forgot-new-new");
+  await passphraseIsTheLink(page, "forgot", "forgot-new-new");
 });
 
-test("Set a PIN's Advanced sheet is what a screen reader reaches, and the pad under it is not", async ({ page }) => {
+test("Set a PIN: a screen reader and a hardware keyboard reach the pad and the passphrase link", async ({ page }) => {
   await toSetPin(page);
-  await onlyTheSheetIsExposed(page, "onboarding");
+  await theLinkIsExposed(page, "onboarding");
 });
 
-test("the reset's new PIN: its Advanced sheet is what a screen reader reaches, and the pad under it is not", async ({ page }) => {
+test("the reset's new PIN: a screen reader and a hardware keyboard reach the pad and the passphrase link", async ({ page }) => {
   await toResetNewPin(page);
-  await onlyTheSheetIsExposed(page, "forgot");
+  await theLinkIsExposed(page, "forgot");
 });
 
 /** From now on, records which of `selectors` ever shows, on any change of the page, and whether the
@@ -245,7 +238,7 @@ for (const phone of ["noHardware", "capable"] as const)
     if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
     if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
     await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
-    const wrong = phone === "noHardware" ? ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-pin-advanced"]'] : ['[data-testid="forgot-new-new"]'];
+    const wrong = phone === "noHardware" ? ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-use-passphrase"]'] : ['[data-testid="forgot-new-new"]'];
     await watchFor(page, wrong);
     // Held from the moment the new step would mount, through the reset.
     await holdProbe(page);

@@ -101,15 +101,17 @@ test(`a phone's move row with Finish and ×: Finish comes before × by keyboard,
   expect(await focused(page)).toBe("shielded-move-needsUser-action");
   const fit = await row.evaluate((el) => {
     const open = el.querySelector(".home-join-open")!.getBoundingClientRect();
-    const parts = [...el.querySelector(".home-notice-text")!.children].map((c) => c.getBoundingClientRect());
+    // Its title and caption, and Finish, which may be taller than the title's line it shares.
+    const parts = [...el.querySelector(".home-notice-text")!.children, el.querySelector(".home-notice-action")!].map((c) => c.getBoundingClientRect());
     return { above: Math.min(...parts.map((r) => r.top)) - open.top, below: open.bottom - Math.max(...parts.map((r) => r.bottom)), height: open.height };
   });
   expect(Math.min(fit.above, fit.below), JSON.stringify(fit)).toBeGreaterThanOrEqual(11.5);
   expect(Math.abs(fit.above - fit.below), JSON.stringify(fit)).toBeLessThanOrEqual(1);
-  // Finish and × are 8 apart: a thumb aimed at Finish never stops the move.
+  // Finish and × are 8 apart, edge to edge: a thumb aimed at Finish never stops the move.
   const finish = (await row.getByTestId("shielded-move-needsUser-action").boundingBox())!;
   const x = (await row.getByTestId("shielded-move-needsUser-dismiss").boundingBox())!;
-  // Beside each other, or Finish under the title: 8 or more apart either way.
-  const apart = finish.y >= x.y + x.height || x.y >= finish.y + finish.height ? 8 : x.x - (finish.x + finish.width);
-  expect(apart).toBeGreaterThanOrEqual(8);
+  const across = Math.max(x.x - (finish.x + finish.width), finish.x - (x.x + x.width), 0);
+  const down = Math.max(x.y - (finish.y + finish.height), finish.y - (x.y + x.height), 0);
+  const stacked = await row.locator(".home-join-open").evaluate((el) => el.hasAttribute("data-stacked"));
+  expect(Math.hypot(across, down), JSON.stringify({ stacked, across, down, finish, x })).toBeGreaterThanOrEqual(8);
 });
