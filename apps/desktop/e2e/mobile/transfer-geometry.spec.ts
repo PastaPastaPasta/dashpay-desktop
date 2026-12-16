@@ -797,3 +797,28 @@ test("closing the keypad moves the sheet, not its parts", async ({ page }) => {
   expectSameParts(a, b);
   expect(mid(down.sheet!)).toBeGreaterThanOrEqual(mid(up.sheet!) - 0.5);
 });
+
+test("From's balance is never elided from 1M at text size 1.3 on a 360-wide phone (#2321)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&textScale=1.3", os(test.info().project.name));
+  await page.evaluate(() => {
+    const wallet = window.__dwFixture!.world.wallets[0];
+    const amount = 119_999_999_000_000;
+    wallet.summary.balances!.confirmed = amount;
+    wallet.summary.balances!.total = amount;
+    wallet.coins[0].amount = amount;
+  });
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const balance = page.getByTestId("transfer-from").locator(".transfer-end-balance");
+  await expect(balance).toHaveText(/1[\s\u2009,]200[\s\u2009,]010\.\d{2}\s+tDASH/);
+  const metrics = await balance.evaluate((el) => ({
+    clientWidth: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+    textOverflow: getComputedStyle(el).textOverflow,
+  }));
+  expect(await balance.locator("bdi").evaluate((el) => el.getClientRects().length)).toBe(1);
+  expect(metrics.textOverflow).not.toBe("ellipsis");
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+});
