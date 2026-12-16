@@ -19,7 +19,7 @@ import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -300,6 +300,17 @@ export function ConfirmSheet({
   // is held while the wallet's policy is read, so the sheet opens at the height it keeps (B-19). Not
   // once the policy says payments may go without asking (a signing window may cover this one).
   const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown && !(policy.isSuccess && policy.data === false);
+  // A short phone at a large text size: the review is taller than its sheet, so the pad is scrolled
+  // whole into view the frame it shows, its bottom keys never under the sheet's edge (#2436).
+  const credential = useRef<HTMLDivElement>(null);
+  const padShown = compact && (padAhead || pinPad);
+  useLayoutEffect(() => {
+    const block = credential.current;
+    const body = block?.closest<HTMLElement>(".sheet-body");
+    if (!padShown || !block || !body) return;
+    const over = block.getBoundingClientRect().bottom + parseFloat(getComputedStyle(body).paddingBottom) - body.getBoundingClientRect().bottom;
+    if (over > 0) body.scrollTop += over;
+  }, [padShown]);
   const aheadEntry = usePinEntry({ disabled: true, active: false, onComplete: async () => false });
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
@@ -757,7 +768,7 @@ export function ConfirmSheet({
           </p>
         )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
-        <div className="confirm-credential" data-testid="pay-confirm-credential">
+        <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
         {padAhead && (
           // The pad's room, held while the policy is read: an unseen pad of the real one's size, and
