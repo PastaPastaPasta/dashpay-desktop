@@ -14,7 +14,7 @@ import { PassphraseText } from "../onboarding/passphrase";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
-import { AUTO_LOCK_CHOICES, ChangePassphraseModel, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel } from "./security";
+import { AUTO_LOCK_CHOICES, ChangePassphraseModel, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "./security";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -186,6 +186,17 @@ describe("auto lock", () => {
     expect(AUTO_LOCK_CHOICES[0]).toEqual({ secs: null, label: "Never" });
     // iOS's "Immediately" has no desktop meaning (D12).
     expect(AUTO_LOCK_CHOICES.map((c) => c.secs)).toEqual([null, 60, 300, 3600, 86_400]);
+  });
+});
+
+describe("spending limit unit labels (#2452)", () => {
+  it("uses DASH on mainnet and tDASH on testnet", () => {
+    expect(spendLimits("main").map((c) => c.label)).toEqual(["0 DASH", "0.1 DASH", "0.5 DASH", "1 DASH", "5 DASH"]);
+    expect(spendLimits("test").map((c) => c.label)).toEqual(["0 tDASH", "0.1 tDASH", "0.5 tDASH", "1 tDASH", "5 tDASH"]);
+    expect(spendLimitLabel(50_000_000, "main")).toBe("0.5 DASH");
+    expect(spendLimitLabel(50_000_000, "test")).toBe("0.5 tDASH");
+    expect(spendLimitLabel(12_345, "main")).toBe("12345 duffs");
+    expect(spendLimitLabel(12_345, "test")).toBe("12345 tduffs");
   });
 });
 

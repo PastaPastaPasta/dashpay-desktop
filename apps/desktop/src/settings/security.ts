@@ -7,6 +7,7 @@ import { LOCK_ON_LEAVE_SECS } from "./autoLock";
 import { hasCode, type Backend } from "../api/backend";
 import { forgetWalletLocalState } from "../app/walletLocalState";
 import type { CredentialSpec, LockStatus } from "../api/generated/types";
+import { unitName, type Chain } from "../format/amount";
 import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
 import { withTable } from "../dashpay/status";
@@ -53,30 +54,34 @@ export const SecurityText = withTable(
 );
 
 
-/** The label Settings shows for a spend-limit value, in duffs. */
-export function spendLimitLabel(duffs: number): string {
-  return SPEND_LIMITS.find((c) => c.duffs === duffs)?.label ?? t("settings.security.duffs", { amount: String(duffs) });
+const SPEND_LIMIT_DUFFS = [0, 10_000_000, 50_000_000, 100_000_000, 500_000_000] as const;
+
+/** The label Settings shows for a spend-limit value, in duffs, on `chain`. */
+export function spendLimitLabel(duffs: number, chain: Chain = "main"): string {
+  if ((SPEND_LIMIT_DUFFS as readonly number[]).includes(duffs)) {
+    return t("settings.security.dash", {
+      amount: new Intl.NumberFormat(formatLocale(undefined), { maximumFractionDigits: 8 }).format(duffs / 1e8),
+      unit: unitName("DASH", chain),
+    });
+  }
+  return t("settings.security.duffs", { amount: String(duffs), unit: unitName("duffs", chain) });
 }
 
-const dash = (duffs: number) => ({
-  duffs,
-  get label() {
-    return t("settings.security.dash", { amount: new Intl.NumberFormat(formatLocale(undefined), { maximumFractionDigits: 8 }).format(duffs / 1e8) });
-  },
-});
+/** The iOS spending-limit options, in duffs, labelled for `chain`. */
+export function spendLimits(chain: Chain = "main"): { duffs: number; label: string }[] {
+  return SPEND_LIMIT_DUFFS.map((duffs) => ({
+    duffs,
+    get label() {
+      return spendLimitLabel(duffs, chain);
+    },
+  }));
+}
 
-/** The iOS spending-limit options, in duffs. The signing window and quick unlock share them. */
 /** The engine's default limit (dw-vault `DEFAULT_QUICK_UNLOCK_SPEND_LIMIT`, 0.5 DASH): what "Set limit
  * again…" offers for a limit that can't be read; the picker offers the others. */
 export const DEFAULT_SPEND_LIMIT = 50_000_000;
 
-export const SPEND_LIMITS: { duffs: number; label: string }[] = [
-  dash(0),
-  dash(10_000_000),
-  dash(50_000_000),
-  dash(100_000_000),
-  dash(500_000_000),
-];
+export const SPEND_LIMITS: { duffs: number; label: string }[] = spendLimits("main");
 
 /** The auto-lock choices (IOS-015 without "Immediately", D12): seconds, `null` = Never. A phone
  * also offers "Immediately" (`LOCK_ON_LEAVE_SECS`), first: `autoLockChoices`. */
