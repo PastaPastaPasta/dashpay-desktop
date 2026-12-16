@@ -122,14 +122,26 @@ export function GroupDetails({ group }: { group: ConnectGroup }) {
           <div key={key} className="connect-group-row" data-testid={`connect-group-${key}`}>
             <dt className="field-hint">{label}</dt>
             {items.map(({ id, name }) => (
-              <dd key={`${name ?? ""}${id}`} className="connect-group-id">
-                {name !== undefined && <span className="connect-group-name">{name}</span>}
-                <CopyValue value={id} action={copy} mono line ltr />
-              </dd>
+              <GroupId key={`${name ?? ""}${id}`} id={id} name={name} copy={copy} />
             ))}
           </div>
         ))}
     </dl>
+  );
+}
+
+/** One id of a group with its copy, described by what it copies: several alike copies share a row. */
+function GroupId({ id, name, copy }: { id: string; name?: string; copy: string }) {
+  const nameId = useId();
+  return (
+    <dd className="connect-group-id">
+      {name !== undefined && (
+        <span className="connect-group-name" id={nameId}>
+          {name}
+        </span>
+      )}
+      <CopyValue value={id} action={copy} mono line ltr describe describedBy={name !== undefined ? nameId : undefined} />
+    </dd>
   );
 }
 
@@ -153,7 +165,7 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
       </label>
       {contract !== null && (
         <span className="connect-binding-detail">
-          <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr />
+          <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr describe />
         </span>
       )}
       {scope.kind === "group" && <GroupDetails group={scope.group} />}

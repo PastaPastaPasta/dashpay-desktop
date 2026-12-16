@@ -209,6 +209,34 @@ test.describe("DashPay design audit", () => {
       }
     });
 
+  test("C2-09 a key's Details: each of its alike copy buttons is described by the id it copies, and a type's or token's by its name too", async ({ page }, info) => {
+    await openPhone(page, "dashpay-connected-apps", "light", "", os(info.project.name));
+    await page.evaluate(() => {
+      for (const app of window.__dwFixture!.world.connectedApps ?? [])
+        for (const key of app.keys)
+          if (key.scope.kind === "group") key.scope = { kind: "group", group: { ...key.scope.group, documentTypes: [{ contract: key.scope.group.contracts[1], documentType: "like" }], tokens: [{ contract: key.scope.group.contracts[0], position: 0 }] } };
+    });
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("connected-apps-card").getByTestId("connected-app-key-details").first().tap();
+    const sheet = page.getByTestId("connected-app-key-details-sheet");
+    await expect(sheet.getByTestId("connect-group-tokens")).toContainText("Position 0");
+    const rows = await sheet.locator(".connect-group-id").evaluateAll((list) =>
+      list.map((dd) => {
+        const button = dd.querySelector(".copy-button")!;
+        const described = (button.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+        return {
+          id: dd.querySelector<HTMLElement>(".address-line")!.title,
+          name: dd.querySelector(".connect-group-name")?.textContent ?? null,
+          description: described.map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+        };
+      }),
+    );
+    expect(rows).toHaveLength(6);
+    for (const r of rows) expect(r.description).toBe(r.name === null ? r.id : `${r.name} ${r.id}`);
+    expect(new Set(rows.map((r) => r.description)).size).toBe(rows.length);
+    await expect(sheet.getByTestId("connect-group-documentTypes").getByRole("button")).toHaveAccessibleDescription(`like ${rows.find((r) => r.name === "like")!.id}`);
+  });
+
   test("C2-09 Connected apps: every id is one line, the ids of a key sit behind its Details, and no row says None", async ({ page }, info) => {
     await openPhone(page, "dashpay-connected-apps", "light", "", os(info.project.name));
     await fromMore(page, "settings-advanced");
