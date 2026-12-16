@@ -299,10 +299,10 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
   });
 
-  test(`discreet mode shows the same rows whatever the pools hold (${theme})`, async ({ page }) => {
+  test(`discreet mode masks the rows shown and adds none (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-    // Empty Shielded and Platform drop their rows, and discreet mode brings them back masked.
+    // Empty Shielded and Platform drop their rows, and discreet mode does not bring them back.
     await page.evaluate(() => {
       const f = window.__dwFixture!;
       f.world.pending.shielded!.balance = "0";
@@ -312,7 +312,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
     await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     await page.getByTestId("toolbar-discreet").click();
-    for (const pool of ["core", "shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}`)).toContainText("#.##");
+    await expect(page.getByTestId("breakdown-core")).toContainText("#.##");
+    for (const pool of ["shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
     await expect(page.getByTestId("breakdown-core").locator(".breakdown-subtitle")).toBeEmpty();
     await expect(page.getByTestId("hero-breakdown")).not.toContainText("pending");
   });

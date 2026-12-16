@@ -271,13 +271,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) || transferTo.platform || arriving.platform > 0,
       }
     : {};
-  const listedFor = (masked: boolean) =>
-    home
-      ? breakdownRows(home.pools, busy, masked).filter(
-          (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
-        )
-      : [];
-  const listed = listedFor(discreet);
+  // Hiding the balances masks the rows shown; it adds or removes none, so nothing moves.
+  const listed = home
+    ? breakdownRows(home.pools, busy).filter(
+        (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
+      )
+    : [];
   // A phone shows no row for a balance with no figure yet; the band keeps a slot for each row still to
   // come, so one arriving moves nothing (`bandLayout`).
   const withFigures = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
@@ -288,16 +287,13 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
   // under the total and opens its sheet. A Resume button keeps its row.
-  // Whether the wallet holds one balance is read with the balances shown, so hiding them (which lists
-  // every pool) does not bring a strip in and out.
-  const unmasked = home && shown.phone && discreet ? rowsWithFigures(listedFor(false), home.pools) : withFigures;
-  const single = shown.phone && unmasked.length <= 1 && !(unmasked[0]?.pool === "mixing" && resume.resume);
-  const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
+  const single = shown.phone && withFigures.length <= 1 && !(withFigures[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && withFigures.length === 1 ? withFigures[0].pool : "core";
   // Each time Home is shown (a tab away and back, a page closed over it), the stack is a new one.
   const visit = usePageStack();
   // What this install already knows is decided before any slot is held: nothing is held while the
   // kept figures are read, and a balance with a kept figure (zero included) holds none.
-  const band = useBand(home && balances && shown.phone && !pools.pending ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, discreet, visit, shieldedReadable, stored: pools.stored } : null);
+  const band = useBand(home && balances && shown.phone && !pools.pending ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, visit, shieldedReadable, stored: pools.stored } : null);
   // The rows that hold the total; a held slot's zero row or skeleton is drawn only, never counted.
   const rows = withFigures;
   const slots: { pool: Pool; kind: BandSlotKind }[] = band ? band.strip : single ? [] : rows.map((row) => ({ pool: row.pool, kind: "row" as const }));
@@ -542,9 +538,8 @@ const figuresSeen = new Map<string, Set<Pool>>();
 
 /** Home's band on a phone (`bandLayout`): the balances that have awaited a figure or shown a row keep
  * their slots, and the band its height, while Home is on screen; shown again (a new `visit`: a tab
- * away and back, a page closed over it), it fits its rows anew. Hiding the balances (which lists
- * every one) neither takes nor leaves room. */
-function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
+ * away and back, a page closed over it), it fits its rows anew. Hiding the balances changes no row. */
+function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
   const held = useRef(new Set<Pool>());
   const kept = useRef(0);
   const visited = useRef<unknown>(null);
@@ -578,9 +573,9 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
       kept.current = 0;
     }
   // A row drawn holds its slot; one balance draws none.
-  if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
-  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);
-  if (!input.discreet) kept.current = layout.slots;
+  if (!input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
+  const layout = bandLayout(input.rows, held.current, input.pools, input.single, kept.current);
+  kept.current = layout.slots;
   return layout;
 }
 

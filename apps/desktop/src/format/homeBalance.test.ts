@@ -192,7 +192,7 @@ describe("Home's balance", () => {
 
 describe("Home's breakdown rows", () => {
   const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
-  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }) => breakdownRows(homeBalance(c, shielded, platform).pools, busy).map((row) => row.pool);
 
   it("shows only the pools that hold funds", () => {
     expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
@@ -221,12 +221,6 @@ describe("Home's breakdown rows", () => {
     expect(rows(0, "failed")).toEqual(["core", "platform"]);
     expect(rows("loading", "failed")).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
-  });
-
-  it("shows every pool the wallet has in discreet mode, empty or not", () => {
-    expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
-    expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
-    expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
   });
 
   it("counts a Platform move pending in or out, or a failed activity read, as busy", () => {
