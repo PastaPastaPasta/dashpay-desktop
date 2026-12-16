@@ -185,7 +185,7 @@ describe("Sign/Verify (QT-099, QT-100)", () => {
     await m.verify(ALICE, "sig", "hello");
     expect(m.verifyResult?.text).toBe(VerifyOutcomeText.verified);
 
-    api.verifyMessage.mockRejectedValueOnce(appError("internal", "IPC crashed"));
+    api.verifyMessage.mockRejectedValueOnce(appError("internal"));
     await m.verify(ALICE, "sig", "hello");
     expect(m.verifyResult?.text).toContain("Something went wrong");
     expect(m.verifyResult?.text).not.toBe(VerifyOutcomeText.invalidAddress);

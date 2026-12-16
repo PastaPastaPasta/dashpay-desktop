@@ -23,15 +23,19 @@ const stubBackend = {
 const WALLET: WalletSummary = {
   walletId: "w1",
   name: "Default",
+  customName: null,
+  dpnsUsername: null,
   watchOnly: false,
   hasMnemonic: true,
-  hasBip39Passphrase: false,
-  backedUp: true,
-  isDefault: true,
+  legacyIssued: false,
   raisedLookahead: false,
-  legacyAddresses: false,
-  hardware: null,
+  hd: true,
+  birthHeight: 0,
+  createdAt: null,
+  balances: null,
 };
+
+const CHIP = null;
 
 function wrap(node: ReturnType<typeof createElement>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -46,10 +50,7 @@ describe("WCAG 2.5.3 label-content-name-mismatch (#1779)", () => {
       createElement(WalletSwitcher, {
         wallets: [WALLET],
         current: WALLET,
-        currentIdentity: null,
-        onSelect: () => {},
-        onAdd: () => {},
-        onManage: () => {},
+        chip: CHIP,
       }),
     );
     expect(html).toContain('aria-label="Wallet, Default"');
@@ -61,10 +62,12 @@ describe("WCAG 2.5.3 label-content-name-mismatch (#1779)", () => {
   it("toolbar-bell places the unread badge outside the button so the button has no conflicting visible text", () => {
     const html = wrap(
       createElement(Toolbar, {
+        wallets: [WALLET],
+        wallet: WALLET,
+        chip: CHIP,
         unread: 120,
         canLock: true,
         onLock: () => {},
-        networkName: "Testnet",
       }),
     );
     expect(html).toContain('data-testid="toolbar-bell"');

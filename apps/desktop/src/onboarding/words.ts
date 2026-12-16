@@ -22,7 +22,7 @@ export const wordsOf = (phrase: string): string[] => (phrase ? phrase.split(" ")
 
 const WORD_SETS: Readonly<Record<MnemonicLanguageName, ReadonlySet<string>>> = Object.fromEntries(
   BIP39_LANGUAGES.map((lang) => [lang, new Set(BIP39_WORDLISTS[lang])]),
-) as Record<MnemonicLanguageName, ReadonlySet<string>>;
+) as unknown as Record<MnemonicLanguageName, ReadonlySet<string>>;
 
 function suggestionsFrom(list: readonly string[], lower: string, limit: number): string[] {
   if (!lower) return [];

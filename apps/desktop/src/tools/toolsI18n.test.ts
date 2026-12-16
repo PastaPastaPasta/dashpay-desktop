@@ -35,7 +35,7 @@ describe("Tools i18n follow-ups (#267)", () => {
 
   it("joins last-pass findings with Intl.ListFormat without pseudo-locale separator brackets", () => {
     const row = lastPassRow(
-      { finishedAt: 1_775_822_400, failureCode: null, newRequests: 1, newContacts: 2, newPayments: 0 },
+      { startedAt: 1_775_822_390, finishedAt: 1_775_822_400, failureCode: null, newRequests: 1, newContacts: 2, newPayments: 0 },
       "UTC",
     );
     expect(row.note).toBe("1 new request, 2 new contacts");

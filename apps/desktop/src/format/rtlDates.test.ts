@@ -16,7 +16,7 @@ import { shortDate } from "../governance/model";
 import { clockText, lastPassRow } from "../tools/dashpayInfo";
 import { informationSections } from "../tools/information";
 
-const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", name: "Testnet", ticker: "tDASH" };
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 const SAMPLE_TS = 1_791_287_995; // Oct 6, 2026 11:59:55 UTC
 
 const SAMPLE_UTXO: Utxo = {
@@ -25,14 +25,19 @@ const SAMPLE_UTXO: Utxo = {
   address: "yWHKdVJW7zCuzVLUvaa1xrUFVsbbvFdbQm",
   label: "Alice",
   confirmations: 6,
+  blockHeight: 100,
   timestamp: SAMPLE_TS,
+  instantLocked: false,
+  chainLocked: true,
   isChange: false,
   isCoinbase: false,
-  immature: false,
   userLocked: false,
   reserved: false,
   coinjoinRounds: null,
   coinjoinDenominated: false,
+  spendable: true,
+  assetLockSpendable: true,
+  excluded: null,
   receivedUnconfirmed: false,
   pendingUnproven: false,
 };
@@ -99,7 +104,7 @@ describe("RTL dates and UI-language formatting (#264)", () => {
       locale: "en-US",
       display: display({ unit: "dash", decimalDigits: 2 }, TESTNET, false),
       discreet: false,
-      fiat: { shown: false, stale: false, text: () => null },
+      fiat: { shown: false, stale: false, text: () => null, view: undefined, staleTitle: undefined },
     };
     const listHtml = renderToStaticMarkup(createElement(TxGroups, { rows: [SAMPLE_ROW], ctx, onOpen: () => {}, testIdPrefix: "tx" }));
     expect(listHtml).toMatch(/<span class="tx-row-time"><bdi>[^<]+<\/bdi><\/span>/);
@@ -113,7 +118,7 @@ describe("RTL dates and UI-language formatting (#264)", () => {
     const deShort = shortDate(SAMPLE_TS);
     expect(deShort).toBe(new Intl.DateTimeFormat("de", { month: "short", day: "numeric" }).format(SAMPLE_TS * 1000));
 
-    const dePass = lastPassRow({ finishedAt: SAMPLE_TS, failureCode: null, newRequests: 0, newContacts: 0, newPayments: 0 }, "UTC", "en-US");
+    const dePass = lastPassRow({ startedAt: SAMPLE_TS - 10, finishedAt: SAMPLE_TS, failureCode: null, newRequests: 0, newContacts: 0, newPayments: 0 }, "UTC", "en-US");
     expect(dePass.value).toBe(new Intl.DateTimeFormat("de", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }).format(SAMPLE_TS * 1000));
 
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "ar" } });

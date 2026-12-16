@@ -14,7 +14,7 @@ import { display } from "../format/display";
 import { SourceDetailSheet } from "./SourceDetailSheet";
 import { TxDetailSheet, TxTechnical } from "./TxDetailSheet";
 
-const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", name: "Testnet", ticker: "tDASH" };
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 const stubBackend = { locale: "en-US", now: () => new Date("2026-04-10T12:00:00Z") } as unknown as Backend;
 
 const SAMPLE_ROW: TxRow = {
@@ -38,14 +38,15 @@ const SAMPLE_DETAILS: TxDetails = {
   status: SAMPLE_ROW.status,
   timestamp: SAMPLE_ROW.timestamp,
   blockHeight: 100,
+  blockHash: null,
   rows: [SAMPLE_ROW],
   fee: 226,
   sizeBytes: 225,
-  rawHex: null,
+  rawHex: "",
   label: "Coffee refund",
   message: null,
-  inputs: [{ previousTxid: "b".repeat(64), previousVout: 0, address: "ySender", amount: 125_000_226 }],
-  outputs: [{ vout: 0, address: SAMPLE_ROW.address, amount: 125_000_000, isMine: true, isChange: false }],
+  inputs: [{ previousTxid: "b".repeat(64), previousVout: 0, address: "ySender", amount: 125_000_226, isMine: false }],
+  outputs: [{ vout: 0, address: SAMPLE_ROW.address, amount: 125_000_000, isMine: true, isChange: false, dataHex: null }],
 };
 
 const SHIELDED_RECORD: ShieldedActivity = {
@@ -55,13 +56,10 @@ const SHIELDED_RECORD: ShieldedActivity = {
   status: "confirmed",
   credits: "50000000000", // 0.5 DASH
   feeCredits: "10000000", // 0.0001 DASH
-  at: 1_775_822_400,
+  createdAt: 1_775_822_400,
   blockHeight: 1_200_100,
   memo: "Lunch",
   counterparty: null,
-  notBefore: null,
-  notAfter: null,
-  refusal: null,
 };
 
 function makeCtx(discreet: boolean): RowContext {
@@ -70,7 +68,7 @@ function makeCtx(discreet: boolean): RowContext {
     locale: "en-US",
     display: display({ unit: "dash", decimalDigits: 2 }, TESTNET, false),
     discreet,
-    fiat: { shown: false, stale: false, text: () => null },
+    fiat: { shown: false, stale: false, text: () => null, view: undefined, staleTitle: undefined },
   };
 }
 
