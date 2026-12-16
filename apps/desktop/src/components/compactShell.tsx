@@ -277,7 +277,7 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
     run();
   };
   return (
-    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" onClose={onClose}>
+    <Sheet title={t("shell.mobile.money.title")} width="small" testId="money-sheet" slideOut onClose={onClose}>
       <ul className="money-actions" role="list">
         {actions.map((a) => (
           <li key={a.id}>

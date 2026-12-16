@@ -1180,21 +1180,30 @@
 }
 
 /* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
-   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. */
-[data-layout="compact"][data-nav="push"] .app-page > main:has(.action-bar) {
+   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. Which
+   way is fixed once, as the page first draws (`data-nav-bar`, app/navigation.ts): one slide a page change. */
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main {
   animation-name: compact-push-offset;
 }
 
-[data-layout="compact"][data-nav="pop"] .app-page > main:has(.action-bar) {
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main {
   animation-name: compact-pop-offset;
 }
 
-[data-layout="compact"][data-nav="push"] .app-page > main .action-bar {
+[data-layout="compact"][data-nav="push"][data-nav-bar] .app-page > main .action-bar {
   animation: compact-push-bar 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-page > main .action-bar {
+[data-layout="compact"][data-nav="pop"][data-nav-bar] .app-page > main .action-bar {
   animation: compact-pop-bar 220ms var(--compact-ease);
+}
+
+/* A bar that comes after its page began to slide by a transform would be placed against the moving page:
+   it shows once the slide has run, as it did before such pages slid. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-layout="compact"]:is([data-nav="push"], [data-nav="pop"]):not([data-nav-bar], [dir="rtl"]) .app-page > main .action-bar {
+    visibility: hidden;
+  }
 }
 
 @keyframes compact-push {
@@ -1270,8 +1279,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"][data-nav] .app-page > main,
-  [data-layout="compact"][data-nav] .app-page > main:has(.action-bar),
-  [data-layout="compact"][data-nav] .app-page > main .action-bar {
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main,
+  [data-layout="compact"][data-nav][data-nav-bar] .app-page > main .action-bar {
     animation: none;
   }
 }

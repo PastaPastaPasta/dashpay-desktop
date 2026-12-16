@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import { fromMore, openActivity, openPhone, settle } from "./phone";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { stubMapTiles } from "../helpers";
+import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 type Leaving = { inert: boolean; hidden: string | null; named: number; scrimClass: number; added: number; removed: number | null; animations: string[] };
@@ -37,22 +38,23 @@ function watchLeaving(page: Page) {
 
 const leaving = (page: Page) => page.evaluate(() => (window as unknown as { __leaving: Leaving[] }).__leaving);
 
-/** The open transaction sheet, not a copy of it leaving. */
-const OPEN = '.sheet-scrim > [data-testid="tx-detail"]';
+/** A sheet that slides out (`slideOut`): Settings ▸ General's appearance picker, open, not a copy leaving. */
+const ROW = '[data-testid="settings-theme-row"]';
+const OPEN = '.sheet-scrim > [data-testid="settings-theme-row-sheet"]';
 
-/** Opens the first Activity row's sheet from the keyboard, so the row holds focus as it opens. */
-async function openRow(page: Page) {
-  await openActivity(page);
-  const row = page.locator("[data-txid]").first();
+/** Opens the appearance picker from the keyboard, so its row holds focus as it opens. */
+async function openPicker(page: Page) {
+  await fromMore(page, "settings-general");
+  const row = page.locator(ROW);
   await row.focus();
   await page.keyboard.press("Enter");
-  await page.getByTestId("tx-detail-facts").waitFor();
+  await page.locator(OPEN).waitFor();
   await settle(page);
 }
 
 test("a sheet slides back down as it closes, takes no tap meanwhile, and focus is back at once", async ({ page }) => {
   await openPhone(page);
-  await openRow(page);
+  await openPicker(page);
   await watchLeaving(page);
   await page.keyboard.press("Escape");
   // Gone for taps and assistive tech in the same frame; focus back on the row that opened it.
@@ -61,10 +63,10 @@ test("a sheet slides back down as it closes, takes no tap meanwhile, and focus i
     const copy = document.querySelector(".sheet-leaving > .sheet");
     const r = copy?.getBoundingClientRect();
     const hit = r ? document.elementFromPoint(r.left + r.width / 2, Math.min(r.bottom, innerHeight) - 20) : null;
-    return { copy: !!copy, hitCopy: !!hit?.closest(".sheet-leaving"), focusOnRow: document.activeElement?.closest("[data-txid]") !== null };
+    return { copy: !!copy, hitCopy: !!hit?.closest(".sheet-leaving") };
   });
   expect(at.hitCopy).toBe(false);
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-txid]") !== null)).toBe(true);
+  await expect.poll(() => page.evaluate((row) => document.activeElement?.closest(row) !== null, ROW)).toBe(true);
   await expect.poll(async () => (await leaving(page)).every((l) => l.removed !== null), { timeout: 2_000 }).toBe(true);
   const [copy, ...more] = await leaving(page);
   expect(more).toEqual([]);
@@ -76,42 +78,50 @@ test("a sheet slides back down as it closes, takes no tap meanwhile, and focus i
 
 test("a sheet opened while another leaves takes its place at once", async ({ page }) => {
   await openPhone(page);
-  await openRow(page);
+  await openPicker(page);
   await watchLeaving(page);
-  // Closed and opened again a frame later; whenever the new sheet is in the page, no copy is.
-  const { both, openedAt } = await page.evaluate(async (open) => {
-    let seen = false;
-    let gone = false;
-    let at: number | null = null;
-    const watch = new MutationObserver(() => {
-      const now = !!document.querySelector(open);
-      if (!now) gone = true;
-      else if (gone && at === null) at = performance.now();
-      if (document.querySelector(".sheet-leaving") && now) seen = true;
-    });
-    watch.observe(document.body, { childList: true, subtree: true });
-    document.querySelector(open)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await new Promise(requestAnimationFrame);
-    document.querySelector<HTMLElement>("[data-txid]")!.click();
-    await new Promise((r) => setTimeout(r, 400));
-    watch.disconnect();
-    return { both: seen, openedAt: at };
-  }, OPEN);
+  // Closed, then opened again a frame later. The copy is held in its exit (its slide paused, its own end
+  // put off), so the new sheet is sure to come while it is still there: the new sheet's coming removes it.
+  const { both, openedAt } = await page.evaluate(
+    async ([open, row]) => {
+      const timeout = window.setTimeout;
+      const held = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
+      window.setTimeout = held;
+      let seen = false;
+      let gone = false;
+      let at: number | null = null;
+      const watch = new MutationObserver(() => {
+        for (const copy of document.querySelectorAll(".sheet-leaving")) for (const a of copy.getAnimations({ subtree: true })) a.pause();
+        const now = !!document.querySelector(open);
+        if (!now) gone = true;
+        else if (gone && at === null) at = performance.now();
+        if (document.querySelector(".sheet-leaving") && now) seen = true;
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+      document.querySelector(open)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      window.setTimeout = timeout;
+      document.querySelector<HTMLElement>(row)!.click();
+      await new Promise((r) => setTimeout(r, 400));
+      watch.disconnect();
+      return { both: seen, openedAt: at };
+    },
+    [OPEN, ROW] as const,
+  );
   await expect(page.locator(OPEN)).toBeVisible();
   expect(both).toBe(false);
-  // The closed sheet's copy is gone by the step the new sheet comes in: it gives way then, or ended on its own
-  // before a slow open (a copy made and dropped in one step never shows).
-  const shown = (await leaving(page)).filter((l) => l.removed! > l.added);
+  const shown = (await leaving(page)).filter((l) => l.removed === null || l.removed > l.added);
   expect(shown).toHaveLength(1);
   expect(openedAt).not.toBeNull();
-  expect(shown[0].removed! - openedAt!).toBeLessThan(20);
+  expect(shown[0].removed).not.toBeNull();
+  expect(Math.abs(shown[0].removed! - openedAt!)).toBeLessThan(20);
   await expect(page.locator(".sheet-leaving")).toHaveCount(0);
 });
 
 test("with reduced motion a sheet goes at once", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openPhone(page);
-  await openRow(page);
+  await openPicker(page);
   await watchLeaving(page);
   await page.keyboard.press("Escape");
   await expect(page.locator(OPEN)).toHaveCount(0);
@@ -119,62 +129,83 @@ test("with reduced motion a sheet goes at once", async ({ page }) => {
   expect(await leaving(page)).toEqual([]);
 });
 
-type Frame = { at: number; nav: string | null; main: string[]; mainTime: number | null; mainLeft: number | null; bar: string[]; bottom: number | null; left: number | null };
-
-/** Records each frame of the page change the next tap starts, until `until` has shown for 600 ms and the
- * page-change mark has been gone for 300 ms (4 s at most). */
-function recordFrames(page: Page, until: string) {
-  return page.evaluate(
-    (until) => {
-      const w = window as unknown as { __frames: Frame[] };
-      w.__frames = [];
-      let seen: number | null = null;
-      let navGone: number | null = null;
-      const start = performance.now();
-      const names = (el: Element | null | undefined) => (el ? el.getAnimations().map((a) => (a as CSSAnimation).animationName) : []);
-      const frame = (now: number) => {
-        const main = document.querySelector(".app-page > main");
-        const bar = main?.querySelector<HTMLElement>(".action-bar");
-        const anim = main?.getAnimations()[0];
-        const r = bar?.getBoundingClientRect();
-        w.__frames.push({ at: now, nav: document.documentElement.dataset.nav ?? null, main: names(main), mainTime: anim ? Number(anim.currentTime) : null, mainLeft: main ? main.getBoundingClientRect().left : null, bar: names(bar), bottom: r ? r.bottom : null, left: r ? r.left : null });
-        if (seen === null && document.querySelector(until)) seen = now;
-        navGone = document.documentElement.dataset.nav ? null : (navGone ?? now);
-        // Until the page is up and the mark has been gone a while (a loaded runner draws few frames).
-        if (now - start < 4_000 && (seen === null || now - seen < 600 || navGone === null || now - navGone < 300)) requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
-    },
-    until,
-  );
-}
-
-const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
-
-test("a page with an action bar slides in with its bar, and the bar keeps its place above the foot", async ({ page }) => {
+test("a page with an action bar slides in with its bar, by degrees, and the bar keeps its place above the foot", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools");
-  // Once there and back first, so the page's code is loaded and the recorded slide is the slide alone.
+  // Once there and back first, so the page's code and coins are loaded and the bar comes with the page.
   await page.getByTestId("more-tools-coinSelection").tap();
   await page.getByTestId("coin-table").waitFor();
   await page.getByTestId("compact-back").tap();
   await page.getByTestId("more-tools-coinSelection").waitFor();
   await settle(page);
-  await recordFrames(page, '[data-testid="coin-table"]');
+  // The slide sampled where it starts: paused and set to points along its 220 ms in the same step, so a
+  // loaded runner's late frames do not decide what is seen. Then it plays on.
+  await page.evaluate(() => {
+    type Sample = { t: number; main: number; bar: number; bottom: number };
+    const w = window as unknown as { __slide: { main: string[]; bar: string[]; samples: Sample[] } | null };
+    w.__slide = null;
+    const watch = new MutationObserver(() => {
+      const main = document.querySelector(".app-page > main");
+      const bar = main?.querySelector(".action-bar");
+      // Once the way it slides is fixed for this page change (`data-nav-bar`, as it first draws).
+      if (w.__slide || !main || !bar || !main.querySelector('[data-testid="coin-table"]') || document.documentElement.dataset.navBar === undefined) return;
+      const slides = [...main.getAnimations(), ...bar.getAnimations()];
+      if (slides.length === 0) return;
+      watch.disconnect();
+      for (const a of slides) a.pause();
+      const samples = [0, 20, 40, 70, 100, 140, 180, 220].map((t) => {
+        for (const a of slides) a.currentTime = t;
+        const b = bar.getBoundingClientRect();
+        return { t, main: main.getBoundingClientRect().left, bar: b.left, bottom: b.bottom };
+      });
+      for (const a of slides) {
+        a.currentTime = 0;
+        a.play();
+      }
+      const names = (el: Element) => el.getAnimations().map((a) => (a as CSSAnimation).animationName);
+      w.__slide = { main: names(main), bar: names(bar), samples };
+    });
+    watch.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-nav-bar"] });
+  });
   await page.getByTestId("more-tools-coinSelection").tap();
   await page.getByTestId("coin-table").waitFor();
-  await expect.poll(async () => (await frames(page)).filter((f) => f.bar.length === 0 && f.bottom !== null).length, { timeout: 5_000 }).toBeGreaterThan(10);
-  const all = (await frames(page)).filter((f) => f.bottom !== null);
-  const last = all.at(-1)!;
-  expect(all.some((f) => f.main.includes("compact-push-offset") && f.bar.includes("compact-push-bar"))).toBe(true);
-  expect(all.some((f) => f.left! > 10)).toBe(true);
-  expect(last.left).toBe(0);
-  // The page itself moves by degrees, not in one jump, and its bar moves with it.
+  const slide = await page.evaluate(() => (window as unknown as { __slide: { main: string[]; bar: string[]; samples: { t: number; main: number; bar: number; bottom: number }[] } | null }).__slide);
+  expect(slide).not.toBeNull();
+  expect(slide!.main).toContain("compact-push-offset");
+  expect(slide!.bar).toContain("compact-push-bar");
+  const rest = slide!.samples.at(-1)!;
   const shift = page.viewportSize()!.width * 0.24;
-  expect(all.some((f) => f.mainLeft! - last.mainLeft! > 2 && f.mainLeft! - last.mainLeft! < shift - 2)).toBe(true);
-  for (const f of all) expect(Math.abs(f.mainLeft! - last.mainLeft! - (f.left! - last.left!))).toBeLessThanOrEqual(2);
-  // The bar never leaves its line above the tab bar or the home indicator while it slides.
-  for (const f of all) expect(Math.abs(f.bottom! - last.bottom!)).toBeLessThanOrEqual(1);
+  // The page itself moves by degrees, not in one jump; its bar moves with it and keeps its line.
+  expect(slide!.samples.some((s) => s.main - rest.main > 2 && s.main - rest.main < shift - 2)).toBe(true);
+  expect(slide!.samples[0].bar - rest.bar).toBeGreaterThan(10);
+  for (const s of slide!.samples) {
+    expect(Math.abs(s.main - rest.main - (s.bar - rest.bar)), `page and bar apart at ${s.t} ms`).toBeLessThanOrEqual(2);
+    expect(Math.abs(s.bottom - rest.bottom)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("a page whose bar comes after its slide began slides once", async ({ page }) => {
+  // The wallet's coins held from the start: Coin Selection slides in without its bar, which comes once
+  // they are read.
+  await openPhone(page, "funded", "light", "&hold=utxos");
+  await fromMore(page, "tools");
+  await settle(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __starts: string[] };
+    w.__starts = [];
+    document.addEventListener("animationstart", (e) => {
+      if ((e.target as Element).matches(".app-page > main, .app-page > main .action-bar")) w.__starts.push(e.animationName);
+    });
+  });
+  await page.getByTestId("more-tools-coinSelection").tap();
+  // Drawn without its bar first (two frames, so the way it slides is fixed), then the coins are read.
+  await page.getByTestId("coins-loading").waitFor();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.evaluate(() => window.__dwFixture!.release("utxos"));
+  await page.getByTestId("coin-table").waitFor();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.nav ?? null), { timeout: 5_000 }).toBeNull();
+  // One slide: the bar coming in the middle starts no second one.
+  expect(await page.evaluate(() => (window as unknown as { __starts: string[] }).__starts)).toEqual(["compact-push"]);
 });
 
 test("Back slides the page under it in to the end, even when drawing that page holds up its first frame", async ({ page }) => {
@@ -182,8 +213,13 @@ test("Back slides the page under it in to the end, even when drawing that page h
   await page.getByTestId("shortcut-receive").tap();
   await settle(page);
   await page.evaluate(() => {
-    const w = window as unknown as { __cleared: { at: number | null } | null };
+    const w = window as unknown as { __cleared: { at: number | null } | null; __popped: boolean };
     w.__cleared = null;
+    w.__popped = false;
+    // The slide was there at all: it started on the page (even if it ran through a stall unseen).
+    document.addEventListener("animationstart", (e) => {
+      if (e.animationName === "compact-pop" && (e.target as Element).matches(".app-page > main")) w.__popped = true;
+    });
     let set = false;
     // The slide as the last drawn frame showed it: read each frame, since reading it once the mark is gone
     // would find it already cancelled.
@@ -213,14 +249,15 @@ test("Back slides the page under it in to the end, even when drawing that page h
   // The mark that runs the slide goes only once the slide has run, not a fixed time after the tap.
   const cleared = () => page.evaluate(() => (window as unknown as { __cleared: { at: number | null } | null }).__cleared);
   await expect.poll(cleared, { timeout: 5_000 }).not.toBeNull();
+  expect(await page.evaluate(() => (window as unknown as { __popped: boolean }).__popped)).toBe(true);
   // Not with more than a frame or so of the 220 ms slide still to run.
   const at = (await cleared())!.at;
   expect(at === null || at >= 150, `the mark went with the slide at ${at} ms`).toBe(true);
 });
 
-/** Closes the sheet `sheet` holds with its ×, and checks that no copy of it is ever in the document: at
- * no mutation, not on the first frame after the close, not 100 ms later. */
-async function closesWithoutCopy(page: Page, sheet: string) {
+/** Closes the sheet `sheet` holds with its × (or `close`), and checks that no copy of it is ever in the
+ * document: at no mutation, not on the first frame after the close, not 100 ms later. */
+async function closesWithoutCopy(page: Page, sheet: string, close?: Locator) {
   await settle(page);
   await page.evaluate(() => {
     const w = window as unknown as { __copies: number };
@@ -229,7 +266,7 @@ async function closesWithoutCopy(page: Page, sheet: string) {
       w.__copies += document.querySelectorAll(".sheet-leaving").length;
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await page.locator(`.sheet-scrim > [data-testid="${sheet}"] .sheet-close`).first().tap();
+  await (close ?? page.locator(`.sheet-scrim > [data-testid="${sheet}"] .sheet-close`).first()).tap();
   const firstFrame = await page.evaluate(() => new Promise<number>((r) => requestAnimationFrame(() => r(document.querySelectorAll(".sheet-leaving").length))));
   await expect(page.locator(`.sheet-scrim > [data-testid="${sheet}"]`)).toHaveCount(0);
   await page.waitForTimeout(100);
@@ -290,4 +327,64 @@ test.describe("a sheet that holds a secret closes in one frame, with no copy lef
     await page.getByTestId("settings-biometric-passphrase-field").fill("not yet");
     await closesWithoutCopy(page, "settings-biometric-sheet");
   });
+});
+
+test.describe("a sheet that has not opted in closes in one frame, as before", () => {
+  test("a gift card's cashier view (its code and PIN)", async ({ page }) => {
+    await stubMapTiles(page);
+    await openPhone(page, "funded", "light", "&network=mainnet");
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("settings-gift-cards-piggycards").check();
+    await page.getByTestId("compact-back").tap();
+    await fromMore(page, "explore");
+    await giftSignInOnPhone(page);
+    await openGiftOnPhone(page, "hudson market");
+    await page.getByTestId("gift-amount-2500").tap();
+    await page.getByTestId("gift-quote-submit").tap();
+    await page.getByRole("button", { name: "Continue to Pay" }).tap();
+    await page.getByTestId("pay-confirm").waitFor();
+    const passphrase = page.getByTestId("pay-confirm-passphrase");
+    if (await passphrase.isVisible()) await passphrase.fill("demo");
+    await page.getByTestId("pay-confirm-send").tap();
+    await page.getByTestId("gift-redeem-code").tap();
+    await page.getByTestId("gift-cashier-sheet").getByTestId("gift-barcode-bars").waitFor();
+    await closesWithoutCopy(page, "gift-cashier-sheet");
+  });
+
+  test("Receive's Request an amount", async ({ page }) => {
+    await openPhone(page);
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-receive").tap();
+    await page.getByTestId("request-fold").tap();
+    await page.getByTestId("request-fold-sheet").waitFor();
+    await closesWithoutCopy(page, "request-fold-sheet");
+  });
+
+  const LINK = "dashpay://invite?du=bob&assetlocktx=00ff&pk=cMadeUpKey&islock=00";
+  async function pasteInvitation(page: Page) {
+    await openPhone(page, "dashpay-no-identity");
+    await tab(page, "contacts");
+    await page.getByTestId("join-invitation").tap();
+    await page.getByTestId("claim-paste-field").fill(LINK);
+  }
+
+  test("an invitation link pasted, closed with ×", async ({ page }) => {
+    await pasteInvitation(page);
+    await closesWithoutCopy(page, "claim-paste");
+  });
+
+  test("an invitation link pasted, opened", async ({ page }) => {
+    await pasteInvitation(page);
+    await closesWithoutCopy(page, "claim-paste", page.getByTestId("claim-paste-ok"));
+  });
+});
+
+test("the money sheet slides out too", async ({ page }) => {
+  await openPhone(page);
+  await page.getByTestId("tab-money").tap();
+  await page.locator('.sheet-scrim > [data-testid="money-sheet"]').waitFor();
+  await settle(page);
+  await watchLeaving(page);
+  await page.locator('.sheet-scrim > [data-testid="money-sheet"] .sheet-close').tap();
+  await expect.poll(async () => (await leaving(page)).length).toBe(1);
 });

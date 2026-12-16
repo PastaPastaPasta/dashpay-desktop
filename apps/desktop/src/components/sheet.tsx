@@ -322,6 +322,7 @@ export function Sheet({
   focusKey,
   closable = true,
   inert = false,
+  slideOut = false,
   returnFocus,
   grants,
   children,
@@ -339,6 +340,10 @@ export function Sheet({
   returnFocus?: () => HTMLElement | null;
   /** The flows whose credential step this sheet hosts in place: its review's Confirm asks them. */
   grants?: GrantModel | readonly GrantModel[];
+  /** On a phone, slide back down as it closes (sheetExit.ts). Only for a sheet that holds no secret, no
+   * bearer value (an invitation or saved link, a gift-card code) and no text the user typed or pasted;
+   * every such sheet is listed in sheetSlideOut.test.ts. Others close in one frame. */
+  slideOut?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -404,13 +409,13 @@ export function Sheet({
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
   // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
   const slides = useRef(false);
-  slides.current = compact && !inert;
+  slides.current = compact && !inert && slideOut;
   useLayoutEffect(() => {
     const el = panel.current;
     giveWay();
     return () => {
       if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
-      // On a phone a copy slides it back down (sheetExit.ts).
+      // On a phone a copy slides it back down, if it opted in (sheetExit.ts).
       if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };
   }, []);

@@ -73,7 +73,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const stalled = sync ? stalledMinutes(sync, since) : null;
   const compact = useCompact();
   return (
-    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
+    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" slideOut onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
         {stateLine(t, sync, items)}
       </p>

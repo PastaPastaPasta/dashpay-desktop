@@ -1,21 +1,37 @@
-// A phone's sheet slides back down as it closes and its dimming fades, however it was closed (×, Done, the
-// scrim, back or Escape, the flow's own close). The sheet's nodes still go at once, so focus, taps and
-// assistive tech are back on the page in the same frame as before; an inert, hidden copy plays the exit and
-// is removed when it ends. A sheet that opens meanwhile takes over at once: the copies give way.
+// A phone's sheet that opts in (`Sheet`'s `slideOut`) slides back down as it closes and its dimming fades,
+// however it was closed (×, Done, the scrim, back or Escape, the flow's own close). Every other sheet closes
+// in one frame, as it always has. The sheet's nodes still go at once, so focus, taps and assistive tech are
+// back on the page in the same frame as before; an inert, hidden copy plays the exit and is removed when it
+// ends. A sheet that opens meanwhile takes over at once, and leaving the app drops them: the copies give way.
 
 import { ui } from "../app/ui";
 
 export const EXIT_MS = 200;
 
-/** A sheet that holds any of these leaves no copy and closes in one frame: a copy would draw what it holds
- * after the sheet is gone, past the capture protection that goes with it, and keep a second copy in the
- * document. A secret view is known first by `useSecretScreen` (a phrase shown, keys, an import, a reset);
- * these catch one that is not:
+/** Under the opt-in, a sheet that holds any of these still leaves no copy and closes in one frame: a copy
+ * would draw what it holds after the sheet is gone, past the capture protection that goes with it, and keep
+ * a second copy in the document. A secret view is known first by `useSecretScreen` (a phrase shown, keys, an
+ * import, a reset); these catch one that is not:
  * - `input[type="password"]`: a passphrase or private key being typed;
+ * - `textarea`: free text, which can be a pasted link, key or note (the copy clones its value);
  * - `.pin-keys`, `.pin-dots`: the PIN pad (components/PinPad.tsx) and its entered digits;
  * - `.phrase-grid`, `.phrase-input`: a recovery phrase shown or typed (components/phrase.tsx);
- * - `video`: a live camera, which a copy would show blank. */
-export const NO_COPY = 'input[type="password"], .pin-keys, .pin-dots, .phrase-grid, .phrase-input, video';
+ * - `video`: a live camera, which a copy would show blank.
+ * Any other input with a value in it counts too (`typedIn`). */
+export const NO_COPY = 'input[type="password"], textarea, .pin-keys, .pin-dots, .phrase-grid, .phrase-input, video';
+
+/** Inputs whose value is a choice, not text. */
+const CHOICE_INPUT = 'input:is([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="image"], [type="color"])';
+
+/** Whether a field in `scrim` holds a value: text the user typed or pasted, which the copy would clone. */
+function typedIn(scrim: Element): boolean {
+  return [...scrim.querySelectorAll<HTMLInputElement>("input")].some((i) => !i.matches(CHOICE_INPUT) && i.value !== "");
+}
+
+/** Whether the sheet in `scrim` must close without a copy, opted in or not. */
+export function keepsNoCopy(scrim: Element): boolean {
+  return ui.get().secrets > 0 || scrim.querySelector(NO_COPY) !== null || typedIn(scrim);
+}
 
 /** What the copy's backdrop keeps of the scrim: it drops the scrim's class, so the rules for an open
  * sheet (the toasts' banner) and a lookup of `.sheet-scrim` do not match it. */
@@ -47,12 +63,12 @@ const NAMES = ["id", "aria-modal", "data-txid", "name", "for", "data-autofocus"]
 const leaving = new Set<HTMLElement>();
 
 /** Leaves an inert copy of the sheet in `scrim` in its place, sliding out; the sheet's own nodes are
- * removed as usual. Returns the copy, or `null` when the sheet just goes (a secret view open or `NO_COPY`
- * in it, reduced motion, out of the document). */
+ * removed as usual. Only for a sheet that opted in (`slideOut`). Returns the copy, or `null` when the sheet
+ * just goes (`keepsNoCopy`, reduced motion, out of the document). */
 export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
   const parent = scrim.parentNode;
   const panel = scrim.firstElementChild as HTMLElement | null;
-  if (!parent || !panel || !scrim.isConnected || ui.get().secrets > 0 || scrim.querySelector(NO_COPY)) return null;
+  if (!parent || !panel || !scrim.isConnected || keepsNoCopy(scrim)) return null;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   const copy = scrim.cloneNode(true) as HTMLElement;
   const shown = getComputedStyle(scrim);
@@ -94,4 +110,11 @@ export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
 export function giveWay() {
   for (const copy of leaving) copy.remove();
   leaving.clear();
+}
+
+// The app went to the background: its timers may not run until it is back, and nothing should wait there.
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") giveWay();
+  });
 }
