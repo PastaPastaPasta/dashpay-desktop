@@ -703,6 +703,22 @@ function useFitLine(text: string | null) {
   return { ref, words, step, px };
 }
 
+/** A refused amount said on a phone amount row's one line (`.ph-amount-row`): its type steps down to fit, it never
+ * wraps and is never cut (`useFitLine`). */
+export function OneLineRefusal({ said, id, hidden = false }: { said: string; id?: string; hidden?: boolean }) {
+  const fit = useFitLine(said);
+  return (
+    <>
+      <span ref={fit.ref} id={id} className="field-error" aria-hidden={hidden || undefined} data-fit={fit.step || undefined} style={fit.px === null ? undefined : { fontSize: `${fit.px}px` }}>
+        {said}
+      </span>
+      <span ref={fit.words} className="field-error-words" aria-hidden="true">
+        {said}
+      </span>
+    </>
+  );
+}
+
 export function PhoneAmountRow({
   shown,
   amount,
@@ -731,7 +747,6 @@ export function PhoneAmountRow({
   const id = useId();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
-  const fit = useFitLine(said);
   return (
     <div className="pay-amount-row ph-amount-row">
       <label className="form-field ph-amount-track" htmlFor={id}>
@@ -758,14 +773,7 @@ export function PhoneAmountRow({
       )}
       <div className="ph-amount-sub amount-switch-line" id={said ? undefined : `${id}-sub`}>
         {said ? (
-          <>
-            <span ref={fit.ref} id={`${id}-error`} className="field-error" data-fit={fit.step || undefined} style={fit.px === null ? undefined : { fontSize: `${fit.px}px` }}>
-              {said}
-            </span>
-            <span ref={fit.words} className="field-error-words" aria-hidden="true">
-              {said}
-            </span>
-          </>
+          <OneLineRefusal said={said} id={`${id}-error`} />
         ) : (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />

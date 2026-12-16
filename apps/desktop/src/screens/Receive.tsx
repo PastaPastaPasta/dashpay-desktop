@@ -18,13 +18,14 @@ import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, RowIcon, SwitchIn
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
-import { AmountText, DashButton, Glyph, drawsGlyph } from "../components/basics";
+import { AmountText, DashButton, Glyph, drawsGlyph, VisuallyHidden } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
 import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
-import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
+import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
+import { OneLineRefusal } from "./pay/form";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
@@ -470,6 +471,19 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     fiat.error ??
     (refused?.text === amt ? refused.error : null) ??
     (checked === "" ? null : parsed.data === null ? shown.invalidAmount : parsed.data === 0 ? t("receive.request.amountZero") : null);
+  // A phone's amount row says it in one short line (as Send's does); the full sentence stays a screen reader's.
+  const amountLine =
+    amountError === null
+      ? null
+      : fiat.error
+        ? fiat.error === ENTRY_TEXT.tooLarge
+          ? t("pay.amountLine.tooLargeToConvert")
+          : t("pay.amountLine.enterInCurrency", { currency: fiat.currency ?? "" })
+        : refused?.text === amt
+          ? refused.error
+          : parsed.data === null
+            ? t("pay.amountLine.enterInUnit", { unit: shown.name })
+            : t("pay.amountLine.enterMoreThanZero");
   // Fiat that is not an amount, or too large, leaves the DASH text empty: never an "any amount"
   // request from a fiat field holding text.
   const fiatLeftEmpty = fiat.active && fiat.value.trim() !== "" && amt === "";
@@ -546,7 +560,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
               value={fiat.value}
               dock
               data-autofocus
-              placeholder={shown.placeholder}
+              placeholder={fiat.placeholder}
               autoComplete="off"
               aria-invalid={!!amountError}
               aria-describedby={`${id}-amount-said`}
@@ -556,8 +570,11 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           {/* No amount is said by the empty field alone: until one is typed the line is the switch, its
               currency named, never a "$0.00". */}
           <div className="ph-amount-sub amount-switch-line" id={`${id}-amount-said`} data-testid="request-amount-line">
-            {amountError ? (
-              <span className="field-error">{amountError}</span>
+            {amountError && amountLine ? (
+              <>
+                <OneLineRefusal said={amountLine} hidden={amountLine !== amountError} />
+                {amountLine !== amountError && <VisuallyHidden>{amountError}</VisuallyHidden>}
+              </>
             ) : fiat.value.trim() === "" ? (
               <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
             ) : (
