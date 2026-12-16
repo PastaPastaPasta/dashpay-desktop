@@ -26,7 +26,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(row(page, TOKEN.gem).getByTestId("tokens-row-balance")).toHaveText("12,500");
     await expect(row(page, TOKEN.ticket).getByTestId("tokens-row-balance")).toHaveText("0");
     await expect(row(page, TOKEN.loyalty).getByTestId("tokens-row-balance")).toHaveText("42.5");
-    await expect(row(page, TOKEN.loyalty)).toContainText("Added");
+    await expect(row(page, TOKEN.loyalty)).not.toContainText("Added");
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     await row(page, TOKEN.gem).click();
@@ -35,9 +35,15 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(sheet.getByTestId("tokens-transfer").first()).toHaveAttribute("data-direction", "sent");
     await expect(sheet.getByTestId("tokens-transfer").first()).toContainText("−250");
     await expect(sheet.getByTestId("tokens-transfer").first()).toContainText("Note: Lunch");
-    await expect(sheet.getByTestId("token-listed")).toContainText("Default token");
+    await expect(sheet.getByTestId("token-id")).toHaveCount(0);
     await expect(sheet.getByTestId("token-remove")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
+    await sheet.getByTestId("token-details").click();
+    const details = page.getByTestId("token-details-sheet");
+    await expect(details.getByTestId("token-listed")).toContainText("Default token");
+    await expect(details.getByTestId("token-decimals")).toHaveText(/8/);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("token-details-sheet-header").locator(".sheet-close").click();
     await sheet.getByTestId("token-close").click();
 
     await row(page, TOKEN.ticket).click();
@@ -100,7 +106,9 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
   await page.getByTestId("token-add-cancel").click();
 
   await row(page, TOKEN.loyalty).click();
+  await page.getByTestId("token-details").click();
   await expect(page.getByTestId("token-listed")).toContainText("Added by you");
+  await page.getByTestId("token-details-sheet-header").locator(".sheet-close").click();
   await page.getByTestId("token-remove").click();
   await expect(page.getByTestId("token-sheet")).toHaveCount(0);
   await expect(page.getByTestId("tokens-empty")).toBeVisible();

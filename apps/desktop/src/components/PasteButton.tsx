@@ -18,6 +18,25 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste"
   clearAfter?: boolean;
 };
 
+/** Which clipboard answers a Paste button takes: only the newest press's, and only while the button
+ * is mounted. A read the OS answers late (after a permission prompt, a slow clipboard) must not fill a
+ * field that is gone, or overwrite what a later press brought. */
+export function pressAnswers() {
+  let newest = 0;
+  let mounted = true;
+  return {
+    /** A press: the returned function runs `take` only if this press is still the one that counts. */
+    press(): (take: () => void) => void {
+      const n = ++newest;
+      return (take) => {
+        if (mounted && n === newest) take();
+      };
+    },
+    mount: () => void (mounted = true),
+    unmount: () => void (mounted = false),
+  };
+}
+
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
 let owner: symbol | null = null;
 
@@ -99,6 +118,11 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
   const b = useBackend();
   const latest = useRef(onText);
   latest.current = onText;
+  const [answers] = useState(pressAnswers);
+  useEffect(() => {
+    answers.mount();
+    return () => answers.unmount();
+  }, [answers]);
   const system = device.info.capabilities.pasteButton === true;
   // Offered only when the clipboard holds text (asked without reading it, so no prompt).
   const [hasText, setHasText] = useState(true);
@@ -217,7 +241,10 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
   }, [system, clearAfter, off, b]);
 
   return (
-    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
+    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => {
+        const answer = answers.press();
+        void device.readClipboard().then((text) => answer(() => latest.current(text)));
+      }}>
       <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="6" y="4.5" width="12" height="16" rx="2" />
         <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
