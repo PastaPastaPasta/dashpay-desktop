@@ -5,7 +5,7 @@
 
 import type { DashPayStatus, DashPaySyncStatus, QuorumSource, StartupStatus, SyncLoop, SyncLoopStatus, SyncPassReport } from "../api/generated/types";
 import { COPY } from "../dashpay/status";
-import { messageTable, t } from "../i18n";
+import { joinList, messageTable, t } from "../i18n";
 import { dateText, NONE, type InfoRow } from "./information";
 
 /** The card's states (design note §2), in the order `dashpayInfo` decides them. */
@@ -235,7 +235,7 @@ export function lastPassRow(pass: SyncPassReport | null, timeZone?: string): Inf
     pass.newContacts ? t("tools.dashpayInfo.pass.newContacts", { count: pass.newContacts }) : "",
     pass.newPayments ? t("tools.dashpayInfo.pass.newPayments", { count: pass.newPayments }) : "",
   ].filter(Boolean);
-  return { title, value, note: found.length ? found.join(t("common.listSeparator")) : t("tools.dashpayInfo.pass.nothingNew") };
+  return { title, value, note: found.length ? joinList(found) : t("tools.dashpayInfo.pass.nothingNew") };
 }
 
 function degradedHeadline(source: QuorumSource, trustedOnly: TrustedOnlyRead): string {

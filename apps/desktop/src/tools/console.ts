@@ -127,11 +127,28 @@ export class ConsoleModel extends Model {
     this.changed();
   }
 
-  /** Ctrl+L: the welcome text and the anti-scam warning only. */
+  /** Ctrl+L: the welcome text and the anti-scam warning only. Both resolve dynamically so a
+   * language change updates them without rebuilding the console (#267). */
   clear() {
-    this.entries = [];
-    this.#append("welcome", ConsoleText.welcome(this.mac));
-    this.#append("warning", ConsoleText.scamWarning);
+    const mac = this.mac;
+    this.entries = [
+      {
+        id: this.#nextId++,
+        kind: "welcome",
+        isJson: false,
+        get text() {
+          return ConsoleText.welcome(mac);
+        },
+      },
+      {
+        id: this.#nextId++,
+        kind: "warning",
+        isJson: false,
+        get text() {
+          return ConsoleText.scamWarning;
+        },
+      },
+    ];
     this.changed();
   }
 

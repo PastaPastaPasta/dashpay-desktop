@@ -5,7 +5,7 @@
 // (U-05 D38).
 
 import { isAppError, type Backend } from "../api/backend";
-import type { VerifyMessageResult } from "../api/generated/types";
+import type { VerifyMessageResult, VerifyOutcomeName } from "../api/generated/types";
 import { messageTable } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import type { GrantModel } from "./grant";
@@ -19,6 +19,16 @@ export const SignVerifyText = messageTable("tools.signVerify", [
   "signed",
   "unlockCancelled",
   "changedWhileSigning",
+]);
+
+/** Catalog copy for every typed `VerifyOutcomeName` (#267). Kept separate from IPC exceptions. */
+export const VerifyOutcomeText: Readonly<Record<VerifyOutcomeName, string>> = messageTable("tools.signVerify", [
+  "verified",
+  "invalidAddress",
+  "addressNoKey",
+  "malformedSignature",
+  "pubkeyNotRecovered",
+  "notSigned",
 ]);
 
 /** dash-qt's text for a failed signature. */
@@ -126,7 +136,14 @@ export class SignVerifyModel extends Model {
     this.changed();
     let result: VerifyMessageResult;
     try {
-      result = await this.api.verifyMessage(address.trim(), signature.trim(), message);
+      const raw = await this.api.verifyMessage(address.trim(), signature.trim(), message);
+      const outcome = raw.outcome;
+      result = {
+        outcome,
+        get text() {
+          return VerifyOutcomeText[outcome];
+        },
+      };
     } catch (e) {
       result = { outcome: "invalidAddress", text: failureText(e) };
     }

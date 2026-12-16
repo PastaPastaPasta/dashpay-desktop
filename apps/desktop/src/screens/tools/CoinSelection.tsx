@@ -18,7 +18,7 @@ import type { Unit } from "../../format/amount";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { CoinSelectionModel, CoinText, copyText, type CopyField } from "../../tools/coins";
+import { CoinSelectionModel, CoinText, copyText, groupCoins, type CopyField } from "../../tools/coins";
 import { outpointKey } from "../pay/model";
 import { Outcome, RowMenu, type MenuItem } from "./common";
 
@@ -91,6 +91,8 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
     );
   const coinCopy = coinsEmptyCopy(coins.kind === "arriving" && coins.why !== "pending" ? coins.why : "settled");
   const selected = new Set(model.selected);
+  // Compute sorted visible rows once per render and reuse for Tree grouping (#267).
+  const visible = model.visible;
   return (
     <div className="tool-stack" data-testid="tools-coinSelection">
       <div className="tool-actions">
@@ -124,7 +126,7 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
           {CoinText.unselected}
         </p>
       )}
-      {model.visible.length === 0 ? (
+      {visible.length === 0 ? (
         (utxos.data?.length ?? 0) === 0 ? (
           <EmptyState
             testId="coins-none"
@@ -160,14 +162,14 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
       ) : (
         <div className="table-card">
           <CoinTable
-            coins={model.visible}
+            coins={visible}
             shown={shown}
             selected={selected}
             onToggle={(key) => model.toggle(key)}
             detail={{
               sort: model.sort,
               onSort: (c) => model.sortBy(c),
-              groups: model.mode === "tree" ? model.groups : null,
+              groups: model.mode === "tree" ? groupCoins(visible) : null,
               onToggleGroup: (g) => model.toggleCoins(g.coins),
               actions: (u) => <CoinMenu u={u} model={model} unit={shown.amountUnit} />,
             }}
