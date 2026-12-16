@@ -38,8 +38,12 @@ export const AMOUNT_SECOND_STEP_AT = 10;
 const STEPS = ["l", "s", "xs"] as const;
 type AmountSize = (typeof STEPS)[number];
 
-/** A size the text took because it did not fit at its count's: kept for that text and unit only. */
-export type AmountFit = { text: string; unit: string | null; size: "s" | "xs" };
+/** A size the text took because it did not fit at its count's, and past the smallest the digits' type in
+ * px: kept for that text and unit only. */
+export type AmountFit = { text: string; unit: string | null; size: "s" | "xs"; px?: number };
+
+/** The smallest the digits' type goes, in px; a text that does not fit even so scrolls in its own clip. */
+export const AMOUNT_FIT_FLOOR = 11;
 
 /** The size `text` is drawn at: its count's, or the smaller one it stepped to for this text and unit. */
 export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: string, unit: string | null): AmountSize {
@@ -48,10 +52,24 @@ export function fittedSize(counted: AmountSize, fit: AmountFit | null, text: str
 
 /** The next size for a text drawn at `size` that runs past its room: the field's own text, or the sizer's
  * copy of it (which reports a cut placeholder the field does not); `null` when it fits or is at the smallest. */
-export function stepDown(size: AmountSize, field: { scrollWidth: number; clientWidth: number }, sizer: { scrollWidth: number; clientWidth: number }): "s" | "xs" | null {
+export function stepDown(size: AmountSize, field: Widths, sizer: Widths): "s" | "xs" | null {
   if (size === "xs") return null;
-  return field.scrollWidth > field.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5 ? (size === "l" ? "s" : "xs") : null;
+  return runsPast(field, sizer) ? (size === "l" ? "s" : "xs") : null;
 }
+
+type Widths = { scrollWidth: number; clientWidth: number };
+const runsPast = (field: Widths, sizer: Widths) => field.scrollWidth > field.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5;
+
+/** Past the smallest size: the digits' type scaled to their room (to a quarter px, never above `px`), down to
+ * the floor; `null` when the text fits, or the type is at the floor already. */
+export function scaleDown(px: number, field: Widths, sizer: Widths): number | null {
+  if (!runsPast(field, sizer) || px <= AMOUNT_FIT_FLOOR) return null;
+  const ratio = Math.min(field.clientWidth / field.scrollWidth, sizer.clientWidth / sizer.scrollWidth);
+  return Math.max(AMOUNT_FIT_FLOOR, Math.min(Math.floor(px * ratio * 4) / 4, px - 0.25));
+}
+
+/** The digits' type `fit` scaled them to, for its own text and unit; `null` at the size's own type. */
+export const fittedPx = (fit: AmountFit | null, text: string, unit: string | null) => (fit && fit.text === text && fit.unit === unit ? (fit.px ?? null) : null);
 
 export function amountSize(chars: number): "l" | "s" | "xs" {
   return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
@@ -137,14 +155,18 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   const unitName = typeof unit === "string" ? unit : null;
   const [fit, setFit] = useState<AmountFit | null>(null);
   const size = fittedSize(amountSize(sized.length), fit, sized, unitName);
+  const px = fittedPx(fit, sized, unitName);
   useLayoutEffect(() => {
     const el = own.current;
     const sizer = el?.parentElement;
     if (!keypad || !el || !sizer) return;
-    // Set inside a layout effect: React draws the next size before the browser paints this one.
+    // Set inside a layout effect: React draws the next size before the browser paints this one; past the
+    // smallest size, the digits' type scales to their room (the unit keeps its size).
     const next = stepDown(size, el, sizer);
+    const scaled = next === null && size === "xs" ? scaleDown(parseFloat(getComputedStyle(sizer).fontSize), el, sizer) : null;
     if (next) setFit({ text: sized, unit: unitName, size: next });
-  }, [keypad, sized, size, unitName]);
+    else if (scaled !== null) setFit({ text: sized, unit: unitName, size: "xs", px: scaled });
+  }, [keypad, sized, size, px, unitName]);
   // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
   // digit just typed) and its start otherwise (the leading digits say what it is).
   useLayoutEffect(() => {
@@ -204,7 +226,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     <>
       {keypad ? (
         <span className="amount-display" data-size={size}>
-          <span className="amount-sizer" data-value={sized}>
+          <span className="amount-sizer" data-value={sized} style={px === null ? undefined : { fontSize: `${px}px` }}>
             {input}
           </span>
           {unit && (

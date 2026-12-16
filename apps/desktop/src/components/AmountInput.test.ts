@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fittedSize, keyed, stepDown } from "./AmountInput";
+import { AMOUNT_FIT_FLOOR, fittedPx, fittedSize, keyed, scaleDown, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -49,5 +49,26 @@ describe("an amount that runs past its room after the unit", () => {
     expect(fittedSize("s", fit, "3019698287", "mtDASH")).toBe("s");
     expect(fittedSize("xs", { ...fit, size: "s" }, "3019698287", "tduffs")).toBe("xs");
     expect(fittedSize("l", null, "12", null)).toBe("l");
+  });
+});
+
+describe("an amount that runs past its room at the smallest size", () => {
+  it("scales its digits' type to the room, to a quarter px, always smaller", () => {
+    expect(scaleDown(19, { scrollWidth: 191, clientWidth: 167 }, { scrollWidth: 191, clientWidth: 167 })).toBe(16.5);
+    expect(scaleDown(19, { scrollWidth: 168, clientWidth: 167 }, { scrollWidth: 168, clientWidth: 167 })).toBe(18.75);
+  });
+
+  it("goes no lower than the floor, and leaves a text that fits alone", () => {
+    expect(scaleDown(19, { scrollWidth: 400, clientWidth: 100 }, { scrollWidth: 400, clientWidth: 100 })).toBe(AMOUNT_FIT_FLOOR);
+    expect(scaleDown(AMOUNT_FIT_FLOOR, { scrollWidth: 400, clientWidth: 100 }, { scrollWidth: 400, clientWidth: 100 })).toBeNull();
+    expect(scaleDown(19, { scrollWidth: 100, clientWidth: 100 }, { scrollWidth: 100, clientWidth: 100 })).toBeNull();
+  });
+
+  it("keeps the scaled type for its own text and unit only", () => {
+    const fit = { text: "2099999999999999", unit: "tduffs", size: "xs", px: 16.5 } as const;
+    expect(fittedPx(fit, "2099999999999999", "tduffs")).toBe(16.5);
+    expect(fittedPx(fit, "209999999999999", "tduffs")).toBeNull();
+    expect(fittedPx(fit, "2099999999999999", "mtDASH")).toBeNull();
+    expect(fittedPx(null, "1", null)).toBeNull();
   });
 });
