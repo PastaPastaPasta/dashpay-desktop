@@ -39,7 +39,7 @@ export const activity = {
     loadFailed: "Could not load transactions",
     loading: "Loading transactions",
     loadingMore: "Loading more transactions…",
-    loadMoreFailed: "Could not load more transactions: {error}",
+    loadMoreFailed: "Could not load more transactions.",
     countFooter: { one: "{count} transaction", other: "{count} transactions" },
     categories: {
       all: "All",

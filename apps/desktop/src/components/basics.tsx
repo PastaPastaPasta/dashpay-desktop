@@ -107,7 +107,7 @@ export function AmountText({
         {text}
         {minor && <span className="amount-minor">{minor}</span>}
       </span>
-      {glyph ? (
+      {glyph && drawsGlyph(unitName) ? (
         <>
           <Glyph factor={glyphFactor} />
           <VisuallyHidden> {unitName}</VisuallyHidden>
