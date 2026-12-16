@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { GrantModel, grantPurposes, namedElsewhere } from "./grant";
+import { GrantModel, grantPurposes, namedElsewhere, notePressedAction } from "./grant";
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
@@ -91,6 +91,49 @@ describe("GrantModel", () => {
     const first = grants.obtain(SPEND, WALLET_A, grants.epoch, undefined, namedElsewhere({ head: "Recover 0.50 tDASH", tail: "" }));
     await until(() => grants.pending !== null);
     expect(grants.pending?.named?.summary.head).toBe("Recover 0.50 tDASH");
+    grants.cancel();
+    await first;
+  });
+
+  it("never names a request by an action pressed before the one that started it", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    grants.name({ ...namedElsewhere({ head: "Shield 1.00 tDASH", tail: "" }), own: true });
+    // Another action, elsewhere, starts this request: the earlier review's words are not its.
+    notePressedAction(null);
+    const first = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named).toBeUndefined();
+    expect(grants.pending?.held).toBeUndefined();
+    grants.cancel();
+    await first;
+  });
+
+  it("names a request started by a press outside any review that hosts it by the mark around that press, once", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    notePressedAction(namedElsewhere({ head: "Send 0.25 tDASH", tail: "to yAddr" }));
+    const first = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named?.summary).toEqual({ head: "Send 0.25 tDASH", tail: "to yAddr" });
+    grants.cancel();
+    await first;
+    // A request no press started (a retry) names nothing of it.
+    const other = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named).toBeUndefined();
+    grants.cancel();
+    await other;
+  });
+
+  it("holds a review to what it said only where the request is named by it, not by its caller's own words", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    grants.name({ ...namedElsewhere({ head: "Finish this transfer of 0.25 tDASH", tail: "" }), own: true });
+    const first = grants.obtain(SPEND, WALLET_A, grants.epoch, undefined, namedElsewhere({ head: "Recover 0.50 tDASH", tail: "" }));
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named?.summary.head).toBe("Recover 0.50 tDASH");
+    expect(grants.pending?.held).toBeUndefined();
     grants.cancel();
     await first;
   });

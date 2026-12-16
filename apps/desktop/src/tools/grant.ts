@@ -77,6 +77,18 @@ export const namedElsewhere = (summary: ReviewAtPress["summary"]): NamedRequest 
  * the purpose asks, as a sheet of its own. */
 export const NOTHING_REVIEWED: NamedRequest = namedElsewhere({ head: "", tail: "" });
 
+/** Action presses so far, anywhere: what a press named holds only until the next one. */
+let presses = 0;
+/** What the last action press named where no review hosts a request (a row on a page): the
+ * request it starts, in whichever model, carries it. */
+let pressedOutside: NamedRequest | null = null;
+/** An action was pressed (`components/sheet.tsx`): what earlier presses named no longer holds.
+ * `outside`: what it names when no review it is in hosts a request. Returns the press. */
+export function notePressedAction(outside: NamedRequest | null): number {
+  pressedOutside = outside;
+  return ++presses;
+}
+
 export class GrantModel extends Model {
   /** The request waiting for the passphrase; `null` while none is. */
   pending: GrantRequest | null = null;
@@ -88,8 +100,8 @@ export class GrantModel extends Model {
   #asking = false;
   /** Moves on every `cancel`: a request cancelled before its prompt showed ends there. */
   #epoch = 0;
-  /** What the next request approves, from the action that starts it. */
-  #naming: NamedRequest | null = null;
+  /** What the next request approves, from the action that starts it, and that action's press. */
+  #naming: { named: NamedRequest; press: number } | null = null;
 
   /** Taken when a tool's action begins and passed to `obtain` as `since`: a cancel after the
    * action began (a tab or wallet switch) then ends a request it makes later. */
@@ -105,24 +117,29 @@ export class GrantModel extends Model {
 
   /** The action just pressed names what the request it starts approves (`components/sheet.tsx`
    * names every model its review hosts; a question that closes first names its own): the next
-   * request carries it, however long after it is asked. */
+   * request carries it, however long after it is asked, until another action is pressed. */
   name(named: NamedRequest) {
-    this.#naming = named;
+    this.#naming = { named, press: presses };
   }
 
   /** A grant for `purpose`: at once when the vault's credential will do, else once the user
    * entered the passphrase; `null` when they cancelled, or when a cancel came after `since`
    * (the action's `epoch`). Other refusals throw. */
   async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string, named?: NamedRequest): Promise<IssuedGrant | null> {
+    // What this request approves: said by its caller, else by the action that started it (in a
+    // review that hosts this model, else outside any), never by an action pressed before that one.
+    const own = this.#naming?.press === presses ? this.#naming.named : null;
+    const outside = pressedOutside;
+    this.#naming = null;
+    pressedOutside = null;
     if (since !== this.#epoch) return null;
     if (this.#asking) throw new Error("a grant is already being asked for");
     this.#asking = true;
     grantActivity.asked++;
     const epoch = since;
-    // What this request approves: said by its caller, else by the action that started it.
-    const naming = named ?? this.#naming;
-    const held = this.#naming?.own ? this.#naming : null;
-    this.#naming = null;
+    const naming = named ?? own ?? outside;
+    // The review the step takes the place of is held to what it said, when it named the request.
+    const held = !named && own?.own ? own : null;
     try {
       const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
       if (epoch !== this.#epoch) return null;

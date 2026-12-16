@@ -832,9 +832,9 @@ for (const name of WITH_TOTAL)
 const LINE_CASES: { name: string; at: (target: Locator) => Promise<void> }[] = [
   {
     // A second tap inside the review between the press and the request: it is not the press that asked.
+    // (A total that changes after the press takes the step's place back: tested on its own below.)
     name: "a second tap before the request goes pending",
     at: async (target) => {
-      await changeAtPress(target, "9.99 tDASH");
       await target.evaluate((button) => button.addEventListener("click", () => (button.closest(".sheet")!.querySelector(".sheet-title") as HTMLElement).click(), { once: true }));
     },
   },
@@ -842,7 +842,6 @@ const LINE_CASES: { name: string; at: (target: Locator) => Promise<void> }[] = [
     // The request is asked more than 30 s after the press: the press no longer says what was pressed.
     name: "a request more than 30 s after the press",
     at: async (target) => {
-      await changeAtPress(target, "9.99 tDASH");
       await target.evaluate((button) =>
         button.addEventListener(
           "click",
@@ -1084,6 +1083,43 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     expect(await summary(page).locator(".middle-cut").getAttribute("title")).toBe(`to ${to}`);
   });
 
+  test("Home's Finish on a move left after a Transfer: the step names that move, never the Transfer it followed", async ({ page }) => {
+    await openPhone(page, "shielded-nine-notes-stops", "light", "&unlock=pin-nobio");
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("transfer-from").tap();
+    await page.getByTestId("transfer-picker-shielded").tap();
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await page.getByTestId("shielded-go").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const transfer = await summary(page).innerText();
+    await tapPin(page, "grant-sheet-pin", PIN);
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("shielded-move-needsUser-action").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Move \d/);
+    expect(await summary(page).innerText()).not.toBe(transfer);
+  });
+
+  test("the balance sheet's Finish on a payment waiting for its second step: the step names the payment", async ({ page }) => {
+    await openPhone(page, "two-step-ready", "light", "&unlock=pin-nobio");
+    await page.getByTestId("breakdown-core").tap();
+    const row = page.getByTestId("balance-info-sheet").getByTestId("route-finish-row");
+    const amount = (await row.locator(".route-finish-amount").innerText()).trim();
+    await row.getByTestId("route-finish").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(`Send ${amount}`);
+  });
+
+  test("My profile's Finish on a pending top-up: the step names that transfer", async ({ page }) => {
+    await openPhone(page, "dashpay-top-up-pending", "light", "&unlock=pin-nobio");
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-pending-finish").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Finish this transfer of \d/);
+  });
+
   test("App Connect: the step names the app as its review does, quoted", async ({ page }) => {
     await openPhone(page, FLOWS.AppConnectSheet.scenario, "light", "&unlock=pin-nobio");
     await FLOWS.AppConnectSheet.go(page);
@@ -1108,6 +1144,6 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("grant-sheet-summary")).toHaveCount(0);
     await expect(page.getByTestId("withdraw-quote")).toBeVisible();
-    expect(await page.getByTestId("withdraw-sheet").evaluate((s) => "stepNamed" in (s as HTMLElement).dataset)).toBe(false);
+    await expect(page.getByTestId("grant-sheet")).not.toHaveAttribute("data-named");
   });
 });

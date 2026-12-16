@@ -31,6 +31,7 @@ import { withdrawFor } from "../../dashpay/withdraw";
 import { wizardFor } from "../../dashpay/wizard";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
+import { summaryMark } from "../../components/stepSummary";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { Page } from "../Routes";
@@ -278,7 +279,7 @@ function Credits({
   onTopUp: () => void;
   withdraw: { button: ReactNode; rows: ReactNode };
 }) {
-  useT();
+  const tr = useT();
   const id = useId();
   const [tipDismissed, setTipDismissed] = useState(false);
   const C = PROFILE_COPY.credits;
@@ -333,7 +334,8 @@ function Credits({
         </div>
       )}
       {model.pending.map((p) => (
-        <div key={p.txid} className="profile-row" data-testid={`profile-pending-${p.txid}`}>
+        // Its Finish's PIN step names the transfer.
+        <div key={p.txid} className="profile-row" data-testid={`profile-pending-${p.txid}`} {...summaryMark(rows.has(p.txid) ? tr("components.pinStep.finish", { amount: inputs.amount(rows.get(p.txid)!.duffs) }) : "")}>
           <div>
             <p className="profile-row-title">{p.title}</p>
             <p className="profile-credits-line">{p.line}</p>

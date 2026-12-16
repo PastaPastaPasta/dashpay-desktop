@@ -479,7 +479,7 @@ export function CreateProposalSheet({
           <LoadingState testId="create-preview-loading" text={t("masternodes.governance.createSheet.checking")} />
         ) : figures && draft ? (
           <>
-            <dl className="detail-list card-l1" data-testid="create-review" {...summaryMark(t("components.pinStep.createProposal", { amount: shown.withUnit(feeGrantCap(figures)) }), draft.name)}>
+            <dl className="detail-list card-l1" data-testid="create-review" {...summaryMark(t("components.pinStep.createProposal"), draft.name, shown.withUnit(feeGrantCap(figures)))}>
               <DetailRow label={t("masternodes.governance.createSheet.name")}>
                 <span className="mono">{draft.name}</span>
               </DetailRow>

@@ -107,7 +107,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   return (
     <div className="pending-transfers" data-testid="route-finish-part">
       {waiting.map((v) => (
-        <p key={v.id} className="pending-transfer-row" data-testid="route-finish-row">
+        <p key={v.id} className="pending-transfer-row" data-testid="route-finish-row" {...summaryMark(tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tr("components.pinStep.tail.send", { who: v.recipient }))}>
           <span className="route-finish-what">
             <ToRecipient address={v.recipient} whole />
             <bdi dir="ltr" className="route-finish-amount">

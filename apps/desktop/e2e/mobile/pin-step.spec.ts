@@ -191,21 +191,22 @@ test.describe("the PIN step", () => {
 
   // Create a proposal's "You pay" and Register's "Leaves this wallet" are the previewed debit (MG
   // D29), and their grants add a 10,000-duff margin the engine may spend when it picks the coins
-  // again. A step's line never shows less than its PIN binds, so these show none: the title says it.
+  // again. Their step's line says what the PIN binds, "Total, up to" the grant's cap; the summary
+  // names what it approves.
   for (const sheet of ["create", "reg"] as const)
-    test(`${sheet === "create" ? "Create a proposal" : "Register"}: its PIN step shows no line, its slot kept, and is named by its title and what it approves`, async ({ page }) => {
+    test(`${sheet === "create" ? "Create a proposal" : "Register"}: its PIN step's line is the grant's cap, and it is named by its title and what it approves`, async ({ page }) => {
       if (sheet === "create") await createReview(page);
       else await registerReview(page);
+      await recordGrants(page);
       await page.getByTestId(sheet === "create" ? "create-pay" : "reg-register").tap();
       await pinStep(page, sheet);
-      const line = page.getByTestId(`${sheet}-pin-line`);
-      await expect(line).toHaveText("");
-      const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
-      expect(Math.abs((await line.boundingBox())!.height - lh), "the line's slot is kept").toBeLessThanOrEqual(1);
+      const line = (await page.getByTestId(`${sheet}-pin-line`).innerText()).trim();
+      expect(line).toMatch(/^Total, up to \d[\d.,]* tDASH$/);
       const title = (await page.getByTestId(sheet === "create" ? "create-sheet" : "reg-sheet").locator(".sheet-title").textContent())!.trim();
       const said = await stepSays(page, sheet).then((s) => `${s.head} ${s.tail}`.trim());
-      expect(said).toMatch(sheet === "create" ? /^Create proposal, up to \d[\d.,]* tDASH desktop-translations$/ : /^Set up masternode, up to \d[\d.,]* tDASH 1\.2\.3\.20:19999$/);
-      await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", `${title}, ${said}`);
+      expect(said).toBe(sheet === "create" ? "Create this proposal desktop-translations" : "Set up this masternode 1.2.3.20:19999");
+      await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", `${title}, ${said}, ${line}`);
+      expect(lineDuffs(line)).toBe(await capAsked(page, sheet));
     });
 
   test("Register: the sheet does not close while the PIN is checked", async ({ page }) => {
@@ -240,9 +241,9 @@ test.describe("the PIN step", () => {
     await page.getByTestId("reg-submit").tap();
     await pinStep(page, "reg");
     const said = await stepSays(page, "reg");
-    expect(said.head).toMatch(/^Set up masternode, up to \d[\d.,]* tDASH$/);
+    expect(said.head).toBe("Set up this masternode");
     expect(said.tail).toMatch(/^\d+\.\d+\.\d+\.\d+:\d+$/);
-    expect(lineDuffs(said.head)).toBe(await capAsked(page, "reg"));
+    expect(lineDuffs(await page.getByTestId("reg-pin-line").innerText())).toBe(await capAsked(page, "reg"));
   });
 
   test("Register ▸ Not sent ▸ Try again: its PIN step names the masternode and the debit its grant caps", async ({ page }) => {
@@ -255,8 +256,8 @@ test.describe("the PIN step", () => {
     await page.getByTestId("reg-try-again").tap();
     await pinStep(page, "reg");
     const said = await stepSays(page, "reg");
-    expect(said).toEqual({ head: expect.stringMatching(/^Set up masternode, up to \d[\d.,]* tDASH$/), tail: "1.2.3.20:19999" });
-    expect(lineDuffs(said.head)).toBe(await capAsked(page, "reg"));
+    expect(said).toEqual({ head: "Set up this masternode", tail: "1.2.3.20:19999" });
+    expect(lineDuffs(await page.getByTestId("reg-pin-line").innerText())).toBe(await capAsked(page, "reg"));
   });
 
   test("a shared masternode's Sign: its sheet does not close while the PIN is checked, and the PIN's grant signs", async ({ page }) => {
@@ -587,10 +588,10 @@ for (const kind of KINDS)
     expect(said.head).not.toBe("");
     const flat = (x: string) => x.replace(/\s+/g, " ").trim();
     const figure = /\d[\d\s.,]*\s?(?:[mμ]?t?DASH|t?duffs)/u.exec(said.head)?.[0];
-    // A debit is named by what its PIN approves: the grant's cap, which may add a margin to what
-    // the sheet previews. Any other figure is the sheet's own.
-    if (kind.debit) expect(figure && lineDuffs(figure), "the figure the grant caps").toBe(await capAsked(page, kind.pad));
-    else if (figure) expect(shown, `the figure ${figure} as the sheet showed it`).toContain(flat(figure));
+    // A debit's step says what its PIN approves on its line: the grant's cap, which may add a margin
+    // to what the sheet previews. A figure in the summary is the sheet's own.
+    if (figure) expect(shown, `the figure ${figure} as the sheet showed it`).toContain(flat(figure));
+    if (kind.debit) expect(lineDuffs(await page.getByTestId(`${kind.pad}-pin-line`).innerText()), "the line is the grant's cap").toBe(await capAsked(page, kind.pad));
     const object = said.tail.replace(/^(to|on) /, "");
     if (object) expect(shown.replace(/\s+/g, ""), `"${object}" as the sheet showed it`).toContain(object.replace(/\s+/g, ""));
     if (kind.name === "a vote") expect(said.head).toBe("Vote Yes");

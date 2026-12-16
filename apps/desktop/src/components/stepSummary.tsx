@@ -14,9 +14,11 @@ import { stepLine } from "./sheet";
 export type StepSummary = { head: string; tail: string };
 export const NO_SUMMARY: StepSummary = { head: "", tail: "" };
 
-/** The attributes that mark a review's summary, on the element that draws it. */
-export function summaryMark(head: string, tail = ""): { "data-step-summary": string; "data-step-summary-tail": string } {
-  return { "data-step-summary": head, "data-step-summary-tail": tail };
+/** The attributes that mark a review's summary, on the element that draws it. `cap`: the most its
+ * PIN approves, as the review formats it, for a review whose own total is not that figure: the
+ * step's line says it ("Total, up to …"). */
+export function summaryMark(head: string, tail = "", cap?: string): { "data-step-summary": string; "data-step-summary-tail": string; "data-step-cap"?: string } {
+  return { "data-step-summary": head, "data-step-summary-tail": tail, ...(cap ? { "data-step-cap": cap } : {}) };
 }
 
 /** The element that marks `panel`'s summary: the marked row a press `at` is in (one of a list's),

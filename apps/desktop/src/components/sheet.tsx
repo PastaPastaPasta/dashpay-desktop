@@ -19,11 +19,11 @@ import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { GrantModel } from "../tools/grant";
+import { namedElsewhere, notePressedAction, type GrantModel } from "../tools/grant";
 import type { GrantPurposeSpec } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { useBackHandler } from "../app/navigation";
-import { useT } from "../i18n";
+import { t, useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
@@ -82,12 +82,19 @@ function noteAction(el: Element) {
   if (!control || control.closest(".sheet-credential, .grant-in-place, .cred-step")) return;
   const at = (panel: HTMLElement): ReviewAtPress => {
     const mark = markAt(panel, el);
-    return { summary: markSays(mark), line: stepLine(panel), place: sheetPlace(panel), mark };
+    const cap = mark?.dataset.stepCap;
+    const label = t("transfer.review.rows.totalAtMost");
+    return { summary: markSays(mark), line: cap ? { label, figure: cap, text: `${label} ${cap}` } : stepLine(panel), place: sheetPlace(panel), mark };
   };
   const sheet = el.closest<HTMLElement>(".sheet");
   if (sheet) atAction.set(sheet, at(sheet));
+  const inHosts = hosts.filter((h) => h.panel.contains(el));
+  // A request no review around the press hosts (a row on a page or in another sheet) is named by
+  // the mark around the press.
+  const near = el.closest<HTMLElement>("[data-step-summary]");
+  notePressedAction(near ? { ...namedElsewhere(markSays(near)), mark: near } : null);
   // The request the action starts carries what its review said: each model this review hosts is named.
-  for (const host of hosts.filter((h) => h.panel.contains(el))) {
+  for (const host of inHosts) {
     const review = at(host.panel);
     atAction.set(host.panel, review);
     for (const grants of host.grants) grants.name({ ...review, own: true });

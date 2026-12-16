@@ -600,7 +600,7 @@ export function RegisterSheet({
           </DetailRow>
         </dl>
         )}
-        <dl className="detail-list card-l1" data-testid="reg-prove-cost" {...summaryMark(t("components.pinStep.setUp", { amount: shown.withUnit(op.debit) }), op.terms.service)}>
+        <dl className="detail-list card-l1" data-testid="reg-prove-cost" {...summaryMark(t("components.pinStep.setUp"), op.terms.service, shown.withUnit(op.debit))}>
           <DetailRow label={t(`${R}.review.fee`)} testId="reg-prove-fee">
             {amount(op.fee)}
           </DetailRow>
@@ -807,7 +807,7 @@ function Review({ d, p, amount, upTo }: { d: RegDraft; p: MnRegistrationPreview;
   const outpoint = terms.collateralOutpoint ? shortOutpoint(terms.collateralOutpoint) : "";
   return (
     <>
-      <dl className="detail-list card-l1" data-testid="reg-review" {...summaryMark(t("components.pinStep.setUp", { amount: upTo(registerCap(p)) }), terms.service)}>
+      <dl className="detail-list card-l1" data-testid="reg-review" {...summaryMark(t("components.pinStep.setUp"), terms.service, upTo(registerCap(p)))}>
         <DetailRow label={t(`${R}.review.type`)}>{t(`${R}.review.typeValue`, { kind, runner: t(self ? `${R}.review.runSelf` : `${R}.review.runHosted`) })}</DetailRow>
         <DetailRow label={t(`${R}.review.collateral`)} testId="reg-review-collateral">
           {d.collateral === "fund_new"
@@ -880,7 +880,7 @@ export function Done({ id, op, self, nodeSecret, onOpenKeys, upTo }: { id: strin
   if (op.state.kind === "not_sent")
     return (
       // Try again sends it under a grant of its debit: its PIN step says so.
-      <p className="mg-notice mg-notice-warning" role="alert" id={outcome} data-testid="reg-not-sent" {...(upTo ? summaryMark(t("components.pinStep.setUp", { amount: upTo(op.debit) }), op.terms.service) : {})}>
+      <p className="mg-notice mg-notice-warning" role="alert" id={outcome} data-testid="reg-not-sent" {...(upTo ? summaryMark(t("components.pinStep.setUp"), op.terms.service, upTo(op.debit)) : {})}>
         {t(`${R}.doneScreen.notSent`, { reason: lastErrorText(op.lastError) ?? "" })}
       </p>
     );

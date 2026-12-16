@@ -104,7 +104,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // no review marks) is drawn under the review, which stays on screen, as before PIN steps.
   const pin = isPinWallet(useDeviceUnlock());
   if (pin && request.named !== NOTHING_REVIEWED) assertNamed(before.summary, host.panel.dataset.testid ?? "a review");
-  const takesPlace = pin && before.summary.head !== "";
+  // Read before the wallet's unlock method is: the step is placed in the frame it is drawn.
+  const takesPlace = before.summary.head !== "";
   const compact = useCompact();
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
@@ -123,8 +124,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
     const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact";
     const parent = host.slot.parentElement;
-    const leave = stepInPlace(host.panel, "authorizing", sheet && takesPlace, place);
-    if (takesPlace) host.panel.dataset.stepNamed = "";
+    const leave = stepInPlace(host.panel, "authorizing", sheet, place);
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
     const covered = new Set<Element>();
@@ -147,7 +147,6 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     return () => {
       watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
-      delete host.panel.dataset.stepNamed;
       leave();
     };
   }, [host]);
@@ -161,7 +160,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   };
   // What the step says is what the review said at the press: a review that says something else
   // meanwhile (a quote read again) takes the step's place back.
-  const drawnLater = useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
+  const holds = pin && takesPlace;
+  const drawnLater = useReviewHeld(holds ? host.panel : null, holds ? before.held : null, back, grants.lock.working);
   const summary = before.summary.head ? before.summary : (drawnLater ?? NO_SUMMARY);
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
@@ -170,11 +170,12 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const page = !host.panel.classList.contains("sheet");
   // A phone's PIN step in a sheet leaves by Back, as a masternode's does: nothing is authorised and
   // the review comes back, the sheet still open. Elsewhere it is the request's Cancel.
-  const leave = takesPlace && compact && !page ? t("shell.mobile.back") : t("common.cancel");
+  const leave = holds && compact && !page ? t("shell.mobile.back") : t("common.cancel");
   return createPortal(
     <div
       ref={step}
       className={page ? "grant-in-place action-bar" : "grant-in-place"}
+      data-named={takesPlace || undefined}
       data-testid="grant-sheet"
       role="group"
       tabIndex={-1}
