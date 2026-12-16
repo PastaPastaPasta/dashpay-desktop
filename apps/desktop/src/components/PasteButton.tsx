@@ -11,6 +11,9 @@ import { device } from "../app/device";
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type" | "children"> & {
   /** The clipboard's text, trimmed: `""` when it held none, `null` when it could not be read. */
   onText(text: string | null): void;
+  /** A press began (a click on this button, however it came, or a tap on the system button over it):
+   * the text that answers it follows in `onText`, unless a newer press or an unmount drops it. */
+  onPress?(): void;
   /** Its name ("Paste"): read out, and shown beside the glyph in a window. */
   label: string;
   /** The system button empties the clipboard after its paste (a recovery phrase): the web view
@@ -113,11 +116,15 @@ export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" |
   return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
-export function PasteButton({ onText, label, clearAfter, disabled, className, ...rest }: Props) {
+export function PasteButton({ onText, onPress, label, clearAfter, disabled, className, ...rest }: Props) {
   const ref = useRef<HTMLButtonElement>(null);
   const b = useBackend();
   const latest = useRef(onText);
   latest.current = onText;
+  const pressed = useRef(onPress);
+  pressed.current = onPress;
+  // A tap on the system button counts as a press, and its text is taken only as that press's answer.
+  const tapped = useRef<{ id: number; answer: (take: () => void) => void } | null>(null);
   const [answers] = useState(pressAnswers);
   useEffect(() => {
     answers.mount();
@@ -173,7 +180,10 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       } else following = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
-        if (owner === me) owner = null;
+        if (owner === me) {
+          owner = null;
+          tapped.current = null;
+        }
         placed = "";
         return;
       }
@@ -200,7 +210,18 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       if (!frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
-      if (e.kind === "pasted" && owner === me) latest.current(e.text.trim());
+      if (e.kind === "pasteBegan" && owner === me) {
+        pressed.current?.();
+        tapped.current = { id: e.id, answer: answers.press() };
+      } else if (e.kind === "pasted" && owner === me) {
+        const text = e.text.trim();
+        const tap = tapped.current;
+        if (e.id === undefined) latest.current(text);
+        else if (tap?.id === e.id) {
+          tapped.current = null;
+          tap.answer(() => latest.current(text));
+        }
+      }
       // The shell takes the button away when the app goes to the background (`away`, not `covered`): placed
       // again in front.
       else if (e.kind === "presence") {
@@ -233,15 +254,17 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       document.removeEventListener("transitionend", soon, true);
       document.removeEventListener("animationend", soon, true);
       document.removeEventListener("click", soon, true);
+      tapped.current = null;
       if (owner === me) {
         owner = null;
         if (placed !== "") void device.placePaste(null);
       }
     };
-  }, [system, clearAfter, off, b]);
+  }, [system, clearAfter, off, b, answers]);
 
   return (
     <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => {
+        pressed.current?.();
         const answer = answers.press();
         void device.readClipboard().then((text) => answer(() => latest.current(text)));
       }}>

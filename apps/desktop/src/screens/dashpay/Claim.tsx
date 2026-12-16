@@ -11,6 +11,7 @@ import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
@@ -87,6 +88,9 @@ export function ClaimScreen({
   const [problem, setProblem] = useState<string | null>(null);
   const statusError = !read && rows.isError ? rows.error : status.isError ? status.error : null;
   const model = claimModel({ entry, hasIdentity, status: read ? status.data : undefined, statusError, network });
+  // A phone's invitation offers Accept and Not now; Home's own × dismisses it.
+  const compact = useCompact();
+  const actions = compact && model.state === "invited" ? model.actions.filter((a) => a.kind !== "dismiss") : model.actions;
   const onAction = async (kind: ClaimActionKind) => {
     switch (kind) {
       case "accept":
@@ -134,7 +138,7 @@ export function ClaimScreen({
         </p>
       )}
       <ActionBar className="registration-actions">
-        {model.actions.map((a, i) => (
+        {actions.map((a, i) => (
           <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>

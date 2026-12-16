@@ -3,7 +3,9 @@
 // move stops; what is left stays in Shielded). A phone shows each as a notice row; a window as a line of
 // the transfers card. Figures brief: short on a phone, exact in a window.
 
+import type { ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
+import { creditsToDuffs } from "../api/pending";
 import { useCompact } from "../app/layout";
 import { Chip, DashButton } from "../components/basics";
 import { AddressLine } from "../components/AddressLine";
@@ -13,18 +15,19 @@ import { useModel } from "../onboarding/model";
 import { SHIELDED_COPY as S, type ShieldedFlow } from "../shielded/flow";
 import type { MoveFinisher, MoveLine } from "../transfer/moveFinish";
 import { focusIsLost } from "../components/sheet";
-import { NoticeRow } from "./HomeNotice";
+import { NoticeRow, useNoticeAmount } from "./HomeNotice";
 import { focusHomeAfterDismiss } from "./ProtocolAdvisoryBanner";
-import { useFormats } from "./ShieldedSheet";
 
-/** An amount that never breaks across lines: its unit and its digit groups stay together. */
-const unbroken = (amount: string) => amount.replace(/ /g, "\u00a0").replace(/\u2009/g, "\u202f");
-
-/** The line's words: what is still in Shielded once part moved, or what is pending when nothing moved yet. */
-export function moveLineText(m: MoveLine, credits: (c: string) => string): string {
-  if (m.kind === "unreadable") return t("transfer.shielded.error.unreadable");
-  const left = unbroken(credits(m.left));
-  return BigInt(m.moved) > 0n ? t("transfer.shielded.move.left", { left }) : t("home.core.pending", { amount: left });
+/** The line's words: what is still in Shielded once part moved, or what is pending when nothing moved
+ * yet; its amount as the balances write it (`useNoticeAmount`). */
+function useMoveLineText(network: NetworkInfo): (m: MoveLine) => ReactNode {
+  const tr = useT();
+  const amountOf = useNoticeAmount(network, "brief");
+  return (m) => {
+    if (m.kind === "unreadable") return tr("transfer.shielded.error.unreadable");
+    const left = amountOf(creditsToDuffs(m.left));
+    return BigInt(m.moved) > 0n ? tr.rich("transfer.shielded.move.left", { left }) : tr.rich("home.core.pending", { amount: left });
+  };
 }
 
 /** After a × that stopped the line at `at` (its row gone, focus with it): the next move's ×, else Home's
@@ -46,7 +49,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   useModel(mover);
   useModel(flow);
   const compact = useCompact();
-  const fmt = useFormats(network, "brief");
+  const lineText = useMoveLineText(network);
   const lines = mover.lines.filter((l) => l.kind !== "stopped" || BigInt(l.moved) > 0n);
   if (lines.length === 0) return null;
   const busy = flow.running || flow.quietRunning || mover.busy;
@@ -72,18 +75,18 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
     return (
       <>
         {lines.map((m) => {
+          // Finish may sign at once: its own button, as in a window; the row itself runs nothing.
+          const run = finish(m);
           return (
             <NoticeRow
               key={m.id}
               testId={`shielded-move-${m.kind}`}
               icon={icon(m)}
               tone={icon(m) === "warning" ? "reward" : "accent"}
-              title={moveLineText(m, fmt.credits)}
+              title={lineText(m)}
               titleTestId={`shielded-move-${m.kind}-text`}
               caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
-              onOpen={finish(m)}
-              openDisabled={busy}
-              openTestId={`shielded-move-${m.kind}-action`}
+              action={run && { label: S.card.finish, testId: `shielded-move-${m.kind}-action`, run, disabled: busy }}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
               dismissOff={xOff(m)}
@@ -99,7 +102,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
         return (
           <p key={m.id} className="platform-card-text transfer-attention-line" data-testid={`shielded-move-${m.kind}`} role="status">
             <span className="transfer-attention-text">
-              {moveLineText(m, fmt.credits)}
+              {lineText(m)}
               {m.kind === "waiting" && ` ${S.unrecorded.title}.`}
               {to(m)}
             </span>

@@ -62,7 +62,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await hold(page, 150_000_000, 0);
     const text = await openWayOut(page);
     await expect(text).toContainText("its BIP39 passphrase if the wallet was created with one. That isn't the passphrase you unlock DashPay Desktop with");
-    await expect(text).toContainText("Removing Main also unlocks any coins you locked with Lock unspent in Tools ▸ Coin Selection");
+    await expect(text).toContainText("Removing Main also unlocks any coins you locked with Lock unspent in Tools ▸ Coin selection");
     await expect(text).toContainText("Otherwise DashPay Desktop shows Welcome to DashPay Desktop once Main is removed: choose Restore from recovery phrase and enter its phrase.");
     await expect(text).toContainText("under Scan the blockchain from, choose The beginning.");
     await expect(text).not.toContainText("extra wallet");
