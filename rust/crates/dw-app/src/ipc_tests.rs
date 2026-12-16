@@ -28,40 +28,31 @@ pub(crate) struct Demo {
 }
 
 impl Drop for Demo {
-    /// The test's app ends with it: its engine shuts down and is released from
-    /// `AppState`, which frees the engine's runtime and event thread without
-    /// unmanaging `AppState` (so background tasks holding `State<AppState>` on
-    /// Tauri's shared runtime can never use-after-free, #2264). If shutdown
-    /// times out, the engine stays in place rather than freeing state out from
-    /// under still-running work.
     fn drop(&mut self) {
         let handle = self.app.handle().clone();
         if let Some(state) = handle.try_state::<crate::state::AppState>() {
-            let finished = tauri::async_runtime::block_on(async {
-                let res = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    state.shutdown_engine(),
-                )
-                .await;
-                if res.is_ok() {
+            tauri::async_runtime::block_on(async {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    state.shutdown_engine().await?;
                     state.release_for_teardown().await;
-                    true
-                } else {
-                    false
+                    Ok::<(), crate::error::AppError>(())
+                })
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        eprintln!("dw-app test teardown: engine shutdown failed: {err}")
+                    }
+                    Err(_) => eprintln!("dw-app test teardown: timed out after 5s"),
                 }
             });
-            if !finished {
-                eprintln!(
-                    "dw-app test teardown: engine shutdown did not finish within 5s; keeping engine alive"
-                );
-            }
         }
     }
 }
 
 /// On Linux, counts threads belonging to an engine runtime or event forwarder
 /// (`dw-engine*`, `dw-app-events`), ignoring idle threads of Tauri's shared
-/// blocking pool (#2264).
+/// blocking pool.
 #[cfg(target_os = "linux")]
 fn engine_threads() -> Option<usize> {
     let entries = std::fs::read_dir("/proc/self/task").ok()?;
@@ -145,7 +136,7 @@ fn a_dropped_demo_leaves_no_threads_behind() {
     }
     // The engines' runtimes shut down on a thread of their own, just after the drop.
     // Wait longer than Tokio's 10 s blocking-pool idle timeout on macOS so idle
-    // shared-pool threads cannot cause a false failure (#2264).
+    // shared-pool threads cannot cause a false failure.
     let limit = if cfg!(target_os = "linux") {
         baseline
     } else {

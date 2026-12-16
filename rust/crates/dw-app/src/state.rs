@@ -314,7 +314,7 @@ enum BuildState {
     Idle,
     Starting,
     Failed(AppError),
-    Ready,
+    Ready(Arc<Engine>),
     Abandoned(AppError),
 }
 
@@ -326,7 +326,6 @@ enum ShutdownStep {
 }
 
 struct EngineSlot {
-    engine: StdMutex<Option<Arc<Engine>>>,
     state: StdMutex<BuildState>,
     notify: Notify,
     /// Set when the window may paint, before the build runs.
@@ -351,7 +350,6 @@ impl EngineHandle {
     fn pending() -> Self {
         Self {
             inner: Arc::new(EngineSlot {
-                engine: StdMutex::new(None),
                 state: StdMutex::new(BuildState::Idle),
                 notify: Notify::new(),
                 #[cfg(test)]
@@ -397,11 +395,10 @@ impl EngineHandle {
 
     /// The engine, once its build has finished.
     pub(crate) fn ready(&self) -> Option<Arc<Engine>> {
-        self.inner
-            .engine
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        match &*self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) {
+            BuildState::Ready(engine) => Some(Arc::clone(engine)),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
@@ -434,13 +431,7 @@ impl EngineHandle {
     fn begin_shutdown(&self) -> ShutdownStep {
         let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
         match &*state {
-            BuildState::Ready => {
-                if let Some(engine) = self.ready() {
-                    ShutdownStep::Ready(engine)
-                } else {
-                    ShutdownStep::AlreadyAbandoned
-                }
-            }
+            BuildState::Ready(engine) => ShutdownStep::Ready(Arc::clone(engine)),
             BuildState::Idle | BuildState::Starting => {
                 *state = BuildState::Abandoned(AppError::from(EngineError::Internal(
                     "quit while the engine was still starting".into(),
@@ -475,7 +466,7 @@ impl EngineHandle {
             BuildState::Failed(err) | BuildState::Abandoned(err) => {
                 EngineBuildView::Failed(err.clone())
             }
-            BuildState::Ready => EngineBuildView::Ready,
+            BuildState::Ready(_) => EngineBuildView::Ready,
         }
     }
 
@@ -502,9 +493,7 @@ impl EngineHandle {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                 }
-                *self.inner.engine.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some(Arc::new(engine));
-                *state = BuildState::Ready;
+                *state = BuildState::Ready(Arc::new(engine));
             }
             Err(e) => {
                 *state = BuildState::Failed(e);
@@ -518,19 +507,12 @@ impl EngineHandle {
     /// Waits until the build installs the engine or records its failure.
     /// Already finished: ready on the first poll, no runtime required.
     pub(crate) async fn wait(&self) -> Result<Arc<Engine>, AppError> {
-        if let Some(engine) = self.ready() {
-            return Ok(engine);
-        }
         loop {
             let notified = self.inner.notify.notified();
-            match self.build_view() {
-                EngineBuildView::Ready => {
-                    if let Some(engine) = self.ready() {
-                        return Ok(engine);
-                    }
-                }
-                EngineBuildView::Failed(err) => return Err(err),
-                EngineBuildView::Pending => {}
+            match &*self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) {
+                BuildState::Ready(engine) => return Ok(Arc::clone(engine)),
+                BuildState::Failed(err) | BuildState::Abandoned(err) => return Err(err.clone()),
+                BuildState::Idle | BuildState::Starting => {}
             }
             #[cfg(test)]
             self.inner.parked.fetch_add(1, Ordering::SeqCst);
@@ -540,23 +522,20 @@ impl EngineHandle {
         }
     }
 
-    /// Tests: releases the engine after shutdown without unmanaging `AppState`
-    /// so background tasks holding `State<AppState>` cannot hit freed memory (#2264).
+    /// Releases the engine after shutdown while Tauri keeps managing `AppState`.
     #[cfg(test)]
     pub(crate) fn release_engine(&self) {
-        let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-        *state = BuildState::Abandoned(AppError::from(EngineError::Internal(
-            "test teardown released the engine".into(),
-        )));
-        let engine = self
-            .inner
-            .engine
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        drop(state);
+        let previous = {
+            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(
+                &mut *state,
+                BuildState::Abandoned(AppError::from(EngineError::Internal(
+                    "test teardown released the engine".into(),
+                ))),
+            )
+        };
         self.inner.notify.notify_waiters();
-        drop(engine);
+        drop(previous);
     }
 }
 
@@ -964,14 +943,9 @@ impl AppState {
         }
     }
 
-    /// Tests: drops the active session handles and the engine after shutdown
-    /// while keeping `AppState` managed by Tauri (#2264).
     #[cfg(test)]
     pub(crate) async fn release_for_teardown(&self) {
-        *self.session_seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Ok(mut slot) = self.session.try_lock() {
-            *slot = None;
-        }
+        *self.session_slot().await = None;
         self.engine.release_engine();
     }
 

@@ -1352,8 +1352,7 @@ pub(crate) async fn store_test_headers(spv_dir: &std::path::Path, height: u32, c
 
 /// Tests: wallets whose birth height cannot be stored.
 #[cfg(test)]
-pub(crate) static FAIL_BIRTH_STORE: std::sync::Mutex<Vec<(std::path::PathBuf, [u8; 32])>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_BIRTH_STORE: crate::keys::WalletFaults = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {
