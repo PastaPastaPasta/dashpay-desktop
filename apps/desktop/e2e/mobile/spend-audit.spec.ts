@@ -515,6 +515,14 @@ for (const [unit, longest] of [
         const typed = await wholeAmount(page);
         expect(typed.text).toBe(longest);
         expect(typed, `typed "${typed.text}"`).toMatchObject({ field: true, sizer: true });
+        if (unit === "duffs") {
+          // A refused figure (not whole Dash) stays whole too.
+          await page.getByTestId("mix-amount-amount").fill("250000000");
+          await expect(page.getByTestId("mix-amount-line")).toHaveClass(/form-problem/);
+          await settle(page);
+          const refused = await wholeAmount(page);
+          expect(refused, `refused "${refused.text}"`).toMatchObject({ text: "250000000", field: true, sizer: true });
+        }
       });
 
 /** Logs, every frame from the page's start, the Mix cell's height and the line's text (once they exist). */
