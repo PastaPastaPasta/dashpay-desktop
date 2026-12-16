@@ -12,7 +12,7 @@ test("the third tab is DashPay starting, joined or not", async ({ page }) => {
   }
 });
 
-test("while DashPay starts, My Profile, the DashPay tab, the bell and Send's names say they are starting, nothing else", async ({ page }) => {
+test("while DashPay starts, My profile, the DashPay tab, the bell and Send's names say they are starting, nothing else", async ({ page }) => {
   await openPhone(page, "dashpay-starting");
   await settle(page);
   const negatives = /no DashPay profile|no contacts|not registered|unverified/i;

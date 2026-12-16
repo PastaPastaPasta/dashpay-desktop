@@ -3,6 +3,9 @@ import type { NetworkKind } from "../src/api/generated/types";
 import { shortAddress } from "../src/format/tx";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { failOnResizeLoops } from "./resizeLoops";
+
+failOnResizeLoops();
 
 // A transaction's sheet says who, what, how much and when in the activity row's words, opens
 // Insight on mainnet and testnet through the app, and keeps the txid, fee and inputs folded until asked.

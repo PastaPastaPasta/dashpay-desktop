@@ -2554,12 +2554,6 @@
 
 /* ------------------------------------------------------------------ Top-up's amount step */
 
-/* The custom amount's field holds its place from the first frame; until Other is chosen it is not drawn
-   (B-14: choosing Other or typing moves nothing). */
-[data-layout="compact"] [data-testid="topup-sheet"] .topup-other-slot[data-held] {
-  visibility: hidden;
-}
-
 /* A phone reads Continue's reason out instead of drawing it, as Transfer does: no line comes and goes. */
 [data-layout="compact"] [data-testid="topup-sheet"] .sheet-actions > .dash-button-why {
   display: none;
@@ -2571,4 +2565,43 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Other amount and Max say what they buy nowhere in their option: each keeps a priced option's height, its
+   label centred. Other's amount and what it buys are on a step of their own. */
+[data-layout="compact"] [data-testid="topup-sheet"] :is([data-testid="topup-other"], [data-testid="topup-max"]) {
+  min-height: calc(2 * var(--dw-space-s) + 2px + 1lh + var(--dw-type-footnote-line));
+  align-content: center;
+}
+
+[data-layout="compact"] [data-testid="topup-sheet"] .topup-other-buys {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The amount is on the app's keypad, so the sheet's Continue is pinned here as Transfer's is: in its place
+   when everything fits, at the sheet's foot over the keypad when the options scroll. */
+[data-layout="compact"] [data-testid="topup-sheet"] .topup-form > .sheet-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  background: var(--ph-sheet-surface, var(--dw-role-canvas));
+  box-shadow:
+    0 calc(-1 * var(--dw-space-s)) 0 var(--ph-sheet-surface, var(--dw-role-canvas)),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--ph-sheet-surface, var(--dw-role-canvas));
+}
+
+/* Revealed, the amount row brings what it buys and the problem line under it above the pinned Continue. */
+[data-layout="compact"] [data-testid="topup-sheet"] .topup-form > .ph-amount-row {
+  scroll-margin-block-end: calc(
+    2 * var(--dw-space-m) + var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) +
+      max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
+}
+
+/* The custom amount's refusal can name a long balance in a small unit: its line holds two lines from the step's
+   first frame, so a refusal that wraps moves nothing. */
+[data-layout="compact"] [data-testid="topup-other-step"] > .form-problem.ph-slot {
+  --ph-slot-lines: 2;
+  text-align: center;
 }

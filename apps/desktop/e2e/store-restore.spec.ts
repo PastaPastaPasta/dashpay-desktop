@@ -30,6 +30,12 @@ const STATES = [
   { name: "incomplete:diskFull", title: "DashPay Desktop couldn't finish restoring your wallet data", buttons: ["restart", "report", "quit"] },
 ];
 
+/** The restored banner's sheet: what is missing, and while only waiting, what for and its actions. */
+async function restoredSheet(page: Page) {
+  await page.getByTestId("restored-banner-open").click();
+  await expect(page.getByTestId("restored-banner-sheet")).toBeVisible();
+}
+
 test.describe("a restore that stopped the open", () => {
   for (const theme of FUNCTIONAL_THEMES)
     for (const { name, title, buttons } of STATES)
@@ -179,6 +185,7 @@ test.describe("Restore earlier data", () => {
       await page.getByTestId("restore-confirm-confirm").click();
       await unlockIfLocked(page);
       await expect(page.getByTestId("store-refused")).toHaveCount(0);
+      await restoredSheet(page);
       await expect(page.getByTestId("restored-banner-text")).toContainText("DashPay Desktop is using your wallet data from before the upgrade");
       const after = await world(page);
       expect(after.restoreCalls).toEqual(["restoreAvailable", "requestRestore"]);
@@ -246,11 +253,13 @@ test.describe("what RESTORED waits for", () => {
 
   for (const theme of FUNCTIONAL_THEMES)
     for (const { scenario, wait, text, finish } of WAITS)
-      test(`${wait}: its line under the banner, Try again and Report a problem (${theme})`, async ({ page }) => {
+      test(`${wait}: Home says it once, in the banner; its line, Try again and Report a problem are in the banner's sheet (${theme})`, async ({ page }) => {
         const errors = trackPageErrors(page);
         await page.goto(fixtureUrl(scenario, theme));
         await expect(page.getByTestId("restored-banner")).toBeVisible();
-        await expect(page.getByTestId("restored-banner").locator("+ [data-testid=restored-state]")).toBeVisible();
+        await expect(page.getByTestId("restored-state")).toHaveCount(0);
+        await restoredSheet(page);
+        await expect(page.getByTestId("restored-banner-sheet").getByTestId("restored-state")).toBeVisible();
         await expect(page.getByTestId(`restored-waiting-${wait}`)).toHaveText(text);
         await expect(page.getByTestId("restored-retry")).toHaveText("Try again");
         await expect(page.getByTestId("restored-report")).toHaveText("Report a problem");
@@ -261,6 +270,7 @@ test.describe("what RESTORED waits for", () => {
 
   test("Try again asks the engine to check again; the wait stays until what it waits for comes", async ({ page }) => {
     await page.goto(fixtureUrl("restored-waiting-core", "light"));
+    await restoredSheet(page);
     await page.getByTestId("restored-retry").click();
     await expect.poll(async () => (await world(page)).restoreCalls).toEqual(["restoreRetry"]);
     await expect(page.getByTestId("restored-waiting-coreSync")).toBeVisible();
@@ -271,6 +281,7 @@ test.describe("what RESTORED waits for", () => {
     test(`Finish without Dash Platform reopens without it: the banner goes, Platform and Shielded funds stay held (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("restored-waiting-platform", theme));
+      await restoredSheet(page);
       await expect(page.getByTestId("restored-finish-meaning")).toHaveText(
         "DashPay Desktop reopens without Dash Platform, so your Dash wallet funds can be used again. Dash Platform features and Shielded syncing are off until you next start DashPay Desktop, and your Platform and Shielded funds stay paused until DashPay Desktop has checked them with Dash Platform.",
       );
@@ -294,6 +305,7 @@ test.describe("what RESTORED waits for", () => {
     test(`an open without Dash Platform that fails opens as usual, and the panel says so (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("restored-finish-rolled-back", theme));
+      await restoredSheet(page);
       await page.getByTestId("restored-finish-without-platform").click();
       await unlockIfLocked(page);
       await expect(page.getByTestId("restored-state-problem")).toHaveText(
@@ -328,18 +340,36 @@ test.describe("what RESTORED waits for", () => {
   test("a busy network refuses Finish without Dash Platform and changes nothing", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("restored-finish-busy", "light"));
+    await restoredSheet(page);
     await page.getByTestId("restored-finish-without-platform").click();
     await expect(page.getByTestId("restored-state-problem")).toHaveText("Wait for username registration to finish before DashPay Desktop can reopen without Dash Platform.");
     await expect(page.getByTestId("restored-banner")).toBeVisible();
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     await expect(page.getByTestId("restored-finish-without-platform")).toBeEnabled();
     expect((await world(page)).noPlatform).toBeUndefined();
+    // Closed on the refusal it showed: seen, so Home doesn't bring the panel back.
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("restored-state")).toHaveCount(0);
+    // A second try, its sheet closed while it runs: its refusal comes with no sheet to say it, so Home does.
+    await page.evaluate(() => {
+      (window as unknown as { releaseFinish: () => void }).releaseFinish = window.__dwFixture!.hold("finish_without_platform");
+    });
+    await restoredSheet(page);
+    await page.getByTestId("restored-finish-without-platform").click();
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { releaseFinish: () => void }).releaseFinish());
+    await expect(page.getByTestId("restored-state-problem")).toHaveText("Wait for username registration to finish before DashPay Desktop can reopen without Dash Platform.");
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
   for (const theme of FUNCTIONAL_THEMES)
     test(`a history that failed to load names the wallet, with Report a problem only (${theme})`, async ({ page }) => {
       await page.goto(fixtureUrl("restored-status-history-failed", theme));
+      // A failure, not a wait: Home shows it itself, beside the banner.
+      await expect(page.getByTestId("restored-banner")).toBeVisible();
       await expect(page.getByTestId("restored-history-failed")).toHaveText(
         "DashPay Desktop couldn't load the history of Main, so it can't finish checking the wallet data it restored. Anything that moves your funds stays paused.",
       );
@@ -348,6 +378,18 @@ test.describe("what RESTORED waits for", () => {
       await page.getByTestId("restored-report").click();
       await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
     });
+
+  test("a refusal on Home's own panel stays after the banner's sheet, which didn't show it, closes", async ({ page }) => {
+    await page.goto(fixtureUrl("restored-status-clear-failed", "light", "&fail=restore_retry:none"));
+    await page.getByTestId("restored-retry").click();
+    const problem = page.getByTestId("restored-state-problem");
+    await expect(problem).toBeVisible();
+    await restoredSheet(page);
+    await expect(page.getByTestId("restored-banner-sheet").getByTestId("restored-state")).toHaveCount(0);
+    await page.getByTestId("restored-banner-sheet").locator(".sheet-close").click();
+    await expect(page.getByTestId("restored-banner-sheet")).toHaveCount(0);
+    await expect(problem).toBeVisible();
+  });
 
   for (const theme of FUNCTIONAL_THEMES)
     test(`a clear that couldn't be written: Try again writes it and the banner goes (${theme})`, async ({ page }) => {

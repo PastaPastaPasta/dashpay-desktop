@@ -10,9 +10,10 @@ import { errorMessage } from "../../api/backend";
 import type { GovernanceInfo, MasternodesTab, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
+import { useCompact } from "../../app/layout";
 import { ui, useUi } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { AmountText, DashButton, Icon } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph, Icon } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -57,6 +58,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const compact = useCompact();
   useGovernanceByDefault(network.dirName);
   const backend = useBackend();
   const launch = useLaunch();
@@ -211,9 +213,27 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
     );
   }
 
+  const actionsTestId = tab === "governance" ? "governance-actions" : "mn-actions";
   return (
-    <Page route="masternodes" title={GovText.title} actions={actions} actionsTestId={tab === "governance" ? "governance-actions" : "mn-actions"}>
-      <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
+    <Page route="masternodes" title={GovText.title} actions={compact ? undefined : actions} actionsTestId={actionsTestId}>
+      <Tabs
+        label={GovText.title}
+        tabs={tabs}
+        current={tab}
+        onSelect={setTab}
+        testId="masternodes-tabs"
+        head={
+          // A phone reads the tabs first, then the open tab's own actions (audit C-04).
+          compact &&
+          actions && (
+            <div className="top-intro mg-tab-head">
+              <div className="top-intro-actions" data-testid={actionsTestId}>
+                {actions}
+              </div>
+            </div>
+          )
+        }
+      >
         {tab === "myMasternodes" ? (
           <MyMasternodes
             wallet={wallet}
@@ -473,16 +493,24 @@ function ProposalRowButton({
   onSelect: () => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const you = youSummary(nodes);
-  const ask = { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} />, payments: paymentsSuffix(row.paymentsRequested) };
+  const ask = { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />, payments: paymentsSuffix(row.paymentsRequested) };
   const margin = marginText(row, info.passingThreshold);
   return (
     <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`proposal-row-${row.name}`} onClick={onSelect}>
       <span className="mg-row-text">
         <span className="mg-row-title">{row.name}</span>
-        <span className="mg-row-sub">
-          {you ? t.rich("masternodes.governance.withYou", { ...ask, you }) : t.rich("masternodes.governance.ask", ask)}
-        </span>
+        {compact ? (
+          // A phone sets your vote opposite the ask; when both do not fit, it moves under it whole,
+          // never leaving a word behind (audit C-34).
+          <span className="mg-row-line">
+            <span className="mg-row-sub">{t.rich("masternodes.governance.ask", ask)}</span>
+            {you && <span className="mg-row-you">{you}</span>}
+          </span>
+        ) : (
+          <span className="mg-row-sub">{you ? t.rich("masternodes.governance.withYou", { ...ask, you }) : t.rich("masternodes.governance.ask", ask)}</span>
+        )}
         {!isEnded(row) && <VoteBar tally={row.tally} threshold={info.passingThreshold} weight={info.validWeight} />}
       </span>
       <span className="mg-row-trailing">
