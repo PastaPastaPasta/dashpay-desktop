@@ -120,34 +120,6 @@ fn scoped_tables(conn: &rusqlite::Connection) -> Result<Vec<(String, &'static st
     Ok(out)
 }
 
-/// Gift card provider session/token keys in `settings_kv` that stay on
-/// the installation and must not travel in wallet backups (#2161).
-pub const GIFT_CARD_SESSION_KEYS: &[&str] = &[
-    "giftcards.piggy.auto_resume",
-    "giftcards.piggy.pending",
-    "giftcards.ctx.active",
-    "giftcards.ctx.staging.active",
-    "giftcards.bitrefill.auth",
-];
-
-/// Gift card provider session/token key prefixes in `settings_kv` that
-/// stay on the installation and must not travel in wallet backups (#2161).
-pub const GIFT_CARD_SESSION_PREFIXES: &[&str] = &[
-    "giftcards.session.",
-    "giftcards.ctx.tokens.",
-    "giftcards.ctx.staging.tokens.",
-];
-
-/// Whether a `settings_kv` key holds a live gift card provider session
-/// or token that stays on the installation instead of travelling in a
-/// `.dwbackup`.
-pub fn is_gift_card_session_key(key: &str) -> bool {
-    GIFT_CARD_SESSION_KEYS.contains(&key)
-        || GIFT_CARD_SESSION_PREFIXES
-            .iter()
-            .any(|prefix| key.starts_with(prefix))
-}
-
 impl AppDb {
     /// Every row that belongs to `wallet_id`, table by table. The rowid
     /// alias of a table (e.g. `receive_requests.id`) is left out: a restore
@@ -169,23 +141,13 @@ impl AppDb {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {list} FROM \"{table}\" WHERE \"{scope}\" = ?1 ORDER BY rowid"
             ))?;
-            let mut rows: Vec<Vec<SqlValue>> = stmt
+            let rows: Vec<Vec<SqlValue>> = stmt
                 .query_map([wallet_id], |r| {
                     (0..cols.len())
                         .map(|i| r.get_ref(i).map(SqlValue::from))
                         .collect()
                 })?
                 .collect::<rusqlite::Result<_>>()?;
-            if table == "settings_kv"
-                && let Some(key_idx) = cols.iter().position(|c| c == "key")
-            {
-                rows.retain(|row| {
-                    !matches!(
-                        row.get(key_idx),
-                        Some(SqlValue::Text(key)) if is_gift_card_session_key(key)
-                    )
-                });
-            }
             if !rows.is_empty() {
                 out.push(TableRows {
                     table,

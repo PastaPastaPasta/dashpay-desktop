@@ -560,17 +560,6 @@ export function dexHandlers(send: Handlers): Handlers {
       return order;
     },
 
-    dex_dismiss_maybe_sent: ({ walletId, orderId }, { world }) => {
-      const state = dexState(world);
-      const list = walletOrders(state, walletId);
-      const idx = list.findIndex((o) => o.id === orderId);
-      if (idx >= 0) {
-        if (list[idx].status !== "maybeSent") throw fail("Only an unconfirmed 'may have been sent' swap can be dismissed.");
-        list.splice(idx, 1);
-      }
-      return null;
-    },
-
     dex_open_explorer: ({ url }, { world }) => {
       dexState(world);
       if (!/^https:\/\/(explorer\.near-intents\.org|(?:www\.)?mayascan\.org)\//i.test(url)) {

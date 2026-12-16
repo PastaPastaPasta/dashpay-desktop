@@ -23,61 +23,16 @@ use super::sync::ListSnapshot;
 use super::{Governance, GovernanceError};
 use crate::masternode_keys::MasternodeKeyRole;
 use crate::masternodes::AttachedKeyRole;
-use crate::masternodes::follow::{Notes, load_notes};
+use crate::masternodes::follow::load_notes;
 use crate::platform::lease::{
     AdmitRequest, ArtifactId, ArtifactKind, DispatchScope, Lease, Outcome, Verdict,
 };
 use crate::platform::{FlowKind, PlatformError};
-use crate::{EngineError, NetworkSession, WalletId};
+use crate::{EngineError, WalletId};
 
 /// The voting-key indexes the wallet looks at (the keychain view's
 /// provider-key gap, MG-02 §4.3).
 pub const VOTING_KEY_INDEXES: u32 = 20;
-
-/// Attached voting key ids (`pro_tx_hash` wire order -> key id) whose secret
-/// the vault currently holds. Stale ids left in `app.sqlite` after a mnemonic
-/// recovery (which replaces the vault) are excluded (#540). While the vault is
-/// locked or mixing-only, attached keys cannot be read so none are offered.
-pub(super) async fn attached_voting_keys(
-    session: &NetworkSession,
-    notes: &Notes,
-) -> Result<HashMap<[u8; 32], [u8; 20]>, GovernanceError> {
-    let candidates: Vec<([u8; 32], [u8; 20])> = notes
-        .key_ids
-        .iter()
-        .filter_map(|((hex, role), &key_id)| {
-            if *role != AttachedKeyRole::Voting {
-                return None;
-            }
-            let hash = parse_display_hex(hex)?;
-            Some((hash, key_id))
-        })
-        .collect();
-    if candidates.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let vault = session.vault.clone();
-    let held = tokio::task::spawn_blocking(move || {
-        let mut out = HashMap::new();
-        for (hash, key_id) in candidates {
-            let roles = vault.masternode_key_roles(&hash)?;
-            if roles
-                .iter()
-                .any(|r| r == AttachedKeyRole::Voting.vault_name())
-            {
-                out.insert(hash, key_id);
-            }
-        }
-        Ok::<_, dw_vault::VaultError>(out)
-    })
-    .await
-    .map_err(EngineError::from)?;
-    match held {
-        Ok(map) => Ok(map),
-        Err(dw_vault::VaultError::Locked | dw_vault::VaultError::MixingOnly) => Ok(HashMap::new()),
-        Err(e) => Err(EngineError::from(e).into()),
-    }
-}
 
 impl Governance {
     /// The masternodes of the tip list the wallet votes for: those whose
@@ -104,7 +59,6 @@ impl Governance {
             })
             .collect();
         let notes = self.session.appdb_op(load_notes).await?;
-        let attached_voters = attached_voting_keys(&self.session, &notes).await?;
         let rt = self.runtime()?;
         let list = rt.list();
         if list.entries.is_empty() {
@@ -119,12 +73,15 @@ impl Governance {
             .entries
             .iter()
             .filter_map(|e| {
+                let pro_tx_hash = display_hex(&e.pro_tx_hash);
                 let voting_key = match indexes.get(&e.voting_key_id) {
                     Some(&index) => NameVotingKey::Keychain { index },
-                    None => (attached_voters.get(&e.pro_tx_hash) == Some(&e.voting_key_id))
-                        .then_some(NameVotingKey::Attached)?,
+                    None => {
+                        let attached =
+                            (notes.key_ids).get(&(pro_tx_hash.clone(), AttachedKeyRole::Voting));
+                        (attached == Some(&e.voting_key_id)).then_some(NameVotingKey::Attached)?
+                    }
                 };
-                let pro_tx_hash = display_hex(&e.pro_tx_hash);
                 let key_holders = holders[&e.voting_key_id];
                 let vote = own_vote(&store, &key, &e.pro_tx_hash, &e.voting_key_id, key_holders);
                 let key_last = (key_holders > 1)

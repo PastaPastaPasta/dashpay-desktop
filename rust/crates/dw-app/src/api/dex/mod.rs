@@ -29,7 +29,7 @@ use self::providers::{
 };
 use self::store::DexStore;
 use super::send::{self, BroadcastOutcome};
-use crate::error::{AppCode, AppError, ErrorData};
+use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
@@ -49,12 +49,10 @@ const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
 /// its size: change below Dash Core's dust threshold for a P2PKH output
 /// (546 duffs) goes to the fee.
 const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
-/// The fee rate the pre-signing reset sets (`FeeMode::Recommended`);
-/// [`check_sell_fee`] derives its bound from `SELL_FEE_MODE.rate()` (#1855).
+/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
+/// minimum relay fee on SPV.
+const SELL_FEE_PER_KB: u64 = 1_000;
 const SELL_FEE_MODE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
-/// Grace period past an awaiting-deposit Buy order's deadline before it
-/// settles to `Expired` and stops polling (#1852).
-const UNPAID_EXPIRE_GRACE_SECS: u64 = 3_600;
 
 pub(crate) struct Dex {
     clients: OnceLock<Result<DexClients, AppError>>,
@@ -156,7 +154,7 @@ impl SellQuote {
         let own_change = |o: &PreparedOutput| o.is_change && o.is_mine;
         let others = outputs.iter().any(|o| !deposit(o) && !memo(o) && !own_change(o));
         if deposits != 1 || memos != usize::from(self.memo.is_some()) || others {
-            return Err(not_sent("The swap deposit differs from the reviewed quote. Review the swap again."));
+            return Err(fail("The swap deposit differs from the reviewed quote. Review the swap again."));
         }
         Ok(())
     }
@@ -237,13 +235,6 @@ impl Dex {
 
 pub(super) fn fail(message: impl Into<String>) -> AppError {
     AppError::invalid_argument(message)
-}
-
-/// Refusal that ran before any broadcast hand-off: distinct from
-/// `invalid_argument` (which `refuse_paid` uses for an already-paid quote) so
-/// both Pay and Swap know the deposit never left (#1855).
-fn not_sent(message: impl Into<String>) -> AppError {
-    AppError::app(AppCode::DexNotSent, message.into())
 }
 
 fn amount_after<'a>(message: &'a str, phrase: &str) -> Option<&'a str> {
@@ -327,13 +318,7 @@ pub enum DexProvider {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum DexOrderStatus {
-    /// Sell deposit handed to the network with an unknown broadcast outcome:
-    /// kept across restarts until seen in history or dismissed (#1851).
-    MaybeSent,
     AwaitingDeposit,
-    /// NEAR reported `INCOMPLETE_DEPOSIT`: less than the quoted amount arrived
-    /// (#1852).
-    IncompleteDeposit,
     Pending,
     Swapping,
     Completed,
@@ -1100,8 +1085,7 @@ fn asset_rank(id: &str) -> u8 {
 fn map_near_status(raw: &str) -> DexOrderStatus {
     match raw.to_ascii_uppercase().as_str() {
         "PENDING_DEPOSIT" => DexOrderStatus::AwaitingDeposit,
-        "INCOMPLETE_DEPOSIT" => DexOrderStatus::IncompleteDeposit,
-        "KNOWN_DEPOSIT_TX" => DexOrderStatus::Pending,
+        "KNOWN_DEPOSIT_TX" | "INCOMPLETE_DEPOSIT" => DexOrderStatus::Pending,
         "PROCESSING" => DexOrderStatus::Swapping,
         "SUCCESS" => DexOrderStatus::Completed,
         "REFUNDED" => DexOrderStatus::Refunded,
@@ -1113,27 +1097,8 @@ fn map_near_status(raw: &str) -> DexOrderStatus {
 fn is_active_status(status: DexOrderStatus) -> bool {
     matches!(
         status,
-        DexOrderStatus::AwaitingDeposit
-            | DexOrderStatus::IncompleteDeposit
-            | DexOrderStatus::Pending
-            | DexOrderStatus::Swapping
+        DexOrderStatus::AwaitingDeposit | DexOrderStatus::Pending | DexOrderStatus::Swapping
     )
-}
-
-/// Settles an unpaid Buy order to `Expired` once its deadline plus grace period
-/// has passed (#1852). Returns `true` when the order changed.
-fn expire_unpaid_buy(order: &mut DexOrder, now: u64) -> bool {
-    if order.direction == DexDirection::Buy
-        && order.status == DexOrderStatus::AwaitingDeposit
-        && order
-            .expires_at
-            .is_some_and(|exp| now > exp.saturating_add(UNPAID_EXPIRE_GRACE_SECS))
-    {
-        order.status = DexOrderStatus::Expired;
-        order.updated_at = now;
-        return true;
-    }
-    false
 }
 
 fn is_active_buy(order: &DexOrder) -> bool {
@@ -1226,9 +1191,8 @@ fn buy_match_priority(order: &DexOrder) -> (u8, std::cmp::Reverse<u64>) {
     let stage = match order.status {
         DexOrderStatus::Swapping => 0,
         DexOrderStatus::Pending => 1,
-        DexOrderStatus::IncompleteDeposit => 2,
-        DexOrderStatus::AwaitingDeposit => 3,
-        _ => 4,
+        DexOrderStatus::AwaitingDeposit => 2,
+        _ => 3,
     };
     (stage, std::cmp::Reverse(order.created_at))
 }
@@ -1546,112 +1510,15 @@ pub(crate) async fn check_sell_before_prepare(
 
 /// Refuses a deposit whose fee is more than a recommended-rate fee for its
 /// size and a dust change: what a CoinJoin-only source or a raised fee rate
-/// set between the pre-signing reset and signing would pay (#1855).
+/// set between the pre-signing reset and signing would pay.
 fn check_sell_fee(summary: &PreparedSummary) -> Result<(), AppError> {
-    let rate = SELL_FEE_MODE
-        .rate()
-        .map(|r| r.as_sat_per_kb())
-        .unwrap_or(1_000);
     let normal = u64::from(summary.size_bytes)
-        .saturating_mul(rate)
+        .saturating_mul(SELL_FEE_PER_KB)
         .div_ceil(1000);
     if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_DUST_ALLOWANCE) {
-        return Err(not_sent("The swap deposit pays more fee than expected. Review the swap again."));
+        return Err(fail("The swap deposit pays more fee than expected. Review the swap again."));
     }
     Ok(())
-}
-
-/// Whether a broadcast error proves the deposit never reached the network,
-/// so a pre-saved `MaybeSent` record can be removed (#1851).
-fn is_definitely_not_sent(err: &EngineError) -> bool {
-    matches!(
-        err,
-        EngineError::Send(
-            SendFailure::BroadcastRejected { .. }
-                | SendFailure::NoPeers
-                | SendFailure::PreparedTxSpent
-                | SendFailure::Cancelled
-                | SendFailure::HeldUntilRestart
-                | SendFailure::VaultLocked
-                | SendFailure::GrantInvalid
-                | SendFailure::GrantExceeded { .. }
-                | SendFailure::OutpointUnavailable(_)
-                | SendFailure::AmountWithFeeExceedsBalance { .. }
-                | SendFailure::AmountExceedsBalance { .. }
-                | SendFailure::DustAmount { .. }
-        ) | EngineError::SpvNotRunning
-    )
-}
-
-fn build_sell_order(
-    quote: &SellQuote,
-    terms: &SellTerms,
-    txid: &str,
-    status: DexOrderStatus,
-    now: u64,
-) -> DexOrder {
-    let explorer_url = match terms.provider {
-        DexProvider::Near => Some(format!(
-            "https://explorer.near-intents.org/transactions/{}",
-            quote.deposit_address
-        )),
-        DexProvider::Maya => Some(format!(
-            "https://www.mayascan.org/tx/{}",
-            txid.to_ascii_uppercase()
-        )),
-    };
-    DexOrder {
-        id: txid.to_owned(),
-        direction: DexDirection::Sell,
-        provider: terms.provider,
-        asset_id: terms.asset_id.clone(),
-        symbol: terms.symbol.clone(),
-        chain: terms.chain.clone(),
-        from_amount: terms.from_amount.clone(),
-        expected_to_amount: terms.expected_to_amount.clone(),
-        actual_to_amount: None,
-        to_address: terms.to_address.clone(),
-        refund_address: None,
-        deposit_address: quote.deposit_address.clone(),
-        deposit_memo: quote.memo.clone(),
-        dash_txid: Some(txid.to_owned()),
-        outbound_tx_hash: None,
-        explorer_url,
-        refund_reason: None,
-        status,
-        created_at: now,
-        expires_at: Some(quote.expires_at),
-        updated_at: now,
-    }
-}
-
-/// Loads recent sent transaction ids for `wid` (not abandoned/conflicted) so
-/// `MaybeSent` Sell records promote to `Pending` once the engine sees the tx
-/// (#1851).
-async fn load_seen_sent_txids(session: &Arc<NetworkSession>, wid: WalletId) -> HashSet<String> {
-    let query = HistoryQuery {
-        filter: HistoryFilter {
-            categories: vec![TxCategory::Sent],
-            ..HistoryFilter::default()
-        },
-        sort: HistorySort::NewestFirst,
-        cursor: None,
-        limit: WALLET_MATCH_HISTORY_LIMIT,
-    };
-    let Ok(page) = session.history_page(wid, query).await else {
-        return HashSet::new();
-    };
-    page.records
-        .into_iter()
-        .filter(|r| {
-            r.status.dropped.is_none()
-                && !matches!(
-                    r.status.kind,
-                    TxStatusKind::Abandoned | TxStatusKind::Conflicted | TxStatusKind::NotAccepted
-                )
-        })
-        .map(|r| r.txid.to_ascii_lowercase())
-        .collect()
 }
 
 /// A hand-off the quote's expiry cut short says the quote expired, not that
@@ -1867,30 +1734,10 @@ commands! {
         let store = DexStore::new(Arc::clone(&session), wid);
         let mut orders = store.list().await?;
         let now = now_secs();
-        if orders.iter().any(|o| o.status == DexOrderStatus::MaybeSent) {
-            let seen = load_seen_sent_txids(&session, wid).await;
-            for order in &mut orders {
-                if order.status == DexOrderStatus::MaybeSent
-                    && order
-                        .dash_txid
-                        .as_deref()
-                        .is_some_and(|t| seen.contains(&t.to_ascii_lowercase()))
-                {
-                    order.status = DexOrderStatus::Pending;
-                    order.updated_at = now;
-                    store.save(order).await?;
-                }
-            }
-        }
         if orders.iter().any(|o| needs_buy_reconcile(o, now)) {
             let received = load_received_history(&session, wid).await;
             for idx in reconcile_buy_orders(&mut orders, &received, now) {
                 store.save(&orders[idx]).await?;
-            }
-        }
-        for order in &mut orders {
-            if expire_unpaid_buy(order, now) {
-                store.save(order).await?;
             }
         }
         Ok(orders)
@@ -1965,10 +1812,13 @@ commands! {
         match poll {
             ProviderPoll::Near(Some(env)) => {
                 apply_near_status(&mut orders[idx], env);
-                expire_unpaid_buy(&mut orders[idx], now);
             }
             ProviderPoll::Near(None) => {
-                expire_unpaid_buy(&mut orders[idx], now);
+                if orders[idx].status == DexOrderStatus::AwaitingDeposit
+                    && orders[idx].expires_at.is_some_and(|exp| now > exp + 3_600)
+                {
+                    orders[idx].status = DexOrderStatus::Expired;
+                }
             }
             ProviderPoll::Maya(Some(outcome)) => match outcome {
                 MayaOutcome::NotSeen => {}
@@ -2047,76 +1897,27 @@ commands! {
     /// Broadcasts a Sell deposit draft, at most one transaction per reviewed
     /// quote: the engine records the quote's payment before the hand-off and
     /// refuses a second transaction for it, and hands it off only before the
-    /// quote expires. Saves a `MaybeSent` order record before the broadcast so
-    /// an unknown outcome survives a restart (#1851).
+    /// quote expires.
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
         "PreparedTx::summary",
         "NetworkSession::invoice_payment",
-        "NetworkSession::write_dex_rows",
-        "Vault::seal_wallet_data",
         "TxDraft::broadcast_invoice_before"
     )]
     fn dex_sell_broadcast(state, draft: u64, prepared: u64) -> BroadcastOutcome {
-        let not_swap = || not_sent("This draft is not a swap deposit.");
+        let not_swap = || fail("This draft is not a swap deposit.");
         let key = state.sends.invoice_key(draft)?.ok_or_else(not_swap)?;
         let quote = state.dex.sell_quote(&key).ok_or_else(not_swap)?;
-        let terms = state.dex.sell_terms(&key).ok_or_else(not_swap)?;
         let (session, _) = open_mainnet(&state).await?;
         let d = state.sends.for_payment(draft, Some(key))?;
-        let wid = d.wallet_id();
         let tx = send::prepared_of(&state, draft, prepared)?;
         quote.check_outputs(&tx.summary().outputs)?;
         check_sell_fee(tx.summary())?;
         refuse_paid(&session, key, Some(&tx.summary().txid)).await?;
-        let txid = tx.summary().txid.clone();
-        let store = DexStore::new(Arc::clone(&session), wid);
-        let mut record = build_sell_order(&quote, &terms, &txid, DexOrderStatus::MaybeSent, now_secs());
-        store.save(&record).await?;
         let deadline = sell_deadline(quote.expires_at, now_secs(), tokio::time::Instant::now());
-        match send::broadcast_before(&state, d, tx, prepared, key, deadline).await {
-            Ok(outcome) => {
-                if outcome.txid != record.id {
-                    let _ = store.remove(&record.id).await;
-                    record.id = outcome.txid.clone();
-                    record.dash_txid = Some(outcome.txid.clone());
-                }
-                record.status = DexOrderStatus::Pending;
-                record.updated_at = now_secs();
-                let _ = store.save(&record).await;
-                Ok(outcome.into())
-            }
-            Err(err) => {
-                if is_definitely_not_sent(&err) {
-                    let _ = store.remove(&record.id).await;
-                }
-                Err(name_the_quote(err, quote.expires_at, now_secs()).into())
-            }
-        }
-    }
-
-    /// Dismisses a `MaybeSent` Sell order record once the user has checked it
-    /// (#1851). Refused unless the stored order is still in `MaybeSent`.
-    #[facade(
-        "NetworkSession::vault",
-        "Vault::status",
-        "NetworkSession::dex_rows",
-        "NetworkSession::write_dex_rows",
-        "Vault::open_wallet_data"
-    )]
-    fn dex_dismiss_maybe_sent(state, wallet_id: String, order_id: String) -> () {
-        let wid = check_wallet_id(&wallet_id)?;
-        let (session, _) = open_mainnet(&state).await?;
-        let store = DexStore::new(Arc::clone(&session), wid);
-        let orders = store.list().await?;
-        let Some(order) = orders.iter().find(|o| o.id == order_id) else {
-            return Ok(());
-        };
-        if order.status != DexOrderStatus::MaybeSent {
-            return Err(fail("Only an unconfirmed 'may have been sent' swap can be dismissed."));
-        }
-        store.remove(&order_id).await
+        let sent = send::broadcast_before(&state, d, tx, prepared, key, deadline).await;
+        Ok(sent.map_err(|e| name_the_quote(e, quote.expires_at, now_secs()))?.into())
     }
 
     /// Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
@@ -2611,62 +2412,8 @@ mod tests {
         // A CoinJoin-only source pays everything above the deposit as fee.
         for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
-            assert_eq!(err.code_str(), "app.dex_not_sent");
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }
-        // check_outputs also returns app.dex_not_sent so both Pay and Swap treat it as not sent (#1855).
-        let q = SellQuote::new(DEPOSIT, 150_000_000, None, 2_000);
-        assert_eq!(q.check_outputs(&[]).unwrap_err().code_str(), "app.dex_not_sent");
-    }
-
-    #[test]
-    fn incomplete_deposit_and_expired_unpaid_buy_orders_settle_cleanly() {
-        // #1852: INCOMPLETE_DEPOSIT maps to its own active status, distinct from Pending.
-        assert_eq!(map_near_status("INCOMPLETE_DEPOSIT"), DexOrderStatus::IncompleteDeposit);
-        assert!(is_active_status(DexOrderStatus::IncompleteDeposit));
-        assert_eq!(map_near_status("KNOWN_DEPOSIT_TX"), DexOrderStatus::Pending);
-
-        // #1852: an unpaid Buy order past deadline + grace settles to Expired.
-        let mut order = buy_order("ord-exp", DexOrderStatus::AwaitingDeposit, 10_000, "0.5");
-        order.expires_at = Some(13_600);
-        assert!(!expire_unpaid_buy(&mut order, 13_600 + UNPAID_EXPIRE_GRACE_SECS));
-        assert_eq!(order.status, DexOrderStatus::AwaitingDeposit);
-        assert!(expire_unpaid_buy(&mut order, 13_600 + UNPAID_EXPIRE_GRACE_SECS + 1));
-        assert_eq!(order.status, DexOrderStatus::Expired);
-
-        // An IncompleteDeposit or Pending order does NOT auto-expire via expire_unpaid_buy.
-        let mut short = buy_order("ord-short", DexOrderStatus::IncompleteDeposit, 10_000, "0.5");
-        short.expires_at = Some(13_600);
-        assert!(!expire_unpaid_buy(&mut short, 100_000));
-        assert_eq!(short.status, DexOrderStatus::IncompleteDeposit);
-    }
-
-    #[test]
-    fn maybe_sent_sell_order_persists_across_store_reads_and_removes_on_not_sent() {
-        // #1851: a MaybeSent Sell order can be saved before broadcast, read back across
-        // restarts, promoted on confirmation/broadcast, and removed when definitely not sent.
-        let demo = crate::ipc_tests::Demo::new();
-        let (session, quote, draft) = sell_draft(&demo);
-        let state = demo.state();
-        let wid = state.sends.draft(draft).unwrap().wallet_id();
-        let terms = state.dex.sell_terms(&quote.key()).unwrap();
-        let store = DexStore::new(Arc::clone(&session), wid);
-
-        let record = build_sell_order(&quote, &terms, PAID_TXID, DexOrderStatus::MaybeSent, 1_000);
-        tauri::async_runtime::block_on(store.save(&record)).unwrap();
-        let listed = tauri::async_runtime::block_on(store.list()).unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].status, DexOrderStatus::MaybeSent);
-        assert_eq!(listed[0].dash_txid.as_deref(), Some(PAID_TXID));
-
-        assert!(is_definitely_not_sent(&SendFailure::NoPeers.into()));
-        assert!(is_definitely_not_sent(&SendFailure::Cancelled.into()));
-        assert!(!is_definitely_not_sent(
-            &SendFailure::BroadcastUnknown { reason: "timeout".into() }.into()
-        ));
-
-        tauri::async_runtime::block_on(store.remove(&record.id)).unwrap();
-        assert!(tauri::async_runtime::block_on(store.list()).unwrap().is_empty());
     }
 
     #[test]
@@ -2727,11 +2474,6 @@ mod tests {
             let after = estimate();
             assert!(!after.contains("automatic change"), "{after}");
         }
-        // #1855: pre-sign reset also restores FeeMode::Recommended after a custom fee rate.
-        d.set_fee(FeeMode::PerKb(50_000)).unwrap();
-        prepare().unwrap();
-        let after = estimate();
-        assert!(!after.contains("automatic change"), "{after}");
     }
 
     #[test]

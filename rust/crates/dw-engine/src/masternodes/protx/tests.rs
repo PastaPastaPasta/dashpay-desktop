@@ -172,7 +172,6 @@ fn seam_for(session: &NetworkSession, lib: &Arc<FakeLibrary>) -> Arc<Seam> {
         shared_mined: Mutex::default(),
         shared_locked: Mutex::default(),
         spv: Mutex::default(),
-        prevouts: Mutex::default(),
     });
     session.masternodes.set_protx_seam(Some(seam.clone()));
     seam
@@ -5540,98 +5539,4 @@ fn the_registration_preview_ends_at_the_read_budget_against_a_stuck_read() {
     assert_eq!(ended.unwrap_err().code(), "platform.timeout");
     assert!(took < Duration::from_secs(5), "{took:?}");
     assert!(reached, "the read was stuck");
-}
-
-/// #373: an evonode registration preview and payout-change preview with a P2SH
-/// payout set `p2sh_payout_warning`; a P2PKH payout and a regular masternode do
-/// not.
-#[test]
-fn evonode_p2sh_payout_sets_preview_warning_flag() {
-    let f = fx(Library::Accept);
-    f.credit(0, 5_000 * COIN);
-    let p2sh = dashcore::Address::new(
-        dashcore::Network::Regtest,
-        dashcore::address::Payload::ScriptHash(dashcore::ScriptHash::from_byte_array([0x33; 20])),
-    )
-    .to_string();
-    let p2pkh = dashcore::Address::new(
-        dashcore::Network::Regtest,
-        dashcore::address::Payload::PubkeyHash(dashcore::PubkeyHash::from_byte_array([0x44; 20])),
-    )
-    .to_string();
-
-    let preview_reg = |req: &RegistrationRequest| {
-        f.engine
-            .block_on(f.mn().preview_registration(f.wallet, req.clone()))
-            .unwrap()
-    };
-
-    let evo_p2sh = RegistrationRequest {
-        payout: PayoutChoice::Address {
-            address: p2sh.clone(),
-        },
-        ..evonode(CollateralChoice::FundNew, PlatformNodeChoice::NextUnused)
-    };
-    assert!(preview_reg(&evo_p2sh).p2sh_payout_warning);
-
-    let evo_p2pkh = RegistrationRequest {
-        payout: PayoutChoice::Address {
-            address: p2pkh.clone(),
-        },
-        ..evonode(CollateralChoice::FundNew, PlatformNodeChoice::NextUnused)
-    };
-    assert!(!preview_reg(&evo_p2pkh).p2sh_payout_warning);
-
-    let reg_p2sh = RegistrationRequest {
-        payout: PayoutChoice::Address {
-            address: p2sh.clone(),
-        },
-        ..request(CollateralChoice::FundNew)
-    };
-    assert!(!preview_reg(&reg_p2sh).p2sh_payout_warning);
-
-    // Register a regular MN and an evonode, then preview payout changes to P2SH vs P2PKH.
-    let (_, reg_op) = f.registered();
-    let reg_hash = reg_op.pro_tx_hash.clone().unwrap();
-    let reg_up_p2sh = f
-        .preview_update(UpdateRegistrarRequest {
-            payout: PayoutChoice::Address {
-                address: p2sh.clone(),
-            },
-            ..keep(&reg_hash)
-        })
-        .unwrap();
-    assert!(!reg_up_p2sh.p2sh_payout_warning);
-
-    f.credit(3, 5_000 * COIN);
-    let evo_reg = RegistrationRequest {
-        service: "1.2.3.99:19999".into(),
-        ..evo_p2pkh
-    };
-    let evo_op = f.register(evo_reg, f.grant(COIN)).unwrap();
-    let evo_tx = f.lib.sent().last().unwrap().clone();
-    let evo_hash = evo_op.pro_tx_hash.clone().unwrap();
-    f.confirm(evo_tx.clone(), 50);
-    f.credit(4, COIN);
-    let mut evo_entry = entry_of(&evo_tx);
-    evo_entry.is_evonode = true;
-    *f.seam.list.lock().unwrap() = Some(vec![evo_entry]);
-
-    let evo_up_p2sh = f
-        .preview_update(UpdateRegistrarRequest {
-            payout: PayoutChoice::Address {
-                address: p2sh.clone(),
-            },
-            ..keep(&evo_hash)
-        })
-        .unwrap();
-    assert!(evo_up_p2sh.p2sh_payout_warning);
-
-    let evo_up_p2pkh = f
-        .preview_update(UpdateRegistrarRequest {
-            payout: PayoutChoice::Address { address: p2pkh },
-            ..keep(&evo_hash)
-        })
-        .unwrap();
-    assert!(!evo_up_p2pkh.p2sh_payout_warning);
 }

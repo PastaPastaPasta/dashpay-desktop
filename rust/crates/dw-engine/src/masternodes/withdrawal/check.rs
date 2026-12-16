@@ -258,16 +258,18 @@ fn window_pays_p2pkh(identity: &Identity) -> bool {
 
 /// Whether an open owner-key record must stay unsent. Drive takes the
 /// destination at execution, so any P2SH payout in `changes` pays the
-/// P2PKH of that script's 20 bytes until the window has moved on, and any
-/// window paying a P2PKH script not matching the wallet's history may
-/// likewise be a P2SH payout's 20 bytes (#2027). The hold lifts only when
-/// the window pays a P2SH script, or pays the latest payout's P2PKH script
-/// and [`unpaid_changes`] reports nothing unconfirmed or above the proof's
-/// core height. No window that shows either leaves it held.
+/// P2PKH of that script's 20 bytes until the window has moved on. The hold
+/// lifts only when the window pays a P2SH script, or pays the latest
+/// payout's P2PKH script and [`unpaid_changes`] reports nothing unconfirmed
+/// or above the proof's core height. No window that shows either leaves it
+/// held.
 pub(super) fn owner_key_resend_held(
     changes: &[PayoutChange],
     read: &Proved<Option<Identity>>,
 ) -> bool {
+    if !any_is_p2sh(changes) {
+        return false;
+    }
     let Some(Window::Pays { script, .. }) = read.value.as_ref().map(window) else {
         return true;
     };
@@ -281,6 +283,13 @@ pub(super) fn owner_key_resend_held(
         }
     }
     true
+}
+
+/// Whether any payout in `changes` is P2SH.
+pub(super) fn any_is_p2sh(changes: &[PayoutChange]) -> bool {
+    changes
+        .iter()
+        .any(|c| c.script.as_deref().is_some_and(script_is_p2sh))
 }
 
 /// Whether the latest payout of `changes` is P2SH: the unconfirmed

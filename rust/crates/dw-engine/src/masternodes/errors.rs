@@ -32,10 +32,6 @@ pub enum MasternodesError {
     /// (`detach_key` first).
     #[error("a key is already attached for this role ({role:?})")]
     KeyExists { role: AttachedKeyRole },
-    /// The masternode's attached keys changed since the confirmation read them
-    /// (#684): re-read and confirm again.
-    #[error("the masternode's attached keys changed since you reviewed them")]
-    KeysChanged,
     #[error("not an evonode")]
     NotEvonode,
     /// Platform has no identity for the evonode.
@@ -219,7 +215,6 @@ impl MasternodesError {
             Self::NotTracked => "masternodes.not_tracked",
             Self::KeyMismatch { .. } => "masternodes.key_mismatch",
             Self::KeyExists { .. } => "masternodes.key_exists",
-            Self::KeysChanged => "masternodes.keys_changed",
             Self::NotEvonode => "masternodes.not_evonode",
             Self::NoIdentity => "masternodes.no_identity",
             Self::PlatformUnavailable { .. } => "masternodes.platform_unavailable",

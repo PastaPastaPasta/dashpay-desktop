@@ -129,7 +129,6 @@ impl Masternodes {
                     fee: funding.fee,
                     total_debit: funding.fee,
                     collateral_amount: collateral_amount(reg.evo()),
-                    p2sh_payout_warning: reg.evo() && reg.terms.payout_script.is_p2sh(),
                     terms: reg.display,
                 })
             })
@@ -574,9 +573,6 @@ impl Masternodes {
                 // when the operator key changes (rc.3
                 // `evo/specialtxman.cpp:538,557-561`).
                 pose_bans: up.operator_changes,
-                p2sh_payout_warning: up.display.masternode_type
-                    == super::records::MasternodeType::Evonode
-                    && up.placeholder.script_payout.is_p2sh(),
                 terms: up.display,
             })
         })

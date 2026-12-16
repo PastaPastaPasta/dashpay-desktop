@@ -324,7 +324,6 @@ export interface Backend {
   /** Broadcasts a Sell deposit draft: at most one transaction per reviewed quote. */
   dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder>;
-  dexDismissMaybeSent(walletId: string, orderId: string): Promise<null>;
   dexOpenExplorer(url: string): Promise<null>;
   /** Fetches and verifies a BIP70 payment request (`r=`): only when the user opened or chose to pay it. */
   bip70Open(uri: string): Promise<Bip70Open>;

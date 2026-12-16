@@ -38,8 +38,8 @@ use crate::send::{MIN_FEE_PER_KB, SendFailure};
 use crate::{EngineError, NetworkSession, WalletId};
 
 /// Labels of the addresses a session issues (address book, D10).
-pub(crate) const REFUND_LABEL: &str = "Shared masternode refund";
-pub(crate) const REWARD_LABEL: &str = "Shared masternode reward";
+const REFUND_LABEL: &str = "Shared masternode refund";
+pub(super) const REWARD_LABEL: &str = "Shared masternode reward";
 
 /// The `(stored_txid, outpoint)` pairs of `rows` that may not yet be in the
 /// wallet's history, so `rival_spender_heights` catches mined rivals of their

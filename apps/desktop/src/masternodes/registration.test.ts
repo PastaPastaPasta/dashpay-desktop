@@ -43,7 +43,6 @@ const preview = (patch: Partial<MnRegistrationPreview> = {}): MnRegistrationPrev
   fee: 453,
   totalDebit: 453,
   collateralAmount: 1000 * COIN,
-  p2shPayoutWarning: false,
   ...patch,
 });
 const err = (code: string, data: AppError["data"] = null, message = code): AppError => ({ code: code as AppError["code"], message, data });

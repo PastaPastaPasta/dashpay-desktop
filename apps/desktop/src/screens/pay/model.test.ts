@@ -200,7 +200,7 @@ describe("the engine's refusals", () => {
       kind: "failed",
       text: "The network rejected the transaction: bad-txns. The payment was not sent.",
     });
-    for (const code of ["send.no_peers", "send.prepared_tx_spent", "send.cancelled", "app.unknown_handle", "app.dex_not_sent"] as const)
+    for (const code of ["send.no_peers", "send.prepared_tx_spent", "send.cancelled", "app.unknown_handle"] as const)
       expect(broadcastFailure(err(code), "test", held, true).kind).toBe("failed");
     // Its record not written: refused before the hand-off, and a retry would be refused too.
     expect(broadcastFailure(err("storage"), "test", held, true)).toEqual({

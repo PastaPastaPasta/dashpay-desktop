@@ -19,8 +19,18 @@ pub(crate) fn clear_gift_card_sessions(dir: &Path) -> Result<(), EngineError> {
     dw_appdb::AppDb::open(&path)
         .and_then(|db| {
             db.delete_settings_matching_durable(
-                dw_appdb::GIFT_CARD_SESSION_KEYS,
-                dw_appdb::GIFT_CARD_SESSION_PREFIXES,
+                &[
+                    "giftcards.piggy.auto_resume",
+                    "giftcards.piggy.pending",
+                    "giftcards.ctx.active",
+                    "giftcards.ctx.staging.active",
+                    "giftcards.bitrefill.auth",
+                ],
+                &[
+                    "giftcards.session.",
+                    "giftcards.ctx.tokens.",
+                    "giftcards.ctx.staging.tokens.",
+                ],
             )
         })
         .map_err(|_| EngineError::Storage("Could not clear gift card sessions.".into()))

@@ -1630,7 +1630,6 @@ impl NetworkSession {
             self.hub.end_rebroadcast_holds();
         }
         self.hub.set_spv_running(false);
-        self.expire_all_held();
         self.sink.emit(EngineEvent::SpvStateChanged {
             network: self.network.clone(),
             running: false,

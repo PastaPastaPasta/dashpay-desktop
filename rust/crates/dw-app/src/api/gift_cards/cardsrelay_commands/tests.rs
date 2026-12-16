@@ -715,40 +715,23 @@ fn a_delete_shows_cardsrelay_s_new_read_first() {
 
 #[test]
 fn an_expired_order_goes_only_after_a_late_payment_could_arrive() {
-    let rfc3339_ago = |secs_ago: i64| {
-        (time::OffsetDateTime::now_utc() - time::Duration::seconds(secs_ago))
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap()
-    };
-    let long_quote_still_open = rfc3339_ago((LATE_PAYMENT_SECS - 60) as i64);
-    let past_expiry = rfc3339_ago((LATE_PAYMENT_SECS + 60) as i64);
-    for (reason, age, expires_at, deletes) in [
-        ("QUOTE_EXPIRED", 0, json!(null), false),
-        ("QUOTE_EXPIRED", LATE_PAYMENT_SECS + 60, json!(null), false),
-        ("QUOTE_EXPIRED", QUOTE_SECS + LATE_PAYMENT_SECS + 60, json!(null), true),
-        // When CardsRelay supplies expiresAt, the 24h late-payment window runs from expiresAt
-        // rather than created_at + QUOTE_SECS (#2161).
-        (
-            "QUOTE_EXPIRED",
-            QUOTE_SECS + LATE_PAYMENT_SECS + 60,
-            json!(long_quote_still_open),
-            false,
-        ),
-        ("QUOTE_EXPIRED", LATE_PAYMENT_SECS + 60, json!(past_expiry), true),
-        ("CANCELLED", 0, json!(null), true),
+    for (reason, age, deletes) in [
+        ("QUOTE_EXPIRED", 0, false),
+        ("QUOTE_EXPIRED", LATE_PAYMENT_SECS + 60, false),
+        ("QUOTE_EXPIRED", QUOTE_SECS + LATE_PAYMENT_SECS + 60, true),
+        ("CANCELLED", 0, true),
     ] {
-        let live = order_json("rejected", json!({ "reason": reason, "expiresAt": expires_at }));
+        let live = order_json("rejected", json!({ "reason": reason }));
         let (base, server) = mock(vec![ok(live.clone()), ok(live)]);
         let (demo, wallet, _) = wallet_with(base, true, now() - age);
         let state = demo.state();
         let delete = || block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into()));
         assert!(delete().unwrap_err().message.contains("updated this order"), "{reason}: the new read is shown first");
         match delete() {
-            Ok(()) => assert!(deletes, "{reason} at {age}s (expiresAt={expires_at})"),
+            Ok(()) => assert!(deletes, "{reason} at {age}s"),
             Err(err) => {
-                assert!(!deletes, "{reason} at {age}s (expiresAt={expires_at}): {}", err.message);
+                assert!(!deletes, "{reason} at {age}s: {}", err.message);
                 assert!(err.message.contains("late payment"), "{}", err.message);
-                assert!(err.message.contains("quote expires"), "{}", err.message);
             }
         }
         assert_eq!(server.join().unwrap().len(), 2);

@@ -429,7 +429,11 @@ pub fn run(
                 );
             }
             if !plan_only {
-                check_held_sync_height(held, sync_height)?;
+                if held && sync_height.is_none() {
+                    return Err(
+                        "a sync height is required before returning held mixing coins".into(),
+                    );
+                }
                 confirm_combine(yes, &mut std::io::stdout())?;
                 let grant = session
                     .vault()
@@ -460,7 +464,6 @@ pub fn run(
                     })
                     .map_err(e)?;
                 print_sweep(&r);
-                check_sweep_result(&r)?;
             }
         }
         CoinJoinCommand::ConsolidateMixed {
@@ -507,7 +510,6 @@ pub fn run(
                     .block_on(session.consolidate_mixed_coins(id, plan.quote_id.clone(), grant.id))
                     .map_err(e)?;
                 print_sweep(&r);
-                check_sweep_result(&r)?;
             }
         }
         #[cfg(feature = "mix-shield-test")]
@@ -531,29 +533,6 @@ fn print_sweep(r: &SweepResult) {
         r.txids.join(","),
         r.failure_code.as_deref().unwrap_or("-")
     );
-}
-
-/// `#1197` item 6: `--sync-height` must be a positive height when returning
-/// held mixing coins (reject `None` and `Some(0)`).
-fn check_held_sync_height(held: bool, sync_height: Option<u32>) -> Result<(), String> {
-    if held && !matches!(sync_height, Some(h) if h > 0) {
-        return Err(
-            "a positive --sync-height is required before returning held mixing coins".into(),
-        );
-    }
-    Ok(())
-}
-
-/// `#1197` item 5: return a non-zero exit error when a sweep reports a failure
-/// code or moved nothing.
-fn check_sweep_result(r: &SweepResult) -> Result<(), String> {
-    if let Some(code) = r.failure_code.as_deref() {
-        return Err(format!("sweep failed: {code}"));
-    }
-    if r.moved == 0 {
-        return Err("sweep moved nothing".into());
-    }
-    Ok(())
 }
 
 /// The sentence "Move mixed coins" shows before coins are combined on-chain.
@@ -648,47 +627,5 @@ mod tests {
             super::confirm_combine(false, &mut Vec::new()).unwrap_err(),
             "pass --yes to combine them"
         );
-    }
-
-    #[test]
-    fn held_sync_height_requires_positive_height_and_sweep_failure_exits_nonzero() {
-        assert!(super::check_held_sync_height(true, None).is_err());
-        assert!(super::check_held_sync_height(true, Some(0)).is_err());
-        assert!(super::check_held_sync_height(true, Some(1)).is_ok());
-        assert!(super::check_held_sync_height(false, None).is_ok());
-        assert!(super::check_held_sync_height(false, Some(0)).is_ok());
-
-        let failed = SweepResult {
-            moved: 0,
-            received: 0,
-            fee: 0,
-            remaining: 100_000,
-            txids: vec![],
-            failure_code: Some("send.broadcast_rejected".into()),
-            unknown_txid: None,
-        };
-        assert!(super::check_sweep_result(&failed).is_err());
-
-        let empty = SweepResult {
-            moved: 0,
-            received: 0,
-            fee: 0,
-            remaining: 0,
-            txids: vec![],
-            failure_code: None,
-            unknown_txid: None,
-        };
-        assert!(super::check_sweep_result(&empty).is_err());
-
-        let ok = SweepResult {
-            moved: 100_000,
-            received: 99_000,
-            fee: 1_000,
-            remaining: 0,
-            txids: vec!["ab".repeat(32)],
-            failure_code: None,
-            unknown_txid: None,
-        };
-        assert!(super::check_sweep_result(&ok).is_ok());
     }
 }

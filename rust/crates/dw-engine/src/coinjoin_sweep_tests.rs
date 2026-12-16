@@ -2675,8 +2675,9 @@ fn a_reset_of_chain_data_waits_for_mixing_and_a_signed_rounds_inputs() {
 
     let owner = SpendOwner::mixing_session();
     f.session.spends.reserve(f.wallet, owner, [coin]);
+    let now = crate::coins::now_secs();
     f.session
-        .hold_signed_for_test(f.wallet, owner, &[coin], std::time::Duration::ZERO);
+        .hold_signed_for_test(f.wallet, owner, &[coin], now);
     assert!(!f.session.mixing_busy(), "no session open, inputs held");
     let birth = f.session.hub.wallet_state(&f.wallet).unwrap().birth_height;
     let manager = f.session.manager().unwrap();
@@ -2699,28 +2700,11 @@ fn a_reset_of_chain_data_waits_for_mixing_and_a_signed_rounds_inputs() {
 
     let timeout = crate::coinjoin::PENDING_OBSERVATION_FOR_TEST;
     assert_eq!(timeout, 60 * 60, "the refusal says up to an hour");
-    // #701: advancing monotonic time past the observation window while SPV is
-    // stopped does NOT release held inputs.
-    f.session.expire_held_at_for_test(
-        f.wallet,
-        std::time::Instant::now() + std::time::Duration::from_secs(timeout * 2),
-    );
+    f.session
+        .hold_signed_for_test(f.wallet, owner, &[coin], now - timeout + 60);
     refused(reset(&f), CoinJoinFailure::InputsHeld);
-    assert!(f.session.spends.snapshot(&f.wallet).contains(&coin));
-
-    f.session.hold_signed_for_test(
-        f.wallet,
-        owner,
-        &[coin],
-        std::time::Duration::from_secs(timeout - 60),
-    );
-    refused(reset(&f), CoinJoinFailure::InputsHeld);
-    f.session.hold_signed_for_test(
-        f.wallet,
-        owner,
-        &[coin],
-        std::time::Duration::from_secs(timeout),
-    );
+    f.session
+        .hold_signed_for_test(f.wallet, owner, &[coin], now - timeout);
     reset(&f).unwrap();
     assert!(!f.session.spends.snapshot(&f.wallet).contains(&coin));
 }

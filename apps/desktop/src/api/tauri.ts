@@ -361,7 +361,6 @@ export class IpcBackend implements Backend {
   dexPrepareSellDraft = cmd.dexPrepareSellDraft;
   dexSellBroadcast = cmd.dexSellBroadcast;
   dexRecordSellOrder = cmd.dexRecordSellOrder;
-  dexDismissMaybeSent = cmd.dexDismissMaybeSent;
   dexOpenExplorer = cmd.dexOpenExplorer;
   bip70Open = cmd.bip70Open;
   bip70Draft = cmd.bip70Draft;

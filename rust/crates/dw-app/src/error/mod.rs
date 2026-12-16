@@ -258,10 +258,6 @@ codes! {
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",
-        /// A Sell swap deposit failed a pre-broadcast check (outputs or fee)
-        /// before anything was handed to the network: the transaction never
-        /// left and the quote may still be paid (#1855).
-        DexNotSent = "app.dex_not_sent",
         /// A wrong app PIN. [`ErrorData::PinWrong`] carries the attempts
         /// left once there are three or fewer. The attempt was counted.
         PinWrong = "app.pin_wrong",

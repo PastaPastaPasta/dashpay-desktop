@@ -520,9 +520,7 @@ impl NetworkSession {
 
     /// Marks `l` out with `tx`, its outcome unknown (MG-10 §4.4's uncertain
     /// rules): the stage reads out, no discard is accepted, and the abandon
-    /// is the exit. Its reservation and locks stay. Bytes saved here are
-    /// imported evidence only and are never offered or accepted for Resend
-    /// (#698).
+    /// is the exit. Its reservation and locks stay.
     pub(super) async fn mark_possibly_out(
         &self,
         wallet: WalletId,
@@ -531,11 +529,7 @@ impl NetworkSession {
     ) -> Result<(), MasternodesError> {
         let (w, id) = (wallet.to_string(), l.row.id.clone());
         let (bytes, txid) = (tx.to_bytes(), tx.txid().to_string());
-        let evidence = imported_evidence_key(&id);
         self.appdb_op(move |db| {
-            // Write the evidence flag before marking out so a crash cannot
-            // leave imported bytes without the flag (#698).
-            db.set_setting_durable(&w, &evidence, Some("1"))?;
             if db.mark_shared_session_out_durable(
                 &w,
                 &id,
@@ -932,16 +926,9 @@ impl NetworkSession {
                 }
             }
             _ => {
-                if session.role != SharedRole::Coordinator {
-                    return false;
-                }
-                match Loaded::of(row.clone(), self.network.core_network()) {
-                    Ok(l) => self
-                        .registration_resend_checks(wallet, &l, chain)
-                        .await
-                        .is_ok(),
-                    Err(_) => false,
-                }
+                session.role == SharedRole::Coordinator
+                    && Loaded::of(row.clone(), self.network.core_network())
+                        .is_ok_and(|l| self.registration_resend_checks(wallet, &l, chain).is_ok())
             }
         }
     }
@@ -989,12 +976,6 @@ impl NetworkSession {
     }
 }
 
-/// Wallet-scoped `app_settings` key marking a shared session whose `signed_tx`
-/// came from a refused import (evidence only, never resendable; #698).
-pub(super) fn imported_evidence_key(id: &str) -> String {
-    format!("shared.imported_evidence.{id}")
-}
-
 /// The code a hand-off of unknown outcome records.
 const UNKNOWN_CODE: &str = "send.broadcast_unknown";
 
@@ -1005,9 +986,9 @@ pub(super) static SIGNER_RUNS: std::sync::Mutex<Vec<Txid>> = std::sync::Mutex::n
 /// The key whose valid `SIGHASH_ALL` P2PKH signature over `tx` input
 /// `index` its scriptSig carries (a high-S one counts: it could be made
 /// standard).
-/// Verifies a P2PKH `script_sig` on input `index` of `tx` against the public
-/// key embedded in the scriptSig, returning that public key if valid.
-pub(super) fn verify_p2pkh_input(tx: &SpecialTx, index: usize) -> Option<PublicKey> {
+fn signer_of(tx: &SpecialTx, index: usize) -> Option<PublicKey> {
+    #[cfg(test)]
+    SIGNER_RUNS.lock().unwrap().push(tx.txid());
     let mut pushes = tx.input.get(index)?.script_sig.instructions();
     let (Some(Ok(Instruction::PushBytes(sig))), Some(Ok(Instruction::PushBytes(key))), None) =
         (pushes.next(), pushes.next(), pushes.next())
@@ -1024,12 +1005,6 @@ pub(super) fn verify_p2pkh_input(tx: &SpecialTx, index: usize) -> Option<PublicK
     let hash = tx.signature_hash_all(index, &ScriptBuf::new_p2pkh(&key.pubkey_hash()))?;
     ecdsa::verify(&signature, Message::from_digest(hash), &key.inner.into()).ok()?;
     Some(key)
-}
-
-fn signer_of(tx: &SpecialTx, index: usize) -> Option<PublicKey> {
-    #[cfg(test)]
-    SIGNER_RUNS.lock().unwrap().push(tx.txid());
-    verify_p2pkh_input(tx, index)
 }
 
 /// §4.4 rule 3, on an out session not settled.

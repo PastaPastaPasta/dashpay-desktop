@@ -74,12 +74,4 @@ impl DexStore {
             .await
             .map_err(|_| storage_error())
     }
-
-    pub async fn remove(&self, order_id: &str) -> Result<(), AppError> {
-        let key = format!("{ORDER_PREFIX}{order_id}");
-        self.session
-            .write_dex_rows(vec![(self.wallet, key, None)])
-            .await
-            .map_err(|_| storage_error())
-    }
 }

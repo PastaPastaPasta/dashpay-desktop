@@ -378,50 +378,13 @@ impl Masternodes {
     /// Stops tracking: the attached keys are deleted first (MG-00 D22), so
     /// a vault that can't delete them (locked) leaves it tracked.
     pub async fn untrack(&self, pro_tx_hash: String) -> Result<UntrackOutcome, MasternodesError> {
-        self.untrack_checked(pro_tx_hash, None).await
-    }
-
-    /// Stops tracking, refusing with [`MasternodesError::KeysChanged`] if
-    /// `expected_roles` is `Some` and the vault's attached roles for this
-    /// masternode no longer match (or any role is unsettled) (#684).
-    pub async fn untrack_checked(
-        &self,
-        pro_tx_hash: String,
-        expected_roles: Option<Vec<AttachedKeyRole>>,
-    ) -> Result<UntrackOutcome, MasternodesError> {
         let hash = parse_pro_tx_hash(&pro_tx_hash)?;
         let _mutation = self.session.masternodes.mutation().await;
         self.require_tracked(&hash)?;
-        if let Some(mut expected) = expected_roles {
-            if ROLES
-                .iter()
-                .any(|&role| self.session.masternodes.is_unsettled(hash, role))
-            {
-                return Err(MasternodesError::KeysChanged);
-            }
-            let held_names = self
-                .session
-                .vault_op(move |v| v.masternode_key_roles(&hash))
-                .await?;
-            let mut held: Vec<AttachedKeyRole> = held_names
-                .iter()
-                .filter_map(|r| AttachedKeyRole::from_vault_name(r))
-                .collect();
-            held.sort();
-            held.dedup();
-            expected.sort();
-            expected.dedup();
-            if held != expected {
-                return Err(MasternodesError::KeysChanged);
-            }
-        }
         let keys_deleted = self
             .session
             .vault_op(move |v| v.delete_masternode_keys(&hash, None))
             .await?;
-        for role in ROLES {
-            self.session.masternodes.settle(hash, role);
-        }
         let untracked = self
             .op(move |session| async move {
                 forget_key_ids(&session, &hash, &ROLES).await;
@@ -516,11 +479,6 @@ impl Masternodes {
         }
         // Never replace an attached key: one could be lost without a copy.
         // Checked under the mutation, so no attach can slip in between.
-        // Refuse too while an earlier ambiguous vault write left this role
-        // unsettled in this session (#684 item 4).
-        if self.session.masternodes.is_unsettled(hash, role) {
-            return Err(MasternodesError::KeyExists { role });
-        }
         let held = self
             .session
             .vault_op(move |v| v.masternode_key_roles(&hash))
@@ -575,38 +533,13 @@ impl Masternodes {
         pro_tx_hash: String,
         role: AttachedKeyRole,
     ) -> Result<bool, MasternodesError> {
-        self.detach_key_checked(pro_tx_hash, role, None).await
-    }
-
-    /// Deletes the key attached for `role`, refusing with
-    /// [`MasternodesError::KeysChanged`] if `expected_key_id` is `Some` and
-    /// does not match the key currently held in the vault for `role` (#684).
-    pub async fn detach_key_checked(
-        &self,
-        pro_tx_hash: String,
-        role: AttachedKeyRole,
-        expected_key_id: Option<[u8; 20]>,
-    ) -> Result<bool, MasternodesError> {
         let hash = parse_pro_tx_hash(&pro_tx_hash)?;
         let _mutation = self.session.masternodes.mutation().await;
         self.require_tracked(&hash)?;
-        if let Some(expected) = expected_key_id {
-            if self.session.masternodes.is_unsettled(hash, role) {
-                return Err(MasternodesError::KeysChanged);
-            }
-            let current = self
-                .session
-                .vault_op(move |v| v.masternode_key_id(&hash, role.vault_name()))
-                .await?;
-            if current != Some(expected) {
-                return Err(MasternodesError::KeysChanged);
-            }
-        }
         let deleted = self
             .session
             .vault_op(move |v| v.delete_masternode_keys(&hash, Some(role.vault_name())))
             .await?;
-        self.session.masternodes.settle(hash, role);
         self.op(move |session| async move {
             forget_key_ids(&session, &hash, &[role]).await;
             Ok(())
@@ -1128,99 +1061,6 @@ mod tests {
         #[test]
         fn a_failed_directory_fsync_records_the_vaults_key_next_session() {
             an_ambiguous_write_records_the_vaults_key_next_session(Fault::DirSync);
-        }
-
-        /// #684: `untrack_checked` refuses `masternodes.keys_changed` and deletes
-        /// nothing if a key was added after the confirmation read, `detach_key_checked`
-        /// refuses and deletes nothing if the role's key changed, and `attach_key`
-        /// refuses while a failed write left the role unsettled.
-        #[test]
-        fn stale_key_guards_refuse_and_preserve_keys() {
-            let dir = dw_testutil::private_tempdir();
-            let store = Arc::new(MemoryOsStore::new());
-            let engine = new_engine(dir.path(), &store);
-            let s = open(&engine);
-            engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
-            let _wallet = engine.block_on(s.create_wallet(12)).unwrap().wallet_id;
-            let service = s.manager().unwrap().tracked_masternodes_service();
-            service.track_blocking(HASH, None).unwrap();
-            drop(service);
-
-            // Attach owner key [7; 32].
-            attach(&engine, &s, [7; 32]).unwrap();
-            let id_7 = id_of([7; 32]);
-            let mut key_id_7 = [0u8; 20];
-            hex::decode_to_slice(&id_7, &mut key_id_7).unwrap();
-
-            // untrack_checked with stale empty roles refuses and keeps the key + tracking.
-            let err = engine
-                .block_on(
-                    s.masternodes()
-                        .untrack_checked(display_hex(&HASH), Some(vec![])),
-                )
-                .unwrap_err();
-            assert_eq!(err.code(), "masternodes.keys_changed");
-            assert_eq!(
-                engine
-                    .block_on(s.vault_op(|v| v.masternode_key_roles(&HASH)))
-                    .unwrap(),
-                vec!["owner".to_owned()]
-            );
-
-            // detach_key_checked with wrong key_id refuses and keeps the key.
-            let wrong_id = [0x99; 20];
-            let err = engine
-                .block_on(s.masternodes().detach_key_checked(
-                    display_hex(&HASH),
-                    AttachedKeyRole::Owner,
-                    Some(wrong_id),
-                ))
-                .unwrap_err();
-            assert_eq!(err.code(), "masternodes.keys_changed");
-            assert_eq!(
-                engine
-                    .block_on(s.vault_op(|v| v.masternode_key_id(&HASH, "owner")))
-                    .unwrap(),
-                Some(key_id_7)
-            );
-
-            // detach_key_checked with matching key_id succeeds.
-            assert!(
-                engine
-                    .block_on(s.masternodes().detach_key_checked(
-                        display_hex(&HASH),
-                        AttachedKeyRole::Owner,
-                        Some(key_id_7),
-                    ))
-                    .unwrap()
-            );
-
-            // Unsettled role refuses a same-session attach retry (#684 item 4).
-            s.masternodes.unsettle(HASH, AttachedKeyRole::Owner);
-            let err = attach(&engine, &s, [9; 32]).unwrap_err();
-            assert_eq!(err.code(), "masternodes.key_exists");
-
-            // untrack_checked also refuses while any role is unsettled.
-            let err = engine
-                .block_on(
-                    s.masternodes()
-                        .untrack_checked(display_hex(&HASH), Some(vec![])),
-                )
-                .unwrap_err();
-            assert_eq!(err.code(), "masternodes.keys_changed");
-
-            // Once settled, untrack_checked with matching roles succeeds.
-            s.masternodes.settle(HASH, AttachedKeyRole::Owner);
-            let outcome = engine
-                .block_on(
-                    s.masternodes()
-                        .untrack_checked(display_hex(&HASH), Some(vec![])),
-                )
-                .unwrap();
-            assert_eq!(outcome.keys_deleted, 0);
-
-            drop(s);
-            engine.block_on(engine.shutdown()).unwrap();
         }
     }
 }

@@ -177,7 +177,6 @@ fn seam_for(session: &NetworkSession, net: &Arc<Net>) -> Arc<Seam> {
         shared_mined: Mutex::default(),
         shared_locked: Mutex::default(),
         spv: Mutex::default(),
-        prevouts: Mutex::default(),
     });
     session.masternodes.set_protx_seam(Some(seam.clone()));
     seam
@@ -3393,6 +3392,84 @@ fn test_QT_127_update_share_sends_an_operation() {
     assert_eq!(ops.len(), 1);
 }
 
+#[test]
+fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() {
+    use crate::masternodes::ProTxOperationState;
+
+    let f = fx(3, true);
+    let (_, registration) = dissolve::listed(&f);
+    let wallet = f.wallets[0];
+    let fee_input = f.credit(0, 9, COIN);
+    let request = UpdateShareRequest {
+        pro_tx_hash: registration.to_string(),
+        share_index: 0,
+        reward: RewardChoice::NewAddress,
+    };
+    let update = || {
+        f.run(
+            f.mn()
+                .update_share(wallet, request.clone(), f.grant(0, COIN)),
+        )
+    };
+    let operation = update().unwrap();
+    assert_eq!(operation.state, ProTxOperationState::Sent);
+    let tx = f.net.sent()[0].clone();
+    assert_eq!(tx.input[0].previous_output, fee_input);
+    assert!(f.locked(0).contains(&fee_input));
+
+    f.run(f.session.write_marks(
+        wallet,
+        vec![(
+            format!("abandoned:{}", tx.txid()),
+            Some(dashcore::consensus::encode::serialize_hex(&tx)),
+        )],
+    ))
+    .unwrap();
+    f.follow();
+    let state = || {
+        f.run(f.mn().operations(wallet))
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == operation.id)
+            .unwrap()
+            .state
+    };
+    assert_eq!(state(), ProTxOperationState::Abandoned);
+    assert!(!f.locked(0).contains(&fee_input));
+
+    let resend = || {
+        f.run(
+            f.mn()
+                .resend_operation(wallet, operation.id.clone(), f.grant(0, COIN)),
+        )
+    };
+    assert!(matches!(
+        resend(),
+        Err(MasternodesError::OperationState { state }) if state == "abandoned"
+    ));
+    assert!(matches!(
+        update(),
+        Err(MasternodesError::UpdatePending { operation: id }) if id == operation.id
+    ));
+
+    f.session.hub.history.with_wallet(wallet, |history| {
+        let txid = tx.txid();
+        history.mark_abandoned(&[(txid, tx.clone())]);
+        history.txs.get_mut(&txid).unwrap().instant_locked = true;
+    });
+    assert_eq!(state(), ProTxOperationState::Sent);
+    assert!(matches!(
+        resend(),
+        Err(MasternodesError::OperationState { state }) if state == "abandoned"
+    ));
+    assert_eq!(f.net.sent().len(), 1);
+
+    dissolve::confirm(&f, 0, tx, 101);
+    f.tip(101);
+    assert_eq!(state(), ProTxOperationState::Confirmed { height: 101 });
+    assert!(!f.locked(0).contains(&fee_input));
+}
+
 /// The id of wallet 0's one session.
 fn only_session(f: &Fx) -> String {
     f.run(f.mn().shared_sessions(f.wallets[0])).unwrap()[0]
@@ -4309,120 +4386,4 @@ fn pasting_another_sessions_reply_or_standby_into_a_registration_sheet_leaves_se
         standby_after, standby_before,
         "standby must not be stored into target wallet"
     );
-}
-
-/// #1232: before the coordinator signs its own inputs in `send_registration`,
-/// every co-participant's P2PKH scriptSig is verified against its fetched
-/// previous output: random bytes, another key's signature, a bad signature,
-/// and an unfetchable prevout each refuse naming the failing share and leave
-/// nothing signed or handed off; a valid co-signature passes.
-#[test]
-fn test_1232_coordinator_verifies_coparticipant_signatures_against_prevouts() {
-    use dashcore::ScriptBuf;
-    use dpp::secp256k1::{Message as SecpMessage, SecretKey, ecdsa};
-    use dw_protx::shared::SpecialTx;
-
-    let rewrite_b_script =
-        |f: &Fx, id: &str, make_script: &dyn Fn(&SpecialTx, usize) -> ScriptBuf| {
-            let row = f.row(0, id);
-            let mut s = parse(&f.message(0, id));
-            let mut tx = decode_frozen(&s).unwrap().tx;
-            let b_coins = f.locked(1);
-            let b_idx = tx
-                .input
-                .iter()
-                .position(|i| b_coins.contains(&i.previous_output))
-                .expect("B's input");
-            tx.input[b_idx].script_sig = make_script(&tx, b_idx);
-            s.protx = hex::encode(tx.to_bytes());
-            f.db()
-                .update_shared_session_durable(
-                    &f.wallets[0].to_string(),
-                    id,
-                    &dw_appdb::SharedSessionUpdate {
-                        envelope: s.to_text(),
-                        my_shares: row.my_shares,
-                        contribution: row.contribution,
-                        approved_terms: row.approved_terms,
-                        signed_tx: row.signed_tx,
-                        txid: row.txid,
-                        last_error: row.last_error,
-                        updated_at: row.updated_at,
-                    },
-                )
-                .unwrap();
-        };
-
-    // 1. Random bytes in co-participant scriptSig -> refused as bad_signature (share 1).
-    let f = fx(3, true);
-    let id = three_approved(&f);
-    f.both_signed(&id);
-    rewrite_b_script(&f, &id, &|_, _| {
-        ScriptBuf::from_bytes(vec![0x51, 0xaa, 0xbb])
-    });
-    let err = f.send(0, &id, 400 * COIN + FEE).unwrap_err();
-    assert!(
-        matches!(&err, MasternodesError::SharedMessage { reason, share } if reason == "bad_signature" && *share == Some(1)),
-        "random bytes: {err:?}"
-    );
-    assert!(f.net.sent().is_empty() && f.row(0, &id).out_at.is_none());
-
-    // 2. Bad ECDSA signature (valid DER + pubkey shape, corrupted signature byte) -> refused.
-    let f = fx(3, true);
-    let id = three_approved(&f);
-    f.both_signed(&id);
-    rewrite_b_script(&f, &id, &|tx, idx| {
-        let mut bytes = tx.input[idx].script_sig.to_bytes();
-        // Flip a byte inside the DER signature payload.
-        bytes[10] ^= 0x01;
-        ScriptBuf::from_bytes(bytes)
-    });
-    let err = f.send(0, &id, 400 * COIN + FEE).unwrap_err();
-    assert!(
-        matches!(&err, MasternodesError::SharedMessage { reason, share } if reason == "bad_signature" && *share == Some(1)),
-        "corrupted signature: {err:?}"
-    );
-    assert!(f.net.sent().is_empty() && f.row(0, &id).out_at.is_none());
-
-    // 3. Valid ECDSA signature by a different key (does not match prevout scriptPubKey) -> refused.
-    let f = fx(3, true);
-    let id = three_approved(&f);
-    f.both_signed(&id);
-    rewrite_b_script(&f, &id, &|tx, idx| {
-        let sk = SecretKey::from_secret_bytes([0x42; 32]).unwrap();
-        let pk = dashcore::PublicKey::new(sk.public_key());
-        let script = ScriptBuf::new_p2pkh(&pk.pubkey_hash());
-        let hash = tx.signature_hash_all(idx, &script).unwrap();
-        let mut sig_bytes = ecdsa::sign(SecpMessage::from_digest(hash), &sk)
-            .serialize_der()
-            .to_vec();
-        sig_bytes.push(0x01);
-        dashcore::blockdata::script::Builder::new()
-            .push_slice(dashcore::script::PushBytesBuf::try_from(sig_bytes).unwrap())
-            .push_key(&pk)
-            .into_script()
-    });
-    let err = f.send(0, &id, 400 * COIN + FEE).unwrap_err();
-    assert!(
-        matches!(&err, MasternodesError::SharedMessage { reason, share } if reason == "bad_signature" && *share == Some(1)),
-        "wrong key signature: {err:?}"
-    );
-    assert!(f.net.sent().is_empty() && f.row(0, &id).out_at.is_none());
-
-    // 4. Unfetchable prevout -> refused as prevout_unavailable before signing.
-    let f = fx(3, true);
-    let id = three_approved(&f);
-    f.both_signed(&id);
-    *f.seam.prevouts.lock().unwrap() = Some(std::collections::HashMap::new());
-    let err = f.send(0, &id, 400 * COIN + FEE).unwrap_err();
-    assert!(
-        matches!(&err, MasternodesError::SharedMessage { reason, share } if reason == "prevout_unavailable" && share.is_some()),
-        "missing prevout: {err:?}"
-    );
-    assert!(f.net.sent().is_empty() && f.row(0, &id).out_at.is_none());
-
-    // 5. Valid co-signatures with available prevouts -> passes and hands off.
-    *f.seam.prevouts.lock().unwrap() = None;
-    f.send(0, &id, 400 * COIN + FEE).unwrap();
-    assert_eq!(f.net.sent().len(), 1);
 }

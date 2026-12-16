@@ -593,10 +593,10 @@ pub(crate) fn flat_headers(
 }
 
 /// `state` once Activity's abandon is applied (MG-10 §1.10, D49): a `sent`
-/// registration or key change whose txid the wallet's abandoned marks name
-/// (an Abandon's durable commit point), and that isn't InstantSend-locked,
-/// is `abandoned`. Terminal: its fee inputs are released and it is never
-/// resent. Core may still mine it, so its payout-change barrier stays
+/// registration, key change or share payout change whose txid the wallet
+/// marked abandoned, and that has no InstantSend lock, is `abandoned`.
+/// Its fee inputs are released and it is never resent. Core may still
+/// mine it, so its payout-change barrier stays
 /// (MG-13 P16), it holds the signing of a later update of its masternode,
 /// and the key checks (D51) read [`FinalBeats::state_of`], where it is `sent`.
 pub(crate) fn abandon_settled(
@@ -753,9 +753,6 @@ pub(crate) struct Seam {
     /// Stands in for the SPV client's state as the shared recovery read
     /// sees it: running, and connected peers.
     pub spv: std::sync::Mutex<Option<(bool, u32)>>,
-    /// Overrides previous-output lookups when verifying co-participant
-    /// signatures before signing a shared registration (#1232).
-    pub prevouts: std::sync::Mutex<Option<HashMap<Txid, Transaction>>>,
 }
 
 #[cfg(test)]
@@ -979,11 +976,9 @@ impl NetworkSession {
     }
 
     /// `Ok` when a resend of `row` may hand its bytes off: it reads
-    /// `signed`, `not_sent` or `sent`, and a registration's or key change's
-    /// txid carries no abandoned mark, whatever its state reads (an
-    /// InstantSend lock seen since the abandon, or a hand-off recovered
-    /// unsent and abandoned in Activity). `OperationState` otherwise,
-    /// `abandoned` for a marked one. The shared kinds keep their own rules.
+    /// `signed`, `not_sent` or `sent`. A registration, key change or share
+    /// payout change carrying an abandoned mark cannot be resent, even
+    /// after an InstantSend lock or a hand-off recovered as unsent.
     pub(crate) async fn require_resendable(
         &self,
         wallet: WalletId,

@@ -48,7 +48,8 @@ use super::voting::{Keychain, VOTING_KEY_INDEXES, choose_key, parse_masternodes,
 use super::{Governance, GovernanceError};
 use crate::events::unix_now;
 use crate::masternode_keys::{MasternodeKeyInfo, MasternodeKeyRole};
-use crate::masternodes::follow::{load_notes, read_list};
+use crate::masternodes::AttachedKeyRole;
+use crate::masternodes::follow::{Notes, load_notes, read_list};
 use crate::platform::contest_watch::{
     ContestNet, ContestOwnership, ENDS_PAGE, POLL_PAGE, Poll, SdkContests,
 };
@@ -412,7 +413,7 @@ fn vault_choice(choice: &NameChoice) -> Result<dw_vault::NameChoice, GovernanceE
 fn name_voters<'a>(
     list: &'a [MasternodeListSummary],
     keys: &[MasternodeKeyInfo],
-    attached: &HashMap<[u8; 32], [u8; 20]>,
+    notes: &Notes,
 ) -> Vec<(&'a MasternodeListSummary, NameVotingKey)> {
     let keychain: HashMap<[u8; 20], u32> = keys
         .iter()
@@ -429,8 +430,9 @@ fn name_voters<'a>(
             if let Some(&index) = keychain.get(&e.voting_key_id) {
                 return Some((e, NameVotingKey::Keychain { index }));
             }
-            (attached.get(&e.pro_tx_hash) == Some(&e.voting_key_id))
-                .then_some((e, NameVotingKey::Attached))
+            let shown = display_hex(&e.pro_tx_hash);
+            let attached = notes.key_ids.get(&(shown, AttachedKeyRole::Voting));
+            (attached == Some(&e.voting_key_id)).then_some((e, NameVotingKey::Attached))
         })
         .collect()
 }
@@ -600,8 +602,7 @@ impl Governance {
                 .map_err(EngineError::from)?
                 .map_err(EngineError::from)?
         };
-        let attached = super::voting::attached_voting_keys(&self.session, &notes).await?;
-        let voters = name_voters(&list, &keys, &attached);
+        let voters = name_voters(&list, &keys, &notes);
 
         let net = net?;
         let ownership = self.session.contest_ownership(wallet).await?;

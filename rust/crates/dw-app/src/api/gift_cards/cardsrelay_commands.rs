@@ -372,10 +372,7 @@ impl OrderResponse {
             CardsRelayOrderStatus::Rejected => match order_reason(self.reason.as_deref()) {
                 Some(CardsRelayOrderReason::Cancelled) => true,
                 Some(CardsRelayOrderReason::QuoteExpired) => {
-                    let expiry = self
-                        .expires_at_secs()
-                        .unwrap_or_else(|| created_at.saturating_add(QUOTE_SECS));
-                    now().saturating_sub(expiry) > LATE_PAYMENT_SECS
+                    now().saturating_sub(created_at) > QUOTE_SECS + LATE_PAYMENT_SECS
                 }
                 _ => false,
             },
@@ -939,7 +936,7 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
         let created_at = stored.view.created_at;
         if matches!(reason, Some(CardsRelayOrderReason::QuoteExpired)) && !data.nothing_received(created_at) {
             return Err(fail(
-                "CardsRelay still accepts a late payment for this order. Delete it a day after the quote expires.",
+                "CardsRelay still accepts a late payment for this order. Delete it a day after ordering.",
             ));
         }
         if !data.nothing_received(created_at) && !data.finished(created_at) {

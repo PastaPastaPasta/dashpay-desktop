@@ -46,7 +46,7 @@ use dw_appdb::{
     WithdrawalRow, WithdrawalState,
 };
 
-use super::check::{Gated, at_least, gated, identity_of, owner_key_resend_held};
+use super::check::{Gated, any_is_p2sh, at_least, gated, identity_of, owner_key_resend_held};
 use super::drive::{candidates, document_status, matches, needs_identity};
 use super::net::{MnWithdrawNet, Proved};
 use super::sign::{floor_of, hand_off, shown};
@@ -446,6 +446,9 @@ async fn owner_payout_p2sh_now(
         return true;
     };
     let changes = env.payout_changes(&pro_tx_hash).await;
+    if !any_is_p2sh(&changes) {
+        return false;
+    }
     let id = identity_of(&pro_tx_hash);
     match gated(env.rule_5(), env.waits().probe, || net.identity(id)).await {
         Ok(g) if g.passed => owner_key_resend_held(&changes, &g.read),
