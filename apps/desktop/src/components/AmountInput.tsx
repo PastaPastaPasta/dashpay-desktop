@@ -188,6 +188,9 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   // Max appearing beside the field, a font arriving), before the browser paints it.
   const [room, setRoom] = useState(0);
   const measured = useRef(0);
+  // A written unit drawn in a web font widens once the font arrives, with the amount's box the same width and its
+  // observer silent: the fit is checked again when the page's fonts finish loading.
+  const [fonts, setFonts] = useState(0);
   const size = fittedSize(amountSize(sized.length), fit, sized, unitName, room);
   const px = fittedPx(fit, sized, unitName, room);
   useLayoutEffect(() => {
@@ -198,10 +201,18 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     const read = () => Math.round(box.getBoundingClientRect().width * 4) / 4;
     measured.current = read();
     setRoom(measured.current);
-    if (typeof ResizeObserver === "undefined") return;
-    const seen = new ResizeObserver(onRoom(read, measured, (width) => flushSync(() => setRoom(width))));
-    seen.observe(box);
-    return () => seen.disconnect();
+    // Only in a box still the width last measured: one whose new width the observer has yet to deliver is fitted
+    // again with that width, and a fit taken now would record the old one.
+    const fontsLoaded = () => {
+      if (read() === measured.current) setFonts((n) => n + 1);
+    };
+    document.fonts?.addEventListener("loadingdone", fontsLoaded);
+    const seen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onRoom(read, measured, (width) => flushSync(() => setRoom(width))));
+    seen?.observe(box);
+    return () => {
+      seen?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fontsLoaded);
+    };
   }, [keypad]);
   useLayoutEffect(() => {
     const el = own.current;
@@ -216,8 +227,8 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     // A new fit records the box it was taken in and how far the text ran past it.
     const taken = { room, over: Math.max(0.5, overflowOf(el, sizer)) };
     if (next) setFit({ text: sized, unit: unitName, size: next, ...taken });
-    else setFit({ text: sized, unit: unitName, size: "xs", px: scaled!, passes: (held?.passes ?? 0) + 1, ...(held ? { room: held.room, over: held.over } : taken) });
-  }, [keypad, sized, size, px, unitName, room]);
+    else setFit({ text: sized, unit: unitName, size: "xs", px: scaled!, passes: (held?.passes ?? 0) + 1, ...taken });
+  }, [keypad, sized, size, px, unitName, room, fonts]);
   // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
   // digit just typed) and its start otherwise (the leading digits say what it is).
   useLayoutEffect(() => {
