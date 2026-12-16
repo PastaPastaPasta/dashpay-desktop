@@ -703,6 +703,10 @@ function useFitLine(text: string | null) {
   return { ref, words, step, px };
 }
 
+/** A phone's empty amount: beside a unit written out ("mtDASH") a "0", which the large type holds as it holds
+ * one digit, so the first key never changes the figure's size; else the entry's own placeholder. */
+export const phonePlaceholder = (shown: Shown, fiat: { active: boolean; placeholder: string }) => (!fiat.active && !drawsGlyph(shown.name) ? "0" : fiat.placeholder);
+
 /** A refused amount said on a phone amount row's one line (`.ph-amount-row`): its type steps down to fit, it never
  * wraps and is never cut (`useFitLine`). */
 export function OneLineRefusal({ said, id, hidden = false }: { said: string; id?: string; hidden?: boolean }) {
@@ -759,7 +763,7 @@ export function PhoneAmountRow({
           data-testid="pay-amount"
           value={fiat.value}
           autoComplete="off"
-          placeholder={fiat.placeholder}
+          placeholder={phonePlaceholder(shown, fiat)}
           aria-invalid={!!said}
           aria-describedby={said ? [`${id}-error`, describedBy].filter(Boolean).join(" ") : `${id}-sub`}
           onValue={onValue ?? fiat.onChange}

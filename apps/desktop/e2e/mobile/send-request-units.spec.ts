@@ -187,3 +187,47 @@ test("the tenth digit in duffs never paints a frame with a digit cut", async ({ 
   expect(tenth.length, "frames painted with the tenth digit").toBeGreaterThan(0);
   expect(tenth.filter((f) => f.field > 0 || f.sizer > 0.5), "no frame with a digit cut").toEqual([]);
 });
+
+// The empty field and its first digit are drawn at one size, so typing never moves the figure: the placeholder
+// takes no smaller step than a digit would (C4). The longest amount steps down on the same baseline.
+const EVERY_UNIT = [
+  { unit: "dash", longest: "30.19698287" },
+  { unit: "milliDash", longest: "30196.98287" },
+  { unit: "microDash", longest: "30196982.87" },
+  { unit: "duffs", longest: "3019698287" },
+] as const;
+
+const fieldBox = (page: Page) =>
+  page.getByTestId("pay-amount").evaluate((input: HTMLInputElement) => {
+    const r = input.getBoundingClientRect();
+    return { top: Math.round(r.top * 2) / 2, height: Math.round(r.height * 2) / 2, size: input.closest<HTMLElement>(".amount-display")?.dataset.size ?? null, font: getComputedStyle(input).fontSize };
+  });
+
+for (const u of EVERY_UNIT)
+  for (const [width, height, scale] of SIZES)
+    test(`Send in ${u.unit} on a ${width}-wide phone at text size ${scale}: the empty field and one digit are one size and place; the longest amount keeps the row`, async ({ page }, info) => {
+      test.slow();
+      await page.setViewportSize({ width, height });
+      await openPhone(page, "funded", "light", `&textScale=${scale}`, os(info.project.name));
+      if (u.unit !== "dash") await setUnit(page, u.unit);
+      await page.getByTestId("tab-money").tap();
+      await page.getByTestId("money-send").tap();
+      await page.getByTestId("pay-address").fill(ADDRESS);
+      await page.getByTestId("compact-title").tap();
+      await page.getByTestId("pay-amount").tap().catch(() => undefined);
+      await page.getByTestId("amount-keypad").waitFor();
+      await settle(page);
+      const row = page.locator(".pay-amount-row");
+      const empty = await fieldBox(page);
+      const emptyRow = await amountRowBoxes(row);
+      await keys(page, "1");
+      await settle(page);
+      expect(await fieldBox(page), "one digit: the empty field's size and place").toEqual(empty);
+      await page.getByTestId("amount-key-delete").tap();
+      await keys(page, u.longest);
+      await settle(page);
+      await expectWhole(page, "pay-amount", u.longest);
+      const longest = await amountRowBoxes(row);
+      expectAmountInTrack(longest);
+      expectSameAmountFrame(emptyRow, longest);
+    });

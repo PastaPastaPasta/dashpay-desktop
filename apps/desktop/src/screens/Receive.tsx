@@ -25,7 +25,7 @@ import { Sheet } from "../components/sheet";
 import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
 import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
-import { OneLineRefusal } from "./pay/form";
+import { OneLineRefusal, phonePlaceholder } from "./pay/form";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
@@ -560,7 +560,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
               value={fiat.value}
               dock
               data-autofocus
-              placeholder={fiat.placeholder}
+              placeholder={phonePlaceholder(shown, fiat)}
               autoComplete="off"
               aria-invalid={!!amountError}
               aria-describedby={`${id}-amount-said`}
