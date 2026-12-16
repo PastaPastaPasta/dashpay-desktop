@@ -232,6 +232,17 @@ impl ContestNet for SdkNames {
             .await
     }
 
+    async fn page_after(
+        &self,
+        normalized: &str,
+        start_after: Identifier,
+        limit: u16,
+    ) -> Result<Poll, PlatformError> {
+        SdkContests(Arc::clone(&self.0))
+            .page_after(normalized, start_after, limit)
+            .await
+    }
+
     async fn end_page(
         &self,
         from: u64,
@@ -437,14 +448,34 @@ fn name_voters<'a>(
         .collect()
 }
 
+/// Bounded pagination caps for `open_contests` (#1188).
+const MAX_END_PAGES: usize = 10;
+const MAX_CONTENDER_PAGES: usize = 10;
+
 /// The DPNS contests still open, soonest ending first, with their first
-/// page of contenders.
+/// page of contenders. Pages past the first end-date page and checks
+/// subsequent verified contender pages for truncated contests so requests
+/// made on another device are still marked as ours (#1188).
 async fn open_contests(
     net: &impl NameVoteNet,
     ownership: &ContestOwnership,
 ) -> Result<Vec<ContestedName>, GovernanceError> {
     let now = unix_now();
-    let ends = net.end_page(now, ENDS_PAGE).await?;
+    let mut ends = BTreeMap::new();
+    let mut cursor = now;
+    for _ in 0..MAX_END_PAGES {
+        let page = net.end_page(cursor, ENDS_PAGE).await?;
+        let page_len = page.len();
+        let max_end = page.values().copied().max();
+        ends.extend(page);
+        if page_len < usize::from(ENDS_PAGE) {
+            break;
+        }
+        let Some(next) = max_end.map(|e| e.saturating_add(1)).filter(|&n| n > cursor) else {
+            break;
+        };
+        cursor = next;
+    }
     let mut open: Vec<(String, u64)> = ends.into_iter().filter(|(_, end)| *end > now).collect();
     open.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
     // Owned labels, collected before the stream: a closure over
@@ -464,8 +495,32 @@ async fn open_contests(
         if poll.winner.is_some() {
             continue;
         }
+        let mut own = ownership.owns(&label, &poll);
+        if !own && poll.verified && poll.truncated() && ownership.has_identities() {
+            let mut last = poll.contenders.last().map(|(id, _)| *id);
+            for _ in 1..MAX_CONTENDER_PAGES {
+                let Some(after) = last else {
+                    break;
+                };
+                let Ok(next) = net.page_after(&label, after, POLL_PAGE).await else {
+                    break;
+                };
+                if ownership.lists_own_verified(&next) {
+                    own = true;
+                    break;
+                }
+                if !next.verified || !next.truncated() {
+                    break;
+                }
+                let next_last = next.contenders.last().map(|(id, _)| *id);
+                if next_last == last {
+                    break;
+                }
+                last = next_last;
+            }
+        }
         contests.push(ContestedName {
-            own: ownership.owns(&label, &poll),
+            own,
             contenders_complete: poll.contenders.len() < usize::from(POLL_PAGE),
             contenders: (poll.contenders.iter())
                 .map(|(id, votes)| NameContender {

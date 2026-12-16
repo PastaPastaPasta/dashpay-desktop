@@ -142,12 +142,42 @@ impl FakeNames {
 }
 
 impl ContestNet for FakeNames {
-    async fn page(&self, normalized: &str, _: u16) -> Result<Poll, PlatformError> {
+    async fn page(&self, normalized: &str, limit: u16) -> Result<Poll, PlatformError> {
         self.up()?;
-        Ok(lock(&self.polls)
+        let mut poll = lock(&self.polls)
             .get(normalized)
             .cloned()
-            .unwrap_or_default())
+            .unwrap_or_default();
+        poll.contenders.truncate(usize::from(limit));
+        Ok(poll)
+    }
+
+    async fn page_after(
+        &self,
+        normalized: &str,
+        start_after: Identifier,
+        limit: u16,
+    ) -> Result<Poll, PlatformError> {
+        self.up()?;
+        let mut poll = lock(&self.polls)
+            .get(normalized)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(pos) = poll
+            .contenders
+            .iter()
+            .position(|(id, _)| *id == start_after)
+        {
+            poll.contenders = poll
+                .contenders
+                .into_iter()
+                .skip(pos + 1)
+                .take(usize::from(limit))
+                .collect();
+        } else {
+            poll.contenders.clear();
+        }
+        Ok(poll)
     }
 
     async fn end_page(
@@ -1117,4 +1147,93 @@ fn the_name_calls_are_send(g: &Governance, wallet: crate::WalletId) {
         Vec::new(),
         String::new(),
     ));
+}
+
+/// #1188: a request made on another device (no local registration row) is
+/// still marked `own` when it sits past page 1 of a truncated (>100) contest,
+/// and active contests past the first end-date page (>100) are included.
+#[test]
+fn contested_names_pages_truncated_contenders_and_end_dates() {
+    let n = names();
+    let me = Identifier::new([0xAA; 32]);
+    // Register our identity in platform-wallet WITHOUT any local dp_registration row.
+    {
+        let w =
+            n.f.engine
+                .block_on(n.f.session.wallet(&n.f.wallet))
+                .unwrap();
+        let mut state = n.f.engine.block_on(w.state_mut());
+        let id = dpp::identity::Identity::V0(dpp::identity::IdentityV0 {
+            id: me,
+            public_keys: BTreeMap::new(),
+            balance: 0,
+            revision: 0,
+        });
+        state
+            .identity_manager
+            .add_identity(id, 0, w.wallet_id(), w.persister())
+            .unwrap();
+    }
+    let soon = unix_now() + 3600;
+    // 105 contenders for "crowded", with `me` at position 103 (page 2).
+    let mut contenders: Vec<(Identifier, Option<u32>)> = (1u16..=104)
+        .map(|i| {
+            let mut b = [0u8; 32];
+            b[30..32].copy_from_slice(&i.to_be_bytes());
+            (Identifier::new(b), Some(1))
+        })
+        .collect();
+    contenders.push((me, Some(2)));
+    let crowded_poll = Poll {
+        winner: None,
+        contenders,
+        lock_votes: Some(0),
+        abstain_votes: Some(0),
+        labels: BTreeMap::new(),
+        verified: true,
+    };
+    lock(&n.net.polls).insert("crowded".into(), crowded_poll);
+    lock(&n.net.ends).insert("crowded".into(), soon);
+
+    // Add 104 more open contests so total > ENDS_PAGE (100), with the latest
+    // contest ("beyond-page-one") sitting on page 2 of end dates.
+    for i in 1u64..=103 {
+        let label = format!("name{i:03}");
+        lock(&n.net.ends).insert(label.clone(), soon + i * 10);
+        lock(&n.net.polls).insert(
+            label,
+            Poll {
+                contenders: vec![(Identifier::new([i as u8; 32]), Some(0))],
+                verified: true,
+                ..Poll::default()
+            },
+        );
+    }
+    lock(&n.net.ends).insert("beyond-page-one".into(), soon + 20_000);
+    lock(&n.net.polls).insert(
+        "beyond-page-one".into(),
+        Poll {
+            contenders: vec![(Identifier::new([0xEE; 32]), Some(0))],
+            verified: true,
+            ..Poll::default()
+        },
+    );
+
+    let names =
+        n.f.engine
+            .block_on(n.gov.contested_names(n.f.wallet))
+            .unwrap();
+    let crowded = names
+        .contests
+        .iter()
+        .find(|c| c.label == "crowded")
+        .expect("crowded contest present");
+    assert!(
+        crowded.own,
+        "other-device request past contender #100 must be marked own"
+    );
+    assert!(
+        names.contests.iter().any(|c| c.label == "beyond-page-one"),
+        "active contest beyond the first 100 end-date entries must be included"
+    );
 }

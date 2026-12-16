@@ -144,6 +144,10 @@ pub(crate) struct FakeRequests {
     pub(crate) profile_keys: Mutex<Vec<KeyID>>,
     /// Platform's `profile` type, when not the bundled contract's.
     pub(crate) profile_schema: Mutex<Option<Option<ProfileSchema>>>,
+    /// Identity nonce state & block height per identity (#1066).
+    pub(crate) nonces: Mutex<HashMap<Identifier, (u64, u64)>>,
+    /// Exact nonces passed to `add_keys` (#1066).
+    pub(crate) add_keys_nonces: Mutex<Vec<u64>>,
 }
 
 impl FakeRequests {
@@ -297,14 +301,29 @@ impl RequestNet for FakeRequests {
         Ok(ours)
     }
 
+    async fn identity_nonce(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
+        self.up()?;
+        Ok(self
+            .nonces
+            .lock()
+            .unwrap()
+            .get(&id)
+            .copied()
+            .unwrap_or((0, 1)))
+    }
+
     async fn add_keys(
         &self,
         _: &PlatformWallet,
-        id: Identifier,
+        identity: &Identity,
+        _master_key_id: KeyID,
         keys: Vec<IdentityPublicKey>,
+        nonce: u64,
         signer: &VaultIdentitySigner,
     ) -> Result<(), PlatformError> {
+        let id = identity.id();
         self.sign(id, signer).await?;
+        self.add_keys_nonces.lock().unwrap().push(nonce);
         let landed = self.write();
         if landed.is_ok() || self.landed.load(Ordering::SeqCst) {
             let mut platform = self.platform.lock().unwrap();
@@ -313,6 +332,10 @@ impl RequestNet for FakeRequests {
                 copy.add_public_key(k);
             }
             copy.set_balance(copy.balance() - self.fee);
+            let mut nonces = self.nonces.lock().unwrap();
+            let entry = nonces.entry(id).or_insert((0, 1));
+            entry.0 = entry.0.max(nonce);
+            entry.1 += 1;
         }
         landed
     }
@@ -2339,4 +2362,76 @@ fn a_sent_request_of_a_wallet_gone_from_the_manager_is_not_recorded() {
     let f = Fixture::new(u64::MAX / 2);
     let w = f.detach();
     (f.engine).block_on(remember_sent(&w, &request(ME, BOB, 7_000)));
+}
+
+/// #1066: `enable_keys` refuses while a transfer holds the next nonce (and on
+/// a read behind the session floor), leaving the grant unused and the transfer
+/// pending; once the transfer resolves, `enable_keys` signs at the following
+/// nonce and raises the session floor.
+#[test]
+fn enable_keys_respects_pending_transfer_nonce_ownership() {
+    use super::super::withdrawal::{Effect, Signed};
+    use dpp::address_funds::PlatformAddress;
+
+    let f = Fixture::new(KEY_UPDATE_CREDITS * 10);
+    let me = id(ME);
+    let keys = vault_keys(&f.engine, &f.s, f.wallet, keys(false));
+    let own = identity(ME, keys, KEY_UPDATE_CREDITS * 10);
+    {
+        let w = f.engine.block_on(f.s.wallet(&f.wallet)).unwrap();
+        let mut state = f.engine.block_on(w.state_mut());
+        state
+            .identity_manager
+            .managed_identity_mut(&me)
+            .unwrap()
+            .identity = own.clone();
+    }
+    let net = FakeRequests::with([own]);
+    let w = f.engine.block_on(f.s.wallet(&f.wallet)).unwrap();
+
+    // Pending transfer holds nonce 1 while Platform tip is 0.
+    let st_hash = [0x42u8; 32];
+    f.s.withdrawal_nonces.signed(
+        me,
+        1,
+        Signed::Transfer {
+            st_hash,
+            effect: Effect {
+                to: PlatformAddress::P2pkh([1; 20]),
+                credits: 100_000,
+                to_before: 0,
+                identity_before: KEY_UPDATE_CREDITS * 10,
+            },
+        },
+    );
+    let grant = platform_grant(&f.s, f.wallet, KEY_UPDATE_CREDITS);
+    let err = f
+        .engine
+        .block_on(enable_keys(&net, &f.s, &w, f.wallet, me, grant.clone()))
+        .unwrap_err();
+    assert_eq!(err.code(), "credits.move_pending");
+    assert!(net.add_keys_nonces.lock().unwrap().is_empty());
+    assert!(
+        f.s.withdrawal_nonces.unconfirmed(me).is_some(),
+        "transfer must remain pending"
+    );
+
+    // Resolve the transfer at nonce 1, raising the session floor to 2.
+    f.s.withdrawal_nonces.executed(me, 1);
+
+    // A lagging node still reporting tip 0 is behind the floor (2) -> Unavailable.
+    let err = f
+        .engine
+        .block_on(enable_keys(&net, &f.s, &w, f.wallet, me, grant.clone()))
+        .unwrap_err();
+    assert_eq!(err.code(), "platform.unavailable");
+    assert!(net.add_keys_nonces.lock().unwrap().is_empty());
+
+    // Once Platform reports tip 1, enable_keys signs at nonce 2 with the still-unused grant.
+    net.nonces.lock().unwrap().insert(me, (1, 2));
+    f.engine
+        .block_on(enable_keys(&net, &f.s, &w, f.wallet, me, grant))
+        .unwrap();
+    assert_eq!(*net.add_keys_nonces.lock().unwrap(), [2]);
+    assert!(f.s.withdrawal_nonces.floor(me) >= 3);
 }

@@ -1550,17 +1550,19 @@ pub(crate) async fn statuses<L: RegistrationLib>(
             _ if state.running() => state.wait,
             // C-funding F7, F22: what its create's record reads, unless the
             // last run parked for authority (#677).
-            _ if phase == Some(Phase::KeysPrepared) && flow::platform_committed(row) => Some(
-                match state.parked {
+            _ if phase == Some(Phase::KeysPrepared) && flow::platform_committed(row) => {
+                Some(match state.parked {
                     Some(RegistrationWait::Authorize | RegistrationWait::Unlock) => {
                         flow::authority_wait(session)
                     }
-                    _ => match super::platform_moves::register_held(session, wallet, row.id).await {
-                        Ok(true) => RegistrationWait::PaymentHeld,
-                        _ => RegistrationWait::PaymentUnknown,
-                    },
-                },
-            ),
+                    _ => {
+                        match super::platform_moves::register_held(session, wallet, row.id).await {
+                            Ok(true) => RegistrationWait::PaymentHeld,
+                            _ => RegistrationWait::PaymentUnknown,
+                        }
+                    }
+                })
+            }
             // C-funding F12: its create named an identity; only evidence
             // settles it.
             _ if phase == Some(Phase::KeysPrepared) && flow::shielded_committed(row) => {
@@ -1914,7 +1916,11 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
         // live wallet: the run it took goes on. When the wallet closed
         // meanwhile, never restart a polling loop for it (#413).
         drop(claim);
-        if preempted.ran && !matches!(e, RegistrationError::Platform(PlatformError::WalletNotFound))
+        if preempted.ran
+            && !matches!(
+                e,
+                RegistrationError::Platform(PlatformError::WalletNotFound)
+            )
         {
             flow::start_run(session, wallet, lib, row.id, preempted.lease).await?;
         }

@@ -4618,10 +4618,7 @@ mod flows_tests {
 
         // A panic on the live worker reports the job failure error (distinct
         // from startup/delivery) and leaves the worker usable.
-        let panic_err = flows
-            .act::<()>(KEY.0, || panic!("boom"))
-            .await
-            .unwrap_err();
+        let panic_err = flows.act::<()>(KEY.0, || panic!("boom")).await.unwrap_err();
         assert!(
             matches!(&panic_err, PlatformError::Internal { detail } if detail == "the registration job failed"),
             "expected job panic error, got {panic_err:?}"

@@ -1420,15 +1420,16 @@ fn a_discard_after_wallet_close_does_not_restart_the_run() {
     let f = fixture(false);
     let fake = f.fake();
     // Hold the run in a sync wait so it stays active between calls.
-    fake.w().funding_hold = Some(RegistrationWait::Sync);
+    fake.ready.store(false, Ordering::SeqCst);
     let draft = f.insert(prepared_row(1));
     let lib = Arc::new(Hooked::new(&fake));
-    // Start a live run waiting on sync.
+    // Start a live run waiting on sync using `fake` directly so the background
+    // run never consumes the scripted `lib.identities_results` queue below.
     f.engine
         .block_on(registration::resume(
             &f.session,
             f.wallet,
-            Arc::clone(&lib),
+            Arc::clone(&fake),
             &draft.to_string(),
             None,
         ))
