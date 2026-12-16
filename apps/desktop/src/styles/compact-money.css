@@ -1345,21 +1345,6 @@
 }
 
 /* With nothing left to show (the PIN step: Send gives way to the pad, Cancel is the ×), no band at all:
-   an empty sticky band would lie over the pad's bottom keys (B2-07). */
-[data-layout="compact"] .confirm .sheet-actions:not(:has(> :not([data-testid="pay-confirm-cancel"], .dash-button-tintedBlue[data-testid="pay-confirm-unsigned"]))) {
-  display: none;
-}
-
-/* While the PIN pad shows, the review's facts stay on screen above it (#2436): the card sticks at the top of the
-   sheet's body and what lies between it and the pad scrolls under it. Where the whole card and the pad do not
-   fit, only its fee and Total stay (ConfirmSheet sets how far the card may rise). */
-[data-layout="compact"] .confirm[data-facts-pinned] > [data-testid="pay-confirm-facts"] {
-  position: sticky;
-  top: var(--facts-pinned-top, 0px);
-  z-index: var(--z-raised);
-}
-
-/* With nothing left to show (the PIN step: Send gives way to the pad, Cancel is the ×), no band at all:
    an empty sticky band would lie over the pad's bottom keys (#2436). */
 [data-layout="compact"] .confirm .sheet-actions:not(:has(> :not([data-testid="pay-confirm-cancel"], .dash-button-tintedBlue[data-testid="pay-confirm-unsigned"]))) {
   display: none;
