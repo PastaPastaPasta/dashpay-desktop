@@ -148,8 +148,8 @@ test("From's balance is never elided from 1M at text size 1.3 on a 360-wide phon
   await page.evaluate(() => {
     const wallet = window.__dwFixture!.world.wallets[0];
     const amount = 119_999_999_000_000;
-    wallet.summary.balances.confirmed = amount;
-    wallet.summary.balances.total = amount;
+    wallet.summary.balances!.confirmed = amount;
+    wallet.summary.balances!.total = amount;
     wallet.coins[0].amount = amount;
   });
   await page.getByTestId("shortcut-transfer").tap();
