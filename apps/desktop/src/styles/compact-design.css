@@ -1097,6 +1097,16 @@
   opacity: 1;
 }
 
+/* A total with its unit written out has the most characters: it keeps the bar's text size at its
+   smallest and its unit small (11 px at the least), so the bar's buttons keep their size beside it. */
+[data-layout="compact"] .compact-topbar-total:has(.amount-unit) {
+  font-size: min(var(--ph-headline-size), 17px);
+}
+
+[data-layout="compact"] .compact-topbar-total .amount-unit {
+  font-size: max(0.55em, 11px);
+}
+
 [data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-logo {
   opacity: 0;
 }

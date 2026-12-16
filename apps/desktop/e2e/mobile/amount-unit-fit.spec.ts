@@ -115,6 +115,17 @@ for (const u of UNITS)
           await openIn(page, "funded", u, network, text);
           await page.getByTestId("hero-amount").locator(".amount").waitFor();
           await check(page.locator(".page-overview"), "home", tag(info.project.name, "home"));
+          // Scrolled, the bar shows the total: its buttons stay whole beside it, each at least its 36 px disc.
+          await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+          await expect(page.locator(".compact-topbar[data-mini]")).toHaveCount(1);
+          const bar = await page.evaluate(() => {
+            const total = document.querySelector('[data-testid="compact-total"]')!.getBoundingClientRect();
+            const buttons = [...document.querySelectorAll(".compact-topbar-end .compact-icon-button")].map((b) => b.getBoundingClientRect());
+            return { narrowest: Math.min(...buttons.map((b) => b.width)), under: buttons.some((b) => b.left < total.right && b.right > total.left) };
+          });
+          expect.soft(bar, "the bar's buttons beside its total").toMatchObject({ under: false });
+          expect.soft(bar.narrowest, "the bar's buttons beside its total").toBeGreaterThanOrEqual(36);
+          await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 0));
           await openActivity(page);
           const row = page.locator(".tx-row").first();
           await check(page.getByTestId("tx-list"), "activity", tag(info.project.name, "home"));
