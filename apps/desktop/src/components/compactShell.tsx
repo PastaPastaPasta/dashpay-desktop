@@ -134,6 +134,7 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setEndSlot} />
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
