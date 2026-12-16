@@ -78,6 +78,14 @@ export function voteButtonText(c: NameChoice | null, contest?: Pick<ContestedNam
   return c.kind === "lock" ? t(`${P}.voteLock`) : t(`${P}.voteAbstain`);
 }
 
+/** Like `voteButtonText`, but truncates long contender spellings (>18 chars) so the button stays
+ * compact and keeps the shortened identity visible (issue 597). */
+export function compactVoteButtonText(c: NameChoice | null, contest?: Pick<ContestedName, "contenders">): string {
+  if (c === null) return t(`${P}.vote`);
+  if (c.kind === "towardsIdentity") return t(`${P}.voteFor`, { choice: compactContenderText(c.identity, nameIn(c.identity, contest)) });
+  return c.kind === "lock" ? t(`${P}.voteLock`) : t(`${P}.voteAbstain`);
+}
+
 /** A choice as a stable key, for radio values and React keys. */
 export const choiceKey = (c: NameChoice) => (c.kind === "towardsIdentity" ? `id:${c.identity}` : c.kind);
 

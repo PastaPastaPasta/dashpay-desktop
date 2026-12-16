@@ -176,6 +176,18 @@
   gap: var(--dw-space-xxxs);
 }
 
+[data-layout="compact"] .detail-pane-sheet [data-testid="name-pane-masternodes"] .mg-roles-pair {
+  align-items: stretch;
+}
+
+[data-layout="compact"] .detail-pane-sheet [data-testid="name-pane-masternodes"] .mg-roles-pair > span:first-child {
+  max-width: none;
+}
+
+[data-layout="compact"] .detail-pane-sheet [data-testid="name-pane-masternodes"] .mg-roles-pair > span:last-child {
+  text-align: start;
+}
+
 [data-layout="compact"] .detail-pane-sheet .mg-roles-votes + .mg-flush {
   margin-top: var(--dw-space-s);
 }
@@ -697,6 +709,62 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Contested usernames can be up to 63 unhyphenated characters: wrap the title inside its middle
+   column so it never crosses into the close button or past the sheet's edges (issue 597). */
+[data-layout="compact"] :is([data-testid="name-vote-sheet"], [data-testid="name-detail-sheet"]) .sheet-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Username voting on a phone: a contender's spelling can be up to 63 characters, so the voter's
+   current vote sits on its own line under the masternode label instead of squeezing the label out
+   (issue 597). */
+[data-layout="compact"] .mg-nodes-names .mg-node {
+  grid-template-columns: var(--compact-tap) minmax(0, 1fr);
+  row-gap: var(--dw-space-xxxs);
+  padding-block: var(--dw-space-s);
+}
+
+[data-layout="compact"] .mg-nodes-names .mg-node > input[type="checkbox"] {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+[data-layout="compact"] .mg-nodes-names .mg-node > label {
+  grid-column: 2;
+  grid-row: 1;
+  padding-block: 0;
+}
+
+[data-layout="compact"] .mg-nodes-names .mg-node > .mg-node-result {
+  grid-column: 2;
+  grid-row: 2;
+  text-align: start;
+}
+
+[data-layout="compact"] [data-testid="name-vote-sheet"] .mg-sheet-footer > .mg-actions.ph-footer {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-layout="compact"] [data-testid="name-vote-sheet"] .mg-sheet-footer > .mg-actions.ph-footer > .dash-button {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* In a PIN wallet Cancel and Vote share one row: let flex-basis size each button instead of
+   width: 100%, so Vote wraps within its half and never covers Cancel (issue 597). */
+[data-layout="compact"] [data-testid="name-vote-sheet"] .mg-sheet-body:has(.mg-vote-credential .pin-pad) .mg-actions.ph-footer > .dash-button {
+  width: auto;
+  min-height: var(--compact-tap);
 }
 
 /* ------------------------------------------------------------------ Tools' groups (audit C-48) */

@@ -186,7 +186,7 @@ function ContestRowButton({ contest, names, now, current, onSelect }: { contest:
   const t = useT();
   const row = contestRow(contest, names.voters, now);
   return (
-    <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`name-row-${row.label}`} onClick={onSelect}>
+    <button type="button" className="mg-row mg-row-wide mg-name-row" aria-current={current ? "true" : undefined} data-testid={`name-row-${row.label}`} onClick={onSelect}>
       <span className="mg-row-text">
         <span className="mg-row-title verbatim">{row.label}</span>
         <span className="mg-row-sub">
@@ -243,7 +243,7 @@ export function NamePane({
           </Notice>
         )}
         <div className="mg-stack">
-          <div className="mg-spread mg-small">
+          <div className="mg-spread mg-small mg-name-lead-row">
             <strong>{t("masternodes.names.pane.votesWeighted")}</strong>
             <span className="mg-muted" data-testid="name-pane-lead">
               {tally.lead}

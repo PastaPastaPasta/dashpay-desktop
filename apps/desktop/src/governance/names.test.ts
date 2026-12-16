@@ -13,6 +13,7 @@ import {
   choiceOptions,
   choiceText,
   compactContenderText,
+  compactVoteButtonText,
   contenderText,
   contestRow,
   defaultVoters,
@@ -239,7 +240,7 @@ describe("contenders by their own spelling (F1)", () => {
     }
   });
 
-  it("truncates 63-character contender spellings in list You: summaries so the identity stays visible (issue 597)", () => {
+  it("truncates 63-character contender spellings in list You: summaries and vote button labels so the identity stays visible (issue 597)", () => {
     const longSpelling = "a".repeat(63);
     const c = { ...lookAlike(), contenders: [{ identity: ID_1, votes: 9, name: longSpelling }] };
     const compact = compactContenderText(ID_1, longSpelling);
@@ -251,6 +252,14 @@ describe("contenders by their own spelling (F1)", () => {
     expect(summary).toContain("(8ZtW…R97P)");
     expect(summary).toContain("…");
     expect(summary!.length).toBeLessThan(45);
+    const btn = compactVoteButtonText(towards(ID_1), c);
+    expect(btn).toContain("(8ZtW…R97P)");
+    expect(btn).toContain("…");
+    expect(btn.length).toBeLessThan(45);
+    expect(compactVoteButtonText(towards(ID_1), A11CE)).toBe("Vote for Alice (8ZtW…R97P)");
+    expect(compactVoteButtonText(null, c)).toBe("Vote");
+    expect(compactVoteButtonText(LOCK, c)).toBe("Vote Lock");
+    expect(compactVoteButtonText(ABSTAIN, c)).toBe("Vote Abstain");
   });
 });
 

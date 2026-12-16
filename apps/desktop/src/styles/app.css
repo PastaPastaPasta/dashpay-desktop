@@ -10179,7 +10179,7 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.mg-row-wide .mg-row-sub {
+.mg-name-row .mg-row-sub {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -10795,6 +10795,11 @@ details[open]:not(.row-menu) > summary::before,
   grid-template-columns: 20px minmax(0, 1fr) 64px 160px;
 }
 
+.mg-nodes-names .mg-node-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A phone's keypad keys, the amount keypad's and the PIN pad's: one look per OS, here only. Both
    are flat, as the OS keypads are (iOS: borderless digits; Android: plain digits on the sheet),
    with a press that tints the key; Android's press is a full round tint. */
@@ -11143,6 +11148,40 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* Username voting (MG-11): the tally rows, the choice list of the vote sheet. */
+.mg-name-lead-row {
+  align-items: baseline;
+}
+
+.mg-name-lead-row > strong {
+  flex: none;
+}
+
+.mg-name-lead-row > [data-testid="name-pane-lead"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair {
+  min-width: 0;
+  gap: var(--dw-space-m);
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair > span:first-child {
+  flex: 0 0 auto;
+  max-width: 50%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="name-pane-masternodes"] .mg-roles-pair > span:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
 .mg-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
@@ -11168,9 +11207,20 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-tally-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-xxs) var(--dw-space-xs);
   min-width: 0;
+}
+
+.mg-tally-title .copy-value {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mg-tally-title .mg-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mg-tally-votes {
@@ -11224,12 +11274,58 @@ details[open]:not(.row-menu) > summary::before,
   box-shadow: inset 0 0 0 2px var(--dw-role-accent);
 }
 
+.mg-choice > input {
+  flex: none;
+}
+
 .mg-choice-text {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxxs);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer {
+  flex-wrap: wrap;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="name-vote-sheet"] .mg-sheet-footer .mg-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+[data-testid="name-vote-sheet"] [data-testid="name-vote-cancel"] {
+  flex: none;
+}
+
+[data-testid="name-vote-sheet"] [data-testid="name-vote-send"] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+[data-testid="name-vote-sheet"] .mg-vote-send-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+[data-testid="name-vote-result"] .tx-detail-date {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* Change keys or payout: the review card and a gap above each key's choices. */
