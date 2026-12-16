@@ -14,7 +14,7 @@ export const routes = {
   walletConnect: "WalletConnect",
   masternodes: "Masternodes",
   notifications: "Notifications",
-  profile: "My Profile",
+  profile: "My profile",
   settings: "Settings",
   tools: "Tools",
   joinDashPay: "Join DashPay",

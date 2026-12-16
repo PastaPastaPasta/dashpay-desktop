@@ -31,8 +31,8 @@ const header = (main: IdentitySummary, contest: string | null = null) =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
     createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main, contest, walletId: "w", onEdit: () => undefined }))));
 
-describe("Share username on My Profile (PRODUCT #12)", () => {
-  it("shows the button beside Edit Profile when the identity has a username", () => {
+describe("Share username on My profile (PRODUCT #12)", () => {
+  it("shows the button beside Edit profile when the identity has a username", () => {
     const html = header(identity({ names: ["alice"], mainName: "alice" }));
     expect(html).toMatch(/data-testid="profile-share"[^>]*>Share</);
     expect(html).toContain('data-testid="profile-edit"');

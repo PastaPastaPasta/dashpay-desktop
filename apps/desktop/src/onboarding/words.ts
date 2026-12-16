@@ -31,6 +31,18 @@ export function suggestions(prefix: string, limit = 5): string[] {
   return found.length === 1 && found[0] === lower ? [] : found;
 }
 
+const ENGLISH = new Set(BIP39_ENGLISH);
+
+/** The word being typed in an English phrase can no longer become a word: no English word starts
+ * with it, and at least one word before it is typed and every one is English (the first word, or
+ * another language's phrase, is never judged early). */
+export function deadEndWord(text: string): boolean {
+  const typed = partialWord(text).toLowerCase();
+  if (!typed || BIP39_ENGLISH.some((w) => w.startsWith(typed))) return false;
+  const before = text.toLowerCase().split(/\s+/u).filter(Boolean).slice(0, -1);
+  return before.length > 0 && before.every((w) => ENGLISH.has(w));
+}
+
 /** The word being typed: the last one, unless the text ends in whitespace. */
 export function partialWord(text: string): string {
   if (!text || /\s$/u.test(text)) return "";

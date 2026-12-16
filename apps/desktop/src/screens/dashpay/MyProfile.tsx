@@ -15,7 +15,8 @@ import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { device } from "../../app/device";
 import { FoldOnPhone } from "../../components/adaptive";
-import { RoundIconButton } from "../../components/RoundIconButton";
+import { TopBarEnd } from "../../components/compactShell";
+import { usePageStack, useSubPageTitle } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { InsetGroup } from "../../components/InsetGroup";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -485,14 +486,8 @@ function Outcomes({ walletId, identity, date }: { walletId: string; identity: st
   );
 }
 
-const PENCIL = (
-  <svg viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M3.5 16.5h3.2l9-9a2.3 2.3 0 0 0-3.2-3.2l-9 9v3.2ZM11.5 5.5l3 3" />
-  </svg>
-);
-
 const CHEVRON = (
-  <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+  <svg className="fold-row-chevron ph-item-chevron" viewBox="0 0 20 20" aria-hidden="true">
     <path d="m7.5 4 6 6-6 6" />
   </svg>
 );
@@ -529,6 +524,8 @@ function PhoneProfile({
   const C = PROFILE_COPY.credits;
   const balance = main.balance === null ? null : creditBalance(main.balance, costs.data, discreet, (duffs) => `${shown.brief(duffs)} ${shown.name}`, shown.masked());
   const note = model.warning?.title ?? model.pending[0]?.title ?? model.stuck[0]?.title ?? null;
+  const stack = usePageStack();
+  const sub = useSubPageTitle();
   return (
     <>
       <MyCode
@@ -536,7 +533,6 @@ function PhoneProfile({
         main={main}
         contest={contest?.label ?? null}
         testId="profile-header"
-        edit={<RoundIconButton label={PROFILE_COPY.editProfile} icon={PENCIL} data-testid="profile-edit" onClick={onEdit} />}
       >
         {h.names === "none" && contest === null && (
           <DashButton variant="tintedBlue" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
@@ -544,15 +540,22 @@ function PhoneProfile({
           </DashButton>
         )}
       </MyCode>
-      <InsetGroup className="profile-rows" testId="profile-rows">
+      {stack.at(-1) === "profile" && sub === null && (
+        <TopBarEnd>
+          <button type="button" className="compact-topbar-action" data-testid="profile-edit" aria-label={PROFILE_COPY.editProfile} onClick={onEdit}>
+            {PROFILE_COPY.edit}
+          </button>
+        </TopBarEnd>
+      )}
+      <InsetGroup className="profile-rows ph-group" testId="profile-rows">
         <FoldOnPhone title={PROFILE_COPY.usernames} value={h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : null} testId="profile-usernames-row">
           <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} usernamesOnly />
         </FoldOnPhone>
-        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr">{balance}</bdi>} note={note} testId="profile-balance-row">
+        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr" className="ph-value-amount">{balance}</bdi>} testId="profile-balance-row">
           {credits}
         </FoldOnPhone>
-        <button type="button" className="fold-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>
-          <span className="fold-row-text">
+        <button type="button" className="fold-row ph-item ph-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>
+          <span className="fold-row-text ph-item-title ph-stack">
             <span className="fold-row-title">{tr("dashpay.connect.entry.open")}</span>
           </span>
           {CHEVRON}
@@ -569,6 +572,12 @@ function PhoneProfile({
           </dl>
         </FoldOnPhone>
       </InsetGroup>
+      {/* What the balance needs to say, under the list: the row keeps the amount whole. */}
+      {note && (
+        <p className="ph-group-footer profile-rows-note" data-testid="profile-balance-note">
+          {note}
+        </p>
+      )}
       {connecting && <ConnectAppSheet network={network.dirName} returnFocus={() => document.querySelector<HTMLElement>('[data-testid="profile-connect-app"]')} onClose={() => setConnecting(false)} />}
     </>
   );

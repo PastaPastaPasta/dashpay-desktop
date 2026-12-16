@@ -61,7 +61,7 @@ test("with focus elsewhere when the run ends, the welcome is announced and focus
   expect(errors).toEqual([]);
 });
 
-test("Add a photo and name opens Edit Profile on My Profile", async ({ page }) => {
+test("Add a photo and name opens Edit profile on My profile", async ({ page }) => {
   const errors = await toWelcome(page);
   await page.getByTestId("welcome-editProfile").click();
   await expect(page.getByTestId("page-profile")).toBeVisible();

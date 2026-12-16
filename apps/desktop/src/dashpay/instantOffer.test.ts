@@ -235,7 +235,7 @@ describe("instantOffer: the card's and the request's offer while the contest is 
   });
 });
 
-describe("shownName: the main identity's name as My Profile shows it", () => {
+describe("shownName: the main identity's name as My profile shows it", () => {
   const asked = (outcome: AskedTemporary["outcome"]): Pick<InstantInputs, "asked"> => ({ asked: { label: "alice2", outcome } });
   it("shows any name with no open contest, or when the registration asked for no temporary name", () => {
     expect(shownName("alice2", undefined)).toBe("alice2");

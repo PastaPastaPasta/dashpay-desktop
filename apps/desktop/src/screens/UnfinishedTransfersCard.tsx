@@ -6,7 +6,7 @@
 // result not seen yet: one line each, one action.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
 import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { AddressLine } from "../components/AddressLine";
@@ -43,6 +43,7 @@ import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow }
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { inFlightDuffs, LATE_MS, paysOther, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { moveFinisherFor } from "../transfer/moveFinish";
+import { NoticeRow, useNoticeAmount } from "./HomeNotice";
 import { ShieldedMoveNotices } from "./ShieldedMoveNotice";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
@@ -62,9 +63,9 @@ const actionLabel = (a: CardAction): string => C[a];
 const pendingText = (amount: string) => t("home.core.pending", { amount });
 
 const ATTENTION = {
-  failed: (kind: PendingKind, amount: string) => t(`transfer.pending.failed.${kind}`, { amount }),
-  checking: (kind: PendingKind, amount: string) => t(`transfer.pending.checking.${kind}`, { amount }),
-  late: (kind: PendingKind, amount: string) => t(`transfer.pending.late.${kind}`, { amount }),
+  failed: (kind: PendingKind) => `transfer.pending.failed.${kind}` as const,
+  checking: (kind: PendingKind) => `transfer.pending.checking.${kind}` as const,
+  late: (kind: PendingKind) => `transfer.pending.late.${kind}` as const,
 };
 
 const asksAttention = (p: PendingTransfer): p is PendingTransfer & { state: keyof typeof ATTENTION } => p.state === "failed" || p.state === "checking" || p.state === "late";
@@ -272,12 +273,16 @@ interface AttentionLine {
   /** React's key: unique per line. */
   key: string;
   id: string;
-  text: string;
+  text: ReactNode;
   action: string;
   disabled?: boolean;
   why?: string | null;
   run: () => void;
 }
+
+/** Lines that only say where something is (on its way, a result not seen yet): the transfer disc. Every
+ * other line is something that failed, can't be confirmed or is late: the warning disc. */
+const CALM_LINES = new Set(["route-waiting", "shielded-unseen", "platform-fund-unseen", "platform-move-unseen"]);
 
 /** Draws again when the first of `times` (ms) passes. */
 function useLateTick(times: number[]) {
@@ -292,7 +297,9 @@ function useLateTick(times: number[]) {
 
 /** Home's lines for what needs the user, and the sheets their actions open. */
 export function TransferAttention({ walletId, network }: { walletId: string; network: NetworkInfo }) {
-  useT();
+  const tr = useT();
+  const compact = useCompact();
+  const amountOf = useNoticeAmount(network, "compact");
   const backend = useBackend();
   const { shielded, fund, finisher, transfers, restored } = usePending(walletId);
   const model = recoveryFor(backend, walletId);
@@ -327,11 +334,10 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   for (const p of transfers) {
     if (!asksAttention(p)) continue;
     const why = finishWhy(p.kind, shielded, fund, syncing);
-    const amount = fmt.duffs(p.duffs);
     lines.push({
       key: `${p.kind}:${p.txid}`,
       id: `pending-${p.state}`,
-      text: ATTENTION[p.state](p.kind, amount),
+      text: tr.rich(ATTENTION[p.state](p.kind), { amount: amountOf(p.duffs) }),
       action: p.state === "failed" ? t("transfer.pending.tryAgain") : p.state === "checking" ? S.card.checkAgain : S.card.finish,
       disabled: why !== null || p.recipientUnavailable === true,
       why: p.recipientUnavailable ? t("pay.route.recipientUnavailable") : why,
@@ -360,7 +366,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     lines.push({
       key: "restored-late",
       id: "restored-late",
-      text: ATTENTION.late(kind, fmt.duffs(total)),
+      text: tr.rich(ATTENTION.late(kind), { amount: amountOf(total) }),
       action: late.length === 1 ? actionLabel("finish") : actionLabel("details"),
       disabled: model.running,
       run: () => (late.length === 1 ? reviewed(late, () => void model.finish(late[0])) : setDetails(true)),
@@ -377,7 +383,21 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       <GrantSheet grants={model.grants} />
       <ShieldedSheet flow={shielded} walletId={walletId} network={network} status={s} />
       <ShieldedMoveNotices mover={mover} flow={shielded} network={network} />
-      {lines.length > 0 && (
+      {/* A phone: a notice row for each line. Each action may sign or send at once, so it is its own
+          button and the row itself opens nothing. */}
+      {compact &&
+        lines.map((l) => (
+          <NoticeRow
+            key={l.key}
+            testId={l.id}
+            icon={CALM_LINES.has(l.id) ? "transfer" : "warning"}
+            tone={CALM_LINES.has(l.id) ? "accent" : "reward"}
+            title={l.text}
+            action={{ label: l.action, testId: `${l.id}-action`, run: l.run, disabled: l.disabled, why: l.why }}
+            transferAttention
+          />
+        ))}
+      {!compact && lines.length > 0 && (
         <section className="platform-card card-l1 transfer-attention" data-testid="transfer-attention">
           {lines.map((l) => (
             <p key={l.key} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
