@@ -7,7 +7,7 @@ app, for testers who want to try it before it reaches the stores:
 | --- | --- |
 | `dashpay-mobile-X.Y.Z-rc.N-android-arm64.apk` | Android 7.0+ (API 24), 64-bit ARM phones. Signed with CI's **candidate** Android key. |
 | `dashpay-mobile-X.Y.Z-rc.N-android-sbom-gradle.cdx.json` | CycloneDX SBOM of the Maven libraries inside that APK; it is published with the APK and only then. |
-| `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa` | iOS 15+, **unsigned**. Testers re-sign it with their own Apple ID. |
+| `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa` | iOS 16.2+, **unsigned**. Testers re-sign it with their own Apple ID. |
 
 All three are in `SHA256SUMS` and get a GitHub attestation like the desktop files, and the release notes get a "Phone
 test builds" section with one install line for each (`ci/github/release-publish.sh`, `phone_notes`). The builds open
@@ -64,8 +64,8 @@ Android build choices:
 | Gradle wrapper jar | `gradle/wrapper/gradle-wrapper.jar` must be Gradle 9.6.1's official wrapper jar (SHA-256 in `android-release-build.sh`). |
 | Gradle distribution | 9.9.2, `distributionSha256Sum` written into this checkout's `gradle-wrapper.properties` before the wrapper runs. |
 | Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
-| Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). Every `Package.resolved` the build writes must pin it to `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9; `SWIFT_PINS` in `ios-release-build.sh`). |
-| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. `docs/mobile.md` tests Xcode 27.0, but the `macos-26` image has Xcode 26.0 to 26.6 (December 2026), so `ios` builds with the image's default, Xcode 26.6 with the iOS 26.5 SDK, and warns. It switches to the newest Xcode 27 once the image has one. |
+| Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). `ios-release-build.sh` seeds `Package.resolved` next to every Swift package in the iOS graph before resolution and verifies every `Package.resolved` after the build against `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9; `SWIFT_PINS`). |
+| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. The `ios` job pins Xcode to `/Applications/Xcode_26.6.app` on `macos-26` and fails if absent; moving to another released Xcode (such as Xcode 27) is a commit to `release.yml`. |
 | Rust, protoc, Tenderdash sources, npm packages | As for the desktop: `rust-toolchain.toml`, `pinned-sources`, `pnpm install --frozen-lockfile`. |
 
 **After a Gradle dependency changes** (a new AGP, Kotlin, AndroidX version, or a Tauri plugin bump that changes its
