@@ -597,7 +597,11 @@ pub enum CredentialSpec {
     Device { prompt: DevicePrompt },
     /// The app PIN of a PIN wallet (docs/design/MOBILE-UNLOCK.md, "App
     /// PIN"). `app.pin_not_protected` on any other wallet.
-    Pin { pin: String },
+    Pin {
+        pin: String,
+        #[ts(optional)]
+        for_passphrase: Option<bool>,
+    },
     /// A PIN wallet's biometric item, behind the system biometric prompt.
     /// Refused (`app.pin_required`) for purposes that need the PIN itself:
     /// revealing the recovery phrase, Wipe, key export, credential changes.
@@ -634,7 +638,10 @@ enum OwnedCredential {
 enum CredentialInput {
     Owned(OwnedCredential),
     Device(DevicePrompt),
-    Pin(Zeroizing<String>),
+    Pin {
+        pin: Zeroizing<String>,
+        for_passphrase: bool,
+    },
     Biometric(DevicePrompt),
 }
 
@@ -647,7 +654,15 @@ impl From<CredentialSpec> for CredentialInput {
             CredentialSpec::QuickUnlock => OwnedCredential::QuickUnlock,
             CredentialSpec::Unencrypted => OwnedCredential::None,
             CredentialSpec::Device { prompt } => return Self::Device(prompt),
-            CredentialSpec::Pin { pin } => return Self::Pin(Zeroizing::new(pin)),
+            CredentialSpec::Pin {
+                pin,
+                for_passphrase,
+            } => {
+                return Self::Pin {
+                    pin: Zeroizing::new(pin),
+                    for_passphrase: for_passphrase.unwrap_or_default(),
+                };
+            }
             CredentialSpec::Biometric { prompt } => return Self::Biometric(prompt),
         })
     }
@@ -673,7 +688,27 @@ impl CredentialInput {
                 let (passphrase, slot) = device_passphrase(state, session, prompt).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
-            Self::Pin(pin) => {
+            Self::Pin {
+                pin,
+                for_passphrase,
+            } => {
+                let _changes = if for_passphrase {
+                    if purposes != [GrantPurpose::ChangeCredential] {
+                        return Err(AppError::new(
+                            EngineCode::InvalidArgument,
+                            "the PIN conversion check requires a changeCredential grant",
+                        ));
+                    }
+                    let changes = state.device.changes().await;
+                    state.device.settled(session)?;
+                    state
+                        .device
+                        .require_recovery_finished(session, SlotKind::Pin)
+                        .await?;
+                    Some(changes)
+                } else {
+                    None
+                };
                 let (passphrase, slot) = pin_passphrase(state, session, pin).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
@@ -2210,6 +2245,7 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
+        state.device.require_recovery_finished(&session, SlotKind::Device).await?;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
         let dir = session.data_dir().to_owned();
         let was_marked = state.device.mark_superseding(&dir, SlotKind::Device, &slot, true).await?;
@@ -2570,6 +2606,7 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
+        state.device.require_recovery_finished(&session, SlotKind::Pin).await?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
         // A "Set a PIN" that never committed: its secret is shown to open the vault before its
@@ -2930,7 +2967,7 @@ mod tests {
     fn owned(c: CredentialSpec) -> OwnedCredential {
         match CredentialInput::from(c) {
             CredentialInput::Owned(c) => c,
-            CredentialInput::Device(_) | CredentialInput::Pin(_) | CredentialInput::Biometric(_) => {
+            CredentialInput::Device(_) | CredentialInput::Pin { .. } | CredentialInput::Biometric(_) => {
                 panic!("a device, PIN or biometric credential")
             }
         }
@@ -2940,7 +2977,7 @@ mod tests {
     fn a_pin_credential_parses_and_never_prints() {
         let c: CredentialSpec = serde_json::from_str(r#"{"kind":"pin","pin":"123456"}"#).unwrap();
         assert!(!format!("{c:?}").contains("123456"));
-        assert!(matches!(CredentialInput::from(c), CredentialInput::Pin(p) if p.as_str() == "123456"));
+        assert!(matches!(CredentialInput::from(c), CredentialInput::Pin { pin, for_passphrase: false } if pin.as_str() == "123456"));
     }
 
     #[test]
