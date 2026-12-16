@@ -93,26 +93,74 @@
   margin-top: var(--dw-space-xs);
 }
 
-/* Sort is a value on the row, not a boxed field: the label, then the choice in the accent colour. */
+/* Sorting a list is a 44 pt tinted button with the sort glyph, beside the search, opening its menu
+   (compact-list.css `ph-icon-button`, as Contacts has it; audit C-35). The search keeps its width
+   whether or not a sort is offered (Mine has none); the filter takes the next line. */
+[data-layout="compact"] .page-masternodes .mg-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--compact-tap);
+  align-items: center;
+  gap: var(--dw-space-m) var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar > .search-field {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar > .mg-toolbar-controls {
+  display: contents;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .segmented {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select {
   position: relative;
-  align-items: center;
+  grid-column: 2;
+  grid-row: 1;
+  gap: 0;
+  width: var(--compact-tap);
   min-height: var(--compact-tap);
-  font-size: var(--dw-type-subhead-size);
 }
 
-/* The choice in the label's own size: one row, one type size. */
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 22px;
+  height: 22px;
+  background: var(--dw-role-text-link);
+  pointer-events: none;
+  -webkit-mask: var(--rc-glyph-sort) center / contain no-repeat;
+  mask: var(--rc-glyph-sort) center / contain no-repeat;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger {
+  justify-content: center;
+  width: var(--compact-tap);
   min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-s) var(--dw-space-xxs);
-  border-color: transparent;
-  background: transparent;
-  color: var(--dw-role-accent);
-  font-size: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
 }
 
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .dropdown-chevron {
-  color: var(--dw-role-accent);
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger > * {
+  visibility: hidden;
 }
 
 /* In a details sheet, each of your masternodes is a two-line row: its name, then how it voted. */
@@ -242,10 +290,83 @@
   text-overflow: ellipsis;
 }
 
+/* The group's total stays whole; its count goes under it where the header has no room for both. */
 [data-layout="compact"] .page-tools .coin-group-total {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   text-align: end;
+}
+
+/* Coin control's figures are exact: every decimal and the unit, in figures that line up (C2-35). */
+[data-layout="compact"] .coin-amount-exact {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Each coin's figure ends where the table's longest one ends (its width in figures, `--coin-figure`):
+   with tabular digits and one number of decimals, their decimal points share a column. */
+[data-layout="compact"] .coin-figure .amount-number {
+  display: inline-block;
+  min-width: var(--coin-figure);
+  white-space: nowrap;
+  text-align: end;
+}
+
+/* Where a row is too narrow for a figure, its unit, its date and its chevron side by side, every row
+   of the table is drawn cramped (components/coins.tsx `useCrampedRows`): a unit written out (mDASH,
+   μDASH, duffs) goes under its figure's end, and the date takes a line of its own under the figure,
+   the chevron beside both. The figures keep one column, each amount reads as one, and the row stays
+   inside its card. */
+[data-layout="compact"] .coin-figure[data-cramped] .coin-amount-exact:has(> .amount-unit) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 2px;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-text {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-trailing {
+  grid-area: 2 / 1;
+  align-items: flex-start;
+  max-width: none;
+  min-width: 0;
+  text-align: start;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-main:has(.coin-figure[data-cramped]) > .data-list-chevron {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+/* The exact figure is never cut: a coin row's text is at least as wide as its amount, the label under
+   it takes what is left, and the date at the end wraps between its day and its time to make room,
+   never narrower than either. */
+[data-layout="compact"] [data-testid="coin-table"] .data-list-text {
+  min-width: min-content;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-text > .data-list-subtitle {
+  contain: inline-size;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-trailing {
+  flex: 0 1 auto;
+  min-width: min-content;
+}
+
+[data-layout="compact"] [data-testid="coin-table"] .data-list-trailing > .data-list-subtitle {
+  white-space: normal;
+}
+
+[data-layout="compact"] .coin-date-part {
   white-space: nowrap;
 }
 
@@ -343,7 +464,7 @@
 
 /* Masternode keys: each keypair a three-line row (its number, its address, what it matches), the
    separators between them dropped. */
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxxs);
@@ -352,12 +473,12 @@
   line-height: 0;
 }
 
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child > span {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child > span {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child > :is(.mono, .mg-muted) {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child > :is(.mono, .mg-muted) {
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -399,4 +520,386 @@
 [data-layout="compact"] .page-tools .repair-choices > [data-testid="repair-birth-by-height"] {
   align-self: flex-start;
   width: auto;
+}
+
+/* ------------------------------------------------------------------ stepped sheets (audit C-03, C-25) */
+
+/* A wizard sheet (Sheet's `stepped`) has one height from its first step to its last, the screen's:
+   its top edge and its footer stay put while each step's content scrolls between them. */
+[data-layout="compact"] .sheet.sheet-stepped {
+  height: 100%;
+}
+
+[data-layout="compact"] .sheet-stepped > .sheet-body {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .sheet-stepped > .sheet-body > .mg-sheet-body {
+  flex: 1 0 auto;
+}
+
+[data-layout="compact"] .sheet-stepped .mg-sheet-body > .mg-sheet-footer {
+  margin-top: auto;
+}
+
+/* The step list already says which step this is: no "Step 2 of 5" under it. */
+[data-layout="compact"] .mg-sheet-footer .mg-step-of {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ Masternodes' tabs (audit C-04) */
+
+/* The tab control comes first, at one place on every tab; each tab's own actions (Set up a
+   masternode, Create proposal, More) sit under it, at the head of that tab's content, in that
+   order for the eye, the keyboard and a screen reader (MasternodesPage's `head`). */
+[data-layout="compact"] .page-masternodes .page-column {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-layout="compact"] .page-masternodes .page-column > .tabs {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-masternodes .page-column > .mg-tab-head {
+  padding-top: 0;
+  margin-bottom: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ status chips (audit C-31) */
+
+/* A masternode's, a proposal's or a name's status is one chip spec in every tone: a dot, then the
+   label, on the tone's tint (the success chip's, MG-00 D24). A fact chip (the node's kind, "Your
+   username") has no dot. */
+[data-layout="compact"] .chip.mg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .chip.mg-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[data-layout="compact"] .chip.mg-status.chip-success::before {
+  background: var(--dw-role-success);
+}
+
+/* ------------------------------------------------------------------ proposal rows (audit C-34) */
+
+/* Three lines: the name and its status; the ask and your vote (which moves under the ask, whole,
+   when both do not fit); the vote bar and its margin. */
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] {
+  row-gap: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-s);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-line > :is(.mg-row-sub, .mg-row-you) {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-you {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* Every bar is one length: the margin has a slot of its own at the line's end. */
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-votebar {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  align-self: center;
+  width: calc(100% - 7.5rem);
+  margin-top: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-row-meta {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-self: end;
+  max-width: 7rem;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ a masternode's details (audit C-32) */
+
+/* The state leads: a banned node's notice comes straight under its name, before the actions. */
+[data-layout="compact"] .detail-pane-sheet .mg-pane > :not(:first-child) {
+  order: 2;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane > .mn-banned-notice {
+  order: 1;
+}
+
+/* The actions are one row: the buttons fill it, More at its end, as on the page's header. */
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions > .mg-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions > .mg-menu-anchor > .dash-button {
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ contenders (audit C-36) */
+
+/* A contender is shortened one way, named or not: "Alice (8ZtW…R97P)" and "4EfA…iSeF" in the same
+   face, so the two marks read as one. */
+[data-layout="compact"] .mg-identity.mono {
+  font-family: inherit;
+}
+
+/* ------------------------------------------------------------------ the vote sheet (audit C-27, C-28) */
+
+/* Yes, No and Abstain are three choices, each a card of its own: none reads as switched off before
+   one is picked; the picked one takes the accent. */
+[data-layout="compact"] .sheet .segmented.mg-outcomes {
+  gap: var(--dw-space-s);
+  padding: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .sheet .segmented.mg-outcomes > .segment {
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-card);
+  box-shadow: inset 0 0 0 1px var(--dw-role-separator);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .sheet .segmented.mg-outcomes > .segment[aria-checked="true"] {
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 0 0 0 2px var(--dw-role-text-link);
+  color: var(--dw-role-text-link);
+}
+
+/* The proposal's name is the title, on one line; the line under it is its status and margin. */
+[data-layout="compact"] [data-testid="vote-sheet"] .sheet-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ Tools' groups (audit C-48) */
+
+/* A tool's card is a group: its title is the small header above the card (compact-list.css
+   `ph-group-title`), any action of the card at the header's end. */
+[data-layout="compact"] .page-tools .tool-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-tools .tool-section-head > .ph-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-tools .tool-section-head > .card-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+/* The groups keep the list's one step between them: the stack's gap, not the section's margin too. */
+[data-layout="compact"] .page-tools .tool-stack:has(> .ph-section) {
+  gap: var(--ph-group-gap);
+}
+
+[data-layout="compact"] .page-tools .tool-stack > .ph-section + .ph-section {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ Console and PSBT (audit C-52) */
+
+/* The console's log is as tall as what it holds; the page scrolls, the command line stays pinned. */
+[data-layout="compact"] .page-tools .console-log {
+  height: auto;
+  min-height: 0;
+}
+
+/* A PSBT's output address is whole, in its sentence's own type: it moves to a line of its own when it
+   fits there, and wraps in reading order only when it is longer than a line. */
+[data-layout="compact"] .page-tools .psbt-lines .address-line.is-whole {
+  font: inherit;
+  letter-spacing: inherit;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Its one step full width; Copy and Share a pair under it (compact-list.css `ph-footer`). */
+[data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions.psbt-footer {
+  display: flex;
+}
+
+/* ------------------------------------------------------------------ the marketplace's view (audit C-53) */
+
+[data-layout="compact"] .marketplace-toolbar .segmented {
+  flex: 1 1 100%;
+}
+
+[data-layout="compact"] .marketplace-toolbar .segmented > .segment {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ masternode keys (audit C-54) */
+
+/* The roles run the width, each as wide as its label and the room left shared out; a label wraps only
+   between its words, never past its segment. */
+[data-layout="compact"] [data-testid="mn-keys-roles"] {
+  width: 100%;
+}
+
+[data-layout="compact"] [data-testid="mn-keys-roles"] > .segment {
+  flex: 1 1 auto;
+  min-width: min-content;
+  padding-inline: var(--dw-space-xs);
+  white-space: normal;
+}
+
+/* A keypair is one tappable row with a chevron, no Show pill. */
+[data-layout="compact"] .mg-key-row-button {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .mg-key-row-button > .mg-notice-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .mg-key-row-button > .ph-item-chevron {
+  flex: none;
+}
+
+/* ------------------------------------------------------------------ Coin Selection's sort (audit C-35) */
+
+/* The list's sort is the same 44 pt tinted glyph button as Governance's and Contacts', at the list's
+   end; its words ("Sorted by Amount ↓") stay its name for a screen reader. */
+[data-layout="compact"] .page-tools .data-list-sort {
+  position: relative;
+  align-self: flex-end;
+  justify-content: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
+  font-size: 0;
+}
+
+[data-layout="compact"] .page-tools .data-list-sort > :not(svg) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-layout="compact"] .page-tools .data-list-sort > svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--dw-role-text-link);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------ masternode groups (audit C-11) */
+
+/* A group's title is the small header above its card, as in Settings: the section is no card, its
+   list is. */
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group.card-l1 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .contacts-group-title {
+  margin: 0;
+  padding: 0 var(--dw-space-l);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+/* Not clipped: a row's More menu is drawn over the rows under it and past the card's edge. */
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .mg-list {
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+/* ------------------------------------------------------------------ footers and choices (audit C-24, C-26) */
+
+/* A masternode sheet's buttons sit at the sheet's gutter, not inset again; a one-step sheet's
+   primary leads the footer (compact-list.css `ph-footer`), a wizard's pair is side by side, equal. */
+[data-layout="compact"] .sheet .mg-sheet-footer {
+  padding-inline: 0;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer {
+  flex: 1 0 100%;
+  justify-content: stretch;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer:not(.is-pair) > .dash-button-filledBlue {
+  order: -1;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer > .dash-button {
+  min-height: var(--ph-button-large);
+}
+
+/* Every option of a masternode radio list is a card with a hairline; the chosen one's ring is the
+   accent, so picking one changes its colour, never its shape. */
+[data-layout="compact"] .mg-choice {
+  padding: var(--dw-space-s) var(--dw-space-m);
+  box-shadow: inset 0 0 0 1px var(--dw-role-separator);
+}
+
+[data-layout="compact"] .mg-choice:has(input:checked) {
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+}
+
+/* A figure (a height, a date, a sync phase's count) never breaks inside itself; only hashes and keys
+   wrap anywhere (A2-06, C2-34). */
+[data-layout="compact"] .page-tools .tool-value.tool-figure {
+  overflow-wrap: normal;
 }

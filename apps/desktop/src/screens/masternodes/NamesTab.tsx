@@ -255,7 +255,7 @@ export function NamePane({
                 <span className="mg-tally-title">
                   {r.identity ? (
                     <span className="copy-value">
-                      <span className={r.named ? undefined : "mono"} title={r.identity}>
+                      <span className={r.named ? "mg-identity" : "mg-identity mono"} title={r.identity}>
                         {r.title}
                       </span>
                       <CopyIconButton text={r.identity!} label={t("masternodes.names.pane.copyIdentity", { identity: shortIdentity(r.identity!) })} title={t("masternodes.names.pane.copyIdentityTitle")} size={16} />

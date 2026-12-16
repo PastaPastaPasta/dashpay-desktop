@@ -1798,6 +1798,20 @@ const SCENARIOS = {
     ];
     return w;
   },
+  /** Two Shields mined in one block, and two adds Shielded recorded 5 s later that name no lock: either add could
+   * be either lock's, so History pairs them as one set (the add's txid, then the lock's, break the tie in time). */
+  "shield-pair-tie": (t) => {
+    const w = moveNames(t);
+    const at = Math.floor(FIXTURE_NOW.getTime() / 1000) - 3_600;
+    const [shield] = w.wallets[0].rows;
+    w.wallets[0].rows = [
+      { ...shield, txid: "b2".repeat(32), timestamp: at, blockHeight: 909_990, amount: -200_100_263, fee: 263 },
+      { ...shield, txid: "b1".repeat(32), timestamp: at, blockHeight: 909_990, amount: -200_000_263, fee: 263 },
+    ];
+    const add = (id: string, credits: string) => ({ id, kind: "shieldFromCore" as const, direction: "selfTransfer" as const, credits, feeCredits: null, counterparty: null, memo: null, blockHeight: 909_991, status: "confirmed" as const, createdAt: at + 5 });
+    w.pending.shielded!.activity = [add("sh-tie-a1", "199835860000"), add("sh-tie-a2", "199935860000")];
+    return w;
+  },
   /** Shielded is ready and holds nothing: Send and Move wait for a balance. */
   "shielded-empty": (t) => {
     const w = base(t);

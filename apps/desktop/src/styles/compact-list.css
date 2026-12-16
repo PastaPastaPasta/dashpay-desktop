@@ -209,6 +209,36 @@
   white-space: nowrap;
 }
 
+/* Large text (C2-32): a value that does not fit beside its title goes under it, whole, on the row's
+   second line from the title's start, never cut (components/adaptive.tsx useRowFit); a row taller
+   than one line keeps its glyph on the title's first line. */
+[data-layout="compact"] :is(.ph-group, .more-group) .ph-item[data-value-under],
+[data-layout="compact"] .page-settings .settings-card .ph-item[data-value-under] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+[data-layout="compact"] :is(.ph-group, .more-group) .ph-item[data-value-under] > .ph-item-value,
+[data-layout="compact"] .page-settings .settings-card .ph-item[data-value-under] > .ph-item-value {
+  order: 1;
+  flex: 1 0 100%;
+  max-width: none;
+  overflow: visible;
+  text-align: start;
+  white-space: normal;
+}
+
+[data-layout="compact"] :is(.ph-group, .more-group) .ph-item[data-value-under]:has(> .more-row-icon) > .ph-item-value,
+[data-layout="compact"] .page-settings .settings-card .ph-item[data-value-under]:has(> .more-row-icon) > .ph-item-value {
+  padding-inline-start: calc(var(--ph-row-text) - var(--ph-row-inset));
+}
+
+[data-layout="compact"] :is(.ph-group, .more-group) .ph-item[data-tall] > .more-row-icon,
+[data-layout="compact"] .page-settings .settings-card .ph-item[data-tall] > .more-row-icon {
+  align-self: flex-start;
+  margin-block-start: calc((var(--dw-type-body-line) - var(--ph-row-icon)) / 2);
+}
+
 [data-layout="compact"] :is(.ph-group, .more-group) .ph-item-chevron,
 [data-layout="compact"] .page-settings .settings-card .ph-item-chevron {
   flex: none;

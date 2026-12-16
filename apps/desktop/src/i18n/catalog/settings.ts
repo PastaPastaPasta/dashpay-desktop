@@ -208,7 +208,7 @@ export const settings = {
     removeConfirm: "Remove wallet",
     removeQuestion:
       "Remove {name} from this computer? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
-    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
+    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and extra recovery word, if you added one) or a backup.",
     removeBackupQuestion:
       "Remove {name} from this computer? Only a backup made before removal can restore it.",
     "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal can restore it.",
@@ -216,7 +216,7 @@ export const settings = {
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
-    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and BIP39 passphrase, if set) or a backup can bring it back.",
+    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
@@ -499,9 +499,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
-    /** A spending limit: `amount` is a number of DASH. */
-    dash: "{amount} DASH",
-    duffs: "{amount} duffs",
+    /** A spending limit: `amount` is a number and `unit` is the network's unit name. */
+    amountWithUnit: "{amount} {unit}",
     /** The engine reports the sealed spending limit as unreadable (issue 173, item 10). MG's words. */
     spendLimitUnreadable: "Your spending limit couldn't be read, so every payment asks for your passphrase. Set it again.",
     spendLimitSetAgain: "Set limit again…",
