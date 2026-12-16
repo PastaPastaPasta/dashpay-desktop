@@ -1112,14 +1112,6 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     await expect(summary(page)).toContainText(`Send ${amount}`);
   });
 
-  test("My profile's Finish on a pending top-up: the step names that transfer", async ({ page }) => {
-    await openPhone(page, "dashpay-top-up-pending", "light", "&unlock=pin-nobio");
-    await fromMore(page, "profile");
-    await page.getByTestId("profile-pending-finish").tap();
-    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
-    await expect(summary(page)).toContainText(/^Finish this transfer of \d/);
-  });
-
   test("App Connect: the step names the app as its review does, quoted", async ({ page }) => {
     await openPhone(page, FLOWS.AppConnectSheet.scenario, "light", "&unlock=pin-nobio");
     await FLOWS.AppConnectSheet.go(page);

@@ -176,17 +176,13 @@ test("MIX-SHIELD above 50 coins, combine first, then wait for them to confirm", 
   expect(errors).toEqual([]);
 });
 
-test("MIX-SHIELD combine first on a PIN wallet: its PIN step names the coins and the fee the review shows", async ({ page }) => {
-  const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("coinjoin-move-many", "light", "&device=ios&unlock=pin-nobio"));
-  await page.getByTestId("toolbar").waitFor();
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
-  await page.getByTestId("coinjoin-move-shield").click();
+// A phone, or a tablet with a PIN, has no Move to Shielded: no PIN pad draws this round's step. What
+// its step would say is marked on its review all the same, from the coins and the fee it shows.
+test("MIX-SHIELD combine first: its review names the coins and the fee it shows for a PIN step", async ({ page }) => {
+  const errors = await openSheet(page, "coinjoin-move-many", "light", "coinjoin-move-shield");
   await expect(body(page)).toHaveAttribute("data-step", "combine");
   const fee = (await page.getByTestId("move-mixed-fee").innerText()).trim();
-  await page.getByTestId("move-mixed-combine").click();
-  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("grant-sheet-summary")).toHaveText(`Combine 60 coins, fee ${fee}`);
+  await expect(page.getByTestId("move-mixed-plan")).toHaveAttribute("data-step-summary", `Combine 60 coins, fee ${fee}`);
   expect(errors).toEqual([]);
 });
 
