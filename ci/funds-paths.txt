@@ -212,7 +212,9 @@ rust/crates/dw-app/src/api/connect.rs
 rust/crates/dw-app/src/api/walletconnect**
 rust/crates/dw-walletconnect/**
 apps/desktop/src/dashpay/connect.ts
+apps/desktop/src/dashpay/sign.ts
 apps/desktop/src/screens/dashpay/AppConnectSheet.tsx
+apps/desktop/src/screens/dashpay/AppSignSheet.tsx
 apps/desktop/src/screens/dashpay/ConnectAppSheet.tsx
 apps/desktop/src/walletconnect/ProposalSheet.tsx
 apps/desktop/src/walletconnect/WalletConnectPage.tsx

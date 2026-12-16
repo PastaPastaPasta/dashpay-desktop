@@ -25,6 +25,7 @@ export const tools = {
     platformOp: "Enter your passphrase to authorize this Dash Platform operation.",
     platformSend: "Enter your passphrase to authorize this payment.",
     appDisconnect: "Enter your passphrase to disconnect this app.",
+    appSign: "Enter your passphrase to sign and broadcast this Dash Platform transition.",
     continue: "Enter your passphrase to continue.",
   },
   information: {

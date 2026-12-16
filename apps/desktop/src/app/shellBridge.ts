@@ -185,10 +185,18 @@ export function applyLink(route: LinkRoute) {
       const request = route.walletConnect
         ? { linkId: route.linkId, returnsTo: route.returnsTo, walletConnect: route.walletConnect }
         : { linkId: route.linkId, returnsTo: route.returnsTo };
-      const { appConnect, appConnectQueue } = ui.get();
+      const { appConnect, appConnectQueue, appSign } = ui.get();
       if (appConnect?.linkId === request.linkId || appConnectQueue.some((q) => q.linkId === request.linkId)) return;
-      if (appConnect === null) ui.set({ appConnect: request, detail: null });
+      if (appConnect === null && appSign === null) ui.set({ appConnect: request, detail: null });
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
+      return;
+    }
+    case "appSign": {
+      const request = { linkId: route.linkId, returnsTo: route.returnsTo };
+      const { appConnect, appSign, appSignQueue } = ui.get();
+      if (appSign?.linkId === request.linkId || appSignQueue.some((q) => q.linkId === request.linkId)) return;
+      if (appSign === null && appConnect === null) ui.set({ appSign: request, detail: null });
+      else ui.set({ appSignQueue: [...appSignQueue, request] });
       return;
     }
     default:
@@ -225,7 +233,7 @@ export async function openLinkText(
   text: string,
   options?: { only?: "appConnect" },
 ): Promise<string | null> {
-  if (options?.only === "appConnect" && isInvitationLink(text)) {
+  if (options?.only === "appConnect" && (isInvitationLink(text) || /^dashpay:\/\/sign(?:[/?#]|$)/i.test(text.trim()))) {
     return t("dashpay.connect.entry.notConnectLink");
   }
   try {
