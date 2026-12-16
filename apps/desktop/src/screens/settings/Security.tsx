@@ -511,6 +511,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet, chain }: { e
         current={limit.unreadable ? null : limit.limit}
         value={limit.unreadable || limit.limit === null ? "" : spendLimitLabel(limit.limit, chain)}
         onPick={(duffs) => duffs !== null && limit.ask(duffs)}
+        note={t("settings.security.limitInfo")}
         disabled={!known || !encrypted || limit.limit === null || limit.busy}
         testId="settings-spend-limit"
       >

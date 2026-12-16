@@ -1141,6 +1141,9 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-spend-limit")).toBeVisible();
     await expect(page.getByTestId("settings-spend-limit-rule")).toHaveCount(0);
     await expect(page.getByTestId("settings-payments")).not.toContainText("until you lock or leave the app");
+    // The limit's sheet says what it counts, how long it lasts and what 0 means.
+    await page.getByTestId("settings-spend-limit").tap();
+    await expect(page.getByTestId("settings-spend-limit-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm until you lock or leave the app. 0 asks every time.");
     await expect(page.getByTestId("settings-use-passphrase")).toBeHidden();
   });
 

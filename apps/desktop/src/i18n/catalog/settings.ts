@@ -489,9 +489,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOnText: "Turn on: confirm every payment.",
     turnOffText: "Turn off: payments up to the spending limit won't ask again for 5 minutes after you unlock with your passphrase.",
     "turnOffText@mobile": "Turn off: payments up to the spending limit won't ask again until you lock or leave the app.",
-    /** The spending limit's ⓘ sheet: what the limit is checked against, and what 0 means. */
+    /** The spending limit's ⓘ sheet (a phone's limit sheet): what the limit is checked against, how long
+     * it lasts, and what 0 means. */
     limitInfo: "Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.",
-    "limitInfo@mobile": "Payments up to this amount in total don't ask you to confirm. 0 asks every time.",
+    "limitInfo@mobile": "Payments up to this amount in total don't ask you to confirm until you lock or leave the app. 0 asks every time.",
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
