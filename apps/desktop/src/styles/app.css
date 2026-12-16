@@ -5252,6 +5252,19 @@ select.verbatim,
   justify-content: center;
 }
 
+.request-qr-actions {
+  justify-content: center;
+}
+
+.qr-draggable {
+  display: inline-flex;
+  cursor: grab;
+}
+
+.qr-draggable:active {
+  cursor: grabbing;
+}
+
 .requests .history-title {
   margin-bottom: var(--dw-space-m);
 }

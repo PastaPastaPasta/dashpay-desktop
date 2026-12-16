@@ -18,13 +18,26 @@ export function qrPath(m: QrMatrix): string {
   return d;
 }
 
-export function QrCode({ matrix, size, label, testId }: { matrix: QrMatrix; size: number; label: string; testId?: string }) {
+export function QrCode({ matrix, size, label, testId, dragText }: { matrix: QrMatrix; size: number; label: string; testId?: string; dragText?: string }) {
   const side = matrix.size + 2 * QUIET;
-  return (
+  const svg = (
     <svg className="qr" width={size} height={size} viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId} shapeRendering="crispEdges">
       <rect className="qr-light" width={side} height={side} />
       <path className="qr-dark" d={qrPath(matrix)} />
     </svg>
+  );
+  if (!dragText) return svg;
+  return (
+    <span
+      className="qr-draggable"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.setData("text/plain", dragText);
+      }}
+    >
+      {svg}
+    </span>
   );
 }
 

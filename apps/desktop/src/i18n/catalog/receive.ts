@@ -18,6 +18,11 @@ export const receive = {
     tooLong: "Too much text for a QR code. Shorten the label or message.",
     failed: "Could not draw the QR code: {error}",
     ofAddress: "QR code of {address}",
+    saveImage: "Save image…",
+    copyImage: "Copy image",
+    imageCopied: "Copied",
+    imageSaved: "Saved to {path}.",
+    imageCopyFailed: "Could not copy the QR image.",
   },
   dash: {
     title: "Your Dash address",
