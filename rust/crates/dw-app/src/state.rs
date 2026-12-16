@@ -393,7 +393,7 @@ impl EngineHandle {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The engine, once its build has finished.
+    #[cfg(test)]
     pub(crate) fn ready(&self) -> Option<Arc<Engine>> {
         match &*self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) {
             BuildState::Ready(engine) => Some(Arc::clone(engine)),
