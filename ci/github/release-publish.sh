@@ -465,7 +465,7 @@ phone_notes() {
     echo "- **Android**: no APK in this candidate: its build or signing job failed."
   fi
   if ((has_ipa)); then
-    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 15 or later, **unsigned**. Install it by"
+    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 16.2 or later, **unsigned**. Install it by"
     echo "  re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app"
     echo "  stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data."
     echo "  On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."

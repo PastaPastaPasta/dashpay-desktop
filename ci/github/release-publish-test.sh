@@ -810,7 +810,7 @@ echo ipa > "$work/tagdist/dashpay-mobile-$rcv-ios-arm64.ipa"
 (cd "$work/tagdist" && sha256sum dashpay-* > SHA256SUMS)
 fs_reset; rc_run "$work/rcfeed" DW_ANDROID_CERT_SHA256="$APK_CERT"
 check "rc feed and phone builds: the feed, the APK with its SBOM and the IPA (13 files), the feed still verified, the notes with the phone section" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 13 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-mobile-$rcv-ios-arm64.ipa" ]] && log_has "release create v$rcv " && log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 13 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-mobile-$rcv-ios-arm64.ipa" ]] && log_has "release create v$rcv " && log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && grep -qF "## Phone test builds" "$OUT/release-notes.md" && grep -qF "iOS 16.2 or later" "$OUT/release-notes.md"'
 rm -rf "$work/tagdist"; mv "$work/tagdist.keep" "$work/tagdist"
 check "rc feed: then creates the rolling dashpay-desktop-rc-feed prerelease with latest.json, never Latest, after the candidate's release" \
   'log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && [[ $(line_of "release create dashpay-desktop-rc-feed") -gt $(line_of "release create v$rcv ") ]] && grep "release create dashpay-desktop-rc-feed" "$LOG" | grep -q -- "--prerelease --latest=false"'

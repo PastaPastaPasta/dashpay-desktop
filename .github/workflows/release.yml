@@ -185,6 +185,7 @@ jobs:
       - run: ci/github/release-preempt-test.sh
       - run: python3 -I ci/github/android-registrar-check-test.py
       - run: python3 -I ci/github/release-checksums-test.py
+      - run: python3 -I ci/github/ios-swift-pins-test.py
 
   script-tests-macos:
     name: Release scripts (macOS Bash 3.2, Python, osslsigncode)
@@ -872,10 +873,10 @@ jobs:
     needs: decide
     if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 150
-    # Serialize overlapping release runs' Android builds so two runs do not hammer Maven Central at once or starve
-    # runner capacity (#2422). Never cancels an in-progress build.
+    # Serialize overlapping main runs without letting a third tag drop a queued candidate build; distinct release tags
+    # keep their own group while relying on per-build Cargo/Gradle worker/heap caps and Maven retry/backoff (#2422).
     concurrency:
-      group: release-android
+      group: release-android-${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

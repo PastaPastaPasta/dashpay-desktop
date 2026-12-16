@@ -144,7 +144,9 @@ fn a_dropped_demo_leaves_no_threads_behind() {
         probe().unwrap()
     };
     for _ in 0..5 {
-        drop(Demo::new());
+        let demo = Demo::new();
+        demo.open();
+        drop(demo);
     }
     // The engines' runtimes shut down on a thread of their own, just after the drop.
     // Wait longer than Tokio's 10 s blocking-pool idle timeout on macOS so idle
