@@ -1015,7 +1015,8 @@ select.verbatim,
 :where(:root[data-layout="compact"]) .tabs {
   padding: var(--dw-space-xxxs);
   border-radius: var(--dw-radius-switcher);
-  background: var(--dw-role-neutral-tint);
+  /* The segmented control's own track and thumb: one selection look, light and dark (C2-12). */
+  background: var(--ph-segment-track);
   width: fit-content;
   flex-wrap: wrap;
 }
@@ -1057,8 +1058,8 @@ select.verbatim,
 }
 
 :where(:root[data-layout="compact"]) .tab[aria-selected="true"] {
-  background: var(--dw-role-card);
-  box-shadow: var(--dw-shadow-card);
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (width < 980px) {
@@ -3440,10 +3441,27 @@ select.verbatim,
 }
 
 .tx-detail-summary {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--dw-space-xs);
+}
+
+/* While a Shield's figure waits for the reads that pair it (a moment at most), it keeps its place unseen, so the
+ * heading never shows one figure and then another. */
+.tx-detail-summary[data-figure-held] :is(.tx-detail-amount, .tx-detail-fiat, .tx-detail-fiat-then) {
+  visibility: hidden;
+}
+
+/* The summary's width, for its heading's fit: a line of no height, out of the flow. */
+.tx-detail-room {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 0;
+  pointer-events: none;
 }
 
 /* While a read that may name the move has not answered (a moment at most), the icon and name are skeletons
@@ -3577,6 +3595,35 @@ select.verbatim,
   color: var(--dw-role-plain-content-disabled);
   text-decoration: none;
   cursor: progress;
+}
+
+.tx-raw-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+}
+
+.tx-raw-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+.tx-raw-hex {
+  margin: 0;
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 180px;
+  overflow: auto;
+  user-select: text;
+  direction: ltr;
 }
 
 .io-heading {
@@ -9064,6 +9111,13 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
+}
+
+.coinjoin-disabled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
 }
 
 .coinjoin-explainer p {

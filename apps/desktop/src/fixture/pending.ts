@@ -142,6 +142,9 @@ export interface PlatformWorld {
   syncedAt: number | null;
   /** Credits on addresses too small to move: in `credits`, not in `movableCredits`. */
   dust: string;
+  /** Credits a withdrawal keeps back that a Shield does not (the engine's withdrawal planner keeps its fee bound,
+   * a Shield its own smaller reserve): out of `movableCredits`, so Shield's Max can come to more than it. Unset: none. */
+  movableKeep?: string;
   /** `false`: the network's protocol version has no address funds transitions yet (below 11). */
   sendsActive?: boolean;
   /** What the next payment to a contact from this balance comes to (C-funding D-C5). */
@@ -337,7 +340,10 @@ function moveSources(p: PlatformWorld) {
 }
 
 /** What a move of everything would take: nothing when it would be refused (it does not clear the fee). */
-const movable = (p: PlatformWorld) => (total(p) > MOVE_FEE_CREDITS ? total(p) : 0n);
+const movable = (p: PlatformWorld) => {
+  const keep = BigInt(p.movableKeep ?? "0");
+  return total(p) > MOVE_FEE_CREDITS + keep ? total(p) - keep : 0n;
+};
 
 /** As the engine's `address_sends_open`: on everywhere, unless the world is a build that keeps the
  * addresses' funds paths off on mainnet (`addressSendsOff`). */

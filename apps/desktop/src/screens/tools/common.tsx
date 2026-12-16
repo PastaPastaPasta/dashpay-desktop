@@ -14,6 +14,7 @@ import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { AUTOFOCUS, FOCUSABLE, hostOpen, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
+import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -183,7 +184,22 @@ function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; r
   );
 }
 
-export function ToolCard({ title, testId, actions, children }: { title: string; testId: string; actions?: ReactNode; children?: ReactNode }) {
+/** A tool's card. On a phone its title is the group's small header above the card, as in Settings
+ * (audit C-48), and a title that only repeats the page's (`repeatsPage`) is left out there. */
+export function ToolCard({ title, testId, actions, repeatsPage = false, children }: { title: string; testId: string; actions?: ReactNode; repeatsPage?: boolean; children?: ReactNode }) {
+  const compact = useCompact();
+  if (compact)
+    return (
+      <section className="ph-section tool-section" data-testid={testId} aria-label={title}>
+        {(!repeatsPage || actions) && (
+          <header className="tool-section-head">
+            {!repeatsPage && <h2 className="ph-group-title">{title}</h2>}
+            {actions && <div className="card-actions">{actions}</div>}
+          </header>
+        )}
+        <div className="tool-card card-l1">{children}</div>
+      </section>
+    );
   return (
     <section className="tool-card card-l1" data-testid={testId} aria-label={title}>
       <header className="tool-card-header">
