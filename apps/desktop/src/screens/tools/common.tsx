@@ -12,13 +12,13 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lineAsPressed, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lineAsPressed, lineForGrant, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantAsk, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
@@ -44,7 +44,7 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     // The review as the grant is asked for, read before the step is drawn into it: its height (the
     // step keeps it), its title, and its total as it read at the press that asked (a refresh after
     // that press, while the grant is asked or the review hidden, is not what was authorised).
-    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineAsPressed(host.panel) : "" };
+    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineForGrant(lineAsPressed(host.panel), capPurposes(request.purpose)) : "" };
     began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
   if (!request) began.current = null;
@@ -63,6 +63,10 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     </Sheet>
   );
 }
+
+/** The purposes a request binds, for its step's line; a Platform send's cap is the engine's to set
+ * from its operation, so its line names none. */
+const capPurposes = (ask: GrantAsk) => (ask.kind === "platformSend" ? [] : grantPurposes(ask));
 
 /** A review as its grant was asked for. */
 type BeforeGrant = { height: number | null; title: string; line: string };

@@ -607,6 +607,66 @@ for (const name of WITH_TOTAL)
     expect(lineDuffs(line), `"${line}" against the grant's cap`).toBe(Math.ceil(cap));
   });
 
+// A total above a PIN pad is the grant's cap, or is not shown: whatever the review drew around the
+// press, the line never names another figure.
+const LINE_CASES: { name: string; at: (target: Locator) => Promise<void> }[] = [
+  {
+    // A second tap inside the review between the press and the request: it is not the press that asked.
+    name: "a second tap before the request goes pending",
+    at: async (target) => {
+      await changeAtPress(target, "9.99 tDASH");
+      await target.evaluate((button) => button.addEventListener("click", () => (button.closest(".sheet")!.querySelector(".sheet-title") as HTMLElement).click(), { once: true }));
+    },
+  },
+  {
+    // The request is asked more than 30 s after the press: the press no longer says what was pressed.
+    name: "a request more than 30 s after the press",
+    at: async (target) => {
+      await changeAtPress(target, "9.99 tDASH");
+      await target.evaluate((button) =>
+        button.addEventListener(
+          "click",
+          () => {
+            const now = performance.now.bind(performance);
+            performance.now = () => now() + 31_000;
+          },
+          { once: true },
+        ),
+      );
+    },
+  },
+  {
+    // The review read a different total before the press: that figure is not what the grant binds.
+    name: "a review that shows another total than the grant's cap",
+    at: async (target) => {
+      await target.evaluate((button) => {
+        const value = button.closest(".sheet")!.querySelector(".review-summary-total .detail-value bdi")!;
+        value.firstChild!.nodeValue = "9.99 tDASH";
+      });
+    },
+  },
+];
+for (const c of LINE_CASES)
+  test(`${c.name}: the step's line is the grant's cap, or there is none`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "one phone");
+    beforePress.at = c.at;
+    try {
+      await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+      await recordGrants(page);
+      await FLOWS.WithdrawSheet.go(page);
+    } finally {
+      beforePress.at = null;
+    }
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const line = (await page.getByTestId("grant-sheet-line").innerText()).trim();
+    await enterPin(page, "grant-sheet-pin", PIN);
+    await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
+    const [ask] = await grantAsks(page);
+    const cap = Math.ceil((ask.args.purposes ?? [ask.args.purpose!]).reduce((sum, p) => sum + capOf(p), 0));
+    expect(line === "" || lineDuffs(line) === cap, `"${line}" against the grant's cap ${cap}`).toBe(true);
+    expect(line).not.toContain("9.99");
+  });
+
 test("the step's line is the total as pressed: a change between the press and the step does not reach it", async ({ page }) => {
   beforePress.at = (target) => changeAtPress(target, "9.99 tDASH");
   try {

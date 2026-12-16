@@ -20,6 +20,8 @@ import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { GrantModel } from "../tools/grant";
+import type { GrantPurposeSpec } from "../api/generated/types";
+import { CREDITS_PER_DUFF } from "../api/pending";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
@@ -106,6 +108,53 @@ export function lineAsPressed(panel: HTMLElement | null): string {
   const p = lastPress;
   const pressed = p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.lines.get(panel) : undefined;
   return pressed ?? stepLine(panel);
+}
+
+/** Duffs per unit, by the unit's name as an amount draws it (amount.ts `unitName`). */
+const UNIT_DUFFS: ReadonlyArray<[RegExp, bigint, number]> = [
+  [/^μt?DASH$/u, 100n, 2],
+  [/^mt?DASH$/u, 100_000n, 5],
+  [/^t?DASH$/u, 100_000_000n, 8],
+  [/^t?duffs$/u, 1n, 0],
+];
+
+/** A step line's figure in duffs, read from the review's own words ("Total, up to 1.845 tDASH");
+ * `null` when it holds no whole figure with its unit (hidden amounts, another currency). */
+export function lineDuffs(line: string): bigint | null {
+  const m = /(\d[\d\u2009\u202f\u00a0 ]*)(?:\.(\d+))?\s*(\S+)\s*$/u.exec(line);
+  if (!m) return null;
+  const unit = UNIT_DUFFS.find(([name]) => name.test(m[3]));
+  if (!unit) return null;
+  const [, factor, decimals] = unit;
+  const frac = m[2] ?? "";
+  if (frac.length > decimals) return null;
+  return BigInt(m[1].replace(/\D/g, "")) * factor + BigInt(frac.padEnd(decimals, "0") || "0");
+}
+
+/** What a grant for `purposes` lets leave, in duffs: its `maxDuffs`, and its `maxCredits` rounded up
+ * to the duff; `null` for a grant that names no amount. */
+export function grantCapDuffs(purposes: readonly GrantPurposeSpec[]): bigint | null {
+  let duffs = 0n;
+  let credits = 0n;
+  let capped = false;
+  for (const p of purposes) {
+    if ("maxDuffs" in p) {
+      duffs += BigInt(p.maxDuffs);
+      capped = true;
+    }
+    if ("maxCredits" in p) {
+      credits += BigInt(p.maxCredits);
+      capped = true;
+    }
+  }
+  return capped ? duffs + (credits + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF : null;
+}
+
+/** A PIN step's line for a grant for `purposes`: the review's total only when its figure is what the
+ * grant lets leave; otherwise none (a total above a PIN pad is the grant's cap, or is not shown). */
+export function lineForGrant(line: string, purposes: readonly GrantPurposeSpec[]): string {
+  const cap = grantCapDuffs(purposes);
+  return line !== "" && cap !== null && lineDuffs(line) === cap ? line : "";
 }
 
 /** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:

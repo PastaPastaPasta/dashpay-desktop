@@ -21,7 +21,7 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { growWithStep, lineAsPressed, SheetStep } from "../../components/sheet";
+import { growWithStep, lineAsPressed, lineForGrant, SheetStep } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -196,7 +196,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 
   const authorizeWithPin = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
     // The sheet as it is asked for: the step shows this total whatever the hidden sheet shows later.
-    before.current = fields.current[0]?.read() ?? NOTHING_BEFORE;
+    const read = fields.current[0]?.read() ?? NOTHING_BEFORE;
+    before.current = { ...read, line: lineForGrant(read.line, [purpose]) };
     left.current = false;
     try {
       return await authorizeWithPinOnce(purpose);
