@@ -10,6 +10,7 @@ import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, type ScenarioName } from "../fixture/scenarios";
 import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fixture/settings";
 import { WRONG_PASSPHRASE } from "../onboarding/model";
+import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
 import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
 
@@ -201,6 +202,21 @@ describe("import keys", () => {
     expect(fixture.calls).not.toContain("import_key_material");
     await model.run("hdSeed", "0f".repeat(64), "Seeded");
     expect(model.done?.lines).toEqual([FilesText.imported(0)]);
+  });
+
+  it("an imported wallet is never treated as created here, even with an id Create marked (issue 2398)", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    noteCreatedWallet("seeded");
+    const report = { walletId: "seeded", labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0 };
+    const model = new ImportKeysModel({ importKeyMaterial: async () => report } as unknown as ConstructorParameters<typeof ImportKeysModel>[0]);
+    await model.run("hdSeed", "0f".repeat(64), "");
+    expect(model.done?.walletIds).toEqual(["seeded"]);
+    expect(isCreatedWallet("seeded")).toBe(false);
   });
 
   it("QT108_theEnginesRefusalIsShownByCode", async () => {

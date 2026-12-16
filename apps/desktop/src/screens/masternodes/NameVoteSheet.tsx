@@ -14,6 +14,7 @@ import { selectionNote, shortHash } from "../../governance/model";
 import {
   choiceKey,
   choiceOptions,
+  compactVoteButtonText,
   defaultVoters,
   endsText,
   isClosed,
@@ -24,7 +25,6 @@ import {
   nameVoteResult,
   pickedVoters,
   sameChoice,
-  voteButtonText,
 } from "../../governance/names";
 import { timeOfDay } from "../../format/tx";
 import { failureText } from "../pay/model";
@@ -260,7 +260,7 @@ function NameVoteForm({
             {t("masternodes.names.sheet.cancel")}
           </DashButton>
           <DashButton type="submit" variant="filledBlue" size="medium" data-testid="name-vote-send" disabled={busy || closed || choice === null || picked.length === 0 || !credential.ready}>
-            {busy ? t("masternodes.names.sheet.voting") : voteButtonText(choice, contest)}
+            <span className="mg-vote-send-label">{busy ? t("masternodes.names.sheet.voting") : compactVoteButtonText(choice, contest)}</span>
           </DashButton>
         </span>
       </footer>

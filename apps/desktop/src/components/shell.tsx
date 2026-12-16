@@ -639,12 +639,12 @@ export function Toolbar({
             onClick={() => (bellPanel ? setOpenFor(open ? null : (bellOwner ?? null)) : navigate("notifications"))}
           >
             <BellIcon />
-            {!!unread && (
-              <span className="toolbar-badge" data-testid="toolbar-bell-badge" aria-hidden="true">
-                {badgeText(unread)}
-              </span>
-            )}
           </button>
+          {!!unread && (
+            <span className="toolbar-badge" data-testid="toolbar-bell-badge" aria-hidden="true">
+              {badgeText(unread)}
+            </span>
+          )}
           {open && bellPanel(panelId, closeBell)}
         </span>
         <button

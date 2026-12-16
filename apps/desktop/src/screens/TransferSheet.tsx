@@ -219,7 +219,6 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   // To's second line is what arrives once an amount is typed, and the pool's own balance until then: two lines in
   // both states, so nothing moves and the row's words stay centred on its label.
   const shown = end === "to" && receive !== null ? `+${fmt(receive)}` : balance === null ? T.unknownBalance : fmt(balance);
-  const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
   const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
@@ -253,14 +252,21 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
     };
   });
   const describedBy = gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined;
-  const ariaLabel = tr("transfer.endLabel", { ...label, balance: shown === T.unknownBalance ? tr("transfer.balanceNotKnown") : shown });
   // The end's words: the same in a window's anchored list and in a phone's dropdown.
+  // Accessible name comes from visible content so WCAG 2.5.3 label-in-name always holds (#1779).
   const body = (
     <>
       <span className="transfer-end-label">{T[end]}</span>
       <span className="transfer-end-pool">{T.pools[pool]}</span>
       <span className="transfer-end-balance">
-        <bdi dir="ltr">{shown}</bdi>
+        {shown === T.unknownBalance ? (
+          <>
+            <span aria-hidden="true">{shown}</span>
+            <span className="sr-only">{tr("transfer.balanceNotKnown")}</span>
+          </>
+        ) : (
+          <bdi dir="ltr">{shown}</bdi>
+        )}
       </span>
       {gap !== null ? (
         <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
@@ -302,7 +308,6 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           "data-testid": `transfer-${end}`,
           "data-pool": pool,
           "aria-describedby": describedBy,
-          "aria-label": ariaLabel,
         }}
         trigger={
           <>
@@ -323,7 +328,6 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
         aria-expanded={open}
         aria-controls={open ? pickerId : undefined}
         aria-describedby={describedBy}
-        aria-label={ariaLabel}
         onClick={() => t.togglePicker(end)}
       >
         {body}
