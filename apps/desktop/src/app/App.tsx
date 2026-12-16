@@ -5,6 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { watchPresses, watchScrolled } from "./press";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
+import { device } from "./device";
+import { SCREEN_SCAN_MODE_KEY } from "../contacts/queries";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
@@ -801,6 +803,13 @@ export function App() {
     preloadScreens();
   }, []);
   const backend = useBackend();
+  const client = useQueryClient();
+  // Ask once at app start whether this OS offers a screen region picker, so scan buttons and
+  // the macOS shortcut note render at their final size on first open without shifting layout.
+  useEffect(() => {
+    if (!device.info.capabilities.screenCapture) return;
+    void client.prefetchQuery({ queryKey: SCREEN_SCAN_MODE_KEY, queryFn: () => backend.screenScanMode(), staleTime: Infinity });
+  }, [backend, client]);
   // Every screen the app can return to (Shell, first run, the splash, a refusal) draws its return.
   useReturnCover(backend);
   useAutomaticUpdateCheck(backend);

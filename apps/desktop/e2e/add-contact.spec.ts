@@ -14,9 +14,9 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, tra
 const NOW = Math.floor(FIXTURE_NOW.getTime() / 1000);
 const LINK = (id: string, username: string) => `dashpay://user?id=${id}&username=${username}`;
 
-async function openContacts(page: Page, scenario = "dashpay-registered", theme: Theme = "light") {
+async function openContacts(page: Page, scenario = "dashpay-registered", theme: Theme = "light", extra = "") {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl(scenario, theme));
+  await page.goto(fixtureUrl(scenario, theme, extra));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
   // The page's title takes focus in the next frame (shellBridge `focusPage`).
@@ -24,8 +24,8 @@ async function openContacts(page: Page, scenario = "dashpay-registered", theme: 
   return errors;
 }
 
-async function openAdd(page: Page, scenario = "dashpay-registered", theme: Theme = "light") {
-  const errors = await openContacts(page, scenario, theme);
+async function openAdd(page: Page, scenario = "dashpay-registered", theme: Theme = "light", extra = "") {
+  const errors = await openContacts(page, scenario, theme, extra);
   await page.getByTestId("contacts-add").click();
   await expect(page.getByTestId("add-contact")).toBeVisible();
   return errors;
@@ -351,11 +351,41 @@ test("IOS-043 D10 Scan a Screen Region: the picker's region, its cancel, Cancel,
   await expect(page.getByTestId("add-contact-scan-error")).toHaveText("Take a screenshot, then open or paste it here.");
 });
 
-test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut", async ({ page }) => {
+test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut without shifting layout", async ({ page }) => {
   await openAdd(page, "dashpay-screen-shortcut");
   await tab(page, "scan").click();
-  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
   await expect(page.getByTestId("add-contact-screen-shortcut")).toHaveText("Press Control-Shift-Command-4 to copy a region of the screen, then paste it here.");
+  await expect(page.getByTestId("add-contact-screen")).toHaveCount(0);
+  const drop = await page.getByTestId("add-contact-drop").boundingBox();
+  const pasteBox = await page.getByTestId("add-contact-paste").boundingBox();
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+  expect(await page.getByTestId("add-contact-drop").boundingBox()).toEqual(drop);
+  expect(await page.getByTestId("add-contact-paste").boundingBox()).toEqual(pasteBox);
+});
+
+test("IOS-043 a listed camera makes Camera the filled primary button and keeps button places steady", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: () => Promise.reject(new Error("no camera")),
+        enumerateDevices: () => Promise.resolve([{ kind: "videoinput", deviceId: "cam-1", groupId: "g1", label: "Built-in Camera", toJSON: () => ({}) }]),
+      },
+    });
+  });
+  await openAdd(page);
+  await tab(page, "scan").click();
+  const sources = page.getByTestId("add-contact-drop").locator(".qr-sources");
+  await expect(sources).toBeVisible();
+  const look = () =>
+    Promise.all(["add-contact-camera", "add-contact-screen", "add-contact-open-image"].map(async (id) => {
+      const button = page.getByTestId(id);
+      return { id, box: await button.boundingBox(), filled: await button.evaluate((el) => el.classList.contains("dash-button-filledBlue")) };
+    }));
+  const first = await look();
+  expect(first.map((b) => b.filled)).toEqual([true, false, false]);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  expect(await look()).toEqual(first);
 });
 
 test("IOS-043 the Scan tab's sources show once the system has said whether there is a camera and a region picker, as they stay", async ({ page }) => {
@@ -369,14 +399,13 @@ test("IOS-043 the Scan tab's sources show once the system has said whether there
       value: { getUserMedia: () => Promise.reject(new Error("no camera")), enumerateDevices: () => asked.then(() => []) },
     });
   });
-  await openAdd(page);
-  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("screen_scan_mode"));
+  await openAdd(page, "dashpay-registered", "light", "&hold=screen_scan_mode");
   await tab(page, "scan").click();
   const sources = page.getByTestId("add-contact-drop").locator(".qr-sources");
   await expect(page.getByTestId("add-contact-drop")).toBeVisible();
   const drop = await page.getByTestId("add-contact-drop").boundingBox();
   await expect(sources).toBeHidden();
-  await release.evaluate((resume) => resume());
+  await page.evaluate(() => window.__dwFixture!.release("screen_scan_mode"));
   await expect(sources).toBeHidden();
   await page.evaluate(() => (window as unknown as { __answerDevices: () => void }).__answerDevices());
   await expect(sources).toBeVisible();

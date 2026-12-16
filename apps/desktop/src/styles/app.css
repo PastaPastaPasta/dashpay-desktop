@@ -11523,6 +11523,11 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+/* Holds one line of .fee-warning on async quote sheets so Confirm does not shift when the note arrives. */
+.fee-warning-slot {
+  min-block-size: calc(var(--dw-type-subhead-medium-line) + 2 * var(--dw-space-s));
+}
+
 /* The tabs switch the whole page's address, above both columns. */
 .receive-selector {
   margin-bottom: var(--dw-space-l);

@@ -158,11 +158,13 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
           ))}
         </div>
       )}
-      {warning && (
-        <p className="fee-warning" role="alert" data-testid="shielded-fee-warning">
-          {feeWarningText(warning)}
-        </p>
-      )}
+      <div className="fee-warning-slot" data-testid="shielded-fee-warning-slot">
+        {warning && (
+          <p className="fee-warning" role="alert" data-testid="shielded-fee-warning">
+            {feeWarningText(warning)}
+          </p>
+        )}
+      </div>
       {kind !== "add" && (
         <p className="field-hint" data-testid="shielded-slow">
           {C.confirm.slow} {status && !status.proverReady ? C.confirm.slowFirst : ""}

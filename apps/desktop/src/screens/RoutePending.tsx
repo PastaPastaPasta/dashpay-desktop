@@ -17,7 +17,7 @@ import type { ActivityRow } from "../history/sourceRows";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
-import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
+import { autoRefusalText, routeErrorText, routeOpen, routeResumable, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 
@@ -121,7 +121,10 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             onClick={() => {
               onFinishing();
               void flow.finish(v).then((done) => {
-                if (done) device.haptic("success");
+                if (done) {
+                  device.haptic("success");
+                  client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === done.id ? done : r)));
+                }
                 return client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
               });
             }}
@@ -229,8 +232,20 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
             {tr("pay.route.card.cancel")}
           </DashButton>
         )}
-        {v.state.kind === "ready" && v.auto.kind !== "armed" && (
-          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null} onClick={() => void flow.finish(v).then(after)}>
+        {routeResumable(v) && (
+          <DashButton
+            variant="filledBlue"
+            size="large"
+            data-testid="route-sheet-finish"
+            arm
+            disabled={flow.busy !== null}
+            onClick={() =>
+              void flow.finish(v).then((paid) => {
+                if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
+                after();
+              })
+            }
+          >
             {flow.busy === "finish" ? tr("pay.route.card.finishing") : tr("pay.route.card.finish")}
           </DashButton>
         )}

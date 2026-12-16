@@ -182,8 +182,10 @@ export function useMyUserLink(walletId: string, identity: string, enabled = true
   });
 }
 
+export const SCREEN_SCAN_MODE_KEY = ["screenScanMode"] as const;
+
 /** How this OS scans a screen region (DP2-08 D10); it never changes. */
 export function useScreenScanMode() {
   const b = useBackend();
-  return useQuery({ queryKey: ["screenScanMode"] as const, queryFn: () => b.screenScanMode(), staleTime: Infinity });
+  return useQuery({ queryKey: SCREEN_SCAN_MODE_KEY, queryFn: () => b.screenScanMode(), staleTime: Infinity });
 }

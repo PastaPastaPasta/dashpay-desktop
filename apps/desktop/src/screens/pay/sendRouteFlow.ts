@@ -127,16 +127,17 @@ export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string |
 /** What the sheet that started a payment shows of it: on its way with nothing asked of the user,
  * paid, or stopped with the words its card says. A stopped payment waits for the user (`resume`:
  * Resume sends it now) or ended unpaid (`ended`). */
-export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "stopped"; text: string; resume: boolean; ended: boolean };
+export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "stopped"; text: string; resume: boolean; ended: boolean; refused?: boolean };
 
-/** Whether Resume is offered: the funds are ready and nothing sends them on its own. */
-export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && v.auto.kind !== "armed";
+/** Whether Resume is offered: the funds are ready and nothing sends them on its own (including when
+ * funds arrived short, which automatic step 2 never spends other coins to cover). */
+export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && (v.auto.kind !== "armed" || v.arrivedDuffs < v.amountDuffs);
 
 export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgress {
   if (v.state.kind === "sent") return { kind: "sent" };
-  const stopped = (text: string): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v) });
+  const stopped = (text: string, refused = false): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v), ...(refused ? { refused: true } : {}) });
   const refused = autoRefusalText(v, f);
-  if (refused !== null) return stopped(refused);
+  if (refused !== null) return stopped(refused, true);
   // Armed, and step 2 pays from what step 1 moved: nothing is asked of the user.
   const short = v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs;
   if (routeOpen(v) && v.auto.kind === "armed" && !short) return { kind: "sending" };
@@ -223,7 +224,7 @@ export class SendRouteFlow extends Model {
           }
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;
-          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
+          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient.trim(), quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
         });
         return got?.value ?? null;
       } catch (error) {

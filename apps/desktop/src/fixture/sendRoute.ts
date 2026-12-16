@@ -154,11 +154,19 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
 };
 
 /** The engine's automatic step 2 pays route `id`, armed and on its way: its record reads sent, and
- * `historyChanged` names the payment as the engine's does. `false` when there is no such route. */
+ * `historyChanged` names the payment as the engine's does. On a device-unlocked wallet, the real
+ * engine waits for Resume (`awaitingPassphrase`) instead of sending step 2 automatically. `false`
+ * when there is no such route. */
 export function payRoute(ctx: Ctx, walletId: string, id: string): boolean {
   const routes = routesOf(ctx, walletId);
   const i = routes.findIndex((r) => r.id === id && open(r) && r.auto.kind === "armed");
   if (i < 0) return false;
+  if (ctx.world.lock.deviceUnlocked) {
+    const r = routes[i];
+    routes[i] = { ...r, state: { kind: "ready" }, arrivedDuffs: r.amountDuffs + r.step2FeeDuffs, auto: { kind: "awaitingPassphrase" } };
+    ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [] });
+    return true;
+  }
   // A new record: a read handed out earlier keeps saying what it said.
   routes[i] = { ...routes[i], state: { kind: "sent", txid: STEP2_TXID }, auto: { kind: "off" } };
   ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [STEP2_TXID] });

@@ -342,10 +342,13 @@ for (const theme of FUNCTIONAL_THEMES) {
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-resume.png`), fullPage: true });
     await authorize(page, page.getByTestId("pay-route-resume"), { or: page.locator('[data-testid="pay-route-progress"][data-state="sent"]') });
+    // Even if the follow-up send_routes read fails, Resume's own answer keeps the sheet on "sent" with no Resume button.
+    await page.evaluate(() => window.__dwFixture!.fail("send_routes", "feature"));
     await expect(progress).toHaveAttribute("data-state", "sent");
     // Resume's own answer showed it sent: no second Resume, and no refusal under a paid payment.
     await expect(page.getByTestId("pay-route-resume")).toHaveCount(0);
     await expect(page.getByTestId("pay-route-refused")).toHaveCount(0);
+    await page.evaluate(() => window.__dwFixture!.fail("send_routes", null));
     await page.getByTestId("pay-route-done").click();
     await expect(page.getByTestId("pay-routes")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
