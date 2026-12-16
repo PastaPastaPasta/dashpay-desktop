@@ -674,6 +674,7 @@
 }
 
 [data-layout="compact"] .mg-sheet-body:has(.mg-vote-credential .pin-pad) .mg-actions.ph-footer > .dash-button {
+  order: 0;
   min-height: var(--compact-tap);
 }
 
