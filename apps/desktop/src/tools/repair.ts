@@ -49,6 +49,9 @@ export const RepairText = {
   get resetDone() {
     return t("tools.repair.resetDone");
   },
+  get rescanCancelled() {
+    return t("tools.repair.rescanCancelled");
+  },
   get resolveStuck() {
     return t("tools.repair.resolveStuck");
   },
@@ -381,7 +384,8 @@ export class RepairModel extends Model {
   /** `abortrescan`: stops and keeps what was found. */
   async cancelRescan() {
     try {
-      await this.api.cancelRescan();
+      const cancelled = await this.api.cancelRescan();
+      if (cancelled) this.#set({ kind: "done", text: RepairText.rescanCancelled });
     } catch (e) {
       this.#set({ kind: "failed", text: repairErrorText(e) });
     }

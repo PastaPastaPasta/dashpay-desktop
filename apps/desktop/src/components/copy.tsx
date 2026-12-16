@@ -31,21 +31,29 @@ export function useCopy(ms: number = COPIED_MS, secret = false): { copied: boole
 }
 
 /** The label of a copy button while it says "Copied". */
-export function CopiedLabel() {
+export function CopiedLabel({ sizer = false }: { sizer?: boolean } = {}) {
   const t = useT();
   return (
-    <span className="copied-label" data-testid="copied">
+    <span className="copied-label" data-testid={sizer ? undefined : "copied"}>
       <span aria-hidden="true">✓</span> {t("components.copy.copied")}
     </span>
   );
 }
 
-/** A text button (DashButton) that copies `text`. `children` is its label; "Copied" replaces it for a moment. */
+/** A text button (DashButton) that copies `text`. `children` is its label; "Copied" replaces it
+ * for a moment without changing the button's width (#2059). */
 export function CopyDashButton({ text, children, ...rest }: { text: string | null; children: ReactNode } & Omit<ComponentProps<typeof DashButton>, "onClick" | "children">) {
   const { copied, copy } = useCopy();
   return (
     <DashButton {...rest} onClick={() => text !== null && void copy(text)} data-copied={copied || undefined}>
-      {copied ? <CopiedLabel /> : children}
+      <span className="copy-dash-label">
+        <span className={copied ? "copy-dash-slot is-hidden" : "copy-dash-slot"} aria-hidden={copied || undefined}>
+          {children}
+        </span>
+        <span className={copied ? "copy-dash-slot" : "copy-dash-slot is-hidden"} aria-hidden={!copied || undefined}>
+          <CopiedLabel sizer={!copied} />
+        </span>
+      </span>
     </DashButton>
   );
 }
