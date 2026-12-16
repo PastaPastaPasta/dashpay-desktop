@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMOUNT_FIT_FLOOR, AMOUNT_SCALE_PASSES, fittedPx, fittedSize, keyed, overflowOf, scalable, scaleDown, stepDown } from "./AmountInput";
+import { AMOUNT_FIT_FLOOR, AMOUNT_SCALE_PASSES, fittedPx, fittedSize, keyed, onRoom, overflowOf, scalable, scaleDown, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -98,5 +98,24 @@ describe("which texts scale past the smallest size", () => {
       expect(scalable(text), text).toBe(true);
     expect(scalable("123456789012345678901234")).toBe(false);
     expect(scalable("209999999.99999999")).toBe(false);
+  });
+});
+
+describe("the amount's box changing size", () => {
+  it("re-fits on a new width only: the first notification and a change of height draw nothing", () => {
+    let width = 240;
+    const last = { current: 240 };
+    const applied: number[] = [];
+    const notify = onRoom(() => width, last, (w) => applied.push(w));
+    notify();
+    expect(applied, "the first notification, the width the field was fitted in").toEqual([]);
+    width = 228.25;
+    notify();
+    notify();
+    expect(applied, "a narrower box, once").toEqual([228.25]);
+    width = 240;
+    notify();
+    expect(applied, "the box grown back").toEqual([228.25, 240]);
+    expect(last.current).toBe(240);
   });
 });
