@@ -145,14 +145,16 @@ test("B2-27, D-31: on a 375 × 667 phone the request sheet's Share and Remove ar
   }
 });
 
-test("B-07, B-38: Create keeps its look while the first digit is read, and its type is the primaries'", async ({ page }, info) => {
+test("B-07, B-38: Create waits for an amount, then keeps its look while the first digit is read; its type is the primaries'", async ({ page }, info) => {
   await openReceive(page, "fiat-testnet-dash-only", info.project.name);
   await page.getByTestId("request-fold").tap();
   await page.getByTestId("request-amount").tap();
   const create = page.getByTestId("request-create");
-  await expect(create).toBeEnabled();
+  // An empty amount makes no request on a phone (main): Create waits for a digit.
+  await expect(create).toBeDisabled();
   expect(await create.evaluate((e) => getComputedStyle(e).fontSize)).toBe("17px");
-  // Every frame from the key on: Create never turns grey, and the other currency never says zero.
+  // Every frame from the key on: once Create can be pressed it never turns grey again, and the other currency
+  // never says zero.
   await page.evaluate(() => {
     const w = window as unknown as { __frames: { disabled: boolean; zero: boolean }[] };
     w.__frames = [];
@@ -166,7 +168,9 @@ test("B-07, B-38: Create keeps its look while the first digit is read, and its t
   await page.getByTestId("amount-key-1").tap();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames.length), { timeout: 10_000 }).toBe(90);
   const frames = await page.evaluate(() => (window as unknown as { __frames: { disabled: boolean; zero: boolean }[] }).__frames);
-  expect(frames.filter((f) => f.disabled).length, "frames with Create disabled").toBe(0);
+  const pressable = frames.findIndex((f) => !f.disabled);
+  expect(pressable, "Create can be pressed once the key landed").toBeGreaterThanOrEqual(0);
+  expect(frames.slice(pressable).filter((f) => f.disabled).length, "frames with Create grey again").toBe(0);
   // The zero line belongs to the empty field only: none once the key landed.
   const after = frames.slice(frames.findIndex((f) => !f.zero));
   expect(after.filter((f) => f.zero).length, "frames with a zero after the key").toBe(0);
