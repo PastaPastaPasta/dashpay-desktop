@@ -4,6 +4,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -11,6 +12,12 @@ import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
+
+/** The nearest box around `el` that scrolls up and down. */
+function scrollingParent(el: HTMLElement): HTMLElement | null {
+  for (let a = el.parentElement; a; a = a.parentElement) if (/(auto|scroll)/.test(getComputedStyle(a).overflowY) && a.scrollHeight > a.clientHeight) return a;
+  return document.scrollingElement as HTMLElement | null;
+}
 
 /** `model` is the page's, one per window wallet: lines, history and font size outlive a tab
  * change (D1, D8). */
@@ -23,9 +30,22 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
   // The command names once; the wallets whenever the list changes.
   useEffect(() => void model.load(wallets), [model]);
   useEffect(() => model.setWallets(wallets), [model, wallets]);
+  const compact = useCompact();
   useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [model.entries.length]);
+    const el = log.current;
+    if (!el) return;
+    if (!compact) return void el.scrollTo({ top: el.scrollHeight });
+    // A phone's log is as tall as what it holds and the page scrolls: the newest entry comes into
+    // view above the pinned command line, from its start when it is taller than the room.
+    const last = el.lastElementChild;
+    const bar = el.parentElement?.querySelector(".action-bar");
+    const page = scrollingParent(el);
+    if (!last || !bar || !page) return;
+    const entry = last.getBoundingClientRect();
+    const view = page.getBoundingClientRect();
+    const by = Math.min(entry.bottom - bar.getBoundingClientRect().top, entry.top - view.top);
+    if (by > 0) page.scrollBy({ top: Math.ceil(by) });
+  }, [model.entries.length, compact]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {

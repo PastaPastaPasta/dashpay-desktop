@@ -329,3 +329,29 @@ for (const scale of [1, 1.3])
     expect(new Set(drawn.map((d) => (d.figure ?? "").indexOf("."))).size).toBeGreaterThan(1);
     expect(new Set(drawn.map((d) => d.x)), JSON.stringify(drawn)).toHaveProperty("size", 1);
   });
+
+test("Console: after each command the newest entry is in view above the pinned command line", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "funded");
+  await fromMore(page, "tools-console");
+  const line = page.getByTestId("console-line");
+  await line.waitFor();
+  const bar = page.locator(".action-bar").filter({ has: line });
+  const top = await page.getByTestId("compact-topbar").evaluate((e) => e.getBoundingClientRect().bottom);
+  const entries = page.locator(".console-entry");
+  for (let i = 0; i < 12; i++) {
+    const before = await entries.count();
+    await line.fill(i % 2 ? "getblockcount" : "help");
+    await line.press("Enter");
+    await expect.poll(() => entries.count()).toBeGreaterThan(before);
+    await settle(page);
+    const newest = (await entries.last().boundingBox())!;
+    const floor = (await bar.boundingBox())!.y;
+    // Its start is in view, and its end too where it fits above the command line.
+    expect(newest.y, `command ${i + 1}: the newest entry's start`).toBeGreaterThanOrEqual(top - 0.5);
+    if (newest.height <= floor - top) expect(newest.y + newest.height, `command ${i + 1}: the newest entry's end`).toBeLessThanOrEqual(floor + 0.5);
+  }
+  // The log grew taller than the screen: the page scrolled to follow it.
+  expect(await page.locator(".console-log").evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(640);
+});
