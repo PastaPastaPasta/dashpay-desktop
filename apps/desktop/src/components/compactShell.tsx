@@ -120,7 +120,7 @@ export function CompactTopBar({
             {wallets.length > 1 ? (
               <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
             ) : (
-              top !== "more" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+              top !== "more" && top !== "activity" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
@@ -140,16 +140,19 @@ export function CompactTopBar({
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            <span className="toolbar-bell">
-              <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-                <VectorIcon name="bell" size={24} />
-              </button>
-              {!!unread && (
-                <span className="toolbar-badge" aria-hidden="true">
-                  {badgeText(unread)}
-                </span>
-              )}
-            </span>
+            {/* More and Activity carry no bell: Home has it, and More's search finds Notifications. */}
+            {top !== "more" && top !== "activity" && (
+              <span className="toolbar-bell">
+                <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                  <VectorIcon name="bell" size={24} />
+                </button>
+                {!!unread && (
+                  <span className="toolbar-badge" aria-hidden="true">
+                    {badgeText(unread)}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
         </>
       )}
@@ -273,7 +276,7 @@ type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; 
 /** The tab bar's centre: moving your own Dash first, as Home's shortcuts start (the same four, in
  * their order and look), then where to spend and buy it, one tap each. A product this build lacks is
  * left out; what decides it is known before the sheet opens. */
-export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+export function MoneySheet({ walletId, mainnet, onClose }: { walletId: string; mainnet: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
@@ -296,7 +299,8 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },
-    { id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") },
+    // Swaps run on mainnet only (DexPage): elsewhere the sheet does not offer one.
+    ...(mainnet ? [{ id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }] : []),
   ];
   const go = (run: () => void) => () => {
     onClose();
