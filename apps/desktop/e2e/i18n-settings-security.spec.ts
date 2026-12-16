@@ -189,13 +189,13 @@ async function lefts(root: Locator, re: RegExp): Promise<[number, number] | null
   );
 }
 
-test("a spending limit's amount comes before its unit under ar-XB", async ({ page }) => {
+test("a testnet spending limit's amount comes before tDASH under ar-XB", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&lang=ar-XB"));
   await toSecurity(page);
   await page.getByTestId("settings-spend-limit").selectOption("100000000");
   const pending = page.getByTestId("settings-spend-limit-pending");
   await expect(pending).toContainText(/\p{Nd}/u);
-  const at = await lefts(pending, /(\p{Nd})[\p{Nd}.,٫٬]*[\u2066-\u2069\u202a-\u202e]* (DASH)/u);
+  const at = await lefts(pending, /(\p{Nd})[\p{Nd}.,٫٬]*[\u2066-\u2069\u202a-\u202e]* [\u2066-\u2069\u202a-\u202e]*(tDASH)/u);
   expect(at, "the limit").not.toBeNull();
   expect(at![0], "the limit").toBeLessThan(at![1]);
 });

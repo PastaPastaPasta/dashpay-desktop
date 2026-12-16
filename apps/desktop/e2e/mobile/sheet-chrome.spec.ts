@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
 import { expectIdentifiersOneLine, firstHeight, footerState, grabbersShown, identifierLines, osOf, sheetFades, targetMisses, targetSize, watchFirstHeight } from "./sheetGeometry";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // The design audit's sheet findings, each held by its own measurement: sheets slide in opaque at
 // their own height (A-31), one grabber however many sheets are stacked (A-29), a pinned footer
@@ -228,7 +231,7 @@ test("A-50, A-51: the balance and sync sheets are label | value lists on cards, 
   }
 });
 
-test("A-48, A-49: notifications put each list's title over its card, a step under the bar", async ({ page }) => {
+test("A-48, A-49: notifications put each list's title over its card, on its edge, a step under the bar", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await page.getByTestId("compact-bell").tap();
   const list = page.getByTestId("notifications");
@@ -241,7 +244,19 @@ test("A-48, A-49: notifications put each list's title over its card, a step unde
     const title = (await section.locator(":scope > .bell-section-title").boundingBox())!;
     const card = (await section.locator(":scope > .bell-rows").boundingBox())!;
     expect(title.y + title.height).toBeLessThanOrEqual(card.y + 1);
+    // A-27 (re-audit): the title's words start on the card's edge, as History's day headings do.
+    const words = await section.locator(":scope > .bell-section-title").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().left;
+    });
+    expect(Math.abs(words - card.x)).toBeLessThanOrEqual(1);
   }
+  // Every event says its time as the rows of a day do, the new ones too.
+  const times = await list.locator('[data-testid="bell-event"] .bell-row-sub').allTextContents();
+  expect(times.length).toBeGreaterThan(0);
+  expect(times.filter((when) => !/^\d{1,2}:\d\d\s?[AP]M$/.test(when))).toEqual([]);
+  await expect(page.getByTestId("notifications-new")).toHaveCount(1);
 });
 
 test("D-65: an Android sheet's title starts at the content's edge in the platform's size", async ({ page }) => {
@@ -299,6 +314,9 @@ test("A-58: a history that could not be read shows an alert in the warning colou
   const error = page.getByTestId("tx-error");
   await expect(error).toBeVisible();
   await expect(error).toHaveAttribute("data-art", "error");
+  // One sentence and Try again: never what the read answered.
+  await expect(error.locator(".empty-state-message")).toHaveCount(0);
+  await expect(error).not.toContainText(/rpc|fixture/i);
   const [art, warning] = await error.evaluate((el) => {
     const probe = document.createElement("span");
     probe.style.color = "var(--dw-role-warning)";

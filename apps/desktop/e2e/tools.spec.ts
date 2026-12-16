@@ -366,6 +366,26 @@ test.describe("Sign/Verify", () => {
     await page.getByTestId("verify-verify").click();
     await expect(page.getByTestId("verify-result")).toContainClass("form-problem");
     await expect(page.getByTestId("verify-result")).not.toContainClass("form-ok");
+
+    await page.getByTestId("verify-address").press("Tab");
+    const verifyChoose = page.getByTestId("verify-choose");
+    await expect(verifyChoose).toBeFocused();
+    await verifyChoose.press("Enter");
+    const picker = page.getByRole("dialog", { name: "Sending addresses" });
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toBeVisible();
+    await expect(picker.getByText("Payroll")).toHaveCount(0);
+    await picker.getByTestId("address-book-search").fill("Bob");
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toHaveCount(0);
+    const bob = picker.getByRole("button", { name: "Choose Bob's shop" });
+    const bobAddress = await world(page, (w) =>
+      w.tools.addressBook[w.wallets[0].summary.walletId].find((row) => row.label === "Bob's shop")?.address
+    );
+    expect(bobAddress).toBeTruthy();
+    await bob.click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId("verify-address")).toHaveValue(bobAddress!);
+    await expect(page.getByTestId("sign-address")).toHaveValue(address);
+    await expect(page.getByTestId("verify-result")).toBeEmpty();
     await page.getByTestId("verify-clear").click();
     await expect(page.getByTestId("verify-result")).toBeEmpty();
   });
