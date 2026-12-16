@@ -7,8 +7,8 @@ import { authorize } from "../helpers";
 
 const NO_CARD = /unfinished|locked to add|not applied/i;
 
-/** Home's rows for a transfer that needs the user (a card in a window, a notice row each on a phone). */
-const attention = (page: import("@playwright/test").Page) => page.locator('.home-notice[data-testid^="pending-"], [data-testid="transfer-attention"]');
+/** Home's rows for a transfer that needs the user, a restore's included (a card in a window, a notice row each on a phone). */
+const attention = (page: import("@playwright/test").Page) => page.locator('[data-transfer-attention], [data-testid="transfer-attention"]');
 
 test.describe("a transfer on its way is pending", () => {
   test("Shielded's row says pending, history titles it Shield, and Home has no card", async ({ page }) => {

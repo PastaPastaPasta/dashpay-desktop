@@ -98,9 +98,11 @@ export type NoticeRowProps = {
   /** A failure to show under the row (a dismissal that did not go through). */
   problem?: string | null;
   problemTestId?: string;
+  /** One of Home's transfer lines (TransferAttention's), as a window's card holds them: `data-transfer-attention`. */
+  transferAttention?: boolean;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId, transferAttention }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -133,7 +135,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     </>
   );
   return (
-    <section className="home-join-row home-notice card-l1" data-testid={testId}>
+    <section className="home-join-row home-notice card-l1" data-testid={testId} data-transfer-attention={transferAttention || undefined}>
       {/* Announced once, the title only: a button's contents are not announced as a region. */}
       <span className="sr-only" role="status">
         {title}
