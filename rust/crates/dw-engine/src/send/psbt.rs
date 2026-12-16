@@ -225,6 +225,105 @@ fn held_input_reason(
     None
 }
 
+/// Prefix in `local_scope(&wallet_id)` recording inputs locked when signing a PSBT (#380).
+pub(crate) const PSBT_LOCK_PREFIX: &str = "psbt_lock:";
+
+fn psbt_lock_key(txid: Txid) -> String {
+    format!("{PSBT_LOCK_PREFIX}{txid}")
+}
+
+fn format_outpoints(outpoints: &[OutPoint]) -> String {
+    outpoints
+        .iter()
+        .map(|o| format!("{}:{}", o.txid, o.vout))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_outpoints(raw: &str) -> Vec<OutPoint> {
+    raw.split(',')
+        .filter_map(|part| {
+            let (txid, vout) = part.rsplit_once(':')?;
+            Some(OutPoint::new(txid.parse().ok()?, vout.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Unlocks outpoints recorded under `key` (one `psbt_lock:<txid>` entry) and clears the entry.
+pub(crate) fn unlock_psbt_entries(
+    db: &dw_appdb::AppDb,
+    wallet_id: &str,
+    scope: &str,
+    key: &str,
+    value: &str,
+    now: u64,
+) -> dw_appdb::Result<()> {
+    for o in parse_outpoints(value) {
+        let _ = db.unlock(wallet_id, &o.txid.to_string(), o.vout, now)?;
+    }
+    db.set_setting_durable(scope, key, None)?;
+    Ok(())
+}
+
+/// Locks `inputs` (those not already locked) as manual UTXO locks owned by `txid`, persisted
+/// across restarts until unlocked manually or `txid` is broadcast, seen, mined or abandoned (#380).
+pub(super) async fn lock_psbt_inputs(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+    txid: Txid,
+    inputs: Vec<OutPoint>,
+) -> Result<(), EngineError> {
+    if inputs.is_empty() {
+        return Ok(());
+    }
+    let id = wallet_id.to_string();
+    let scope = dw_appdb::local_scope(&id);
+    let key = psbt_lock_key(txid);
+    session
+        .appdb_op(move |db| {
+            let active: HashSet<(String, u32)> = db
+                .locks(&id)?
+                .into_iter()
+                .filter(|r| r.is_locked())
+                .map(|r| (r.txid, r.vout))
+                .collect();
+            let now = crate::coins::now_secs();
+            let mut recorded = db
+                .setting(&scope, &key)?
+                .map(|v| parse_outpoints(&v))
+                .unwrap_or_default();
+            for o in inputs {
+                let k = (o.txid.to_string(), o.vout);
+                if !active.contains(&k) {
+                    db.lock_manual(&id, &k.0, k.1, now)?;
+                    if !recorded.contains(&o) {
+                        recorded.push(o);
+                    }
+                }
+            }
+            if !recorded.is_empty() {
+                let encoded = format_outpoints(&recorded);
+                db.set_setting_durable(&scope, &key, Some(&encoded))?;
+            }
+            Ok(())
+        })
+        .await
+}
+
+async fn release_psbt_locks_for_tx(session: &NetworkSession, wallet_id: WalletId, txid: Txid) {
+    let id = wallet_id.to_string();
+    let scope = dw_appdb::local_scope(&id);
+    let key = psbt_lock_key(txid);
+    let _ = session
+        .appdb_op(move |db| {
+            if let Some(value) = db.setting(&scope, &key)? {
+                unlock_psbt_entries(db, &id, &scope, &key, &value, crate::coins::now_secs())?;
+            }
+            Ok(())
+        })
+        .await;
+}
+
 /// Refuses `tx` when any of its inputs is held by the wallet (unresolved asset
 /// lock, fork/rescan/unproven exclusion, CoinJoin hand-off, active mixing
 /// session, awaiting history, or another reservation).
@@ -705,8 +804,23 @@ impl NetworkSession {
     pub async fn sign_psbt(
         self: &Arc<Self>,
         wallet_id: WalletId,
+        psbt: PartiallySignedTransaction,
+        grant_id: String,
+    ) -> Result<PartiallySignedTransaction, EngineError> {
+        self.sign_psbt_with_lock(wallet_id, psbt, grant_id, false)
+            .await
+    }
+
+    /// As [`Self::sign_psbt`], and when `lock_unspents` is true, locks the
+    /// wallet's signed inputs persistently so other payments do not spend them
+    /// until unlocked or the PSBT's transaction is broadcast, seen, mined or
+    /// abandoned (#380).
+    pub async fn sign_psbt_with_lock(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
         mut psbt: PartiallySignedTransaction,
         grant_id: String,
+        lock_unspents: bool,
     ) -> Result<PartiallySignedTransaction, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -767,6 +881,14 @@ impl NetworkSession {
                 .map_err(PsbtFailure::from)?;
             this.coin_fences.prepare_pause_point().await;
             this.replay_guard(wallet_id, guarded).await?;
+            if lock_unspents {
+                let owned_inputs: Vec<OutPoint> = owned
+                    .paths
+                    .keys()
+                    .filter_map(|&i| psbt.unsigned_tx.input.get(i).map(|t| t.previous_output))
+                    .collect();
+                lock_psbt_inputs(&this, wallet_id, psbt.unsigned_tx.txid(), owned_inputs).await?;
+            }
             Ok(psbt)
         })
         .await
@@ -912,6 +1034,7 @@ impl NetworkSession {
                 Ok(txid) => {
                     this.hub.note_announced(txid);
                     for (id, _, _, _) in &owning {
+                        release_psbt_locks_for_tx(&this, *id, txid).await;
                         this.refresh_wallet_state(&manager, *id).await;
                         this.hub.pump.mark_balances(*id);
                         this.hub.pump.mark_history(*id, None);
@@ -921,6 +1044,7 @@ impl NetworkSession {
                 Err(BroadcastError::MaybeSent { reason }) => {
                     this.hub.note_announced(txid);
                     for (id, _, _, _) in &owning {
+                        release_psbt_locks_for_tx(&this, *id, txid).await;
                         this.refresh_wallet_state(&manager, *id).await;
                         this.hub.pump.mark_balances(*id);
                         this.hub.pump.mark_history(*id, None);

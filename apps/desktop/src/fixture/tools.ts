@@ -400,7 +400,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     return signature(address, message);
   }
 
-  function signPayment(world: World, walletId: string, psbt: string, grantId: string, device: boolean) {
+  function signPayment(world: World, walletId: string, psbt: string, grantId: string, device: boolean, lockUnspents?: boolean | null) {
     const payment = psbtOf(world, psbt);
     const analysis = analyze(world, deps, walletId, payment);
     const auth = grant(world, grantId, walletId, ["spend"]);
@@ -412,6 +412,18 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     const cap = auth.grant.purpose.kind === "spend" ? auth.grant.purpose.maxDuffs : 0;
     if (analysis.total > cap) throw fail("psbt.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: analysis.total });
     if ((!device && analysis.signability !== "canSign") || payment.signedInputs === payment.inputs) return psbt;
+    if (lockUnspents) {
+      const w = wallet(world, walletId);
+      let left = payment.inputs;
+      for (const coin of w.coins) {
+        if (left <= 0) break;
+        if (!coin.userLocked && coin.spendable) {
+          coin.userLocked = true;
+          coin.spendable = false;
+          left--;
+        }
+      }
+    }
     const signed = B64(atob(psbt) + "/signed");
     world.tools.psbts[signed] = { ...payment, signedInputs: payment.inputs };
     return signed;
@@ -603,8 +615,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     // PSBT (QT-076…079)
     analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt)),
     // Signs every input the wallet holds the key of, under a `spend` grant covering the total.
-    sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, false),
-    trezor_sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, true),
+    sign_psbt: ({ walletId, psbt, grantId, lockUnspents }, { world }) => signPayment(world, walletId, psbt, grantId, false, lockUnspents),
+    trezor_sign_psbt: ({ walletId, psbt, grantId, lockUnspents }, { world }) => signPayment(world, walletId, psbt, grantId, true, lockUnspents),
     broadcast_psbt: ({ psbt }, { world }) => {
       const p = psbtOf(world, psbt);
       if (p.signedInputs < p.inputs) throw fail("psbt.not_complete", "inputs left unsigned");

@@ -313,8 +313,36 @@ impl NetworkSession {
         psbt: Psbt,
         grant_id: String,
     ) -> Result<Psbt, EngineError> {
-        self.sign_device_payment(id, psbt, grant_id, dw_hw::sign)
+        self.trezor_sign_psbt_with_lock(id, psbt, grant_id, false)
             .await
+    }
+
+    pub async fn trezor_sign_psbt_with_lock(
+        self: &Arc<Self>,
+        id: WalletId,
+        psbt: Psbt,
+        grant_id: String,
+        lock_unspents: bool,
+    ) -> Result<Psbt, EngineError> {
+        let signed = self
+            .sign_device_payment(id, psbt, grant_id, dw_hw::sign)
+            .await?;
+        if lock_unspents {
+            let this = Arc::clone(self);
+            let txid = signed.unsigned_tx.txid();
+            let inputs: Vec<dashcore::OutPoint> = signed
+                .unsigned_tx
+                .input
+                .iter()
+                .map(|i| i.previous_output)
+                .collect();
+            self.on_runtime(async move {
+                let _fence = this.coin_fence(id).await?;
+                super::lock_psbt_inputs(&this, id, txid, inputs).await
+            })
+            .await?;
+        }
+        Ok(signed)
     }
 
     pub(in crate::send) async fn sign_device_payment(

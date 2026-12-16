@@ -426,7 +426,7 @@ export class IpcBackend implements Backend {
   trezorMessageSupported = cmd.trezorMessageSupported;
   trezorVerifyAddress = cmd.trezorVerifyAddress;
   trezorSignMessage = cmd.trezorSignMessage;
-  trezorSignPsbt = cmd.trezorSignPsbt;
+  trezorSignPsbt = (walletId: string, psbt: string, grantId: string, lockUnspents?: boolean | null) => cmd.trezorSignPsbt(walletId, psbt, grantId, lockUnspents ?? null);
   accountXpub = cmd.accountXpub;
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;
@@ -599,7 +599,7 @@ export class IpcBackend implements Backend {
   signMessage = cmd.signMessage;
   verifyMessage = cmd.verifyMessage;
   analyzePsbt = cmd.analyzePsbt;
-  signPsbt = cmd.signPsbt;
+  signPsbt = (walletId: string, psbt: string, grantId: string, lockUnspents?: boolean | null) => cmd.signPsbt(walletId, psbt, grantId, lockUnspents ?? null);
   broadcastPsbt = cmd.broadcastPsbt;
   draftCreateUnsigned = cmd.draftCreateUnsigned;
   lockOutpoints = cmd.lockOutpoints;

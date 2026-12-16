@@ -284,19 +284,41 @@ commands! {
 
     /// "Sign Tx": signs every input the wallet owns and returns the new
     /// base64 PSBT. Needs a `Spend` grant covering the analysis' `total`.
-    #[facade("NetworkSession::sign_psbt")]
-    fn sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
+    /// When `lockUnspents` is true, locks the wallet's signed inputs so other
+    /// payments do not spend them until unlocked or broadcast (#380).
+    #[facade("NetworkSession::sign_psbt", "NetworkSession::sign_psbt_with_lock")]
+    fn sign_psbt(
+        state,
+        wallet_id: String,
+        psbt: String,
+        grant_id: String,
+        lock_unspents: Option<bool>,
+    ) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.sign_psbt(id, psbt, grant_id).await?;
+        let signed = state
+            .session()
+            .await?
+            .sign_psbt_with_lock(id, psbt, grant_id, lock_unspents.unwrap_or(false))
+            .await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 
-    #[facade("NetworkSession::trezor_sign_psbt")]
-    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
+    #[facade("NetworkSession::trezor_sign_psbt", "NetworkSession::trezor_sign_psbt_with_lock")]
+    fn trezor_sign_psbt(
+        state,
+        wallet_id: String,
+        psbt: String,
+        grant_id: String,
+        lock_unspents: Option<bool>,
+    ) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id).await?;
+        let signed = state
+            .session()
+            .await?
+            .trezor_sign_psbt_with_lock(id, psbt, grant_id, lock_unspents.unwrap_or(false))
+            .await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 

@@ -207,11 +207,22 @@ describe("PSBT (QT-076…079)", () => {
     await grants.submit("pw");
     await signing;
     expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 150_000_226 }, walletId: WALLET_A, credential: { kind: "passphrase" } });
-    expect(api.signPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1");
+    expect(api.signPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1", false);
     expect(m.psbt).toBe(SIGNED);
     expect(m.message).toBe(PsbtText.signedComplete);
     expect(m.status).toBe(PsbtText.complete);
     expect(m.canBroadcast).toBe(true);
+  });
+
+  it("passes lockUnspents=true when lockCoins is enabled (#380)", async () => {
+    const { m, api } = psbt();
+    await m.loadText(UNSIGNED);
+    expect(m.lockCoins).toBe(false);
+    m.setLockCoins(true);
+    await m.sign();
+    expect(api.signPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1", true);
+    m.close();
+    expect(m.lockCoins).toBe(false);
   });
 
   it("QT079_signReportsPartialAndNone", async () => {

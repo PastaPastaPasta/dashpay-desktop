@@ -458,6 +458,7 @@ export const tools = {
     close: "Close",
     signButton: "Sign",
     signing: "Signing…",
+    lockCoins: "Lock these coins after signing so another payment doesn't spend them",
     broadcastButton: "Broadcast",
     broadcasting: "Broadcasting…",
     copyToClipboard: "Copy",
