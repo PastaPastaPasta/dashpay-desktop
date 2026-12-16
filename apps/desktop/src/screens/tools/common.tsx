@@ -12,7 +12,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lineAsPressed, lineForGrant, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, hostOpen, lineAsPressed, lineForGrant, NO_STEP_LINE, PinStepLine, placeAsPressed, Sheet, stepInPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -39,12 +39,12 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number; before: BeforeGrant } | null>(null);
   if (request && began.current?.request !== request) {
     const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
-    // The review sheet's height before the step is drawn into it: the step keeps it.
     const sheet = host?.panel.classList.contains("sheet") ? host.panel : null;
-    // The review as the grant is asked for, read before the step is drawn into it: its height (the
-    // step keeps it), its title, and its total as it read at the press that asked (a refresh after
-    // that press, while the grant is asked or the review hidden, is not what was authorised).
-    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineForGrant(lineAsPressed(host.panel), capPurposes(request.purpose)) : "" };
+    // The review as the grant is asked for, read before the step is drawn into it: its title, and
+    // as it was at the press that asked its height (the step keeps it), its scroll (Cancel restores
+    // it) and its total (a refresh after that press, while the grant is asked or the review hidden,
+    // is not what was authorised).
+    const before = { place: placeAsPressed(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineForGrant(lineAsPressed(host.panel), capPurposes(request.purpose)) : NO_STEP_LINE };
     began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
   if (!request) began.current = null;
@@ -69,17 +69,17 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
 const capPurposes = (ask: GrantAsk) => (ask.kind === "platformSend" ? [] : grantPurposes(ask));
 
 /** A review as its grant was asked for. */
-type BeforeGrant = { height: number | null; title: string; line: string };
+type BeforeGrant = { place: SheetPlace; title: string; line: StepLine };
 
 function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; request: GrantRequest; host: SheetHost; before: BeforeGrant }) {
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
-  const { height, line } = before;
+  const { place, line } = before;
   // A PIN step takes its review's place (styles in app.css): it is named by what it authorises, the
   // sheet's title and its total. Beside a review still on screen (a passphrase), it is the step that
   // authorises it.
   const takesPlace = isPinWallet(useDeviceUnlock());
-  const name = (takesPlace && [before.title, line].filter(Boolean).join(", ")) || t("tools.grant.title");
+  const name = (takesPlace && [before.title, line.text].filter(Boolean).join(", ")) || t("tools.grant.title");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -95,12 +95,9 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     // A sheet keeps its height while the step shows (a PIN pad takes the review's place, styles in
     // app.css), and Cancel finds the review scrolled where it was.
     // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
-    const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact" ? host.panel : null;
+    const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact";
     const parent = host.slot.parentElement;
-    const scrolled = parent?.scrollTop ?? 0;
-    if (sheet && height) sheet.style.minHeight = `${height}px`;
-    const stopGrowing = sheet ? growWithStep(sheet, height) : () => undefined;
-    host.panel.dataset.authorizing = "";
+    const leave = stepInPlace(host.panel, "authorizing", sheet, place);
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
     const covered = new Set<Element>();
@@ -123,10 +120,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     return () => {
       watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
-      delete host.panel.dataset.authorizing;
-      stopGrowing();
-      if (sheet) sheet.style.minHeight = "";
-      if (sheet && parent) parent.scrollTop = scrolled;
+      leave();
     };
   }, [host]);
   const back = () => {
@@ -168,9 +162,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
       }}
     >
       {/* A PIN pad's one line above its dots: the review's total as it showed it, or nothing (its slot is kept). */}
-      <p className="pin-step-line" data-testid="grant-sheet-line">
-        {line}
-      </p>
+      <PinStepLine line={line} testId="grant-sheet-line" />
       <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>

@@ -21,7 +21,7 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { growWithStep, lineAsPressed, lineForGrant, SheetStep, type StepLine } from "../../components/sheet";
+import { lineAsPressed, lineForGrant, NO_PLACE, NO_STEP_LINE, PinStepLine, placeAsPressed, SheetStep, stepInPlace, type SheetPlace, type StepLine } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -68,10 +68,10 @@ export interface Credential {
 
 /** What the sheet was as the grant was asked for, read before the step is drawn into it: its height
  * (the step keeps it), its title, and its total as it read at the press (`lineAsPressed`). */
-export type BeforeStep = { height: number | null; line: string; title: string };
-const NOTHING_BEFORE: BeforeStep = { height: null, line: "", title: "" };
+export type BeforeStep = { place: SheetPlace; line: StepLine; title: string };
+const NOTHING_BEFORE: BeforeStep = { place: NO_PLACE, line: NO_STEP_LINE, title: "" };
 /** A field that can draw the step, and reads its sheet as the grant is asked for. */
-export type StepField = { read: () => Omit<BeforeStep, "line"> & { line: StepLine } };
+export type StepField = { read: () => BeforeStep };
 
 /** `windowAmount`: what the grant would charge the signing window, in duffs, or `null` for a grant
  * the window never issues (a vote or a masternode operation), which always asks on an encrypted vault. `active` false (a held
@@ -352,7 +352,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
  * cannot also press (it arms first). The last digit authorises; Back, system back and Escape return
  * to the sheet, dropping what was typed. Closing the sheet is allowed while no PIN is being checked. */
 function PinStep({ c, testId, before }: { c: Credential; testId: string; before: BeforeStep }) {
-  const { height } = before;
+  const { place } = before;
   const t = useT();
   const armed = useArmed();
   const step = useRef<HTMLDivElement>(null);
@@ -393,19 +393,11 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
     const panel = step.current?.closest<HTMLElement>(".sheet");
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
-    if (panel) {
-      // The sheet keeps at least the height it had: the step never pulls its top edge down.
-      if (height) panel.style.minHeight = `${height}px`;
-      panel.dataset.pinStep = "";
-    }
-    const stopGrowing = panel ? growWithStep(panel, height) : () => undefined;
+    // The sheet keeps at least the height it had: the step never pulls its top edge down, and Back
+    // finds the choice scrolled where it was.
+    const leave = panel ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
     step.current?.focus({ preventScroll: true });
-    return () => {
-      stopGrowing();
-      if (!panel) return;
-      panel.style.minHeight = "";
-      delete panel.dataset.pinStep;
-    };
+    return leave;
   }, []);
   return (
     <div
@@ -414,16 +406,14 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
       data-testid={`${testId}-pin-step`}
       role="group"
       tabIndex={-1}
-      aria-label={[before.title, before.line].filter(Boolean).join(", ") || t("lock.pin.enter")}
+      aria-label={[before.title, before.line.text].filter(Boolean).join(", ") || t("lock.pin.enter")}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
         back();
       }}
     >
-      <p className="pin-step-line" data-testid={`${testId}-pin-line`}>
-        {before.line}
-      </p>
+      <PinStepLine line={before.line} testId={`${testId}-pin-line`} />
       <div className="cred-step-pad">
         <PinPadView
           title={t("lock.pin.enter")}
@@ -456,7 +446,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   const [self] = useState<StepField>(() => ({
     read: () => {
       const sheet = anchor.current?.closest<HTMLElement>(".sheet") ?? null;
-      return { height: sheet?.getBoundingClientRect().height ?? null, line: lineAsPressed(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "" };
+      return { place: placeAsPressed(sheet), line: lineAsPressed(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "" };
     },
   }));
   const { claimStep } = c;

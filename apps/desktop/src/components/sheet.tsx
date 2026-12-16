@@ -56,19 +56,20 @@ function hold(by: number) {
 /** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
  * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
  * cannot tell. */
-let lastPress: { el: Element; at: number; taken: boolean; lines: Map<Element, StepLine> } | null = null;
+let lastPress: { el: Element; at: number; taken: boolean; reviews: Map<Element, { line: StepLine; place: SheetPlace }> } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
-  lastPress = { el, at, taken: false, lines: new Map() };
+  lastPress = { el, at, taken: false, reviews: new Map() };
 }
-/** What each review around the pressed `el` said it takes as it was pressed: the line of the PIN
- * step its grant asks for, read before the press's own handler builds that grant. */
+/** Each review around the pressed `el` as it was pressed: what it said it takes (the line of the PIN
+ * step its grant asks for) and where it was (the place the step keeps and leaving it restores), read
+ * before the press's own handler builds that grant or changes the review. */
 function noteLines(el: Element) {
   if (!lastPress || lastPress.el !== el) return;
   const panels = new Set<Element>(hosts.filter((h) => h.panel.contains(el)).map((h) => h.panel));
   const sheet = el.closest<HTMLElement>(".sheet");
   if (sheet) panels.add(sheet);
-  for (const panel of panels) lastPress.lines.set(panel, stepLine(panel as HTMLElement));
+  for (const panel of panels) lastPress.reviews.set(panel, { line: stepLine(panel as HTMLElement), place: sheetPlace(panel as HTMLElement) });
 }
 if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
@@ -89,18 +90,34 @@ if (typeof document !== "undefined") {
  * breakdown's sum (`FeeParts`) is not one. */
 const totalRows = (panel: HTMLElement) => [...panel.querySelectorAll(".review-summary-total")].filter((row) => !row.closest(".review-fee-sheet-parts"));
 
-/** A PIN step's one line above its dots, as the review draws it: `text` its words and its figure
- * ("Total, up to 1.85 tDASH"), `figure` the figure's own text as drawn (`lineDuffs` reads it). Both
- * `""` when the review has no total row, or one without both (the title says it). */
-export type StepLine = { text: string; figure: string };
-export const NO_STEP_LINE: StepLine = { text: "", figure: "" };
+/** A PIN step's one line above its dots, as the review draws it: `label` its words ("Total, up
+ * to"), `figure` the figure's own text as drawn ("1.85 tDASH", `lineDuffs` reads it), `text` the two
+ * as one line, for a name. All `""` when the review has no total row, or one without both (the title
+ * says it). */
+export type StepLine = { label: string; figure: string; text: string };
+export const NO_STEP_LINE: StepLine = { label: "", figure: "", text: "" };
 export function stepLine(panel: HTMLElement | null): StepLine {
   const rows = panel ? totalRows(panel) : [];
   if (rows.length !== 1) return NO_STEP_LINE;
   const drawn = (part: string) => rows[0].querySelector(part)?.textContent ?? "";
   const label = drawn(".detail-label").replace(/\s+/g, " ").trim();
   const figure = drawn(".detail-value").trim();
-  return label && figure ? { text: `${label} ${figure.replace(/\s+/g, " ")}`, figure } : NO_STEP_LINE;
+  return label && figure ? { label, figure, text: `${label} ${figure.replace(/\s+/g, " ")}` } : NO_STEP_LINE;
+}
+
+/** A PIN step's line: the review's words, then its figure isolated left to right as the review draws
+ * it (an amount's own `dir`), so right to left it reads in the review's order. Its slot is kept when
+ * it is blank. */
+export function PinStepLine({ line, testId }: { line: StepLine; testId: string }) {
+  return (
+    <p className="pin-step-line" data-testid={testId}>
+      {line.text && (
+        <>
+          {line.label} <bdi dir="ltr">{line.figure.replace(/[^\S\u2009]+/gu, " ")}</bdi>
+        </>
+      )}
+    </p>
+  );
 }
 
 /** `panel`'s step line as it read at the press that asked for the grant, the press that also fixed
@@ -108,9 +125,19 @@ export function stepLine(panel: HTMLElement | null): StepLine {
  * not what was authorised. A review the press opened, so had no line yet, reads as it is now. */
 export function lineAsPressed(panel: HTMLElement | null): StepLine {
   if (!panel) return NO_STEP_LINE;
+  return pressedReview(panel)?.line ?? stepLine(panel);
+}
+
+/** `panel`'s place as it was at the press that asked for the grant (`lineAsPressed`): its height and
+ * its body's scroll before the press changed it. */
+export function placeAsPressed(panel: HTMLElement | null): SheetPlace {
+  if (!panel) return NO_PLACE;
+  return pressedReview(panel)?.place ?? sheetPlace(panel);
+}
+
+function pressedReview(panel: HTMLElement) {
   const p = lastPress;
-  const pressed = p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.lines.get(panel) : undefined;
-  return pressed ?? stepLine(panel);
+  return p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.reviews.get(panel) : undefined;
 }
 
 /** Duffs per unit, by the unit's name as an amount draws it (amount.ts `unitName`). */
@@ -157,9 +184,9 @@ export function grantCapDuffs(purposes: readonly GrantPurposeSpec[]): bigint | n
 
 /** A PIN step's line for a grant for `purposes`: the review's total only when its figure is what the
  * grant lets leave; otherwise none (a total above a PIN pad is the grant's cap, or is not shown). */
-export function lineForGrant(line: StepLine, purposes: readonly GrantPurposeSpec[]): string {
+export function lineForGrant(line: StepLine, purposes: readonly GrantPurposeSpec[]): StepLine {
   const cap = grantCapDuffs(purposes);
-  return line.text !== "" && cap !== null && lineDuffs(line.figure) === cap ? line.text : "";
+  return line.text !== "" && cap !== null && lineDuffs(line.figure) === cap ? line : NO_STEP_LINE;
 }
 
 /** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:
@@ -183,6 +210,37 @@ export function growWithStep(panel: HTMLElement, from: number | null): () => voi
   });
   watch.observe(panel);
   return () => watch.disconnect();
+}
+
+/** A sheet as a step is asked for, read before the step is drawn into it (and before what the press
+ * changes): its height, which the step keeps, and its body's scroll, which leaving the step restores. */
+export type SheetPlace = { height: number | null; scroll: { top: number; left: number } | null };
+export const NO_PLACE: SheetPlace = { height: null, scroll: null };
+export function sheetPlace(sheet: HTMLElement | null): SheetPlace {
+  if (!sheet) return NO_PLACE;
+  const body = sheet.querySelector<HTMLElement>(":scope > .sheet-body");
+  return { height: sheet.getBoundingClientRect().height, scroll: body ? { top: body.scrollTop, left: body.scrollLeft } : null };
+}
+
+/** A step drawn in a sheet's place (a PIN step): marks `panel` with `mark` (its styles hide the
+ * sheet's body for the step) and, when `hold`, keeps the sheet at least as tall as it was (`place`)
+ * and grows it to the step (`growWithStep`): marked first, so it grows to the step alone, never to
+ * the body and the step together. The undo takes the mark off and scrolls the body back to where it
+ * was before the next frame is drawn, once the renders that end the step have put back what it hides
+ * (a footer drawn again): before, the body could be too short to scroll that far. */
+export function stepInPlace(panel: HTMLElement, mark: "authorizing" | "pinStep", hold: boolean, place: SheetPlace): () => void {
+  const body = hold ? panel.querySelector<HTMLElement>(":scope > .sheet-body") : null;
+  panel.dataset[mark] = "";
+  if (hold && place.height) panel.style.minHeight = `${place.height}px`;
+  const stopGrowing = hold ? growWithStep(panel, place.height) : () => undefined;
+  return () => {
+    delete panel.dataset[mark];
+    stopGrowing();
+    if (!hold) return;
+    panel.style.minHeight = "";
+    const { scroll } = place;
+    if (body && scroll) requestAnimationFrame(() => body.scrollTo(scroll.left, scroll.top));
+  };
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */

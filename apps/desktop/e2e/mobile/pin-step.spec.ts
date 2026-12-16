@@ -4,7 +4,7 @@ import { HOME } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad } from "./geometry";
-import { boxOf, expectWhole } from "./reach";
+import { boxOf, expectTappable, expectWhole } from "./reach";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
 // opens the PIN step, whose pad takes the sheet's place, whole on screen and under nothing, on the
@@ -26,8 +26,8 @@ async function voteSheet(page: Page, extra: string) {
   await page.getByTestId("vote-sheet").waitFor();
 }
 
-async function createReview(page: Page) {
-  await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+async function createReview(page: Page, extra = "") {
+  await openPhone(page, "governance", "light", `&unlock=pin-nobio${extra}`);
   await fromMore(page, "masternodes");
   await page.getByTestId("masternodes-tabs-governance").tap();
   await page.getByTestId("governance-create").tap();
@@ -39,8 +39,8 @@ async function createReview(page: Page) {
   await expect(page.getByTestId("create-review-total")).toBeVisible();
 }
 
-async function registerReview(page: Page) {
-  await openPhone(page, "reg", "light", "&unlock=pin-nobio");
+async function registerReview(page: Page, extra = "") {
+  await openPhone(page, "reg", "light", `&unlock=pin-nobio${extra}`);
   await fromMore(page, "masternodes");
   await page.getByTestId("mn-set-up").tap();
   await page.getByTestId("reg-step-type").waitFor();
@@ -82,8 +82,8 @@ for (const size of SIZES)
         // The form and its footer gave way: the pad is the sheet.
         await expect(page.getByTestId("vote-outcome")).toBeHidden();
         await expect(page.getByTestId("vote-send")).toBeHidden();
-        await expectWhole(page.getByTestId("vote-pin"));
-        await expectWhole(page.getByTestId("vote-pin-back"));
+        await expectTappable(page.getByTestId("vote-pin"));
+        await expectTappable(page.getByTestId("vote-pin-back"));
         await expectOnePad(page, "vote-pin");
         expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
         await enterPin(page, "vote-pin", PIN);
@@ -101,8 +101,8 @@ for (const size of SIZES)
         await page.getByTestId("name-choice-abstain").tap();
         await page.getByTestId("name-vote-send").tap();
         await pinStep(page, "name-vote");
-        await expectWhole(page.getByTestId("name-vote-pin"));
-        await expectWhole(page.getByTestId("name-vote-pin-back"));
+        await expectTappable(page.getByTestId("name-vote-pin"));
+        await expectTappable(page.getByTestId("name-vote-pin-back"));
       });
 
       test("a masternode's key change: its PIN step is whole on screen", async ({ page }) => {
@@ -115,8 +115,8 @@ for (const size of SIZES)
         await page.getByTestId("mn-change-send").scrollIntoViewIfNeeded();
         await page.getByTestId("mn-change-send").tap();
         await pinStep(page, "mn-change");
-        await expectWhole(page.getByTestId("mn-change-pin"));
-        await expectWhole(page.getByTestId("mn-change-pin-back"));
+        await expectTappable(page.getByTestId("mn-change-pin"));
+        await expectTappable(page.getByTestId("mn-change-pin-back"));
       });
     });
 
@@ -366,3 +366,86 @@ test.describe("the PIN step", () => {
     await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
   });
 });
+
+// Back from a PIN step finds the sheet as it was left: scrolled where it was, every part in its place.
+// A small phone at large text, where each of these sheets scrolls.
+// (A shared masternode's Sign is short: it does not scroll even on a 320×568 phone at text ×1.3.)
+const KINDS: { name: string; sheet: string; pad: string; send: string; open: (page: Page, extra: string) => Promise<void> }[] = [
+  {
+    name: "a vote",
+    sheet: "vote-sheet",
+    pad: "vote",
+    send: "vote-send",
+    open: async (page, extra) => {
+      await voteSheet(page, extra);
+      await page.getByTestId("vote-outcome-yes").tap();
+    },
+  },
+  {
+    name: "a username vote",
+    sheet: "name-vote-sheet",
+    pad: "name-vote",
+    send: "name-vote-send",
+    open: async (page, extra) => {
+      await openPhone(page, "names-vote-mixed", "light", `&unlock=pin-nobio${extra}`);
+      await fromMore(page, "masternodes");
+      await page.getByTestId("masternodes-tabs-names").tap();
+      await page.getByTestId("name-row-a11ce").tap();
+      await page.getByTestId("name-vote").tap();
+      await page.getByTestId("name-choice-abstain").tap();
+    },
+  },
+  {
+    name: "a key change",
+    sheet: "mn-change-keys-sheet",
+    pad: "mn-change",
+    send: "mn-change-send",
+    open: async (page, extra) => {
+      await openPhone(page, "mn-list", "light", `&unlock=pin-nobio${extra}`);
+      await fromMore(page, "masternodes");
+      await page.getByTestId(`mn-row-${HOME}`).tap();
+      await page.getByTestId("mn-change-keys").tap();
+      await page.getByTestId("mn-change-operator-keychain").tap();
+      await expect(page.getByTestId("mn-change-review-fee")).toBeVisible();
+    },
+  },
+  { name: "Create a proposal", sheet: "create-sheet", pad: "create", send: "create-pay", open: (page, extra) => createReview(page, extra) },
+  { name: "Register", sheet: "reg-sheet", pad: "reg", send: "reg-register", open: (page, extra) => registerReview(page, extra) },
+
+];
+
+for (const kind of KINDS)
+  test(`${kind.name}: Back from its PIN step finds the sheet scrolled where it was, every part in place`, async ({ page }, info) => {
+    test.skip(info.project.name !== "android-chromium", "one phone");
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await kind.open(page, "&safeTop=24&safeBottom=16&textScale=1.3");
+    const sheet = page.getByTestId(kind.sheet);
+    await sheet.waitFor();
+    await settle(page);
+    // Scrolled to its end: the sheet as the press finds it, noted at its click (a tap brings its
+    // target into view and focuses it first, which may scroll).
+    const look = (s: Element) => {
+      const body = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+      const parts = [...body.querySelectorAll<HTMLElement>("[data-testid]")].filter((e) => e.getClientRects().length > 0);
+      return {
+        scroll: Math.round(body.scrollTop),
+        across: Math.round(body.scrollLeft),
+        boxes: Object.fromEntries(parts.map((e) => [e.dataset.testid, ((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)])(e.getBoundingClientRect())])),
+      };
+    };
+    await sheet.evaluate((s, look) => {
+      const body = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
+      body.scrollTop = body.scrollHeight;
+      const at = new Function(`return (${look})`)() as (s: Element) => unknown;
+      document.addEventListener("click", () => void ((window as unknown as { __was: unknown }).__was = at(s)), { capture: true, once: true });
+    }, look.toString());
+    await page.getByTestId(kind.send).tap();
+    const was = (await page.evaluate(() => (window as unknown as { __was: ReturnType<typeof look> }).__was))!;
+    expect(was.scroll, "the sheet is scrolled").toBeGreaterThan(0);
+    await pinStep(page, kind.pad);
+    await page.getByTestId(`${kind.pad}-pin-back`).tap();
+    await expect(page.getByTestId(`${kind.pad}-pin-step`)).toHaveCount(0);
+    await settle(page);
+    expect(await sheet.evaluate(look)).toEqual(was);
+  });

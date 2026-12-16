@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { exact, formatWithUnit, unitName, type Chain, type Unit } from "../format/amount";
-import { grantCapDuffs, lineDuffs, lineForGrant } from "./sheet";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { grantCapDuffs, lineDuffs, lineForGrant, NO_STEP_LINE, PinStepLine } from "./sheet";
 
 describe("a PIN step's line against its grant", () => {
   it("reads a figure exactly as the app draws it, to the duff", () => {
@@ -52,12 +54,18 @@ describe("a PIN step's line against its grant", () => {
 
   it("shows the review's total only when its figure is the grant's cap", () => {
     const spend = [{ kind: "spend" as const, maxDuffs: 184_500_000 }];
-    const line = (figure: string) => ({ text: `Total, up to ${figure}`, figure });
-    expect(lineForGrant(line("1.845 tDASH"), spend)).toBe("Total, up to 1.845 tDASH");
-    expect(lineForGrant(line("1.844 tDASH"), spend)).toBe("");
-    expect(lineForGrant(line("1.845 tDASH"), [{ kind: "governance" }])).toBe("");
+    const line = (figure: string) => ({ label: "Total, up to", figure, text: `Total, up to ${figure}` });
+    expect(lineForGrant(line("1.845 tDASH"), spend)).toEqual(line("1.845 tDASH"));
+    expect(lineForGrant(line("1.844 tDASH"), spend)).toBe(NO_STEP_LINE);
+    expect(lineForGrant(line("1.845 tDASH"), [{ kind: "governance" }])).toBe(NO_STEP_LINE);
     // A label ending in a digit never joins the figure.
-    expect(lineForGrant({ text: "You pay 2 1.845 tDASH", figure: "2 1.845 tDASH" }, spend)).toBe("");
-    expect(lineForGrant({ text: "", figure: "" }, spend)).toBe("");
+    expect(lineForGrant({ label: "You pay 2", figure: "2 1.845 tDASH", text: "You pay 2 1.845 tDASH" }, spend)).toBe(NO_STEP_LINE);
+    expect(lineForGrant(NO_STEP_LINE, spend)).toBe(NO_STEP_LINE);
+  });
+
+  it("draws the figure isolated left to right after the review's words, so right to left it keeps the review's order", () => {
+    const html = renderToStaticMarkup(createElement(PinStepLine, { line: { label: "الإجمالي", figure: "12\u2009345.5 mDASH", text: "الإجمالي 12 345.5 mDASH" }, testId: "line" }));
+    expect(html).toBe('<p class="pin-step-line" data-testid="line">الإجمالي <bdi dir="ltr">12\u2009345.5 mDASH</bdi></p>');
+    expect(renderToStaticMarkup(createElement(PinStepLine, { line: NO_STEP_LINE, testId: "line" }))).toBe('<p class="pin-step-line" data-testid="line"></p>');
   });
 });

@@ -5,7 +5,7 @@ import { armed, openTransfer, type TransferRoute } from "../helpers";
 import { fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad } from "./geometry";
-import { expectWhole } from "./reach";
+import { expectTappable } from "./reach";
 import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
@@ -54,8 +54,61 @@ async function press(target: Locator) {
     (window as unknown as { __pressed: unknown }).__pressed = sheet
       ? { id: sheet.dataset.testid, height: Math.round(sheet.getBoundingClientRect().height), top: Math.round(sheet.getBoundingClientRect().top), scroll: Math.round(body?.scrollTop ?? 0), target: el.dataset.testid, total, headline: text(sheet.querySelector(".review-summary-amount")) }
       : null;
+    // Every sheet's place in every frame from the press on, and whether a step is drawn in it.
+    const w = window as unknown as { __frames: Frame[]; __frameLoop?: number };
+    if (w.__frameLoop !== undefined) cancelAnimationFrame(w.__frameLoop);
+    w.__frames = [];
+    const look = () => {
+      w.__frames.push(
+        [...document.querySelectorAll<HTMLElement>(".sheet[data-testid]")].map((s) => {
+          const r = s.getBoundingClientRect();
+          return { id: s.dataset.testid!, top: r.top, bottom: r.bottom, step: "authorizing" in s.dataset || "pinStep" in s.dataset };
+        }),
+      );
+      w.__frameLoop = requestAnimationFrame(look);
+    };
+    look();
   });
   await target.tap();
+}
+
+/** One sheet in one frame. */
+type Frame = { id: string; top: number; bottom: number; step: boolean }[];
+
+/** The frames since the last press, for the sheet `id`: where it was in the frame before its step
+ * was drawn (`null` when it opened with its step), then in every frame since. */
+async function framesOf(page: Page, id: string) {
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as { __frames: Frame[]; __frameLoop?: number };
+    if (w.__frameLoop !== undefined) cancelAnimationFrame(w.__frameLoop);
+    w.__frameLoop = undefined;
+    return w.__frames;
+  });
+  const own = frames.map((f) => f.find((s) => s.id === id)).filter((s) => s !== undefined);
+  const first = own.findIndex((s) => s.step);
+  return { before: first > 0 ? own[first - 1] : null, since: first < 0 ? [] : own.slice(first) };
+}
+
+/** A step's line: one line, its slot kept when blank, and every word and figure drawn inside it (the
+ * text's own boxes, so an ellipsis or a clip cannot hide a cut). */
+async function expectLineWhole(line: Locator) {
+  const drawn = await line.evaluate((e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    const parts = [...range.getClientRects()].filter((r) => r.width > 0);
+    const box = e.getBoundingClientRect();
+    return {
+      height: box.height,
+      lh: parseFloat(getComputedStyle(e).lineHeight),
+      lines: new Set(parts.map((r) => Math.round(r.top))).size,
+      left: parts.length ? Math.min(...parts.map((r) => r.left)) - box.left : 0,
+      right: parts.length ? box.right - Math.max(...parts.map((r) => r.right)) : 0,
+    };
+  });
+  expect(Math.abs(drawn.height - drawn.lh), "the line's slot").toBeLessThanOrEqual(1);
+  expect(drawn.lines, "one line").toBeLessThanOrEqual(1);
+  expect(drawn.left, "the line is whole at its start").toBeGreaterThanOrEqual(-0.5);
+  expect(drawn.right, "the line is whole at its end").toBeGreaterThanOrEqual(-0.5);
 }
 
 async function keys(page: Page, amount: string) {
@@ -339,17 +392,23 @@ for (const [name, flow] of Object.entries(FLOWS)) {
         await flow.go(page);
         await expect(page.getByTestId(`${pad}-keys`)).toBeVisible({ timeout: 20_000 });
         await settle(page);
-        await expectWhole(page.getByTestId(pad));
+        await expectTappable(page.getByTestId(pad));
         if (flow.pad) return;
-        await expectWhole(page.getByTestId("grant-sheet-cancel"));
+        await expectTappable(page.getByTestId("grant-sheet-cancel"));
         // The height was decided before the step was drawn: the bottom edge never moved, the sheet
         // only grew upward, and the line above the dots is one line, whether or not it shows.
-        const pressed = (await pressedAt(page))!;
         const host = page.locator(".sheet").filter({ has: page.getByTestId(pad) });
-        const now = await host.evaluate((s) => ({ id: s.dataset.testid, top: Math.round(s.getBoundingClientRect().top), height: Math.round(s.getBoundingClientRect().height) }));
-        if (pressed.id === now.id) {
-          expect(now.top + now.height, "the bottom edge").toBe(pressed.top + pressed.height);
-          expect(now.height).toBeGreaterThanOrEqual(pressed.height);
+        const now = await host.evaluate((s) => ({ id: s.dataset.testid!, top: s.getBoundingClientRect().top, bottom: s.getBoundingClientRect().bottom }));
+        const { before, since } = await framesOf(page, now.id);
+        expect(before, "the sheet as it was in the frame before its step").not.toBeNull();
+        expect(Math.abs(now.bottom - before!.bottom), "the bottom edge").toBeLessThanOrEqual(0.5);
+        expect(now.top, "the sheet only grows").toBeLessThanOrEqual(before!.top + 0.5);
+        // Frame by frame from the press to the step at rest, its top edge only rises, from where it
+        // was to where it rests, never past it.
+        const tops = [before!.top, ...since.map((f) => f.top)];
+        for (let i = 1; i < tops.length; i++) {
+          expect(tops[i], `frame ${i} of ${tops.map(Math.round).join(" → ")}`).toBeLessThanOrEqual(tops[i - 1] + 0.5);
+          expect(tops[i], `frame ${i} of ${tops.map(Math.round).join(" → ")}`).toBeGreaterThanOrEqual(now.top - 0.5);
         }
         // Grown or not, the sheet stays clear of the status bar and the island: its top no higher
         // than any sheet's highest, the room its scrim keeps.
@@ -358,11 +417,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
           return Math.round(s.getBoundingClientRect().top - (scrim.getBoundingClientRect().top + parseFloat(getComputedStyle(scrim).paddingTop)));
         });
         expect(clear, "the sheet's top under the scrim's top room").toBeGreaterThanOrEqual(0);
-        const line = page.getByTestId("grant-sheet-line");
-        const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
-        expect(Math.abs((await line.boundingBox())!.height - lh)).toBeLessThanOrEqual(1);
-        // Whole: the total's words and figure are never cut by the line's ellipsis.
-        expect(await line.evaluate((e) => e.scrollWidth - e.clientWidth), "the line is whole").toBeLessThanOrEqual(1);
+        await expectLineWhole(page.getByTestId("grant-sheet-line"));
       });
 
   if (flow.pad) continue;
@@ -436,6 +491,53 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     expect(await grants(page), "one grant for one PIN").toBe(asked + 1);
   });
 }
+
+/** Which comes first, left to right, in `el`'s drawing: its figure's number or its unit. */
+const drawnOrder = (el: Element) => {
+  const at = (re: RegExp) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const m = re.exec(n.textContent ?? "");
+      if (!m) continue;
+      const r = document.createRange();
+      r.setStart(n, m.index);
+      r.setEnd(n, m.index + m[0].length);
+      return r.getBoundingClientRect().left;
+    }
+    return null;
+  };
+  const number = at(/\d(?:[\d\u2009.]*\d)?/u);
+  const unit = at(/\b(?:[mμ]?t?DASH|t?duffs)\b/u);
+  return number === null || unit === null ? "no figure" : number < unit ? "number, then unit" : "unit, then number";
+};
+
+test("a long total over the pad is one whole line, 360×740 at text ×1.3", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium", "one phone");
+  test.setTimeout(120_000);
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&safeTop=24&safeBottom=16&textScale=1.3", "android");
+  await transfer(page, "coreToPlatform", "12.34567891", "platform-fund-go", "platform-fund-body");
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  await settle(page);
+  const line = page.getByTestId("grant-sheet-line");
+  await expect(line).toHaveText(/^Total, up to 12\.\d{7}[1-9] tDASH$/);
+  await expectLineWhole(line);
+});
+
+test("right to left, the step's line draws its figure in the review's order", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone-webkit", "one phone");
+  test.setTimeout(120_000);
+  await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio&lang=ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await FLOWS.TopUpSheet.go(page);
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  await settle(page);
+  const inLine = await page.getByTestId("grant-sheet-line").evaluate(drawnOrder);
+  await page.getByTestId("grant-sheet-cancel").tap();
+  await settle(page);
+  const inReview = await page.locator(".review-summary-total .detail-value").filter({ visible: true }).first().evaluate(drawnOrder);
+  expect(inReview).toBe("number, then unit");
+  expect(inLine).toBe(inReview);
+});
 
 test("a grant's PIN: nothing is authorised before its last digit, and one grant after it", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
