@@ -5,7 +5,7 @@ import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend, useSellEstimate } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { useCompact } from "../../app/layout";
-import { DashButton, Glyph } from "../../components/basics";
+import { DashButton, drawsGlyph, Glyph } from "../../components/basics";
 import { ENTRY_TEXT } from "../../fiat/entryText";
 import { useFiat } from "../../fiat/rates";
 import { fieldAmount, type Display } from "../../format/display";
@@ -456,7 +456,7 @@ export function ExternalAmountFields({
               id={id}
               inputRef={inputRef}
               data-testid={`${prefix}-amount`}
-              unit={amount.unit === "dash" ? <Glyph factor={0.78} /> : undefined}
+              unit={amount.unit === "dash" ? (drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name) : undefined}
               value={amount.value}
               autoComplete="off"
               placeholder={amount.placeholder}

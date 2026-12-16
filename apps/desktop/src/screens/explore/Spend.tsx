@@ -9,6 +9,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
+import { useTopBarCuts } from "../../components/compactShell";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
@@ -153,6 +154,8 @@ export function SpendTab({
     setChosen(key);
   };
   useSubPage(!split && buying !== null, buying?.merchant.name ?? "", () => setBuying(null));
+  // The top bar names the merchant; where it cuts the name, the card under it names it whole.
+  const nameCut = useTopBarCuts(buying?.merchant.name ?? "", !split && buying !== null);
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
@@ -297,7 +300,7 @@ export function SpendTab({
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
-  if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
+  if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">

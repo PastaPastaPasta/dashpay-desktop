@@ -234,6 +234,8 @@
   grid-template-columns: subgrid;
   align-items: baseline;
   box-sizing: border-box;
+  /* A tap tall at least, so the copy icons of two rows each keep a whole tap. */
+  min-height: var(--ph-tap);
 }
 
 [data-layout="compact"] .gift-redeem-rows > .gift-redeem-row.is-link {

@@ -3,7 +3,7 @@
 // first, each with directions and a call. The actions pay in Dash and buy a gift card.
 
 import { addressLines } from "../../format/addressLines";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
 import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
@@ -130,10 +130,10 @@ export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territ
 }
 
 /** A place as one row: its street over its city, then what follows (a distance, its actions). */
-export function PlaceRow({ street, place, children }: { street: string; place: string; children?: ReactNode }) {
+export function PlaceRow({ street, place, addressId, children }: { street: string; place: string; addressId?: string; children?: ReactNode }) {
   return (
     <li className="explore-location-row">
-      <span className="explore-location-address">
+      <span className="explore-location-address" id={addressId}>
         <bdi>{street}</bdi>
         {place && <bdi className="explore-muted">{place}</bdi>}
       </span>
@@ -149,6 +149,7 @@ function Locations({ m, locations }: { m: MerchantSummary; locations: readonly E
   const distance = useDistance();
   if (locations.length === 0) return null;
   const several = locations.length > 1;
+  const ids = useId();
   return (
     <section className="explore-detail-section">
       {several && <h3>{locations[0].distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>}
@@ -156,9 +157,9 @@ function Locations({ m, locations }: { m: MerchantSummary; locations: readonly E
         {locations.map((l) => {
           const [street, place] = placeLines(l, m.name);
           return (
-            <PlaceRow key={l.id} street={street} place={place}>
-              {several && l.distanceKm != null && <span className="explore-row-distance">{distance(l.distanceKm)}</span>}
-              {several && <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />}
+            <PlaceRow key={l.id} street={street} place={place} addressId={several ? `${ids}-${l.id}` : undefined}>
+              {several && l.distanceKm != null && <span className="explore-row-distance" id={`${ids}-${l.id}-far`}>{distance(l.distanceKm)}</span>}
+              {several && <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} describedBy={`${ids}-${l.id}${l.distanceKm != null ? ` ${ids}-${l.id}-far` : ""}`} />}
             </PlaceRow>
           );
         })}

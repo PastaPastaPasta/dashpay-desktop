@@ -55,6 +55,43 @@ function ProfileButton({ wallet, chip, walletDashPay }: { wallet: WalletSummary 
   );
 }
 
+/** Whether the phone's top bar, one line, cuts `title`: its width set by the bar, not by its text, so
+ * measured before the first paint, again only when that width changes or the bar's text becomes
+ * `title`. What it decides never changes the bar, so it cannot loop. */
+export function useTopBarCuts(title: string, active: boolean): boolean {
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const bar = active ? document.querySelector<HTMLElement>(".compact-topbar-title") : null;
+    if (!bar || title === "") {
+      setCut(false);
+      return;
+    }
+    const pen = document.createElement("canvas").getContext("2d");
+    let room = -1;
+    const measure = (force: boolean) => {
+      if (!force && bar.clientWidth === room) return;
+      room = bar.clientWidth;
+      if (bar.textContent === title) return setCut(bar.scrollWidth > room);
+      const look = getComputedStyle(bar);
+      if (!pen) return setCut(false);
+      pen.font = `${look.fontStyle} ${look.fontWeight} ${look.fontSize} ${look.fontFamily}`;
+      const spacing = (parseFloat(look.letterSpacing) || 0) * title.length;
+      // Within a px of the room counts as cut: a second whole name rather than none.
+      setCut(pen.measureText(title).width + spacing > room - 1);
+    };
+    measure(true);
+    const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(false));
+    sized?.observe(bar);
+    const named = new MutationObserver(() => measure(true));
+    named.observe(bar, { childList: true, characterData: true, subtree: true });
+    return () => {
+      sized?.disconnect();
+      named.disconnect();
+    };
+  }, [title, active]);
+  return cut;
+}
+
 export function CompactTopBar({
   wallets,
   wallet,

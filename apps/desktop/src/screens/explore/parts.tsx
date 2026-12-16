@@ -326,7 +326,8 @@ function useOpenRow() {
 }
 
 /** The round icon buttons under a place: Directions, Website, Call. */
-export function RowActions({ kind, id, coord, label, website, phone, testId }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string }) {
+/** `describedBy`: the place the actions act on, when several places each have their own. */
+export function RowActions({ kind, id, coord, label, website, phone, testId, describedBy }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string; describedBy?: string }) {
   const t = useT();
   const open = useOpenRow();
   const all: { key: ExploreAction; icon: ReactNode; text: string; shown: boolean }[] = [
@@ -344,6 +345,7 @@ export function RowActions({ kind, id, coord, label, website, phone, testId }: {
           type="button"
           className="explore-round-action"
           data-testid={`${testId}-${a.key}`}
+          aria-describedby={describedBy}
           onClick={() => void open(kind, id, a.key, coord ? { ...coord, label } : undefined)}
         >
           <span className="explore-round-icon">

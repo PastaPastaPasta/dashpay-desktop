@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { CHECKOUT_KINDS, expectCheckoutUnit, UNIT_NAMES, type CheckoutKind, type Unit } from "../giftCheckoutUnit";
 import { stubMapTiles } from "../helpers";
 import { groupedRows, expectGroupedRows } from "./listGeometry";
 import { boxes, boxOf, expectOneBaseline, expectOneEdge, expectSameBox, expectTapRoom } from "./layoutChecks";
@@ -93,6 +94,11 @@ async function newYork(page: Page) {
 /** Hudson Market's $25 PiggyCards card, paid and delivered; `long`, its number is 34 digits. */
 async function piggyCard(page: Page, long = false) {
   await phone(page);
+  await piggyCardFromHere(page, long);
+}
+
+/** Hudson Market's card, as `piggyCard`, on a phone already open. */
+async function piggyCardFromHere(page: Page, long = false) {
   if (long) await page.evaluate(() => void (window.__dwFixture!.world.giftCardLongCode = true));
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
@@ -112,6 +118,59 @@ async function piggyCard(page: Page, long = false) {
 }
 
 // ------------------------------------------------------------------ Stores, ATMs, Buy Dash
+
+// The merchant a card is bought from is named whole on screen: in the top bar when it fits there, else
+// also on the card under it; once when it fits.
+for (const name of ["Midtown Dental Studio", "Barnes & Noble Booksellers", "Dave & Buster's Entertainment", "Corner Roast Coffee"])
+  for (const [width, height] of [[360, 740], [390, 844]] as const)
+    for (const textScale of ["1", "1.3"])
+      test(`B-58: buying from "${name}" names it whole on screen (${width} wide, text size ${textScale})`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
+        await page.evaluate((name) => void (window.__dwFixture!.world.ctxMerchantNames = { "ctx-2": name }), name);
+        await fromMore(page, "settings-advanced");
+        await page.getByTestId("settings-gift-cards-ctx").check();
+        await page.getByTestId("compact-back").tap();
+        await fromMore(page, "explore-spend");
+        await page.getByTestId("explore-scope-all").tap();
+        // The gift card's row (a directory merchant may share the name).
+        await page.locator('[data-testid="explore-merchant-row"][data-gift-key]').filter({ hasText: name }).first().tap();
+        const pane = page.getByTestId("gift-purchase-pane");
+        const buy = page.getByTestId("explore-merchant-sheet").getByTestId("explore-buy-gift-card");
+        await expect(pane.or(buy)).toBeVisible();
+        if (!(await pane.isVisible())) await buy.tap();
+        await expect(pane).toBeVisible();
+        await expect(page.getByTestId("compact-title")).toHaveText(name);
+        await settle(page);
+        const shown = await page.evaluate(() => {
+          const whole = (e: HTMLElement | null) => {
+            if (!e) return null;
+            const r = e.getBoundingClientRect();
+            if (r.width === 0 || getComputedStyle(e).display === "none" || getComputedStyle(e).visibility === "hidden") return null;
+            return { text: e.textContent, whole: e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1 };
+          };
+          return { bar: whole(document.querySelector('[data-testid="compact-title"]')), card: whole(document.querySelector('[data-testid="gift-purchase-pane"] .gift-detail-title-group > h2')) };
+        });
+        const named = [shown.bar, shown.card].filter((n) => n?.text === name && n.whole);
+        expect(named.length, `a whole "${name}": ${JSON.stringify(shown)}`).toBeGreaterThan(0);
+        if (shown.bar?.whole) expect(shown.card, "the top bar names it whole: the card does not again").toBeNull();
+        if (name === "Corner Roast Coffee" && width === 390 && textScale === "1") expect(shown.bar?.whole, "a short name fits the top bar").toBe(true);
+      });
+
+for (const [width, height, textScale] of [[360, 740, "1.3"], [390, 844, "1"]] as const)
+  test(`B-76: the place the list is near stays whole beside its count; the count gives way first (${width} wide, text size ${textScale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
+    await tile(page, "stores");
+    await newYork(page);
+    await settle(page);
+    const bar = page.getByTestId("explore-location");
+    await expect(bar.locator(".explore-location-text")).toHaveText("New York, New York");
+    const text = await bar.locator(".explore-location-text").evaluate((e) => ({ scroll: e.scrollWidth, room: e.clientWidth }));
+    expect(text.scroll, "New York, New York whole").toBeLessThanOrEqual(text.room);
+    const fits = await bar.evaluate((b) => b.scrollWidth <= b.clientWidth);
+    expect(fits, "the bar's own line holds it").toBe(true);
+  });
 
 for (const textScale of ["1", "1.3"])
   test(`B-11, B-76: every Stores row ends in its chevron at one x, the star before it, the units centred (text size ${textScale})`, async ({ page }) => {
@@ -291,6 +350,105 @@ test("B-62, B-85, B-84: one place's directions and call show once, in slots cent
   await expect(page.getByTestId("explore-atm-sheet").getByTestId("explore-atm-place").locator(".explore-location-row")).toHaveCount(1);
 });
 
+test("B-62: with several places, each place's Directions and Call say which place they act on: its address and how far, as its row reads", async ({ page }) => {
+  await phone(page);
+  await tile(page, "stores");
+  await newYork(page);
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Slice of Liberty" }).first().tap();
+  const rows = page.getByTestId("explore-merchant-sheet").getByTestId("explore-locations").locator(".explore-location-row");
+  await expect(rows.first()).toBeVisible();
+  const count = await rows.count();
+  expect(count, "a merchant with several places").toBeGreaterThan(1);
+  const seen: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const row = rows.nth(i);
+    const address = [await row.locator(".explore-location-address").innerText(), await row.locator(".explore-row-distance").innerText()].join(" ").replace(/\s+/g, " ").trim();
+    const actions = row.locator(".explore-round-action");
+    expect(await actions.count(), `place ${i + 1} has its own actions`).toBeGreaterThan(0);
+    for (const action of await actions.all()) await expect(action).toHaveAccessibleDescription(address);
+    seen.push(address);
+  }
+  expect(new Set(seen).size, "no two places described alike").toBe(count);
+});
+
+/** Taps that land on a control matched by `selector` although they fall on another control or a word
+ * beside it: the control's widened tap room reaching over its neighbours. Sampled every 2 px. */
+const tapsStolen = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const found: string[] = [];
+    if (!document.getElementById("dw-no-tap-room")) {
+      const style = document.createElement("style");
+      style.id = "dw-no-tap-room";
+      style.textContent = ".dw-no-tap-room::before, .dw-no-tap-room::after { pointer-events: none !important; }";
+      document.head.append(style);
+    }
+    const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter((c) => c.getBoundingClientRect().width > 0);
+    const interactive = "a, button, input, summary, select, textarea, [role=button], [tabindex]:not([tabindex='-1'])";
+    const words = [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== ""));
+    // The map's own surface is no target a tap aims at beside a control; its pins are controls.
+    const neighbours = [...new Set([...document.querySelectorAll<HTMLElement>(interactive), ...words])].filter((e) => !e.matches(".maplibregl-canvas"));
+    const name = (e: Element) => `${e.tagName.toLowerCase()}${e.getAttribute("data-testid") ? `[${e.getAttribute("data-testid")}]` : ""}${e.className && typeof e.className === "string" ? `.${e.className.split(" ")[0]}` : ""} "${(e.textContent ?? "").trim().slice(0, 24)}"`;
+    for (const c of controls) {
+      const own = c.getBoundingClientRect();
+      for (const n of neighbours) {
+        if (n === c || n.contains(c) || c.contains(n) || n.closest("[aria-hidden=true]")) continue;
+        const r = n.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || r.right < own.left - 30 || r.left > own.right + 30 || r.bottom < own.top - 30 || r.top > own.bottom + 30) continue;
+        let stolen = 0;
+        for (let x = r.left + 1; x < r.right - 1; x += 2)
+          for (let y = r.top + 1; y < r.bottom - 1; y += 2) {
+            if (x >= own.left && x <= own.right && y >= own.top && y <= own.bottom) continue;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !c.contains(hit)) continue;
+            // Without its widened room, would this tap have reached the neighbour?
+            c.classList.add("dw-no-tap-room");
+            const bare = document.elementFromPoint(x, y);
+            c.classList.remove("dw-no-tap-room");
+            if (bare && n.contains(bare)) stolen++;
+          }
+        if (stolen > 0) found.push(`${name(c)} takes ${stolen} taps of ${name(n)}`);
+      }
+    }
+    return found;
+  }, selector);
+
+for (const [width, height, textScale] of [[360, 740, "1.3"], [390, 844, "1"]] as const)
+  test(`B-74: a control's widened tap room never takes a tap from a control or word beside it (${width} wide, text size ${textScale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await phone(page, "funded", `&network=mainnet&textScale=${textScale}`);
+    await tile(page, "stores");
+    await newYork(page);
+    await settle(page);
+    expect(await tapsStolen(page, ".explore-scope > .segment"), "Stores' scope").toEqual([]);
+    expect(await tapsStolen(page, ".explore-pin"), "the map's pins").toEqual([]);
+    expect(await tapsStolen(page, ".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button"), "the map credit's ⓘ").toEqual([]);
+    await page.getByTestId("explore-merchant-row").filter({ hasText: "Slice of Liberty" }).first().tap();
+    await page.getByTestId("explore-merchant-sheet").getByTestId("explore-locations").waitFor();
+    await settle(page);
+    expect(await tapsStolen(page, ".explore-location-row .explore-round-action"), "a place's actions").toEqual([]);
+    await page.getByTestId("explore-merchant-sheet").locator(".sheet-close").tap();
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-swap").tap();
+    await page.getByTestId("dex-start-sell").tap();
+    await page.locator(".page-swap .segmented > .segment").first().waitFor();
+    await settle(page);
+    expect(await tapsStolen(page, ".page-swap .segmented > .segment"), "Swap's segments").toEqual([]);
+  });
+
+for (const textScale of ["1", "1.3"])
+  test(`B-74: a paid card's copy icons, widened to a tap, never take a tap from the number, PIN or row beside them (text size ${textScale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await stubMapTiles(page);
+    await openPhone(page, "funded", "light", `&network=mainnet&textScale=${textScale}`, os());
+    await piggyCardFromHere(page);
+    expect(await tapsStolen(page, ".gift-redeem-row .copy-button"), "the card's copy icons").toEqual([]);
+    await page.getByTestId("gift-order-details").tap();
+    await page.getByTestId("gift-order-details-sheet").waitFor();
+    await settle(page);
+    expect(await tapsStolen(page, ".gift-order-details-body .copy-button"), "Details' copy icons").toEqual([]);
+  });
+
 test("B-60: Where are you? is one search sheet: the field, then Use my location as the list's first row; typing moves nothing", async ({ page }) => {
   await phone(page);
   await tile(page, "stores");
@@ -307,14 +465,39 @@ test("B-60: Where are you? is one search sheet: the field, then Use my location 
   expectSameBox(before, await boxOf(sheet), "the sheet");
 });
 
-test("B-74: the scope segments, the search field and a place's small actions take a phone's tap", async ({ page }) => {
+test("B-74: the scope segments, the search field, the map's pins and credit and a place's small actions take a phone's tap", async ({ page }) => {
   await phone(page);
   await tile(page, "stores");
   await expectTapRoom(page, page.locator(".explore-scope > .segment"), "scope");
   await expectTapRoom(page, page.getByTestId("explore-search"), "search");
+  await newYork(page);
+  await settle(page);
+  await expectTapRoom(page, page.locator(".explore-pin"), "the map's pins");
+  await expectTapRoom(page, page.locator(".explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button"), "the map credit's ⓘ");
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Slice of Liberty" }).first().tap();
+  await page.getByTestId("explore-merchant-sheet").getByTestId("explore-locations").waitFor();
+  await settle(page);
+  // The first two places: clear of the pinned Pay bar once scrolled to.
+  await expectTapRoom(page, page.locator(".explore-location-row:nth-child(-n+2) .explore-round-action"), "a place's actions");
+  await page.getByTestId("explore-merchant-sheet").locator(".sheet-close").tap();
   await page.getByTestId("compact-back").tap();
   await tile(page, "atms");
   await expectTapRoom(page, page.locator(".explore-scope > .segment"), "ATM kind");
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-sell").tap();
+  await settle(page);
+  await expectTapRoom(page, page.locator(".page-swap .segmented > .segment"), "Swap's segments");
+});
+
+test("B-74: a paid card's copy icons take a phone's tap", async ({ page }) => {
+  await piggyCard(page);
+  await expectTapRoom(page, page.locator(".gift-redeem-row .copy-button"), "the card's copy icons");
+  await page.getByTestId("gift-order-details").tap();
+  await page.getByTestId("gift-order-details-sheet").waitFor();
+  await settle(page);
+  await expectTapRoom(page, page.locator(".gift-order-details-body .copy-button"), "Details' copy icons");
 });
 
 test("B-75: right to left, Stores' chevrons point to the row's end and a place's address reads in its own order", async ({ page }) => {
@@ -819,7 +1002,7 @@ for (const place of ["page", "transfer"] as const)
       // No hint line beside the button; a screen reader hears the line under the amount instead.
       await expect(page.locator(".dash-button-why")).toHaveCount(0);
       const lineId = await page.getByTestId("mix-amount-line").getAttribute("id");
-      if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", lineId!);
+      if (await start.isDisabled()) await expect(start).toHaveAttribute("aria-describedby", new RegExp(`(^| )${lineId}$`));
       const watch = () =>
         page.evaluate(() => {
           const w = window as unknown as { __tops: string[]; __watch: boolean };
@@ -854,6 +1037,86 @@ for (const place of ["page", "transfer"] as const)
       await settle(page);
       expect(await seen(), "across four keys: the button's top / the sheet's top, every frame").toHaveLength(1);
     });
+
+/** A gift card checkout of `kind` on a 360-wide phone at text size 1.3, with `unit` chosen in Settings. */
+async function phoneCheckout(page: Page, kind: CheckoutKind, unit: Unit) {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&network=mainnet&textScale=1.3", os());
+  if (unit !== "dash") {
+    await fromMore(page, "settings-general");
+    await page.getByTestId("settings-unit-row").tap();
+    await page.getByTestId(`settings-unit-${unit}`).tap();
+    await page.getByTestId("compact-back").tap();
+  }
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId(`settings-gift-cards-${kind === "piggy" ? "piggycards" : kind === "bitrefill" ? "bitrefill" : "ctx"}`).check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  if (kind === "piggy") {
+    await giftSignInOnPhone(page);
+    await openGiftOnPhone(page, "hudson market");
+    await page.getByTestId("gift-amount-2500").tap();
+    await page.getByTestId("gift-quote-submit").tap();
+    return page.locator(".gift-checkout .gift-quote > .amount");
+  }
+  await page.getByTestId("explore-scope-all").tap();
+  if (kind === "bitrefill") {
+    await page.getByTestId("explore-filters").tap();
+    await page.getByTestId("gift-country-select").tap();
+    await page.getByTestId("gift-country-select-DE").tap();
+    await page.getByTestId("explore-filter-apply").tap();
+    await openGiftOnPhone(page, "amazon de");
+    await page.getByTestId("gift-amount-2500").tap();
+    await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+    await page.getByTestId("gift-quote-submit").tap();
+    return page.locator(".gift-checkout .gift-quote > .amount");
+  }
+  if (kind === "ctx-request") await page.evaluate(() => void (window.__dwFixture!.world.ctxPaymentRequest = "acknowledged"));
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByTestId("gift-purchase-pane").getByLabel("Card value (USD)").fill("25");
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  const checkout = kind === "ctx-request" ? page.getByTestId("ctx-request-checkout") : page.locator(".gift-checkout:not([data-testid])");
+  return checkout.locator(".gift-quote > .amount");
+}
+
+for (const kind of CHECKOUT_KINDS)
+  for (const unit of Object.keys(UNIT_NAMES) as Unit[])
+    test(`the ${kind} checkout on a 360-wide phone at text size 1.3 states its Dash in ${unit}: the mark for a whole Dash only, a smaller unit written out, whole on its line`, async ({ page }) => {
+      const amount = await phoneCheckout(page, kind, unit);
+      await settle(page);
+      await expectCheckoutUnit(amount, unit);
+    });
+
+for (const place of ["page", "transfer"] as const)
+  test(`B-24: Mix's Start, off, is described by its reason and by the line under the amount; with a refusal, by the refusal once (${place})`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "&coinjoin=on", os());
+    await openMix(page, place);
+    const start = page.getByTestId("mix-amount-start");
+    const line = page.getByTestId("mix-amount-line");
+    await expect(line).not.toHaveText(/Reading/);
+    const resting = ((await line.textContent()) ?? "").trim();
+    // Transfer starts empty and off; the CoinJoin page starts on, at the most it can mix.
+    if (place === "transfer") {
+      await expect(start).toBeDisabled();
+      await expect(start).toHaveAccessibleDescription(resting === "" ? "Enter an amount first." : `Enter an amount first. ${resting}`);
+    } else {
+      await expect(start).toBeEnabled();
+      await expect(start).toHaveAccessibleDescription("");
+    }
+    await page.getByTestId("mix-amount-amount").tap();
+    await page.keyboard.type("31");
+    await expect(line).toHaveClass(/form-problem/);
+    await expect(start).toBeDisabled();
+    const refusal = ((await line.textContent()) ?? "").trim();
+    expect(refusal).not.toBe("");
+    await expect(start).toHaveAccessibleDescription(refusal);
+  });
 
 test("B2-09: Swap ▸ Buy's largest figure shrinks to fit beside its unit, never cut", async ({ page }) => {
   await phone(page);

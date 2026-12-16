@@ -38,9 +38,9 @@
 }
 
 /* With little room (large text, a narrow phone) the count gives way before the place does: the
-   label stays whole while the count can shrink, then ends in an ellipsis. */
+   count takes only the room the whole place leaves, then ends in an ellipsis. */
 [data-layout="compact"] .explore-location-count {
-  flex: 0 100 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,10 +107,11 @@
   gap: 0;
 }
 
+/* A place's icon actions sit a tap apart, centre to centre, so each keeps a whole tap. */
 [data-layout="compact"] .explore-location-row .explore-row-actions {
   display: flex;
   justify-content: flex-end;
-  gap: var(--dw-space-xs);
+  gap: max(var(--dw-space-xs), calc(var(--ph-tap) - 36px));
 }
 
 [data-layout="compact"] .gift-cashier-line code {
@@ -187,9 +188,9 @@
 
 /* ------------------------------------------------------------------ gift cards: the purchase and the card */
 
-/* Bought from Stores, the top bar names the merchant; the card under it does not again. (From My gift
-   cards the top bar says that, and the card keeps the merchant's name.) */
-[data-layout="compact"] .page-explore .explore-buying .gift-detail-pane .gift-detail-title-group > h2 {
+/* Bought from Stores, the top bar names the merchant; the card under it does not again, unless the
+   top bar cuts the name. (From My gift cards the top bar says that, and the card keeps the name.) */
+[data-layout="compact"] .page-explore .explore-buying:not(.is-name-cut) .gift-detail-pane .gift-detail-title-group > h2 {
   display: none;
 }
 
@@ -329,9 +330,11 @@
 [data-layout="compact"] .explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button::before {
   content: "";
   position: absolute;
-  inset: -10px;
+  inset: min(0px, calc((100% - var(--ph-tap)) / 2));
   width: auto;
   height: auto;
+  margin: 0;
   background: none;
   mask: none;
+  transform: none;
 }

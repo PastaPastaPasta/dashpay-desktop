@@ -121,6 +121,9 @@ export function MixAmountForm({
   const plan = check && "ok" in check ? check.ok : null;
   const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
+  const startWhy = problem ?? (amount == null ? T.why.amount : null);
+  // A phone's line under the amount says the problem when there is one; otherwise Start's reason is apart.
+  const whyApart = compact && !ready && !problem && startWhy !== null;
   const phoneLine = (p: { targetDash: number; maxCoreDuffs: number }) => MIX_AMOUNT_COPY.phoneLine(p, capText);
   // A phone's line sits over two sentences kept hidden in the same cell: the one for the most it can mix,
   // and the same sentence at the widest figures that keep an ordinary wallet's line count (mixLineWidest),
@@ -276,12 +279,18 @@ export function MixAmountForm({
           </DashButton>
         )}
         {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
-        {/* On a phone the line under the amount says why it is off, once: the button shows no line of its
-            own (it came and went between keys and moved the screen) and is described by that line. */}
+        {/* On a phone the button shows no line of its own (it came and went between keys and moved the
+            screen): it is described by the line under the amount, and by its reason, unseen, where that
+            line says something else. */}
         {showStart && (
-          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem || compact ? `${id}-line` : undefined}>
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={startWhy} whyId={problem ? `${id}-line` : compact ? (whyApart ? `${id}-why ${id}-line` : `${id}-line`) : undefined}>
             {startLabel}
           </DashButton>
+        )}
+        {showStart && whyApart && (
+          <span className="sr-only" id={`${id}-why`}>
+            {startWhy}
+          </span>
         )}
       </Actions>
       {!showStart && idleNote}

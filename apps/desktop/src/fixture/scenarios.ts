@@ -269,6 +269,8 @@ export interface World {
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
   giftCardLongCode?: boolean;
+  /** CTX merchants listed under another name, by CTX's id (giftCards.ts): long names on a phone. */
+  ctxMerchantNames?: Record<string, string>;
   /** CardsRelay's read of every unpaid order: refunded with this refund (giftCards.ts); unset: as bought. */
   cardsrelayRefund?: CardsRelayRefund;
 }
