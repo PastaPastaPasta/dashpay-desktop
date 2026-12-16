@@ -25,6 +25,8 @@ type Case = {
   max?: boolean;
   fiat?: boolean;
   scenario?: string;
+  /** A shipped language's tag (`lang=`). */
+  lang?: string;
 };
 
 const PROGRESS = { mixed: [10, 10], mixing: [100, 0], both: [100, 10] } as const;
@@ -35,7 +37,7 @@ const MIXING_WITH_MIXED = "Coins still being mixed can be spent that way once mi
 
 const CASES: Case[] = [
   { name: "more than can be sent", amount: "9000", line: "More than you can send", coins: [{ amount: 100_000_000 }] },
-  { name: "not enough for the fee", amount: "1", line: "Not enough left for the fee", coins: [{ amount: 100_000_000 }] },
+  { name: "not enough for the fee", amount: "1", line: /^Not enough left for the 0\.\d{8} tDASH fee$/, coins: [{ amount: 100_000_000 }] },
   { name: "dust", amount: "0.000001", line: "Too small to send", coins: [{ amount: 100_000_000 }] },
   { name: "too small for its fee", amount: "0.000006", line: "Too small to cover the fee", coins: [{ amount: 100_000_000 }], subtractFee: true },
   { name: "past the money supply", amount: "22000000", line: "Not a valid amount", coins: [{ amount: 100_000_000 }] },
@@ -59,7 +61,7 @@ async function setUnit(page: Page, unit: "milliDash" | "duffs") {
 }
 
 async function openWith(page: Page, project: string, c: Case, scale: string) {
-  await openPhone(page, c.scenario ?? "funded", "light", `&textScale=${scale}`, os(project));
+  await openPhone(page, c.scenario ?? "funded", "light", `&textScale=${scale}${c.lang ? `&lang=${c.lang}` : ""}`, os(project));
   if (c.coins || c.mix) {
     await page.evaluate(
       ({ coins, progress }) => {
@@ -155,6 +157,29 @@ for (const [width, height, scale] of SIZES)
         await expect(notice).toBeHidden();
       }
     });
+
+// The fee that refuses the amount is on its line, in every shipped language, at the narrowest phone and the
+// largest text: the figure (all eight decimals) and its unit are one, on one line, never cut.
+for (const lang of ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+  test(`not enough for the fee in ${lang} on a 360-wide phone at text size 1.3: the fee on one line`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const c: Case = { name: "fee", amount: "1", line: /./, coins: [{ amount: 100_000_000 }], lang };
+    await openWith(page, info.project.name, c, "1.3");
+    const before = await layout(page);
+    for (const k of c.amount) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    const said = page.locator(".pay-amount-row .field-error");
+    await expect(said).toHaveText(/[0-9\u0660-\u0669][.,\u066b][0-9\u0660-\u0669]{8}/, { timeout: 15_000 });
+    await settle(page);
+    const m = await said.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+      return { lines: lines.size, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+    });
+    expect(m.lines, "one line").toBe(1);
+    expect(m.scrollWidth, "whole, nothing cut").toBeLessThanOrEqual(m.clientWidth + 0.5);
+    expect(await layout(page), "From, Options and the row's line stay where they were").toEqual(before);
+  });
 
 test("the notice clears with its refusal", async ({ page }, info) => {
   await page.setViewportSize({ width: 360, height: 740 });

@@ -307,7 +307,7 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
       return {
         text: fee === null ? t("pay.error.withFeeExceedsBalance") : t("pay.error.withFeeExceedsBalanceFee", { fee: amount(fee) }),
         field: "amount",
-        line: { line: t("pay.amountLine.notEnoughForFee") },
+        line: { line: fee === null ? t("pay.amountLine.notEnoughForFee") : t("pay.amountLine.notEnoughForFeeAmount", { fee: amount(fee) }) },
       };
     }
     case "send.insufficient_mixed_funds": {

@@ -39,6 +39,8 @@ export const pay = {
     notValid: "Not a valid amount",
     atMost: "At most {spendable}",
     notEnoughForFee: "Not enough left for the fee",
+    /** The same, with the fee the engine gave: the figure and its unit are one, never split. */
+    notEnoughForFeeAmount: "Not enough left for the {fee} fee",
     onlyMixed: "Only {available} mixed",
     noDash: "No Dash to send",
     enterInCurrency: "Enter an amount in {currency}",

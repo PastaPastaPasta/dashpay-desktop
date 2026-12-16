@@ -313,7 +313,9 @@ describe("a phone's amount line for each refusal of the amount (funds ruling)", 
     expect(lineOf(err("send.amount_too_small_after_fee"))).toEqual({ line: "Too small to cover the fee" });
     expect(lineOf(err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 1 }))).toEqual({ line: "More than you can send" });
     expect(lineOf(err("send.amount_with_fee_exceeds_balance"))).toEqual({ line: "Not enough left for the fee" });
-    expect(lineOf(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 374, available: 1 }))).toEqual({ line: "Not enough left for the fee" });
+    // The fee that refuses the amount is said on the line, as the window's sentence says it (funds review).
+    expect(lineOf(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 374, available: 1 }))).toEqual({ line: "Not enough left for the 0.00000374 tDASH fee" });
+    expect(sendErrorText(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 192, available: 100_000_000 }), "test", "mDASH")?.line).toEqual({ line: "Not enough left for the 0.00192 mtDASH fee" });
     expect(lineOf(err("send.insufficient_mixed_funds", { kind: "duffs", needed: null, available: 65_276_809 }))).toEqual({ line: "Only 0.65276809 tDASH mixed" });
   });
 
