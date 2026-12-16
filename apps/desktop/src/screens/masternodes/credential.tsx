@@ -11,7 +11,7 @@ import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPoli
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtected, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { useDeviceProtection, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
@@ -57,7 +57,8 @@ export interface Credential {
  * sheet that can sign nothing): no lock or policy read, and never ready. */
 export function useCredential(walletId: string, ask: string, windowAmount: number | bigint | null, active = true): Credential {
   const b = useBackend();
-  const device = useDeviceProtected(active);
+  // A phone that has not said yet whether the wallet is device-protected draws no field.
+  const { isProtected: device, pending: devicePending } = useDeviceProtection(active);
   const status = useDeviceUnlock(active);
   const pin = isPinWallet(status);
   // A grant the window never issues (a vote, a masternode operation) takes the PIN itself (tools/grant.ts PIN_ONLY).
@@ -149,6 +150,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     try {
       return await b.authorize(purpose, walletId, credential);
     } catch (e) {
+      // The wallet unlocks with the phone's lock after all: the status is read again.
+      if (hasCode(e, "app.device_unlock_required")) void recheck();
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (pin && hasCode(e, "app.pin_destroyed")) {
         setPinLost(true);
@@ -184,7 +187,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   };
 
   return {
-    ready: active && !pinGone && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
+    ready: active && !devicePending && !pinGone && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
     device,
     pin,
