@@ -46,11 +46,12 @@ const padState = (page: Page, safe: { top: number; bottom: number }) =>
   );
 
 /** Every painted frame from the first one the pad (or the pad's held room) is drawn in, once the sheet has stopped
- * sliding: read at the start of the next frame (what the last one painted), the body's scroll and whether every
- * key lies whole inside what the body shows of it and inside the safe area, and what lies across its top edge. The review may still grow as the
- * form's keypad goes (its body's bottom, and the pad on it, stay where they are). */
+ * sliding: read at the start of the next frame (what the last one painted), and on a timer too, in case an engine
+ * stops calling frames back. Each read: the body's scroll; whether every key lies whole inside what the body shows
+ * of it and inside the safe area; whether Total and who is paid are whole on screen; and what lies across the edge
+ * the review scrolls under (the facts card's foot while it is pinned, else the body's top). */
 const watchPad = (safe: { top: number; bottom: number }) => {
-  const w = window as unknown as { __padFrames: { scroll: number; whole: boolean; cut: string[] }[] };
+  const w = window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; cut: string[]; size: string; painted: boolean; at: number }[] };
   w.__padFrames = [];
   // A layout no resize observer has seen yet (changed since the last frame, its observers still to run in the
   // coming one) was never painted: a frame is read only while the body has the size they last saw.
@@ -60,7 +61,7 @@ const watchPad = (safe: { top: number; bottom: number }) => {
   const sizes = new ResizeObserver(() => {
     if (watched) seen = size(watched);
   });
-  const tick = () => {
+  const read = (painted: boolean) => {
     const credential = document.querySelector('[data-testid="pay-confirm-credential"]');
     const body = credential?.closest(".sheet-body");
     const sheet = body?.closest(".sheet");
@@ -71,28 +72,71 @@ const watchPad = (safe: { top: number; bottom: number }) => {
       sizes.disconnect();
       sizes.observe(body);
     }
-    if (body && sheet && keys.length > 0 && seen === size(body) && sheet.getAnimations({ subtree: true }).every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)) {
-      const b = body.getBoundingClientRect();
-      const top = Math.max(b.top, safe.top);
-      const bottom = Math.min(b.bottom, window.innerHeight - safe.bottom);
-      const whole = keys.every((k) => {
-        const r = k.getBoundingClientRect();
-        return r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
-      });
-      // Nothing across the body's top edge: a block of the review, or a row of its facts, is whole or out of view.
-      const blocks = [...body.querySelectorAll(".confirm > :not(.detail-list), .confirm .detail-list > .detail-row")].filter((el) => el.getBoundingClientRect().height > 0);
-      const cut = blocks.filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.top < b.top - 0.5 && r.bottom > b.top + 0.5;
-      }).map((el) => el.getAttribute("data-testid") ?? el.className);
-      w.__padFrames.push({ scroll: body.scrollTop, whole, cut });
-    }
+    if (!body || !sheet || keys.length === 0 || (painted && seen !== size(body)) || !sheet.getAnimations({ subtree: true }).every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)) return;
+    const b = body.getBoundingClientRect();
+    const top = Math.max(b.top, safe.top);
+    const bottom = Math.min(b.bottom, window.innerHeight - safe.bottom);
+    const inside = (el: Element | null) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
+    };
+    const factsCard = body.querySelector('.confirm > [data-testid="pay-confirm-facts"]');
+    const stuck = factsCard !== null && getComputedStyle(factsCard).position === "sticky" && Math.abs(factsCard.getBoundingClientRect().top - b.top) <= 0.5;
+    const edge = stuck ? factsCard!.getBoundingClientRect().bottom : b.top;
+    const blocks = [...body.querySelectorAll(".confirm > :not(.detail-list), .confirm .detail-list > .detail-row")].filter((el) => el.getBoundingClientRect().height > 0 && !(stuck && factsCard!.contains(el)));
+    const cut = blocks.filter((el) => {
+      const r = el.getBoundingClientRect();
+      // A scroll is whole pixels: within one, a block meets the edge.
+      return r.top < edge - 1 && r.bottom > edge + 1;
+    }).map((el) => `${el.getAttribute("data-testid") ?? el.className} ${Math.round(el.getBoundingClientRect().top - edge)}..${Math.round(el.getBoundingClientRect().bottom - edge)}`);
+    const payees = [...body.querySelectorAll('[data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"]')];
+    w.__padFrames.push({ scroll: body.scrollTop, whole: keys.every(inside), facts: inside(body.querySelector('[data-testid="pay-confirm-total"]')) && payees.length > 0 && payees.every(inside), cut, size: size(body), painted, at: Math.round(sheet.getBoundingClientRect().top) });
+  };
+  const tick = () => {
+    read(true);
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+  // Should an engine stop calling frames back, a timer reads on: what it reads counts only if no frame was read, and
+  // once the body has the size and the sheet the place it ends at (a state it only passed through may never have
+  // been painted).
+  setInterval(() => read(false), 50);
 };
 
 /** The review's Total: whole between the sheet's header and its body's bottom edge, and nothing drawn over it. */
+const padFrames = (page: Page) =>
+  page.evaluate(() => {
+    const all = (window as unknown as { __padFrames: { scroll: number; whole: boolean; facts: boolean; cut: string[]; size: string; painted: boolean; at: number }[] }).__padFrames;
+    const painted = all.filter((f) => f.painted);
+    if (painted.length > 0) return painted;
+    const body = document.querySelector('[data-testid="pay-confirm-credential"]')?.closest(".sheet-body");
+    const final = body ? `${body.clientWidth}x${body.clientHeight}` : "";
+    const at = body ? Math.round(body.closest(".sheet")!.getBoundingClientRect().top) : NaN;
+    return all.filter((f) => f.size === final && f.at === at);
+  });
+
+/** Each of these whole between the sheet's header and its body's foot, and nothing drawn over its centre. */
+const seen = (page: Page, ids: string[]) =>
+  page.evaluate((ids) => {
+    const out: Record<string, boolean> = {};
+    for (const id of ids) {
+      const el = document.querySelector(`[data-testid="${id}"]`);
+      const body = el?.closest(".sheet-body");
+      if (!el || !body) {
+        out[id] = false;
+        continue;
+      }
+      const header = body.closest(".sheet")!.querySelector(".sheet-header")!;
+      const r = el.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      const top = Math.max(header.getBoundingClientRect().bottom, b.top);
+      const hit = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0];
+      out[id] = r.top >= top - 0.5 && r.bottom <= b.bottom + 0.5 && hit !== undefined && el.contains(hit);
+    }
+    return out;
+  }, ids);
+
 const totalSeen = (page: Page) =>
   page.evaluate(() => {
     const total = document.querySelector('[data-testid="pay-confirm-total"]')!;
@@ -126,9 +170,10 @@ for (const [width, height, insets] of SIZES)
       await settle(page);
       // The pad whole in every painted frame once the sheet stopped sliding, the first one included (its scroll is
       // never late); and the payment's Total, which states the figure the header may have scrolled away, whole.
-      const frames = await page.evaluate(() => (window as unknown as { __padFrames: { scroll: number; whole: boolean; cut: string[] }[] }).__padFrames);
+      const frames = await padFrames(page);
       expect(frames.length, "frames with the pad").toBeGreaterThan(0);
-      expect(frames.filter((f) => !f.whole).length, `frames with a key not whole (scrolls ${frames.map((f) => f.scroll).join(",")})`).toBe(0);
+      expect(frames.filter((f) => !f.whole).length, `frames with a key not whole (scrolls ${frames.map((f) => f.scroll).join(",")}; ${JSON.stringify(frames.filter((f) => !f.whole).slice(0, 2))})`).toBe(0);
+      expect(frames.filter((f) => !f.facts).length, "frames without Total and who is paid whole").toBe(0);
       expect([...new Set(frames.flatMap((f) => f.cut))], `nothing cut at the review's top edge: ${JSON.stringify(frames.map((f) => [f.scroll, f.cut.length]))}`).toEqual([]);
       const total = await totalSeen(page);
       expect(total.whole, `Total whole (scrolled ${total.scrolled})`).toBe(true);
@@ -194,4 +239,131 @@ test("at the PIN step the review closes by its ×, the scrim and system back; Se
   await settle(page);
   await expect(page.locator(".confirm .sheet-actions")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-send")).toBeInViewport({ ratio: 1 });
+});
+
+/** A payment's review on a PIN wallet without biometrics, at text size 1.3, with these coins: the mixed-coin
+ * payment's (one 0.5 coin and twelve fully mixed ones), paid from mixed coins, gives the longest review. */
+async function longReview(page: Page, width: number, height: number, insets: string, system: "ios" | "android", how: { mixed?: boolean; payees?: string[]; amount?: string }) {
+  await page.setViewportSize({ width, height });
+  await page.addInitScript(watchPad, safeArea(insets));
+  await openPhone(page, "funded", "light", `&unlock=pin-nobio${insets}&textScale=1.3`, system);
+  if (how.mixed) {
+    await page.evaluate(`(() => {
+      const f = window.__dwFixture;
+      const wallet = f.world.wallets[0];
+      const c = wallet.coins[0];
+      const coin = (vout, amount, extra) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
+      wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null })];
+      for (let i = 0; i < 12; i++) wallet.coins.push(coin(10 + i, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }));
+      f.world.coinjoin.settings.enabled = true;
+      f.world.coinjoin.settings.targetAmountDash = 1000;
+      f.world.coinjoin.mixers[wallet.summary.walletId] = {
+        state: "idle", stopReason: null, status: { kind: "idle" },
+        progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 4 },
+        sessions: [], queueSize: 0,
+      };
+      f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId });
+    })()`);
+  }
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  for (const k of how.amount ?? "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  if (how.mixed) {
+    await page.getByTestId("pay-options-fold").tap();
+    await page.getByTestId("pay-more-options-toggle").tap();
+    await page.getByTestId("coin-choice-row").tap();
+    await page.getByTestId("coin-choice-mixed").tap();
+    await settle(page);
+    for (let i = 0; i < 2; i++) {
+      const close = page.locator('.sheet:not(:has([data-testid="pay-amount"])) .sheet-close').last();
+      if (await close.count()) await close.tap().catch(() => undefined);
+      await settle(page);
+    }
+  }
+  // On a phone, Add closes the options and puts the new row on the form.
+  for (const [i, payee] of (how.payees ?? []).entries()) {
+    await page.getByTestId("pay-options-fold").tap();
+    await page.getByTestId("pay-add-recipient").tap();
+    await page.getByTestId(`pay-more-${i + 2}-address`).fill(payee);
+    await page.getByTestId(`pay-more-${i + 2}-amount`).tap();
+    await page.getByTestId("amount-key-1").tap();
+    await page.getByTestId("compact-title").tap();
+    await settle(page);
+  }
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled({ timeout: 20_000 });
+  await settle(page);
+}
+
+const fitState = (page: Page) =>
+  page.evaluate(() => {
+    const facts = document.querySelector('[data-testid="pay-confirm-facts"]') as HTMLElement;
+    const cred = document.querySelector('[data-testid="pay-confirm-credential"]') as HTMLElement;
+    const body = cred.closest(".sheet-body") as HTMLElement;
+    const form = facts.parentElement as HTMLElement;
+    return { pinned: form.hasAttribute("data-facts-pinned"), pinTop: form.style.getPropertyValue("--facts-pinned-top"), position: getComputedStyle(facts).position, top: getComputedStyle(facts).top, facts: facts.offsetHeight, cred: cred.offsetHeight, credPad: cred.style.paddingBottom, ch: body.clientHeight, sh: body.scrollHeight, scroll: body.scrollTop, inner: innerHeight, bodyTop: Math.round(body.getBoundingClientRect().top) };
+  });
+
+const ALL_KEYS = (page: Page, safe: { top: number; bottom: number }) => padState(page, safe).then((s) => Object.entries(s).filter(([, k]) => !k.inView || k.reached.some((r) => !r)).map(([id]) => id));
+
+// The longest review (eleven mixed coins: the count, the privacy warning and the large left-over between Total and
+// the pad): when the pad takes a digit, who is paid and Total are whole on screen above it, the review's own facts
+// card pinned, and every key whole; in every frame from the first.
+for (const [width, height, insets] of [[360, 640, "&safeTop=24&safeBottom=16"], [360, 740, "&safeTop=24&safeBottom=16"], [375, 667, "&safeTop=20"]] as const)
+  test(`the longest review on a ${width} × ${height} phone at text size 1.3: who is paid, Total and every key whole when the pad takes a digit`, async ({ page }, info) => {
+    await longReview(page, width, height, insets, os(info.project.name), { mixed: true, amount: "1.05" });
+    await expect(page.getByTestId("pay-confirm-mixed-warning")).toBeVisible();
+    console.log(`FIT ${width}x${height} ${info.project.name} ` + JSON.stringify(await fitState(page)));
+    expect(await seen(page, ["pay-confirm-address", "pay-confirm-total"])).toEqual({ "pay-confirm-address": true, "pay-confirm-total": true });
+    expect(await ALL_KEYS(page, safeArea(insets)), "keys not whole or covered").toEqual([]);
+    const frames = await padFrames(page);
+    expect(frames.length, "frames with the pad").toBeGreaterThan(0);
+    expect(frames.filter((f) => !f.whole || !f.facts).length, `frames without every key, who is paid and Total whole (scrolls ${frames.map((f) => f.scroll).join(",")})`).toBe(0);
+    expect([...new Set(frames.flatMap((f) => f.cut))], `nothing cut where the review scrolls under its facts (scrolls ${[...new Set(frames.map((f) => f.scroll))].join(",")})`).toEqual([]);
+  });
+
+// What lies above the pad growing after the sheet settled (a note whose figures arrive late): the pad is fitted
+// again, every key whole, Total whole.
+test("a block above the pad that grows after the review settled: the pad is fitted again", async ({ page }, info) => {
+  const insets = "&safeTop=24&safeBottom=16";
+  await longReview(page, 360, 640, insets, os(info.project.name), {});
+  await page.waitForTimeout(1200);
+  await page.getByTestId("pay-confirm-details").evaluate((el) => {
+    (el as HTMLElement).style.minHeight = `${el.getBoundingClientRect().height + 90}px`;
+  });
+  await page.waitForTimeout(400);
+  expect(await ALL_KEYS(page, safeArea(insets)), "keys not whole or covered").toEqual([]);
+  expect(await seen(page, ["pay-confirm-total"])).toEqual({ "pay-confirm-total": true });
+});
+
+// Two people paid on a 360 × 740 phone: the facts card with both and the pad fit, so both and Total are on screen when the pad takes a
+// digit. Three on a 360 × 640 phone: they do not fit; the review opens at its top, every payee read on the way down, and at the pad the
+// fee and Total stay pinned above it, every key whole.
+test("two people paid on a 360 × 740 phone at text size 1.3: both and Total whole when the pad takes a digit", async ({ page }, info) => {
+  const insets = "&safeTop=24&safeBottom=16";
+  await longReview(page, 360, 740, insets, os(info.project.name), { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV"] });
+  console.log("TWO " + JSON.stringify(await page.evaluate(() => {
+    const facts = document.querySelector('[data-testid="pay-confirm-facts"]') as HTMLElement;
+    const cred = document.querySelector('[data-testid="pay-confirm-credential"]') as HTMLElement;
+    const body = cred.closest(".sheet-body") as HTMLElement;
+    return { facts: facts.offsetHeight, cred: cred.offsetHeight, ch: body.clientHeight, pb: getComputedStyle(body).paddingBottom, pinned: (facts.parentElement as HTMLElement).hasAttribute("data-facts-pinned"), top: getComputedStyle(facts).top, scroll: body.scrollTop };
+  })));
+  expect(await seen(page, ["pay-confirm-recipient-0", "pay-confirm-recipient-1", "pay-confirm-total"])).toEqual({ "pay-confirm-recipient-0": true, "pay-confirm-recipient-1": true, "pay-confirm-total": true });
+  expect(await ALL_KEYS(page, safeArea(insets)), "keys not whole or covered").toEqual([]);
+});
+
+test("three people paid on a 360 × 640 phone at text size 1.3: the review opens at its top; at the pad, Total and every key whole", async ({ page }, info) => {
+  const insets = "&safeTop=24&safeBottom=16";
+  await longReview(page, 360, 640, insets, os(info.project.name), { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"] });
+  const body = page.getByTestId("pay-confirm-credential").locator("xpath=ancestor::div[contains(@class,'sheet-body')]");
+  expect(await body.evaluate((b) => b.scrollTop), "opens at its top").toBe(0);
+  expect(await seen(page, ["pay-confirm-recipient-0"])).toEqual({ "pay-confirm-recipient-0": true });
+  await body.evaluate((b) => b.scrollTo({ top: b.scrollHeight }));
+  await page.waitForTimeout(400);
+  expect(await seen(page, ["pay-confirm-total", "pay-confirm-fee"])).toEqual({ "pay-confirm-total": true, "pay-confirm-fee": true });
+  expect(await ALL_KEYS(page, safeArea(insets)), "keys not whole or covered").toEqual([]);
 });
