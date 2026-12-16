@@ -563,7 +563,8 @@ export function activityList(rows: ActivityRow[], more: boolean, extra: Activity
   const shields = dedupeCoreShields(rows, sources, pairing.competing, pairing.pairUnlinked);
   const kept = new Set<ActivityRow>(shields.extra);
   const funds = new Set(paired.extra.flatMap((row) => (row.platformFund ? [row.platformFund.id] : [])));
-  const unpaired = extra.filter((row) => (row.platformFund ? funds.has(row.platformFund.id) : !sources.includes(row) || kept.has(row)));
+  const sourced = new Set(sources);
+  const unpaired = extra.filter((row) => (row.platformFund ? funds.has(row.platformFund.id) : !sourced.has(row) || kept.has(row)));
   const remaining = dedupePayouts(rows, unpaired);
   const extraShown = filter ? filterExtra(remaining, filter) : remaining;
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
