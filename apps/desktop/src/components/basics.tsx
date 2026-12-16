@@ -1,7 +1,7 @@
 // Small building blocks (UX-SPEC §3.1): icons, the Dash glyph and wordmark, AmountText (C10),
 // chips and the network capsule (C20) and DashButton (C14). Styles are in styles/app.css and read only --dw-* tokens.
 
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { useAppearance } from "../app/theme";
 import type { NetworkInfo } from "../api/generated/types";
 import { useT } from "../i18n";
@@ -90,6 +90,9 @@ export function AmountText({
   title,
   minor = "",
   testId,
+  ref,
+  style,
+  stacked,
 }: {
   text: string;
   unitName: string;
@@ -100,9 +103,12 @@ export function AmountText({
   /** Digits that follow `text`, drawn smaller (the hero's decimals past the second). */
   minor?: string;
   testId?: string;
+  ref?: Ref<HTMLSpanElement>;
+  style?: CSSProperties;
+  stacked?: boolean;
 }) {
   return (
-    <span className={`amount ${className ?? ""}`} dir="ltr" title={title} data-testid={testId}>
+    <span ref={ref} className={`amount ${className ?? ""}`} dir="ltr" title={title} style={style} data-stacked={stacked || undefined} data-testid={testId}>
       <span className="amount-number">
         {text}
         {minor && <span className="amount-minor">{minor}</span>}

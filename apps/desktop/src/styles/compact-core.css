@@ -359,10 +359,23 @@
   line-height: var(--dw-type-headline-line);
 }
 
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-amount {
+[data-layout="compact"] :is([data-testid="tx-detail"], [data-testid="source-detail"]) .tx-detail-amount {
   font-size: var(--dw-type-large-title-size);
   font-weight: var(--dw-type-large-title-weight);
   line-height: var(--dw-type-large-title-line);
+  max-width: 100%;
+}
+
+[data-layout="compact"] :is([data-testid="tx-detail"], [data-testid="source-detail"]) .tx-detail-amount[data-stacked] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+[data-layout="compact"] :is([data-testid="tx-detail"], [data-testid="source-detail"]) .tx-detail-amount[data-stacked] > .amount-unit {
+  font-size: max(11px, 0.55em);
+  line-height: 1.3;
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] .tx-detail-status {
