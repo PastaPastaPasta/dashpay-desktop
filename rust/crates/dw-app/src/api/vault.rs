@@ -661,7 +661,7 @@ impl From<CredentialSpec> for CredentialInput {
                 return Self::Pin {
                     pin: Zeroizing::new(pin),
                     for_passphrase: for_passphrase.unwrap_or_default(),
-                }
+                };
             }
             CredentialSpec::Biometric { prompt } => return Self::Biometric(prompt),
         })
@@ -701,7 +701,10 @@ impl CredentialInput {
                     }
                     let changes = state.device.changes().await;
                     state.device.settled(session)?;
-                    state.device.require_recovery_finished(session, SlotKind::Pin).await?;
+                    state
+                        .device
+                        .require_recovery_finished(session, SlotKind::Pin)
+                        .await?;
                     Some(changes)
                 } else {
                     None
@@ -2964,7 +2967,7 @@ mod tests {
     fn owned(c: CredentialSpec) -> OwnedCredential {
         match CredentialInput::from(c) {
             CredentialInput::Owned(c) => c,
-            CredentialInput::Device(_) | CredentialInput::Pin(_) | CredentialInput::Biometric(_) => {
+            CredentialInput::Device(_) | CredentialInput::Pin { .. } | CredentialInput::Biometric(_) => {
                 panic!("a device, PIN or biometric credential")
             }
         }
@@ -2974,7 +2977,7 @@ mod tests {
     fn a_pin_credential_parses_and_never_prints() {
         let c: CredentialSpec = serde_json::from_str(r#"{"kind":"pin","pin":"123456"}"#).unwrap();
         assert!(!format!("{c:?}").contains("123456"));
-        assert!(matches!(CredentialInput::from(c), CredentialInput::Pin(p) if p.as_str() == "123456"));
+        assert!(matches!(CredentialInput::from(c), CredentialInput::Pin { pin, for_passphrase: false } if pin.as_str() == "123456"));
     }
 
     #[test]
