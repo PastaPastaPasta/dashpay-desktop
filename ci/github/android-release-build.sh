@@ -53,34 +53,16 @@ else
   cp "$root/ci/android/verification-metadata.xml" "$gen/gradle/verification-metadata.xml"
 fi
 
-# Maven Central answers runners with 429 Too Many Requests at times: Gradle retries with backoff, worker count and
-# JVM heap are capped so Gradle neither floods Maven Central nor crowds the Rust link out of runner memory (#2422),
-# and buildSrc's dependencies (the first Gradle resolves) are fetched, verified against the same metadata, before
-# the long Rust build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
-# Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
-# into $HOME/.gradle/gradle.properties.
-gradle_home_tmp=""
-cleanup_gradle_home() {
-  if [[ -n "$gradle_home_tmp" ]]; then
-    "$gen/gradlew" --stop >/dev/null 2>&1 || true
-    rm -rf "$gradle_home_tmp"
-  fi
-}
-trap cleanup_gradle_home EXIT
-if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
-  gradle_home_tmp=$(mktemp -d)
-  export GRADLE_USER_HOME="$gradle_home_tmp"
-fi
-gradle_home=$GRADLE_USER_HOME
+# Maven Central answers runners with 429 Too Many Requests at times: Gradle retries with backoff, and buildSrc's
+# dependencies (the first Gradle resolves) are fetched, verified against the same metadata, before the long Rust
+# build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
+gradle_home=${GRADLE_USER_HOME:-$HOME/.gradle}
 mkdir -p "$gradle_home"
 # Kotlin compiles inside the Gradle daemon: a separate Kotlin daemon would stay resident through the library's
 # second link, the build's memory peak.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'
-systemProp.org.gradle.internal.repository.max.retries=8
-systemProp.org.gradle.internal.repository.initial.backoff=10000
-org.gradle.workers.max=2
-org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
-org.gradle.vfs.watch=false
+systemProp.org.gradle.internal.repository.max.retries=6
+systemProp.org.gradle.internal.repository.initial.backoff=5000
 kotlin.compiler.execution.strategy=in-process
 PROPS
 warm=$(mktemp -d)
@@ -88,9 +70,9 @@ mkdir -p "$warm/gradle"
 cp -R "$gen/buildSrc/build.gradle.kts" "$gen/buildSrc/src" "$warm/"
 : >"$warm/settings.gradle.kts"
 cp "$root/ci/android/verification-metadata.xml" "$warm/gradle/"
-for attempt in 1 2 3 4 5 6; do
-  if "$gen/gradlew" --project-dir "$warm" --no-configuration-cache --max-workers=2 -q dependencies >/dev/null; then break; fi
-  ((attempt < 6)) || { echo "::error::android-release-build: buildSrc's dependencies did not resolve" >&2; exit 1; }
+for attempt in 1 2 3 4; do
+  if "$gen/gradlew" --project-dir "$warm" --no-configuration-cache -q dependencies >/dev/null; then break; fi
+  ((attempt < 4)) || { echo "::error::android-release-build: buildSrc's dependencies did not resolve" >&2; exit 1; }
   echo "android-release-build: buildSrc's dependencies did not resolve (attempt $attempt); again in $((attempt * 60)) s" >&2
   sleep $((attempt * 60))
 done
