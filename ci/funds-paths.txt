@@ -125,6 +125,7 @@ apps/desktop/src/transfer/**
 apps/desktop/src/recovery/**
 apps/desktop/src/dashpay/topup*
 apps/desktop/src/dashpay/withdraw*
+apps/desktop/src/dashpay/tokens.ts
 apps/desktop/src/coinjoin/move*
 apps/desktop/src/coinjoin/queries*
 apps/desktop/src/masternodes/registration*
@@ -139,6 +140,7 @@ apps/desktop/src/masternodes/keys*
 apps/desktop/src/payments/hold*
 apps/desktop/src/components/coins.tsx
 apps/desktop/src/components/phrase.tsx
+apps/desktop/src/components/PasteButton.tsx
 apps/desktop/src/app/rescan*
 apps/desktop/src/contacts/actions*
 apps/desktop/src/dashpay/editProfile*
@@ -180,6 +182,7 @@ apps/desktop/src/screens/dashpay/Registration.tsx
 apps/desktop/src/screens/tools/Repair.tsx
 apps/desktop/src/screens/dashpay/TopUpSheet.tsx
 apps/desktop/src/screens/dashpay/WithdrawSheet.tsx
+apps/desktop/src/screens/dashpay/TokenSendSheet.tsx
 apps/desktop/src/screens/coinjoin/MoveMixedSheet.tsx
 apps/desktop/src/screens/settings/Backups.tsx
 apps/desktop/src/screens/tools/CoinSelection.tsx
