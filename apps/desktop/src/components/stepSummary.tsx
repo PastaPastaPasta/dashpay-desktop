@@ -7,6 +7,7 @@
 // the review rather than keep saying what was pressed.
 
 import { useEffect, useRef } from "react";
+import { useCompact } from "../app/layout";
 import { stepLine } from "./sheet";
 
 /** `head`: the action with its amount or choice ("Send 0.10 tDASH", "Vote Yes"), never cut; `tail`:
@@ -114,12 +115,18 @@ export function reviewHolds(panel: HTMLElement | null, held: Held | null): boole
 export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leave: () => void, busy: boolean): void {
   const leaving = useRef(leave);
   leaving.current = leave;
+  // The layout the review was read in at the press: another layout draws the same review in its own
+  // words (a phone's total row is not a window's), which is no change of what it approves.
+  const compact = useCompact();
+  const pressedIn = useRef(compact);
   useEffect(() => {
     // A review that said nothing at the press has nothing to be held to.
     if (!panel || !held || busy || (!held.summary.head && !held.total)) return;
+    const says = () => ({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text });
+    const base = compact === pressedIn.current ? held : { ...says(), mark: held.mark };
     // True once the step has left.
     const check = () => {
-      if (!reviewChanged({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text }, held)) return false;
+      if (!reviewChanged(says(), base)) return false;
       leaving.current();
       return true;
     };
@@ -129,5 +136,5 @@ export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leav
     });
     watch.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "class"] });
     return () => watch.disconnect();
-  }, [panel, held, busy]);
+  }, [panel, held, busy, compact]);
 }

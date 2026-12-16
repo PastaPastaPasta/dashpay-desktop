@@ -14,6 +14,7 @@ import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlo
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
+import { useCompact } from "../../app/layout";
 import { deviceUnlockKey, useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
@@ -455,14 +456,24 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
     setPanel(panel ?? null);
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
-    // The sheet keeps at least the height it had: the step never pulls its top edge down, and Back
-    // finds the choice scrolled where it was.
-    // On a phone: a window's sheet draws the step under its choice.
-    const compact = document.documentElement.dataset.layout === "compact";
-    const leave = panel && named && compact ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
     step.current?.focus({ preventScroll: true });
-    return leave;
   }, []);
+  // On a phone the step takes the sheet's place, which keeps at least the height it had (the step
+  // never pulls its top edge down) and Back finds the choice scrolled where it was. In a window it is
+  // drawn under the choice, as main's pad was, brought into view whole. Either way it is the same
+  // step when the layout changes: what was typed stays.
+  const compact = useCompact();
+  useLayoutEffect(() => {
+    const panel = step.current?.closest<HTMLElement>(".sheet");
+    if (!compact) {
+      // Again in the next frame: from a phone, after the undo of its place has scrolled the choice back.
+      const show = () => step.current?.scrollIntoView({ block: "nearest" });
+      show();
+      const frame = requestAnimationFrame(show);
+      return () => cancelAnimationFrame(frame);
+    }
+    return panel && named ? stepInPlace(panel, "pinStep", true, place) : undefined;
+  }, [compact, named, place]);
   return (
     <div
       ref={step}
