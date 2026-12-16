@@ -665,7 +665,7 @@ export function RegisterSheet({
   const title = d.kind === "evonode" || op?.terms.masternodeType === "evonode" ? t(`${R}.titleEvonode`) : t(`${R}.titleRegular`);
   const count = external || proving ? STEPS.length + 1 : STEPS.length;
   return (
-    <Sheet title={title} width="large" testId="reg-sheet" closable={!busy || rereading} focusKey={askDiscard ? "discard" : step} onClose={close}>
+    <Sheet title={title} width="large" stepped testId="reg-sheet" closable={!busy || rereading} focusKey={askDiscard ? "discard" : step} onClose={close}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -728,10 +728,10 @@ export function RegisterSheet({
               </div>
             )}
             <span className="mg-sheet-footer-note">
-              {step !== "done" && t(`${R}.stepOf`, { step: String(proving ? count : index + 1), count: String(count) })}
+              {step !== "done" && <span className="mg-step-of">{t(`${R}.stepOf`, { step: String(proving ? count : index + 1), count: String(count) })}</span>}
               {reviewing && figures && <span className="mg-small mg-muted mg-note-line"> {d.collateral === "fund_new" ? t(`${R}.review.withCollateral`) : external ? t(`${R}.review.external`) : t(`${R}.review.onlyFee`)}</span>}
             </span>
-            <span className="mg-actions">
+            <span className="mg-actions ph-footer is-pair">
               {step === "done" ? (
                 <DoneActions proTxHash={op?.proTxHash ?? null} notSent={notSent} retryOff={busy || !credential.ready} id={id} onClose={onClose} />
               ) : (

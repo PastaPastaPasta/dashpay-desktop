@@ -345,14 +345,31 @@ impl<R: Runtime> DwDevice<R> {
     }
 
     /// Calls `pasted` with the text each time the system Paste button
-    /// ([`Self::paste_button`]) pastes.
+    /// ([`Self::paste_button`]) pastes, and the id of the tap it answers
+    /// (`None` from a shell that sends none).
     #[cfg(mobile)]
-    pub fn on_pasted(&self, pasted: impl Fn(String) + Send + Sync + 'static) -> Result<()> {
+    pub fn on_pasted(
+        &self,
+        pasted: impl Fn(String, Option<u64>) + Send + Sync + 'static,
+    ) -> Result<()> {
         #[derive(Deserialize)]
         struct Event {
             text: String,
+            #[serde(default)]
+            id: Option<u64>,
         }
-        self.listen("pasted", move |e: Event| pasted(e.text))
+        self.listen("pasted", move |e: Event| pasted(e.text, e.id))
+    }
+
+    /// Calls `began` with a new id each time the system Paste button is
+    /// tapped, before its text is read; `on_pasted` answers with that id.
+    #[cfg(mobile)]
+    pub fn on_paste_began(&self, began: impl Fn(u64) + Send + Sync + 'static) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Event {
+            id: u64,
+        }
+        self.listen("pasteBegan", move |e: Event| began(e.id))
     }
 
     #[cfg(mobile)]

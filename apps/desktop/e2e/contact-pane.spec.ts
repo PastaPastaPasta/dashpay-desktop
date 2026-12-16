@@ -20,7 +20,7 @@ const names = (page: Page, section: string) => group(page, section).locator(".co
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 const rowItem = (page: Page, name: string) => page.locator("li").filter({ has: row(page, name) });
 
-test("IOS-074 accepts a request from the pane under a passphrase grant; the contact moves to My Contacts", async ({ page }) => {
+test("IOS-074 accepts a request from the pane under a passphrase grant; the contact moves to My contacts", async ({ page }) => {
   const errors = await openContacts(page);
   await row(page, "heidi").click();
   await expect(page.getByTestId("contacts-announcer")).toHaveText("heidi, Request received");
@@ -93,7 +93,7 @@ test("D15 a request row's Ignore works without selecting it, and a toast says so
   await row(page, "Grace Hopper").click();
   await expect(page.getByTestId("contact-pane-note")).toHaveText("Ignored");
   await page.getByTestId("contact-unignore").click();
-  await expect(page.locator(".toast-host")).toHaveText("The request is back in Contact Requests.");
+  await expect(page.locator(".toast-host")).toHaveText("The request is back in Contact requests.");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
   await expect(page.getByTestId("contact-accept")).toBeEnabled();
 });
