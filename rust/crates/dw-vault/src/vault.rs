@@ -2208,7 +2208,8 @@ impl Vault {
     }
 
     /// The kind and credit cap of a grant that issues a `PlatformIdentity`
-    /// signer: a `PlatformOp`, `AppConnect` or `AppDisconnect` grant of `wallet`.
+    /// signer: a `PlatformOp`, `AppConnect`, `AppDisconnect` or `AppSign` grant
+    /// of `wallet`.
     fn identity_grant(
         &self,
         grant_id: &str,
@@ -2219,6 +2220,7 @@ impl Vault {
             GrantKind::PlatformOp,
             GrantKind::AppConnect,
             GrantKind::AppDisconnect,
+            GrantKind::AppSign,
         ] {
             match self.grant_purpose(grant_id, kind, Some(wallet)) {
                 Ok(GrantPurpose::PlatformOp { max_credits, .. }) => {
@@ -2229,6 +2231,9 @@ impl Vault {
                 }
                 Ok(GrantPurpose::AppDisconnect { max_credits, .. }) => {
                     return Ok((GrantKind::AppDisconnect, max_credits));
+                }
+                Ok(GrantPurpose::AppSign { .. }) => {
+                    return Ok((GrantKind::AppSign, 1));
                 }
                 Ok(_) => return Err(VaultError::GrantPurposeMismatch),
                 Err(VaultError::GrantPurposeMismatch) => last = VaultError::GrantPurposeMismatch,
@@ -3057,6 +3062,7 @@ impl Vault {
             (GrantPurpose::AppDisconnect { max_credits, .. }, SignerScope::PlatformIdentity) => {
                 max_credits != 0
             }
+            (GrantPurpose::AppSign { .. }, SignerScope::PlatformIdentity) => true,
             _ => false,
         };
         if !granted {
