@@ -9,7 +9,8 @@ import { fixtureUrl } from "../helpers";
 async function tabletLock(page: Page, size: { width: number; height: number }, items: number, scale: string, os: "ios" | "android") {
   await page.setViewportSize(size);
   await page.goto(fixtureUrl(items ? "lock-report-omitted" : "funded", "light", `&device=${os}&unlock=pin-nobio&prompt=cancel&textScale=${scale}`));
-  await page.waitForFunction(() => !!window.__dwFixture);
+  // The wallet is open first, so the lock screen has its Quick receive and Scan to pay to lay out.
+  await expect(page.getByTestId("page-home")).toBeVisible({ timeout: 20_000 });
   if (items) await page.evaluate((n) => {
     const w = window.__dwFixture!.world;
     w.cut = { flows: w.cut.flows.slice(0, n), flowsOmitted: 0 };
@@ -24,6 +25,7 @@ async function tabletLock(page: Page, size: { width: number; height: number }, i
     window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
   });
   await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+  await expect(page.getByTestId("lock-quick")).toBeVisible();
   if (items) await expect(page.getByTestId("lock-report-flow")).toHaveCount(items);
   await page.evaluate(() => document.fonts.ready);
 }
