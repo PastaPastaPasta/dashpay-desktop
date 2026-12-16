@@ -582,6 +582,30 @@ describe("Max", () => {
     expect(t.lines.coreToShielded.state).toMatchObject({ kind: "refused", whole: true, error: { code: SHIELDED_CODES.tooManyInputs } });
   });
 
+  it.each(["coreToShielded", "coreToPlatform"] as const)("invalidates an in-flight %s Core Max refusal when coins change, and a fresh Max reflects both payments (#1115)", async (route) => {
+    const { t, quotes, shielded, fund } = model();
+    const quote = route === "coreToShielded" ? quotes.shieldQuote : quotes.platformFundQuote;
+    const flow = route === "coreToShielded" ? shielded : fund;
+    const belowMin = route === "coreToShielded" ? SHIELDED_CODES.belowMinimum : "credits.below_minimum";
+    let rejectFirst!: (e: unknown) => void;
+    quote.mockImplementationOnce(() => new Promise((_, rej) => (rejectFirst = rej)));
+    quote.mockResolvedValueOnce(coreMaxQuote(200_000_000));
+    t.start(route);
+    const pending = t.max(route, 0, (d) => flow.setText(String(d)), String);
+    expect(t.lines[route].maxing).toBe(true);
+    // Coin rows refresh while the quote is in flight (e.g. a second unconfirmed payment arrived).
+    t.lines[route].clearWholeRefusal();
+    expect(t.lines[route].maxing).toBe(false);
+    // Releasing the stale refusal must not restore the old error.
+    rejectFirst(appError(belowMin as never));
+    await pending;
+    expect(t.lines[route].state).toEqual({ kind: "idle" });
+    // A fresh Max now succeeds with the updated coins.
+    await t.max(route, 0, (d) => flow.setText(String(d)), String);
+    expect(flow.text).toBe("200000000");
+    expect(t.lines[route].state).toMatchObject({ kind: "quoted", amount: 200_000_000 });
+  });
+
   describe("from the Dash wallet: what a Core Max leaves arriving is said before Confirm, with its amount, only when above 0; CoinJoin coins are no note", () => {
     const fmt = (d: number) => `${d} duffs`;
     const ARRIVING = "5000 duffs still arriving stays in your Dash wallet. Move it once it confirms.";

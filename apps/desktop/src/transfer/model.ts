@@ -500,9 +500,18 @@ export class QuoteLine<Q> extends Model {
   }
 
   clearWholeRefusal() {
-    if (this.state.kind !== "refused" || !this.state.whole) return;
-    this.state = { kind: "idle" };
-    this.changed();
+    let changed = false;
+    // Invalidate any in-flight Core Max quote too, so an older response cannot overwrite a newer coin list (#1115).
+    if (this.maxing) {
+      this.maxGen++;
+      this.maxing = false;
+      changed = true;
+    }
+    if (this.state.kind === "refused" && this.state.whole) {
+      this.state = { kind: "idle" };
+      changed = true;
+    }
+    if (changed) this.changed();
   }
 
   quotedAt(amount: number | null, basis: unknown): boolean {
