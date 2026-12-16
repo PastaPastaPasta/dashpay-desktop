@@ -24,6 +24,7 @@ export const app = {
     title: "Open URI",
     field: "Payment request or link",
     open: "Open",
+    invitationRefused: "Invitation links carry a private key. Open Join DashPay and choose Have an invitation? to open one safely.",
   },
   about: {
     title: "About DashPay Desktop",

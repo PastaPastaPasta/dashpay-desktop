@@ -4,13 +4,14 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
+import { useSecretScreen } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
+import { FONT_SIZES, isSecretConsoleInput, type ConsoleModel } from "../../tools/console";
 
 /** `model` is the page's, one per window wallet: lines, history and font size outlive a tab
  * change (D1, D8). */
@@ -18,6 +19,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
   const t = useT();
   useModel(model);
   const [line, setLine] = useState("");
+  const secretInput = isSecretConsoleInput(line);
+  const protection = useSecretScreen(secretInput);
   const log = useRef<HTMLDivElement>(null);
   const id = useId();
   // The command names once; the wallets whenever the list changes.
@@ -117,6 +120,7 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           id={id}
           data-testid="console-line"
           className="mono"
+          type={secretInput && protection !== "on" ? "password" : "text"}
           value={line}
           autoComplete="off"
           autoCapitalize="off"

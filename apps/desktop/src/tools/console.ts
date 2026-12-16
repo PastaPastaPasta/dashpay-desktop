@@ -13,6 +13,18 @@ import type { GrantModel } from "./grant";
 export const HISTORY_LIMIT = 50;
 export const FONT_SIZES = { min: 4, max: 40, default: 12 };
 
+const SECRET_COMMANDS = new Set(["signmessagewithprivkey", "importprivkey", "sethdseed"]);
+
+/** True when a console line starts with a command that takes a private key or seed (#165). */
+export function isSecretConsoleInput(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  const parts = trimmed.split(/\s+/);
+  const head = parts[0]?.startsWith("/wallet/") ? parts[1] : parts[0];
+  if (!head) return false;
+  return SECRET_COMMANDS.has(head.replace(/^["']|["']$/g, "").toLowerCase());
+}
+
 export const ConsoleText = {
   welcome: (mac: boolean) => {
     const [clear, bigger, smaller] = mac ? ["⌘L", "⌘+", "⌘-"] : ["Ctrl+L", "Ctrl++", "Ctrl+-"];

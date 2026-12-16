@@ -954,6 +954,7 @@ export const dashpay = {
       title: "Open an invitation",
       field: "Invitation link",
       refused: "This is not a DashPay invitation link.",
+      protectionFailed: "Screen-capture protection couldn't be turned on, so the invitation link field can't be shown right now. Try again.",
       cancel: "Cancel",
       ok: "Open invitation",
       qr: {

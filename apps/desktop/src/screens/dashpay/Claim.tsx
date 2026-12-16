@@ -10,8 +10,9 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui } from "../../app/ui";
+import { navigate, ui, useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { noCopy, ProtectionPending } from "../../components/phrase";
 import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
@@ -229,6 +230,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const protection = useSecretScreen();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -250,7 +252,9 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title={CLAIM_COPY.paste.title} width="small" testId="claim-paste" onClose={onClose}>
-      {scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
+      {protection !== "on" ? (
+        <ProtectionPending protection={protection} onCancel={onClose} failedText={tr("dashpay.claim.paste.protectionFailed")} />
+      ) : scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -267,6 +271,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
             autoFocus
             autoComplete="off"
             spellCheck={false}
+            onCopy={noCopy}
             onChange={(e) => setText(e.target.value)}
           />
         </label>

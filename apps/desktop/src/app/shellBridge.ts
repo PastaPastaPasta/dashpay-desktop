@@ -202,7 +202,7 @@ export function applyLink(route: LinkRoute) {
  * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too.
  * When `only` is `"appConnect"`, only an App Connect sign-in request opens; any other link returns
  * an inline error without opening or stashing it. */
-function isInvitationLink(text: string, depth = 0): boolean {
+export function isInvitationLink(text: string, depth = 0): boolean {
   const trimmed = text.trim();
   if (/^dashpay:\/\/invite(?:[/?#]|$)/i.test(trimmed)) return true;
   if (depth >= 2) return false;
