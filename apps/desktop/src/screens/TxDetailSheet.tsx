@@ -37,7 +37,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWhatNode, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -807,6 +807,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
     : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
+  const whatNode = fund && !isProblem(d.status) && !d.status.dropped
+    ? what
+    : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -829,7 +832,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
-            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : what}
+            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : whatNode}
           </h3>
           {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
           {who && who !== what && !(compact && d.label && who === d.label) && (
