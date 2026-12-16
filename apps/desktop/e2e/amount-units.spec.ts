@@ -42,8 +42,11 @@ async function namesUnit(amount: Locator, name: string) {
 for (const { unit, name } of UNITS) {
   test(`a window narrowed to the phone layout: Coin selection's coins and group totals in ${name} write ${name}, no glyph`, async ({ page }) => {
     await openIn(page, "funded", unit);
+    // Home first: Settings in the phone layout is a pushed page, without the tab bar.
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
     await page.setViewportSize({ width: 400, height: 820 });
     await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+    await expect(page.getByTestId("tab-more")).toBeVisible();
     await moreTool(page, "coinSelection");
     await page.getByTestId("coin-table").first().waitFor();
     const coins = page.getByTestId("coin-table").locator(".data-list-title .amount");
