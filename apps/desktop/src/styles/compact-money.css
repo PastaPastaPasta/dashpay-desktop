@@ -342,12 +342,12 @@
   white-space: nowrap;
 }
 
-/* Another wallet's address in its review row only tells the wallet apart: one line, its middle elided past its
-   room (AddressLine `ends`). */
 [data-layout="compact"] .pay-payee > .contact-avatar {
   flex: none;
 }
 
+/* Another wallet's address in its review row only tells the wallet apart, and a result's transaction id is not who
+   is paid: one line each, its middle elided past its room, as on main (AddressLine `ends`). */
 [data-layout="compact"] .pay-payee-names > .pay-payee-address {
   display: block;
   min-width: 0;
@@ -355,7 +355,7 @@
   color: var(--dw-role-text-secondary);
 }
 
-[data-layout="compact"] :is(.confirm, .review-rows) .address-line.is-ends {
+[data-layout="compact"] :is(:is(.confirm, .review-rows) .address-line.is-ends, .result-facts .address-line) {
   display: flex;
   justify-content: flex-start;
   max-width: calc(round(down, 100%, 1ch) + 0.5px);
@@ -364,7 +364,7 @@
   word-break: normal;
 }
 
-[data-layout="compact"] :is(.confirm, .review-rows) .address-line.is-ends > .address-line-head {
+[data-layout="compact"] :is(:is(.confirm, .review-rows) .address-line.is-ends, .result-facts .address-line) > .address-line-head {
   overflow: hidden;
 }
 
