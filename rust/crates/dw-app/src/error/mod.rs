@@ -882,6 +882,8 @@ pub enum StuckFundingRefusalName {
     },
     /// No asset lock the funding signed is known.
     NoKnownLock,
+    /// Only mixed coins remain, and this repair does not spend them (#1239).
+    OnlyMixedCoins,
 }
 
 impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefusalName {
@@ -904,6 +906,7 @@ impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefus
             R::MissesSignedLock(t) => Self::MissesSignedLock { txid: txid(t) },
             R::UnattributedLock(t) => Self::UnattributedLock { txid: txid(t) },
             R::NoKnownLock => Self::NoKnownLock,
+            R::OnlyMixedCoins => Self::OnlyMixedCoins,
         }
     }
 }

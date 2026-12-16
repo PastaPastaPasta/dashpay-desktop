@@ -1052,7 +1052,7 @@ commands! {
         Ok(status.map(Into::into))
     }
 
-    /// Repair's "Resolve stuck funding: send all coins to yourself" for the
+    /// Repair's "Resolve stuck funding: send these coins to yourself" for the
     /// funding step `step` of the wallet (`registration/<draft>/funding` or
     /// `topup/<id>/funding`, as `dispatchStatus` names it; E0-04 §6.5).
     /// `grant` is a `spend` grant or a lease with a Spend budget, as for

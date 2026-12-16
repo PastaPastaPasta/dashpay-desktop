@@ -172,6 +172,8 @@ export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean
         return t("tools.repair.stuckRefusal.unattributedLock", { txid: r.txid });
       case "noKnownLock":
         return t("tools.repair.stuckRefusal.noKnownLock");
+      case "onlyMixedCoins":
+        return t("tools.repair.stuckRefusal.onlyMixedCoins");
     }
   })();
   return retryLater ? t("tools.repair.stuckRefusal.retryLater", { text }) : text;

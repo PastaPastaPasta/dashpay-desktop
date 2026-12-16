@@ -523,6 +523,7 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
                 R::LockInputsSpent(_) | R::MissesSignedLock(_) => B::LockInputsSpent,
                 R::UnattributedLock(_) => B::UnattributedLock,
                 R::NoKnownLock | R::NoMarker => B::NoKnownLock,
+                R::OnlyMixedCoins => B::NoCoins,
                 R::NotStuck(_) => B::Other,
             },
             E::Send(SendFailure::OutpointUnavailable(_)) => B::CoinsHeld,

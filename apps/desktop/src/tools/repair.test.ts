@@ -303,6 +303,9 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(stuckFundingText({ kind: "lockAbandoned", txid: "cd" }, true)).toBe(
       "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
     );
+    expect(stuckFundingText({ kind: "onlyMixedCoins" }, false)).toBe(
+      "Only mixed coins are left, and this repair does not spend them. Use Move mixed coins in Settings ▸ CoinJoin first, then try again.",
+    );
   });
 
   it("IOS113_C9: Resolve asks first; Cancel sends nothing, OK sends", async () => {

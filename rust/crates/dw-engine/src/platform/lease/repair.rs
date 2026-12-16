@@ -438,9 +438,7 @@ fn funding_repair_coins<'a>(
             .filter(|c| !c.counted_denomination)
             .collect();
         if unmixed.is_empty() && !send.is_empty() {
-            return Err(EngineError::InvalidArgument(
-                "the wallet holds only mixed coins here, and the repair does not spend them".into(),
-            ));
+            return Err(StuckFundingRefusal::OnlyMixedCoins.into());
         }
         return Ok(unmixed);
     }
@@ -602,7 +600,12 @@ mod tests {
     fn only_denominations_left_says_so() {
         let refused = picked(&[coin(4, true)], &[]);
         assert!(
-            matches!(&refused, Err(EngineError::InvalidArgument(m)) if m.contains("only mixed coins")),
+            matches!(
+                &refused,
+                Err(EngineError::StuckFunding(
+                    StuckFundingRefusal::OnlyMixedCoins
+                ))
+            ),
             "{refused:?}"
         );
     }
