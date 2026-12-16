@@ -280,13 +280,20 @@ export function platformBusy(activity: readonly PlatformActivity[] | null | unde
   return block === "failed" || block === "pending" || hasPendingMove(activity) || !!activity?.some(isPendingPlatformCredit);
 }
 
+/** An outgoing Platform payment or move is still unanswered, so the cached Platform balance in the total may change (#1187). */
+export function platformOutgoingPending(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): boolean {
+  return block === "pending" || hasPendingMove(activity);
+}
+
 export function platformSubtitle(activity: readonly PlatformActivity[] | null | undefined, block: MoveBlock | null): string {
   if (block === "failed") return t("home.platform.unverified");
-  const outgoing = block === "pending" || hasPendingMove(activity);
+  const outgoing = platformOutgoingPending(activity, block);
   const incoming = activity?.some(isPendingPlatformCredit);
   if (outgoing && incoming) return t("home.platform.bothPending");
   if (outgoing) return block === "pending" ? t("home.platform.outgoing") : t("home.platform.held");
   if (incoming) return t("home.platform.incoming");
+  // While the first Platform activity read is still loading (`checking`), avoid flashing "Unverified · cached balance" (#1187).
+  if (block === "checking") return "";
   if (!activity || block) return t("home.platform.unverified");
   return "";
 }

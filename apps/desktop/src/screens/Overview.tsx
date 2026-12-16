@@ -32,7 +32,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
-import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
+import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformOutgoingPending, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -83,16 +83,17 @@ const POOL_INFO = {
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
 function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false, pending = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean; pending?: boolean }) {
   const tr = useT();
+  const descId = useId();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
+  const describedBy = [description ? descId : null, detail ? detailId : null].filter(Boolean).join(" ") || undefined;
   const cell = (
     <div
       className="breakdown-cell"
       data-testid={testId}
       role="button"
       aria-label={title}
-      aria-description={description}
-      aria-describedby={detail ? detailId : undefined}
+      aria-describedby={describedBy}
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => {
@@ -109,6 +110,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
+      {description && <span id={descId} hidden>{description}</span>}
       <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
       <span className="breakdown-title">
         {title}
@@ -255,7 +257,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // the balance says it is syncing, for as long as that lasts. A balance not in the total yet (still
   // read for the first time on a phone, or a read that failed) makes it not final too.
   const awaitedPools = home && shown.phone ? poolsAwaitingFigure(home.pools, shieldedReadable) : [];
-  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || poolsUnread(home.pools).length > 0 || awaitedPools.length > 0);
+  const platformPendingOut = known(pools.platform) && platformOutgoingPending(platformHold.activity.data, platformHold.block);
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || poolsUnread(home.pools).length > 0 || awaitedPools.length > 0 || platformPendingOut);
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -322,11 +325,17 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     let subtitle = "";
     let detail = "";
     if (!discreet && pool === "core" && balances) {
-      subtitle = corePending(balances, f, arriving.core);
+      subtitle = coreSubtitle(balances, f, "", arriving.core);
       detail = coreDetails(balances, f);
     }
     if (pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
-    if (pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
+    if (pool === "shielded" && known(reading)) {
+      subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
+      if (!discreet && shieldedHold) {
+        const heldShort = tr("home.core.pendingExcluded", { amount: f(shieldedHold.duffs) });
+        subtitle = [subtitle, heldShort].filter(Boolean).join(tr("home.core.separator"));
+      }
+    }
     if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
     if (!discreet && pool === "platform" && known(reading)) {
       const status = platformHold.activity.isError ? "failed" : platformHold.block;

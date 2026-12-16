@@ -53,4 +53,36 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
   expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
   expect(settled).not.toContain("Pending history (in + out): 0.4960919");
+  // Row descriptions use aria-describedby instead of draft aria-description (#1187).
+  expect(arriving).not.toContain("aria-description=");
+  expect(cell("shielded")).toContain("Private balance");
+});
+
+it("shows visible markers for Core immature/locked and Shielded holds and qualifies total while Platform move is pending (#1187)", async () => {
+  vi.stubGlobal("window", globalThis);
+  const { world } = installFixture({ scenario: "funded" });
+  const backend = new IpcBackend("fixture");
+  const client = new QueryClient();
+  const balances = (await backend.balance(walletId))!;
+  const shielded = (await backend.shieldedStatus(walletId))!;
+  const platform = (await backend.platformAddresses(walletId))!;
+  client.setQueryData(keys.balance(walletId), { ...balances, unconfirmed: 0, immature: 200_000_000, locked: 500_000_000 });
+  client.setQueryData([...keys.balance(walletId), "incoming"], []);
+  client.setQueryData(keys.homePools(walletId), { shielded: null, platform: null });
+  client.setQueryData(keys.shieldedStatus(walletId), {
+    ...shielded,
+    balance: "100000000000",
+    held: "30000000000",
+    heldSpends: [{ activityId: "h1", transition: "00", credits: "30000000000" }],
+  });
+  client.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "50000000000", movableCredits: "50000000000", duffs: 50_000_000 });
+  client.setQueryData(keys.platformActivity(walletId), [{ id: "m1", kind: "moveToCore", state: "pending", mayLand: true, credits: "10000000000", duffs: 10_000_000, feeCredits: "0", createdAt: 1 }]);
+  const html = renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(Overview, { walletId, network: world.launch.network, onOpen: () => {} }))),
+  );
+  const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(html)?.[1];
+  expect(cell("core")).toContain("2.00 immature · 5.00 locked");
+  expect(cell("shielded")).toContain("0.30 held");
+  expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>0\.30 tDASH held for a payment</);
+  expect(html).toContain('data-testid="hero-amount" data-provisional="true"');
 });

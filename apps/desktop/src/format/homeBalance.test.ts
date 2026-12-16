@@ -23,6 +23,7 @@ import {
   NO_PEERS_MS,
   noPeersSince,
   platformBusy,
+  platformSubtitle,
   POOL_ROWS,
   poolsAwaitingFigure,
   poolsUnread,
@@ -167,6 +168,11 @@ describe("Home's balance", () => {
     expect(coreSubtitle(held, fmt, "Dash")).toBe("2.00 immature · 10.00 locked");
     expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash")).toBe("Dash");
     expect(coreDetails(held, fmt)).toBe("2.00 immature · 10.00 locked");
+    // Withheld-only change (unconfirmed = 0): both subtitle and tooltip report it (#1187).
+    const withheldOnly = { ...core, unconfirmed: 0, withheld: COIN / 4 };
+    expect(corePending(withheldOnly, fmt)).toBe("0.25 held");
+    expect(coreSubtitle(withheldOnly, fmt, "Dash")).toBe("0.25 held");
+    expect(coreDetails(withheldOnly, fmt)).toBe("Not included until it's confirmed");
   });
 
   it("names under the Shielded row what payments that may still go through hold, and how many", () => {
@@ -236,6 +242,18 @@ describe("Home's breakdown rows", () => {
     expect(platformBusy([], "checking")).toBe(false);
     expect(platformBusy([], "pending")).toBe(true);
     expect(platformBusy([{ state: "pending", kind: "incoming" } as never], null)).toBe(true);
+  });
+
+  it("formats Platform subtitle branches without flashing Unverified while checking (#1187)", () => {
+    // Cold load while checking: no flash of "Unverified · cached balance".
+    expect(platformSubtitle(undefined, "checking")).toBe("");
+    expect(platformSubtitle([], "checking")).toBe("");
+    // Held outgoing operation that may still land.
+    expect(platformSubtitle([{ state: "pending", kind: "moveToCore", mayLand: true } as never], null)).toBe("Outgoing unconfirmed · cached balance");
+    // Pending outgoing block vs failed/missing activity.
+    expect(platformSubtitle([], "pending")).toBe("Outgoing pending · cached balance");
+    expect(platformSubtitle([], "failed")).toBe("Unverified · cached balance");
+    expect(platformSubtitle(undefined, null)).toBe("Unverified · cached balance");
   });
 });
 
