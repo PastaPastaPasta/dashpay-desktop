@@ -6127,6 +6127,12 @@ bitrefillGiftCardsNetworks: Array<string>,
  */
 cardsrelayGiftCardsNetworks: Array<string>,
 /**
+ * True when gift-card provider settings were already saved in an earlier
+ * build (before `giftCardsConfigured` existed), so first-visit auto-on
+ * does not override a saved all-off choice (#2424).
+ */
+giftCardsConfigured: boolean,
+/**
  * Networks on which the user enabled experimental WalletConnect.
  */
 walletConnectNetworks: Array<string>,

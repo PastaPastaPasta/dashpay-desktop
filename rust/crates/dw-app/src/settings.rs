@@ -122,6 +122,10 @@ pub struct UiSettings {
     /// Networks on which CardsRelay gift cards are on: testnet until the
     /// user turns them off, mainnet only once the user turns them on.
     pub cardsrelay_gift_cards_networks: Vec<String>,
+    /// True when gift-card provider settings were already saved in an earlier
+    /// build (before `giftCardsConfigured` existed), so first-visit auto-on
+    /// does not override a saved all-off choice (#2424).
+    pub gift_cards_configured: bool,
     /// Networks on which the user enabled experimental WalletConnect.
     pub wallet_connect_networks: Vec<String>,
     /// Home's shortcut bar as each wallet's user arranged it: wallet id to
@@ -153,6 +157,7 @@ impl Default for UiSettings {
             ctx_gift_cards_networks: Vec::new(),
             bitrefill_gift_cards_networks: Vec::new(),
             cardsrelay_gift_cards_networks: vec!["testnet".into()],
+            gift_cards_configured: false,
             wallet_connect_networks: Vec::new(),
             home_shortcuts: BTreeMap::new(),
         }
@@ -328,10 +333,22 @@ fn from_file(text: &str) -> serde_json::Result<UiSettings> {
             .map(|s| MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default())
             .unwrap_or_default()
     });
+    let has_legacy_gift_cards = !fields.contains_key("giftCardsConfigured")
+        && [
+            "giftCardsNetworks",
+            "ctxGiftCardsNetworks",
+            "bitrefillGiftCardsNetworks",
+            "cardsrelayGiftCardsNetworks",
+        ]
+        .iter()
+        .any(|k| fields.contains_key(*k));
     let mut settings: UiSettings = serde_json::from_str(&serde_json::to_string(&fields)?)?;
     settings.language = language;
     if let Some(item) = masternodes_item {
         settings.masternodes_item = item;
+    }
+    if has_legacy_gift_cards {
+        settings.gift_cards_configured = true;
     }
     Ok(settings)
 }
@@ -396,6 +413,7 @@ mod tests {
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
             cardsrelay_gift_cards_networks: vec!["mainnet".into()],
+            gift_cards_configured: true,
             wallet_connect_networks: vec!["testnet".into()],
             home_shortcuts: BTreeMap::from([(
                 "ab".repeat(32),
@@ -415,6 +433,28 @@ mod tests {
             read(dir.path()).masternodes_tab,
             MasternodesTab::MyMasternodes
         );
+    }
+
+    #[test]
+    fn legacy_settings_with_all_gift_cards_off_marks_gift_cards_configured() {
+        let dir = root();
+        assert!(!read(dir.path()).gift_cards_configured);
+        std::fs::write(
+            path(dir.path()),
+            r#"{"giftCardsNetworks":[],"ctxGiftCardsNetworks":[],"bitrefillGiftCardsNetworks":[],"cardsrelayGiftCardsNetworks":[]}"#,
+        )
+        .unwrap();
+        let legacy = read(dir.path());
+        assert!(legacy.gift_cards_configured);
+        assert!(legacy.gift_cards_networks.is_empty());
+        assert!(legacy.cardsrelay_gift_cards_networks.is_empty());
+
+        std::fs::write(
+            path(dir.path()),
+            r#"{"giftCardsNetworks":[],"giftCardsConfigured":false}"#,
+        )
+        .unwrap();
+        assert!(!read(dir.path()).gift_cards_configured);
     }
 
     #[test]
