@@ -44,7 +44,7 @@ const PROBLEM_COPY = {
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
 
-export function TokenSendSheet({ walletId, identity, row, token, show, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onSendActive?: (active: boolean) => void; onClose: () => void }) {
+export function TokenSendSheet({ walletId, identity, row, token, show, stale = false, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; stale?: boolean; onSendActive?: (active: boolean) => void; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
@@ -100,7 +100,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onSendAct
 
   const submit = async () => {
     const transfer = review;
-    if (inFlight.current || transfer === null) return;
+    if (inFlight.current || transfer === null || stale) return;
     // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
     // taken for exactly it.
     const sender = transfer.source === "identity" ? identity : null;
@@ -169,6 +169,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onSendAct
             quote={quoted}
             error={error}
             busy={busy}
+            stale={stale}
             show={show}
             onBack={() => {
               quoteRun.current++;
@@ -271,7 +272,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onSendAct
   );
 }
 
-export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, show, onBack, onConfirm }: {
+export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, stale = false, show, onBack, onConfirm }: {
   token: TokenInfo;
   source: SendSource;
   recipient: string;
@@ -280,6 +281,7 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
   quote: ShieldedSpendQuote | null;
   error: string | null;
   busy: boolean;
+  stale?: boolean;
   show: TokenShow;
   onBack: () => void;
   onConfirm: () => void;
@@ -313,7 +315,7 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
         <DashButton variant="tintedGray" type="button" disabled={busy} onClick={onBack}>
           {t("tokens.detail.sendSheet.back")}
         </DashButton>
-        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting} onClick={onConfirm}>
+        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting || stale} onClick={onConfirm}>
           {busy ? t("tokens.detail.sendSheet.sending") : t("tokens.detail.sendSheet.confirm")}
         </DashButton>
       </div>

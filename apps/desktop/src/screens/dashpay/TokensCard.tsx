@@ -383,6 +383,7 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
         row={row}
         token={activeToken}
         show={show}
+        stale={rowGone || !token}
         onSendActive={(active) => {
           setSendLocked(active);
           onSendActive?.(active);
