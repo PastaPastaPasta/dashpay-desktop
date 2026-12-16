@@ -27,6 +27,8 @@ const TEST: &str = "no_log_sink_carries_a_link";
 const DONE: &str = "link-redaction child done";
 
 const ADDRESS: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+/// An amount long enough that no logged timing or figure repeats it.
+const AMOUNT: &str = "0.42429871";
 const IDENTITY: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
 /// The rest of a link past a line break (D30).
 const SUFFIX: &str = "PlantedSuffix8K";
@@ -35,7 +37,7 @@ const SECRETS: [&str; 8] = [
     "cPlantedInvitationKey7Q", // an invitation's private key (`pk=`)
     "plantedinviter",          // the inviter (`du=`)
     ADDRESS,                   // a payee
-    "0.4242",                  // an amount
+    AMOUNT,                    // an amount
     "PlantedLabel",            // a label
     "plantedcontact",          // a contact's username
     IDENTITY,                  // a contact's identity
@@ -45,7 +47,7 @@ const SECRETS: [&str; 8] = [
 fn planted_links() -> Vec<String> {
     let [key, inviter, ..] = SECRETS;
     vec![
-        format!("dash:{ADDRESS}?amount=0.4242&label=PlantedLabel"),
+        format!("dash:{ADDRESS}?amount={AMOUNT}&label=PlantedLabel"),
         format!("dashpay://user?id={IDENTITY}&username=plantedcontact"),
         format!("dashpay://invite?du={inviter}&pk={key}&assetlocktx=00&islock=00"),
         format!(
@@ -54,7 +56,7 @@ fn planted_links() -> Vec<String> {
         format!(
             "https://dashpay.onelink.me/abc?af_dp=dashpay%3A%2F%2Finvite%3Fdu%3D{inviter}%26pk%3D{key}"
         ),
-        format!("dashwallet://pay={ADDRESS}&amount=0.4242&sender=plantedcontact"),
+        format!("dashwallet://pay={ADDRESS}&amount={AMOUNT}&sender=plantedcontact"),
     ]
 }
 

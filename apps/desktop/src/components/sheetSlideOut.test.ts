@@ -32,19 +32,91 @@ function files(dir: string): string[] {
   });
 }
 
-/** Every `<Sheet …>` opening tag in `text` that opts in, with the test id it names. */
-function optIns(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(/<Sheet\b((?:[^>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)>/g)) {
-    if (!/\sslideOut(?=[\s=>])/.test(m[1])) continue;
-    const id = /testId=(?:"([^"]+)"|\{([^}]+)\})/.exec(m[1]);
-    out.push(id ? (id[1] ?? `{${id[2]}}`) : "?");
+/** Where the string, template literal or comment that opens at `at` ends (its last character). */
+function skipQuoted(text: string, at: number): number {
+  const q = text[at];
+  if (q === "/") {
+    const end = text[at + 1] === "/" ? text.indexOf("\n", at) : text.indexOf("*/", at) + 1;
+    return end > at ? end : text.length;
   }
-  return out;
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (q === "`" && text[i] === "$" && text[i + 1] === "{") i = skipExpression(text, i + 1) - 1;
+    else if (text[i] === q) return i;
+  }
+  return text.length;
+}
+
+/** Just past the `{…}` that opens at `at`, braces counted outside strings, template literals and comments. */
+function skipExpression(text: string, at: number): number {
+  let depth = 0;
+  for (let i = at; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`" || (c === "/" && (text[i + 1] === "/" || text[i + 1] === "*"))) i = skipQuoted(text, i);
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+type Tag = { attributes: string[]; spread: boolean; testId: string | null };
+
+/** The JSX opening tag `<Sheet …>` at `at`, read attribute by attribute to its `>`: names, whether it spreads
+ * props (`{...props}` in place of an attribute; a spread inside an attribute's value is not one), and its
+ * test id as written. `null` when it cannot be read. */
+function readTag(text: string, at: number): Tag | null {
+  const tag: Tag = { attributes: [], spread: false, testId: null };
+  let i = at + "<Sheet".length;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) i++;
+    else if (text[i] === ">" || text.startsWith("/>", i)) return tag;
+    else if (text.startsWith("//", i) || text.startsWith("/*", i)) i = skipQuoted(text, i) + 1;
+    else if (text[i] === "{") {
+      const end = skipExpression(text, i);
+      if (/^\{\s*\.\.\./.test(text.slice(i, end))) tag.spread = true;
+      i = end;
+    } else {
+      const name = /^[A-Za-z_$][\w$:-]*/.exec(text.slice(i, i + 80))?.[0];
+      if (!name) return null;
+      tag.attributes.push(name);
+      i += name.length;
+      let j = i;
+      while (/\s/.test(text[j] ?? "")) j++;
+      if (text[j] !== "=") continue;
+      j++;
+      while (/\s/.test(text[j] ?? "")) j++;
+      const end = text[j] === "{" ? skipExpression(text, j) : text[j] === '"' || text[j] === "'" ? skipQuoted(text, j) + 1 : -1;
+      if (end <= j) return null;
+      if (name === "testId") tag.testId = text[j] === "{" ? text.slice(j, end) : text.slice(j + 1, end - 1);
+      i = end;
+    }
+  }
+  return null;
+}
+
+/** Every `<Sheet …>` opening tag in `text`, read (`null` for one that could not be). */
+function sheetTags(text: string): (Tag | null)[] {
+  return [...text.matchAll(/<Sheet\b/g)].map((m) => readTag(text, m.index));
+}
+
+/** Every opening tag in `text` that opts in, by the test id it names. A tag that spreads props could opt in
+ * unseen: it counts as one, named "spread"; one that cannot be read counts as "unread". */
+function optIns(text: string): string[] {
+  return sheetTags(text).flatMap((tag) => {
+    if (!tag) return ["unread"];
+    if (tag.spread) return ["spread"];
+    return tag.attributes.includes("slideOut") ? [tag.testId ?? "?"] : [];
+  });
+}
+
+/** Ways to render a sheet that the tag reader would not see: an alias, `createElement`, the component kept
+ * under another name. */
+function renderedUnseen(text: string): string[] {
+  return [/\bSheet as \w/g, /createElement\(\s*Sheet\b/g, /=\s*Sheet\s*[;,)]/g].flatMap((re) => [...text.matchAll(re)].map((m) => m[0]));
 }
 
 describe("sheets that slide out on a phone", () => {
-  const found = files(SRC).flatMap((path) => optIns(readFileSync(path, "utf8")).map((id) => [relative(SRC, path), id] as const));
+  const found = files(SRC).flatMap((path) => optIns(readFileSync(path, "utf8")).map((id) => [relative(SRC, path).replace(/\\/g, "/"), id] as const));
 
   it("are exactly the listed ones", () => {
     expect(Object.fromEntries(found)).toEqual(OPTED_IN);
@@ -58,9 +130,35 @@ describe("sheets that slide out on a phone", () => {
     }
   });
 
+  it("reads every <Sheet> tag in the source", () => {
+    const tags = files(SRC).flatMap((path) => {
+      const text = readFileSync(path, "utf8");
+      return sheetTags(text).map((tag) => [relative(SRC, path).replace(/\\/g, "/"), tag] as const);
+    });
+    const written = files(SRC).reduce((n, path) => n + (readFileSync(path, "utf8").match(/<Sheet\b/g) ?? []).length, 0);
+    expect(tags.filter(([, tag]) => tag === null).map(([path]) => path)).toEqual([]);
+    expect(tags.filter(([, tag]) => tag !== null)).toHaveLength(written);
+    expect(written).toBeGreaterThan(100);
+  });
+
+  it("sees every sheet: none is rendered under another name or by createElement", () => {
+    for (const path of files(SRC)) expect(renderedUnseen(readFileSync(path, "utf8")), relative(SRC, path)).toEqual([]);
+    expect(renderedUnseen('import { Sheet as S } from "./sheet";')).toHaveLength(1);
+    expect(renderedUnseen("createElement(Sheet, { slideOut: true })")).toHaveLength(1);
+    expect(renderedUnseen("const Panel = Sheet;")).toHaveLength(1);
+    expect(renderedUnseen('import { QuestionSheet, Sheet } from "./sheet";\n<Sheet title="x">')).toEqual([]);
+  });
+
   it("finds an opt-in and a forbidden field when a file has them", () => {
     expect(optIns('<Sheet title="x" testId="a" slideOut onClose={() => f({ a: 1 })}>')).toEqual(["a"]);
     expect(optIns('<Sheet title="x" testId={testId} onClose={close}>')).toEqual([]);
+    expect(optIns("<Sheet {...rest} title=\"x\" testId=\"b\" onClose={close}>")).toEqual(["spread"]);
+    expect(optIns("<Sheet {...props} onClose={() => { f({a: {b: 1}}) }} />")).toEqual(["spread"]);
+    expect(optIns('<Sheet slideOut testId="c" onClose={() => { f({a: {b: 1}}) }} />')).toEqual(["c"]);
+    expect(optIns('<Sheet title="x" onClose={() => handler({ ...existing })}>')).toEqual([]);
+    expect(optIns("<Sheet testId={`d-${id}`} title={`${a} {b}`} slideOut>")).toEqual(["{`d-${id}`}"]);
+    expect(optIns('<Sheet title="a > b" slideOut testId="e">')).toEqual(["e"]);
+    expect(optIns('<Sheet\n  // a note: {...not} > a spread\n  slideOut\n  testId="f">')).toEqual(["f"]);
     expect(NEVER.some((n) => n.test('<textarea value={link} />'))).toBe(true);
   });
 });

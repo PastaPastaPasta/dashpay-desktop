@@ -940,7 +940,7 @@ impl NetworkSession {
         // Stored first: a failed write leaves memory as it was, so a retry
         // cannot rewind against a birth that was never stored.
         #[cfg(test)]
-        if crate::keys::fails_for(&FAIL_BIRTH_STORE, wallet_id) {
+        if crate::keys::fails_for(&FAIL_BIRTH_STORE, self.data_dir(), wallet_id) {
             return Err(EngineError::Storage("test: birth height not stored".into()));
         }
         let persister = Arc::clone(&live.persister);
@@ -1353,8 +1353,7 @@ pub(crate) async fn store_test_headers(spv_dir: &std::path::Path, height: u32, c
 
 /// Tests: wallets whose birth height cannot be stored.
 #[cfg(test)]
-pub(crate) static FAIL_BIRTH_STORE: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_BIRTH_STORE: crate::keys::WalletFaults = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {

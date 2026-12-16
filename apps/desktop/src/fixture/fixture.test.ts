@@ -135,6 +135,7 @@ describe("fixture backend", () => {
       "shieldedMove.test.ts",
       "shieldedNotes.test.ts",
       "shieldedSeam.ts",
+      "sign.ts",
       "tokens.test.ts",
       "tokens.ts",
       "tools.test.ts",
@@ -154,7 +155,7 @@ describe("fixture backend", () => {
     ]);
     // Only `*.test.ts` is a test (vite.config.ts `test.include`): a `*.test.mts` is a module.
     const modules = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith(".test.ts"));
-    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "explore.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "incoming.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "phone.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "sendRoute.ts", "settings.ts", "shared.ts", "shielded.ts", "shieldedSeam.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
+    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "explore.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "incoming.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "phone.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "sendRoute.ts", "settings.ts", "shared.ts", "shielded.ts", "shieldedSeam.ts", "sign.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
     const { bySource } = await fixtureSentinels(fileURLToPath(new URL("../..", import.meta.url)));
     for (const f of modules) {
       expect(readFileSync(join(dir, f), "utf8").startsWith("// dw-fixture-module"), f).toBe(true);
@@ -429,6 +430,30 @@ describe("fixture backend", () => {
     const able = backend(fixtureOptionsFromUrl("?scenario=no-wallet&device=android")).b;
     expect(await able.deviceUnlockStatus()).not.toHaveProperty("pinReason");
     expect(await able.deviceUnlockPinProbe!()).toEqual({ pinUnknown: false });
+  });
+
+  it("holds every call for a startup hold= option until release() is called", async () => {
+    const { b, fixture } = backend({ scenario: "funded", holds: ["shielded_status"] });
+    let firstDone = false;
+    let secondDone = false;
+    const p1 = b.shieldedStatus(FIXTURE_WALLET_ID).then((v) => {
+      firstDone = true;
+      return v;
+    });
+    const p2 = b.shieldedStatus(FIXTURE_WALLET_ID).then((v) => {
+      secondDone = true;
+      return v;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(firstDone).toBe(false);
+    expect(secondDone).toBe(false);
+    fixture.release("shielded_status");
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1?.balance).toBe("125000000000");
+    expect(r2?.balance).toBe("125000000000");
+    // Calls after release() answer immediately without waiting.
+    const r3 = await b.shieldedStatus(FIXTURE_WALLET_ID);
+    expect(r3?.balance).toBe("125000000000");
   });
 
   it("carries the sentinel the production bundle check looks for", () => {

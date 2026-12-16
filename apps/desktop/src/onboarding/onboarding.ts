@@ -7,6 +7,7 @@ import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
+import { dismissBackupReminder } from "../app/backupReminder";
 import { noteBip39Restore } from "../app/bip39Restore";
 import { forgetCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
@@ -641,6 +642,8 @@ export class OnboardingModel extends Model {
             lookahead: null,
           });
       if (withBip39) noteBip39Restore(id);
+      // A phrase typed in to restore is a phrase the user holds: Home asks for no backup of it.
+      if (this.flow === "restore") dismissBackupReminder(id, Math.floor(this.#now().getTime() / 1000));
       // A wallet made here has no Shielded, Platform, or DashPay identity yet: Home counts pools as
       // zero and goes straight to "Join DashPay" from its first frame. A restore or an import of the
       // same seed gets the same id and looks its identity up, as any restore does.

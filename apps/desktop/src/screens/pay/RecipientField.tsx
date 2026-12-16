@@ -19,10 +19,12 @@ import { useUsernameCheck } from "../../dashpay/queries";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
+import { WalletName } from "../../components/walletName";
 import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, usernameProblem, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
 import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
+import { walletChipSubtitle, walletMatches, walletRowReason, type WalletPayee } from "./wallet";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -41,6 +43,9 @@ type Props = {
   external?: ExternalCryptoMatch | null;
   contact: PickedPayee | null;
   found: FoundHit | null;
+  wallets?: readonly WalletPayee[];
+  wallet?: WalletPayee | null;
+  walletChecking?: boolean;
   disabled: boolean;
   addressError: string | null;
   shieldedHint: boolean;
@@ -50,6 +55,7 @@ type Props = {
   onExternal?: (match: ExternalCryptoMatch, input: string) => void;
   scanner: PayScanModel;
   onContact: (contact: PickedPayee) => void;
+  onWallet?: (wallet: WalletPayee) => void;
   onFound: (hit: FoundHit, input?: string) => void;
   onAddressBook: () => void;
   /** Myself: a move between the wallet's own balances (Transfer), with no address to paste. */
@@ -60,19 +66,20 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onMyself, onSaved, onClear,
+  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, wallets = [], wallet = null, walletChecking = false, disabled,
+  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onWallet, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
   const id = useId();
-  const [popup, setPopup] = useState<"search" | "contacts" | null>(null);
+  const [popup, setPopup] = useState<"search" | "contacts" | "wallets" | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const listbox = useRef<HTMLDivElement>(null);
   const selectedUser = contact ?? (found && {
     payee: payeeOf({ contact: found.identity, alias: null, displayName: found.displayName, username: found.username }),
   });
+  const selectedRecipient = selectedUser !== null || wallet !== null;
   const close = () => {
     setPopup(null);
     setActive(null);
@@ -82,17 +89,17 @@ export function RecipientField({
     scanner.dismiss();
     onClear();
   };
-  const clearTestId = contact ? "pay-payee-change" : "pay-recipient-clear";
+  const clearTestId = contact ? "pay-payee-change" : wallet ? "pay-wallet-change" : "pay-recipient-clear";
 
   const scanMode = useScreenScanMode();
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
   const phone = useCompact();
   const [scanning, setScanning] = useState(false);
   const [focused, setFocused] = useState(false);
-  // A picked user replaces the input, which may unmount focused without a blur.
+  // A picked user or wallet replaces the input, which may unmount focused without a blur.
   useEffect(() => {
-    if (selectedUser) setFocused(false);
-  }, [selectedUser]);
+    if (selectedRecipient) setFocused(false);
+  }, [selectedRecipient]);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
@@ -104,7 +111,7 @@ export function RecipientField({
 
   const parsed = parseRecipientInput(text);
   const identity = owner.kind === "identity" ? owner.identity : null;
-  const check = directRecipient(parsed) && address === null && external === null && !selectedUser && !disabled ? parsed.text : "";
+  const check = directRecipient(parsed) && address === null && external === null && !selectedRecipient && !disabled ? parsed.text : "";
   const checked = useDebounced(check, SETTLE_MS);
   const bareSolana = bareSolanaAllowed(owner);
   const resolution = useQuery({
@@ -122,29 +129,52 @@ export function RecipientField({
     if (resolved?.kind === "user") onFound(resolved.hit, check);
   }, [resolved, check, onAddress, onExternal, onFound]);
 
-  const addressFallback = parsed.kind === "address" && resolved?.kind === "invalid" && !selectedUser && identity !== null;
-  const search = parsed.kind === "name" && !selectedUser ? parsed.text : "";
+  const addressInvalid = parsed.kind === "address" && resolved?.kind === "invalid" && !selectedRecipient;
+  const search = parsed.kind === "name" && !selectedRecipient ? parsed.text : "";
+  const walletSearch = search || (addressInvalid ? parsed.text : "");
+  const matchedWallets = walletSearch && wallets.length > 0 ? walletMatches(wallets, walletSearch) : [];
+  const walletFallback = addressInvalid && matchedWallets.length > 0;
+  const addressFallback = addressInvalid && identity !== null;
   const localQuery = search || (addressFallback ? parsed.text : "");
   const localText = useDebounced(localQuery.replace(/^@/, ""), SEARCH_DEBOUNCE_MS);
   const prefix = networkPrefix(search.replace(/^@/, ""));
   const lookup = useDebounced(prefix, NETWORK_DEBOUNCE_MS);
-  const browsing = popup === "contacts";
-  const local = usePayPicker(walletId, browsing || localQuery ? identity : null, browsing ? "" : localText);
-  const frequent = useFrequentContacts(walletId, browsing ? identity : null);
-  const remote = useNetworkSearch(walletId, identity ?? "", identity && lookup === prefix ? lookup : null);
+  const browsingContacts = popup === "contacts";
+  const browsingWallets = popup === "wallets";
+  const browsing = browsingContacts || browsingWallets;
+  const local = usePayPicker(walletId, browsingContacts || localQuery ? identity : null, browsingContacts ? "" : localText);
+  const frequent = useFrequentContacts(walletId, browsingContacts ? identity : null);
+  const remote = useNetworkSearch(walletId, identity ?? "", !browsing && identity && lookup === prefix ? lookup : null);
   const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, staleTime: 0, retry: false });
   const saved = search ? savedMatches(savedBook.data ?? [], search.replace(/^@/, "")) : [];
-  const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
+  const listing = browsingContacts || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
   const hits = remoteReady && !remote.isError && !browsing && search !== "" ? remote.data : undefined;
   const networkHits = listing ? pickerHits(hits, listing) : null;
-  const options = listing ? recipientSuggestions(listing, hits) : [];
-  const fallbackMatched = addressFallback && options.length > 0;
+  const options = listing && !browsingWallets ? recipientSuggestions(listing, hits) : [];
+  const fallbackMatched = walletFallback || (addressFallback && options.length > 0);
   // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once.
-  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && (((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched)) || saved.length > 0)));
+  const open = !disabled && (
+    browsingContacts
+    || (browsingWallets && wallets.length > 0)
+    || (!selectedRecipient && !address && popup === "search" && (
+      ((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched))
+      || saved.length > 0
+      || matchedWallets.length > 0
+    ))
+  );
 
-  const recent = open && browsing ? (frequent.data ?? []) : [];
-  const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
+  const listedWallets = browsingWallets ? wallets : browsingContacts ? (phone ? wallets : []) : matchedWallets;
+  const recent = open && browsingContacts ? (frequent.data ?? []) : [];
+  const optionRows: { key: string; payee: Payee; wallet?: WalletPayee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
+    ...listedWallets.map((w) => ({
+      key: `wallet-${w.walletId}`,
+      payee: { contact: w.identity ?? "", letters: w.letters, name: w.name, sub: w.sub },
+      wallet: w,
+      reason: walletRowReason(w),
+      group: "wallets",
+      pick: () => onWallet?.(w),
+    })),
     ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
     ...options.map((o) => {
       if (o.kind === "contact") {
@@ -165,6 +195,11 @@ export function RecipientField({
     })),
   ];
 
+  const refocusButton = () => {
+    const target = popup === "wallets" ? "pay-wallets" : "pay-contacts";
+    root.current?.querySelector<HTMLButtonElement>(`[data-testid="${target}"]`)?.focus();
+  };
+
   useEffect(() => {
     if (!popup) return;
     const dismiss = (e: PointerEvent) => {
@@ -174,8 +209,9 @@ export function RecipientField({
       if (e.isComposing || e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
+      const target = popup === "wallets" ? "pay-wallets" : "pay-contacts";
       close();
-      if (selectedUser) root.current?.querySelector<HTMLButtonElement>('[data-testid="pay-contacts"]')?.focus();
+      if (selectedRecipient) root.current?.querySelector<HTMLButtonElement>(`[data-testid="${target}"]`)?.focus();
       else inputRef.current?.focus();
     };
     document.addEventListener("pointerdown", dismiss);
@@ -184,7 +220,7 @@ export function RecipientField({
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", onEscape);
     };
-  }, [popup, selectedUser !== null]);
+  }, [popup, selectedRecipient]);
 
   const select = (row: (typeof optionRows)[number]) => {
     scanner.dismiss();
@@ -196,9 +232,9 @@ export function RecipientField({
     network: prefix !== null,
     networkState: !listing || !remoteReady ? "loading" : remote.isError ? "error" : "done",
     hits: networkHits?.count ?? 0,
-    none: namesFinished && prefix !== null && saved.length === 0 ? "anyone" : null,
+    none: namesFinished && prefix !== null && saved.length === 0 && matchedWallets.length === 0 ? "anyone" : null,
   });
-  const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending;
+  const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending && matchedWallets.length === 0;
   const username = useUsernameCheck(identity === null && unmatched ? search.replace(/^@/, "") : "");
   const problem = parsed.kind === "userLink" || username.data?.valid ? usernameProblem(owner) : null;
   const invalid = fallbackMatched ? null
@@ -209,19 +245,19 @@ export function RecipientField({
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
-  const checking = !!check && !address && !found && !disabled && !resolved;
+  const checking = walletChecking || (!!check && !address && !found && !disabled && !resolved);
   const hasOptions = open && optionRows.length > 0;
   const activeRow = hasOptions ? optionRows.find((row) => row.key === active) : undefined;
   useEffect(() => {
-    if (hasOptions && browsing && selectedUser) listbox.current?.focus({ preventScroll: true });
-  }, [hasOptions, browsing, selectedUser !== null]);
+    if (hasOptions && browsing && selectedRecipient) listbox.current?.focus({ preventScroll: true });
+  }, [hasOptions, browsing, selectedRecipient]);
 
   const dismissOnEscape = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing || e.key !== "Escape" || !popup) return false;
     e.preventDefault();
     e.stopPropagation();
     close();
-    if (selectedUser) root.current?.querySelector<HTMLButtonElement>('[data-testid="pay-contacts"]')?.focus();
+    if (selectedRecipient) refocusButton();
     else inputRef.current?.focus();
     return true;
   };
@@ -265,22 +301,24 @@ export function RecipientField({
     </DashButton>
   );
   const groupLabels = {
+    wallets: t("pay.recipient.wallets"),
     recent: t("pay.recipient.recent"),
     contacts: t("pay.contact.groups.contacts"),
     requests: t("pay.contact.groups.requests"),
     network: t("pay.recipient.network"),
     saved: t("pay.recipient.saved"),
   };
+  const showDashPayStatus = !browsingWallets && !(popup === "search" && identity === null && matchedWallets.length > 0);
 
   return (
     <div className="form-field pay-recipient" data-testid="pay-recipient" ref={root} onKeyDown={(e) => { dismissOnEscape(e); }} onBlur={(e) => { if (!root.current?.contains(e.relatedTarget)) close(); }} onDragOver={(e) => {
       if ([...e.dataTransfer.items].some((i) => i.kind === "file" && i.type.startsWith("image/"))) e.preventDefault();
     }} onDrop={dropImage}>
       <div className="pay-recipient-head">
-        {selectedUser ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
+        {selectedRecipient ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
         <div className="pay-recipient-actions">
-          <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
-            if (open && browsing) return close();
+          <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsingContacts} aria-controls={hasOptions && browsingContacts ? `${id}-options` : undefined} onClick={() => {
+            if (open && browsingContacts) return close();
             scanner.dismiss();
             inputRef.current?.focus();
             setActive(null);
@@ -288,6 +326,17 @@ export function RecipientField({
           }}>
             {t("pay.recipient.contacts")}
           </DashButton>
+          {wallets.length > 0 && (
+            <DashButton variant="tintedGray" size="small" data-testid="pay-wallets" disabled={disabled} aria-expanded={open && browsingWallets} aria-controls={hasOptions && browsingWallets ? `${id}-options` : undefined} onClick={() => {
+              if (open && browsingWallets) return close();
+              scanner.dismiss();
+              inputRef.current?.focus();
+              setActive(null);
+              setPopup("wallets");
+            }}>
+              {t("pay.recipient.wallets")}
+            </DashButton>
+          )}
           <DashButton variant="tintedGray" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
             {t("pay.toAddress.addressBook")}
           </DashButton>
@@ -309,12 +358,18 @@ export function RecipientField({
         </div>
       </div>
       <div className="pay-recipient-entry">
-        <div className={`pay-recipient-control${address || external || selectedUser ? " is-picked" : ""}`} data-testid={address || external || selectedUser ? "pay-recipient-chip" : undefined}>
+        <div className={`pay-recipient-control${address || external || selectedRecipient ? " is-picked" : ""}`} data-testid={address || external || selectedRecipient ? "pay-recipient-chip" : undefined}>
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
               <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
+            </span>
+          ) : wallet ? (
+            <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-wallet-payee">
+              <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
+              <span className="pay-payee-name" data-testid="pay-wallet-payee-name"><WalletName name={wallet.name} /></span>
+              <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
             </span>
           ) : (
             <input
@@ -329,7 +384,7 @@ export function RecipientField({
               autoCorrect="off"
               enterKeyHint="next"
               spellCheck={false}
-              placeholder={t("pay.recipient.placeholder")}
+              placeholder={t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder")}
               aria-autocomplete="list"
               aria-controls={hasOptions ? `${id}-options` : undefined}
               aria-expanded={hasOptions}
@@ -359,7 +414,7 @@ export function RecipientField({
               onBlur={() => setFocused(false)}
             />
           )}
-          {(address || external) && !focused && (
+          {(address || external) && !selectedRecipient && !focused && (
             <CompactOnly>
               {/* What was picked, as a row: what kind of address, its ends, the kind in words. */}
               <span className="pay-recipient-picked" aria-hidden="true">
@@ -377,7 +432,7 @@ export function RecipientField({
               </span>
             </CompactOnly>
           )}
-          {!selectedUser && !address && !external && (
+          {!selectedRecipient && !address && !external && (
             <CompactOnly>
               <span className="pay-recipient-tools">
                 {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
@@ -389,7 +444,7 @@ export function RecipientField({
               </span>
             </CompactOnly>
           )}
-          {(address || external || selectedUser) && (phone ? (
+          {(address || external || selectedRecipient) && (phone ? (
             <RoundIconButton label={t("pay.recipient.clear")} icon={<CrossIcon />} data-testid={clearTestId} disabled={disabled} onClick={clear} />
           ) : (
             <DashButton variant="tintedGray" size="small" data-testid={clearTestId} disabled={disabled} onClick={clear}>
@@ -399,7 +454,7 @@ export function RecipientField({
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
-            {browsing && (
+            {browsingContacts && (
               <CompactOnly>
                 <div className="pay-recipient-shortcuts">
                   <button type="button" className="pay-shortcut" data-testid="pay-shortcut-address-book" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); onAddressBook(); }}>
@@ -422,7 +477,7 @@ export function RecipientField({
               tabIndex={0}
               onKeyDown={onKey}
               aria-activedescendant={activeRow ? `${id}-option-${activeRow.key}` : undefined}
-              aria-label={t(browsing ? "pay.recipient.contacts" : "pay.recipient.suggestions")}
+              aria-label={t(browsingWallets ? "pay.recipient.wallets" : browsingContacts ? "pay.recipient.contacts" : "pay.recipient.suggestions")}
             >
               {Object.entries(groupLabels).map(([group, label]) => {
                 const groupRows = optionRows.filter((row) => row.group === group);
@@ -435,17 +490,27 @@ export function RecipientField({
                         id={`${id}-option-${row.key}`}
                         role="option"
                         aria-selected={activeRow?.key === row.key}
-                        data-testid={group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : group === "saved" ? "pay-saved-row" : "pay-picker-row"}
-                        data-contact={row.payee.contact || undefined}
+                        data-testid={group === "wallets" ? "pay-wallet-row" : group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : group === "saved" ? "pay-saved-row" : "pay-picker-row"}
+                        data-contact={!row.wallet && row.payee.contact ? row.payee.contact : undefined}
+                        data-wallet-id={row.wallet?.walletId}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => select(row)}
                       >
-                        <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
+                        {row.wallet ? (
+                          <Avatar letters={row.wallet.letters} identity={row.wallet.identity} own walletId={row.wallet.walletId} />
+                        ) : (
+                          <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
+                        )}
                         {row.address ? (
                           // A saved address: its name, then the address on one line (AddressLine).
                           <span className="pay-saved-text">
                             <span className="contact-row-name">{row.payee.name}</span>{" "}
                             <AddressLine address={row.address} />
+                          </span>
+                        ) : row.wallet ? (
+                          <span>
+                            <span className="contact-row-name"><WalletName name={row.wallet.name} /></span>
+                            {row.wallet.sub && <span className="contact-row-username"> {row.wallet.sub}</span>}
                           </span>
                         ) : (
                           <span>
@@ -460,12 +525,12 @@ export function RecipientField({
                 );
               })}
             </div>}
-            {networkHits?.more && prefix !== null && (
+            {!browsingWallets && networkHits?.more && prefix !== null && (
               <DashButton variant="tintedBlue" size="small" data-testid="contacts-network-more" onClick={() => navigate("contacts", { addContact: { walletId, query: prefix, hit: null }, contact: null, contactPrefill: null })}>
                 {t("contacts.network.more")}
               </DashButton>
             )}
-            {identity === null ? (
+            {showDashPayStatus && (identity === null ? (
               owner.kind === "starting" ? (
                 <p role="status" className="pay-contact-starting" data-testid="pay-contact-starting">
                   <span className="spinner" aria-hidden="true" />
@@ -488,20 +553,20 @@ export function RecipientField({
                 )}
                 {!listing || (!browsing && !remoteReady) ? <p role="status">{t("pay.recipient.checking")}</p> : (
                   <>
-                    {browsing && listing.updating && (
+                    {browsingContacts && listing.updating && (
                       <p role="status" data-testid="pay-picker-updating">
                         {t("pay.contact.updating")}
                       </p>
                     )}
-                    {!local.isError && (browsing || !remote.isError) && optionRows.length === 0 && (!browsing || !listing.updating) && (
-                      <p role="status" data-testid={browsing ? "pay-picker-empty" : "pay-picker-none"}>
-                        {t(browsing ? "pay.contact.noContacts" : prefix === null ? "pay.contact.keepTyping" : "pay.contact.noOneFound")}
+                    {!local.isError && (browsingContacts || !remote.isError) && optionRows.length === 0 && (!browsingContacts || !listing.updating) && (
+                      <p role="status" data-testid={browsingContacts ? "pay-picker-empty" : "pay-picker-none"}>
+                        {t(browsingContacts ? "pay.contact.noContacts" : prefix === null ? "pay.contact.keepTyping" : "pay.contact.noOneFound")}
                       </p>
                     )}
                   </>
                 )}
               </>
-            )}
+            ))}
           </div>
         )}
       </div>

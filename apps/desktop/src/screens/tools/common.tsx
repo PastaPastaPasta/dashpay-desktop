@@ -23,7 +23,7 @@ import { grantPurposes, NOTHING_REVIEWED, PAYMENT_PROMPT, PIN_ONLY, type GrantAs
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
-const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
+const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect", "appSign"]);
 
 /** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
  * own review is open (a sheet or page step that hosts `grants`), it is that review's next step, in
