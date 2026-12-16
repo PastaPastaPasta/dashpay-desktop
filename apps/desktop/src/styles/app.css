@@ -10644,10 +10644,17 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
-/* The wizard's long steps keep the footer, and the primary action, in view while they scroll. */
+/* The wizard's long steps keep the footer, and the primary action, in view while they scroll.
+   Move the sheet body's bottom padding onto the sticky footer so scrolling content never peeks
+   below the footer. */
+.sheet-body:has(.mg-sheet-footer-sticky) {
+  padding-bottom: 0;
+}
+
 .sheet .mg-sheet-footer-sticky {
   position: sticky;
   bottom: 0;
+  padding-bottom: var(--dw-layout-page-padding-h);
   z-index: var(--z-raised);
   flex-wrap: wrap;
   background: var(--dw-role-card);
