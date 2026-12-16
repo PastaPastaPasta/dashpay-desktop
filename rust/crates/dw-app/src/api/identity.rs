@@ -983,8 +983,9 @@ commands! {
     /// address costs and adds.
     #[facade("DashPay::platform_fund_quote")]
     fn platform_fund_quote(state, wallet_id: String, amount: FundAmount) -> PlatformFundQuote {
+        let amount = amount.try_into()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.platform_fund_quote(amount.into()).await?.into())
+        Ok(dashpay.platform_fund_quote(amount).await?.into())
     }
 
     /// "Add from Dash wallet": adds `amount` of the Core balance to the
@@ -997,8 +998,9 @@ commands! {
         grant: String,
         progress_id: Option<u32>,
     ) -> PlatformFundOutcome {
+        let amount = amount.try_into()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.platform_fund(amount.into(), grant, progress_id).await?.into())
+        Ok(dashpay.platform_fund(amount, grant, progress_id).await?.into())
     }
 
     /// This install's "Add from Dash wallet" locks not applied yet.
@@ -1213,8 +1215,9 @@ commands! {
     /// buys.
     #[facade("DashPay::shield_quote")]
     fn shield_quote(state, wallet_id: String, amount: FundAmount) -> ShieldQuote {
+        let amount = amount.try_into()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.shield_quote(amount.into()).await?.into())
+        Ok(dashpay.shield_quote(amount).await?.into())
     }
 
     #[facade("DashPay::shield_payment_quote")]
@@ -1239,8 +1242,9 @@ commands! {
         grant: String,
         progress_id: Option<u32>,
     ) -> ShieldOutcome {
+        let amount = amount.try_into()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.shield_from_core(amount.into(), grant, progress_id).await?.into())
+        Ok(dashpay.shield_from_core(amount, grant, progress_id).await?.into())
     }
 
     /// What "Move mixed coins" to Shielded would move: the CoinJoin
