@@ -2,32 +2,45 @@
 // the phone has not said whether the wallet is device-protected, and the status read again when the
 // engine answers that the wallet unlocks with the phone.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement } from "react";
+import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import { BackendContext } from "../../api/queries";
+import type { CredentialSpec } from "../../api/generated/types";
+import { BackendContext, keys } from "../../api/queries";
 import { device, installDeviceBridge, webDeviceInfo } from "../../app/device";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { pinCredential } from "../../app/pin";
 import { useCredential, type Credential } from "./credential";
 
 let calls: string[];
 let deviceAnswer: Promise<unknown> | null;
 let authorizeAnswer: Promise<unknown> | null;
+let submitted: CredentialSpec[];
 const backend = new Proxy({} as Backend, {
-  get: (_, name: string) => () => {
+  get: (_, name: string) => (...args: unknown[]) => {
     calls.push(name);
     if (name === "lockStatus") return Promise.resolve({ encrypted: true, locked: false, retryAfterSecs: null });
     if (name === "paymentAuthentication") return Promise.resolve(true);
     if (name === "deviceUnlockStatus" && deviceAnswer) return deviceAnswer;
-    if (name === "authorize" && authorizeAnswer) return authorizeAnswer;
+    if (name === "authorize") {
+      submitted.push(args[2] as CredentialSpec);
+      return authorizeAnswer ?? Promise.resolve(null);
+    }
     return Promise.resolve(null);
   },
 });
 let root: Root;
 let client: QueryClient;
 let seen: Credential | null;
+let firstProtectedCommit: Pick<Credential, "device" | "pin" | "passphrase"> | null;
 function Probe({ active }: { active: boolean }) {
-  seen = useCredential("w", "ask", 1000, active);
+  const credential = useCredential("w", "ask", 1000, active);
+  seen = credential;
+  useLayoutEffect(() => {
+    const { device, pin, passphrase } = credential;
+    if (device || pin) firstProtectedCommit ??= { device, pin, passphrase };
+  }, [credential]);
   return null;
 }
 const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
@@ -44,7 +57,9 @@ describe("masternode credential on a phone", () => {
     calls = [];
     deviceAnswer = null;
     authorizeAnswer = null;
+    submitted = [];
     seen = null;
+    firstProtectedCommit = null;
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.stubGlobal("window", { HTMLIFrameElement: class {}, setInterval, clearInterval });
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -90,8 +105,8 @@ describe("masternode credential on a phone", () => {
 
   it.each([
     ["device-protected", { ...status, protected: true, pin: false }],
-    ["PIN", { ...status, protected: false, pin: true }],
-  ])("clears a typed passphrase once the phone reports a %s wallet (#2431)", async (_, answerStatus) => {
+    ["PIN", { ...status, protected: true, pin: true }],
+  ])("clears the passphrase in the first committed render for a %s wallet (#2431)", async (_, answerStatus) => {
     installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
     let answer: (v: unknown) => void = () => {};
     deviceAnswer = new Promise((r) => (answer = r));
@@ -99,9 +114,38 @@ describe("masternode credential on a phone", () => {
     await tick();
     await act(async () => seen!.setPassphrase("secret-pass"));
     expect(seen?.passphrase).toBe("secret-pass");
+    expect(firstProtectedCommit).toBeNull();
+    const authorizeBeforeSwitch = seen!.authorize;
     await act(async () => answer(answerStatus));
     await tick();
     await tick();
-    expect(seen?.passphrase).toBe("");
+    expect(firstProtectedCommit).toEqual({ device: answerStatus.protected, pin: answerStatus.pin, passphrase: "" });
+    await act(async () => {
+      await authorizeBeforeSwitch({ kind: "governance" });
+    });
+    expect(submitted).toEqual([]);
+    const marker = answerStatus.pin ? pinCredential("123456") : DEVICE_CREDENTIAL;
+    if (answerStatus.pin) await act(async () => seen!.holdPin(marker));
+    await act(async () => {
+      await seen!.authorize({ kind: "governance" });
+    });
+    expect(submitted).toEqual([{ kind: "passphrase", passphrase: marker }]);
+  });
+
+  it("refuses a delayed passphrase submission once the cache switches to device authorization", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    deviceAnswer = Promise.resolve({ ...status, protected: false });
+    await show(true);
+    await tick();
+    await act(async () => seen!.setPassphrase("secret-pass"));
+    const authorizeBeforeSwitch = seen!.authorize;
+    const unlockQuery = client.getQueryCache().findAll({ queryKey: keys.deviceUnlock }).find((query) => query.isActive());
+    expect(unlockQuery).toBeDefined();
+    await act(async () => {
+      client.setQueryData(unlockQuery!.queryKey, status);
+      expect(firstProtectedCommit).toBeNull();
+      await authorizeBeforeSwitch({ kind: "governance" });
+    });
+    expect(submitted).toEqual([]);
   });
 });

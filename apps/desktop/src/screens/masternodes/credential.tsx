@@ -4,14 +4,15 @@
 // window covers payments only; a vault that asks anyway shows the field; a wrong passphrase says
 // so and holds the button for the vault's wait.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
-import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
-import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
+import type { AuthGrant, CredentialSpec, DeviceUnlockStatus, GrantPurposeSpec, LockStatus } from "../../api/generated/types";
+import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtection, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { deviceUnlockKey, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
@@ -52,15 +53,21 @@ export interface Credential {
   authorize: (purpose: GrantPurposeSpec) => Promise<AuthGrant | null>;
 }
 
+const authorizationMethod = (status: DeviceUnlockStatus | null | undefined) =>
+  isPinWallet(status) ? "pin" : status?.protected === true ? "device" : "passphrase";
+
 /** `windowAmount`: what the grant would charge the signing window, in duffs, or `null` for a grant
  * the window never issues (a vote or a masternode operation), which always asks on an encrypted vault. `active` false (a held
  * sheet that can sign nothing): no lock or policy read, and never ready. */
 export function useCredential(walletId: string, ask: string, windowAmount: number | bigint | null, active = true): Credential {
   const b = useBackend();
-  // A phone that has not said yet whether the wallet is device-protected draws no field.
-  const { isProtected: device, pending: devicePending } = useDeviceProtection(active);
-  const status = useDeviceUnlock(active);
-  const pin = isPinWallet(status);
+  const client = useQueryClient();
+  const unlock = useDeviceUnlockQuery(active);
+  const status = unlock.data;
+  const method = authorizationMethod(status);
+  const device = status?.protected === true;
+  const devicePending = active && host.info.mobile && unlock.isPending;
+  const pin = method === "pin";
   // A grant the window never issues (a vote, a masternode operation) takes the PIN itself (tools/grant.ts PIN_ONLY).
   const pinBiometric = windowAmount !== null && pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padAsked, setPadAsked] = useState(false);
@@ -74,7 +81,23 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
   const [askAnyway, setAskAnyway] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
+  const [draft, setDraft] = useState({ method, passphrase: "", revision: 0 });
+  const input = draft.method === method ? draft : { method, passphrase: "", revision: draft.revision + 1 };
+  // React retries this render before committing the method and its empty draft together.
+  if (input !== draft) setDraft(input);
+  const { passphrase, revision } = input;
+  const setPassphrase = useCallback((value: string) => {
+    setDraft((current) =>
+      current.method === "passphrase" && current.passphrase !== value
+        ? { ...current, passphrase: value, revision: current.revision + 1 }
+        : current,
+    );
+  }, []);
+  const committedRevision = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    committedRevision.current = active ? revision : null;
+    return () => void (committedRevision.current = null);
+  }, [active, revision]);
   const heldPin = useRef("");
   const [pinHeld, setPinHeld] = useState(false);
   const holdPin = useCallback((marker: string) => {
@@ -82,9 +105,6 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     setPinHeld(marker !== "");
   }, []);
   useEffect(() => () => void (heldPin.current = ""), []);
-  useEffect(() => {
-    if (device || pin) setPassphrase("");
-  }, [device, pin]);
   const [error, setError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
@@ -119,7 +139,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => {
       live = false;
     };
-  }, [b, active, holdPin]);
+  }, [b, active, holdPin, setPassphrase]);
   const windowNeeded = policy.data === false;
   const cover =
     quick.isSuccess && windowAmount !== null
@@ -140,6 +160,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 
   const padShown = pin && (padAsked || !pinBiometric);
   const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+    // A press can wait for a fresh transaction preview while the authorization method changes.
+    const currentLock = client.getQueryData<LockStatus>(keys.lockStatus);
+    const currentStatus = client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(currentLock));
+    if (committedRevision.current !== revision || authorizationMethod(currentStatus) !== method) return null;
     const typed = pin && padShown ? heldPin.current : passphrase;
     if (prompt === "passphrase" && (pin ? padShown : !device) && typed === "") {
       setError(pin ? null : ask);
