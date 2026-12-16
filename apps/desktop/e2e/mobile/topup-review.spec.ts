@@ -11,6 +11,26 @@ import { expectOneReviewLayout } from "./reviewGeometry";
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
+const RESIZE_LOOP = /ResizeObserver loop/;
+let resizeLoops: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  resizeLoops = [];
+  const seen = (where: string, text: string) => {
+    if (RESIZE_LOOP.test(text)) resizeLoops.push(`${where}: ${text}`);
+  };
+  page.on("console", (m) => seen("console", m.text()));
+  page.on("pageerror", (e) => seen("pageerror", e.message));
+  await page.exposeFunction("__dwResizeLoop", (text: string) => seen("window error", text));
+  await page.addInitScript(() =>
+    window.addEventListener("error", (e) => void (window as unknown as { __dwResizeLoop: (t: string) => void }).__dwResizeLoop(String(e.message))),
+  );
+});
+
+test.afterEach(() => {
+  expect(resizeLoops, "no ResizeObserver loop error from the console, a page error or window \"error\"").toEqual([]);
+});
+
 async function openTopUp(page: Page) {
   await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
   await fromMore(page, "profile");
