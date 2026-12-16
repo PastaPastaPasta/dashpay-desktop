@@ -3,6 +3,7 @@
 // (EP 2); Discard releases the coins of a row nothing of which may be out. A conflicted row shows
 // once as a notice, with no action. Shared sessions join this group in S5.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { NetworkInfo, ProTxOperation, WalletSummary } from "../../api/generated/types";
@@ -256,7 +257,7 @@ function ResendSheet({
           void send();
         }}
       >
-        <p data-testid="mn-op-resend-text">{resendConfirmText(op, shown.withUnit(resendCap(op)))}</p>
+        <p data-testid="mn-op-resend-text" {...summaryMark(t("components.pinStep.sendAgain", { amount: shown.withUnit(resendCap(op)) }))}>{resendConfirmText(op, shown.withUnit(resendCap(op)))}</p>
         <CredentialField c={credential} busy={busy} testId="mn-op-resend" />
         <footer className="mg-sheet-footer">
           <span />

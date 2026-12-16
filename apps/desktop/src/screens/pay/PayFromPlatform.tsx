@@ -2,6 +2,7 @@
 // Platform balance, the fee estimate and its band, then a confirm sheet that runs the send and
 // shows how it ended.
 
+import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
@@ -39,11 +40,12 @@ function Row({ label, testId, children, total, address }: { label: string; testI
 }
 
 function ConfirmRows({ q, credits }: { q: PlatformSendQuote; credits: (c: string) => string }) {
+  const t = useT();
   const recipientGets = String(BigInt(q.amountCredits) - BigInt(q.feeCredits));
   const taken = q.feeFromAmount ? q.credits : String(BigInt(q.amountCredits) + BigInt(q.feeCredits));
   return (
     <>
-      <dl className="detail-list topup-quote" data-testid="platform-send-confirm">
+      <dl className="detail-list topup-quote" data-testid="platform-send-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: credits(q.amountCredits) }), t("components.pinStep.tail.send", { who: q.to }))}>
         <Row label={C.rows.from} testId="platform-send-confirm-from">
           {C.rows.fromValue}
         </Row>

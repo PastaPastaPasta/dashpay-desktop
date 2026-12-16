@@ -12,7 +12,8 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, hostOpen, lineAsPressed, lineForGrant, NO_STEP_LINE, PinStepLine, placeAsPressed, Sheet, stepInPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, hostOpen, lineAsPressed, lineForGrant, NO_STEP_LINE, PinStepLine, ownSummaryAsPressed, placeAsPressed, Sheet, stepInPlace, summaryAsPressed, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
+import { assertNamed, NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -44,7 +45,14 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     // as it was at the press that asked its height (the step keeps it), its scroll (Cancel restores
     // it) and its total (a refresh after that press, while the grant is asked or the review hidden,
     // is not what was authorised).
-    const before = { place: placeAsPressed(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineForGrant(lineAsPressed(host.panel), capPurposes(request.purpose)) : NO_STEP_LINE };
+    const pressed = host ? lineAsPressed(host.panel) : NO_STEP_LINE;
+    const before = {
+      place: placeAsPressed(sheet),
+      title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "",
+      line: host ? lineForGrant(pressed, capPurposes(request.purpose)) : NO_STEP_LINE,
+      summary: host ? summaryAsPressed(host.panel) : NO_SUMMARY,
+      held: { summary: host ? ownSummaryAsPressed(host.panel) : NO_SUMMARY, total: pressed.text },
+    };
     began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
   if (!request) began.current = null;
@@ -69,7 +77,9 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
 const capPurposes = (ask: GrantAsk) => (ask.kind === "platformSend" ? [] : grantPurposes(ask));
 
 /** A review as its grant was asked for. */
-type BeforeGrant = { place: SheetPlace; title: string; line: StepLine };
+/** `summary`: what the step says it approves; `held`: what the review itself said at the press (its
+ * summary and its total), which it must keep saying while the step shows. */
+type BeforeGrant = { place: SheetPlace; title: string; line: StepLine; summary: StepSummary; held: { summary: StepSummary; total: string } };
 
 function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; request: GrantRequest; host: SheetHost; before: BeforeGrant }) {
   const t = useT();
@@ -80,7 +90,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // authorises it.
   const takesPlace = isPinWallet(useDeviceUnlock());
   const compact = useCompact();
-  const name = (takesPlace && [before.title, line.text].filter(Boolean).join(", ")) || t("tools.grant.title");
+  if (takesPlace) assertNamed(before.summary, line, host.panel.dataset.testid ?? "a review");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -132,8 +142,13 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
       if (opener.current?.isConnected) opener.current.focus();
     });
   };
+  // What the step says is what the review said at the press: a review that says something else
+  // meanwhile (a quote read again) takes the step's place back.
+  const drawnLater = useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
+  const summary = before.summary.head ? before.summary : (drawnLater ?? NO_SUMMARY);
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
+  const name = (takesPlace && [before.title, summaryText(summary), line.text].filter(Boolean).join(", ")) || t("tools.grant.title");
   // On a page the step takes the page's action bar (pinned under the thumb on a phone).
   const page = !host.panel.classList.contains("sheet");
   // A phone's PIN step in a sheet leaves by Back, as a masternode's does: nothing is authorised and
@@ -166,6 +181,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
       }}
     >
       {/* A PIN pad's one line above its dots: the review's total as it showed it, or nothing (its slot is kept). */}
+      {takesPlace && <PinStepSummary summary={summary} testId="grant-sheet-summary" />}
       <PinStepLine line={line} testId="grant-sheet-line" />
       <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">

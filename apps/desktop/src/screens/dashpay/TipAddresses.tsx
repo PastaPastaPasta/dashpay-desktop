@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { summaryMark } from "../../components/stepSummary";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { GrantRequest, TipChange, TipKindName } from "../../api/generated/types";
@@ -149,7 +150,7 @@ function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: 
           {review ? (
             <>
               {compact ? <AddressLine address={review.change.address ?? review.previous ?? ""} mono /> : <div className="withdraw-to tip-preview" dir="ltr">{review.change.address ?? review.previous}</div>}
-              <p className="sheet-text">{t(!review.change.address ? "dashpay.tips.removal" : review.change.kind === "shielded" ? "dashpay.tips.public" : "dashpay.tips.reuse")}</p>
+              <p className="sheet-text" {...summaryMark(t(review.change.address ? "components.pinStep.publishTip" : "components.pinStep.removeTip"), review.change.address ?? review.previous ?? "")}>{t(!review.change.address ? "dashpay.tips.removal" : review.change.kind === "shielded" ? "dashpay.tips.public" : "dashpay.tips.reuse")}</p>
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" disabled={busy} onClick={() => setReview(null)}>{t("dashpay.tips.back")}</DashButton>
                 <DashButton variant={review.change.address ? "filledBlue" : "plainRed"} disabled={busy} data-testid="tip-confirm" arm onClick={() => void confirm()}>

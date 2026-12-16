@@ -5,6 +5,7 @@
 // the margin. An External registration is saved at Review's [Continue] (`needs_signature`, In
 // progress) and reopens at Prove. A refusal goes back to the step and field it belongs to.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
@@ -805,7 +806,7 @@ function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amoun
   const outpoint = terms.collateralOutpoint ? shortOutpoint(terms.collateralOutpoint) : "";
   return (
     <>
-      <dl className="detail-list card-l1" data-testid="reg-review">
+      <dl className="detail-list card-l1" data-testid="reg-review" {...summaryMark(t("components.pinStep.setUp"), terms.service)}>
         <DetailRow label={t(`${R}.review.type`)}>{t(`${R}.review.typeValue`, { kind, runner: t(self ? `${R}.review.runSelf` : `${R}.review.runHosted`) })}</DetailRow>
         <DetailRow label={t(`${R}.review.collateral`)} testId="reg-review-collateral">
           {d.collateral === "fund_new"

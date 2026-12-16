@@ -3,6 +3,7 @@
 // result for its row (the design's R1–R11). The view model is dashpay/registration.ts, the flow
 // dashpay/wizard.ts; the passphrase prompt is U-05's GrantSheet.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { RegistrationQuote } from "../../api/generated/types";
@@ -380,12 +381,12 @@ function useFocusFallback(wiz: RegistrationWizard, target: () => HTMLElement | n
 /** The wedge (m4 §2.2, DEC-197): a start refused behind a registration whose funding is unknown.
  * A refusal of the start past it shows here, over the step. */
 function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: RegistrationQuote; inputs: StatusInputs }) {
-  useT();
+  const t = useT();
   const text = useRef<HTMLParagraphElement>(null);
   useFocusFallback(wiz, () => text.current?.closest<HTMLElement>('[role="dialog"]'));
   return (
     <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" grants={wiz.grants} onClose={() => wiz.dismissWedge()}>
-      <p className="sheet-text" ref={text}>{REG_COPY.wedge.text}</p>
+      <p className="sheet-text" ref={text} {...summaryMark(t("components.pinStep.startRegistration"))}>{REG_COPY.wedge.text}</p>
       <ErrorLine wiz={wiz} inputs={inputs} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="registration-wedge-cancel" onClick={() => wiz.dismissWedge()}>
@@ -467,6 +468,8 @@ function CostLines({
   const model = confirmModel(quote.data, inputs.amount, voteFor, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
     <>
+      {/* What a PIN step for this registration approves: its cost and the name. */}
+      <span hidden {...summaryMark(t("components.pinStep.register", { amount: model.cost }), wiz.identityOnly ? "" : wiz.label)} />
       {/* A phone leads with what the name gets and its price, with the network fee after it. */}
       {compact && !wiz.identityOnly && phoneOffer(quote.data, undefined) ? (
         <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />

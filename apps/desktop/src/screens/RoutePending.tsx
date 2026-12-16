@@ -2,6 +2,7 @@
 // recipient, its own sheet (Finish where only the user can, Cancel, Dismiss once it ended), the Dash
 // balance sheet's Finish for one waiting on the user, and Home's one line for one in trouble.
 
+import { summaryMark } from "../components/stepSummary";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../api/generated/types";
@@ -191,7 +192,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   };
   return (
     <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" grants={flow.grants} onClose={close}>
-      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
+      <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind} {...summaryMark(tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tr("components.pinStep.tail.send", { who: v.recipient }))}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
           <dd className={compact ? "detail-value" : "detail-value withdraw-to"} data-testid="route-sheet-to">

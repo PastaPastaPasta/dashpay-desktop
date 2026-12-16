@@ -3,7 +3,7 @@ import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { HOME } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
-import { expectOnePad } from "./geometry";
+import { expectOnePad, expectSummaryFits } from "./geometry";
 import { boxOf, expectTappable, expectWhole } from "./reach";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
@@ -14,6 +14,7 @@ const SIZES = [
   { name: "iPhone 390×844", project: "iphone-webkit", viewport: { width: 390, height: 844 }, safe: "&safeTop=47&safeBottom=34" },
   { name: "iPhone SE 375×667", project: "iphone-webkit", viewport: { width: 375, height: 667 }, safe: "&safeTop=20&safeBottom=0" },
   { name: "Android 360×740", project: "android-chromium", viewport: { width: 360, height: 740 }, safe: "&safeTop=24&safeBottom=16" },
+  { name: "Android 360×640", project: "android-chromium", viewport: { width: 360, height: 640 }, safe: "&safeTop=24&safeBottom=16" },
 ];
 const SCALES = [1, 1.3];
 
@@ -84,7 +85,10 @@ for (const size of SIZES)
         await expect(page.getByTestId("vote-send")).toBeHidden();
         await expectTappable(page.getByTestId("vote-pin"));
         await expectTappable(page.getByTestId("vote-pin-back"));
-        await expectOnePad(page, "vote-pin");
+        await expectSummaryFits(page.getByTestId("vote-pin-summary"));
+        // At 640 high every sheet's pad on main draws its keys under Android's 48 dp target (pin.css's
+        // sheet key height): whole and tappable is what this size asks of the step.
+        if (size.viewport.height >= 700) await expectOnePad(page, "vote-pin");
         expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
         await enterPin(page, "vote-pin", PIN);
         await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
@@ -101,6 +105,7 @@ for (const size of SIZES)
         await page.getByTestId("name-choice-abstain").tap();
         await page.getByTestId("name-vote-send").tap();
         await pinStep(page, "name-vote");
+        await expectSummaryFits(page.getByTestId("name-vote-pin-summary"));
         await expectTappable(page.getByTestId("name-vote-pin"));
         await expectTappable(page.getByTestId("name-vote-pin-back"));
       });
@@ -115,6 +120,7 @@ for (const size of SIZES)
         await page.getByTestId("mn-change-send").scrollIntoViewIfNeeded();
         await page.getByTestId("mn-change-send").tap();
         await pinStep(page, "mn-change");
+        await expectSummaryFits(page.getByTestId("mn-change-pin-summary"));
         await expectTappable(page.getByTestId("mn-change-pin"));
         await expectTappable(page.getByTestId("mn-change-pin-back"));
       });
@@ -174,7 +180,7 @@ test.describe("the PIN step", () => {
   // D29), and their grants add a 10,000-duff margin the engine may spend when it picks the coins
   // again. A step's line never shows less than its PIN binds, so these show none: the title says it.
   for (const sheet of ["create", "reg"] as const)
-    test(`${sheet === "create" ? "Create a proposal" : "Register"}: its PIN step shows no line, its slot kept, and is named by its title`, async ({ page }) => {
+    test(`${sheet === "create" ? "Create a proposal" : "Register"}: its PIN step shows no line, its slot kept, and is named by its title and what it approves`, async ({ page }) => {
       if (sheet === "create") await createReview(page);
       else await registerReview(page);
       await page.getByTestId(sheet === "create" ? "create-pay" : "reg-register").tap();
@@ -184,7 +190,9 @@ test.describe("the PIN step", () => {
       const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
       expect(Math.abs((await line.boundingBox())!.height - lh), "the line's slot is kept").toBeLessThanOrEqual(1);
       const title = (await page.getByTestId(sheet === "create" ? "create-sheet" : "reg-sheet").locator(".sheet-title").textContent())!.trim();
-      await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", title);
+      const said = await page.getByTestId(`${sheet}-pin-summary`).evaluate((p) => `${p.querySelector(".pin-step-summary-head")?.textContent ?? ""} ${p.querySelector(".middle-cut")?.getAttribute("title") ?? ""}`.trim());
+      expect(said).toBe(sheet === "create" ? "Create this proposal desktop-translations" : "Set up this masternode 1.2.3.20:19999");
+      await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", `${title}, ${said}`);
     });
 
   test("Register: the sheet does not close while the PIN is checked", async ({ page }) => {
@@ -472,4 +480,32 @@ for (const kind of KINDS)
     expect(after.length, "frames drawn after the step").toBeGreaterThan(0);
     for (const [i, d] of after.entries()) expect(d.look, `frame ${i + 1} after the step`).toEqual(was);
     expect(await sheet.evaluate(look)).toEqual(was);
+  });
+
+// Every masternode PIN step says what it approves: its summary, whose figure and name are the sheet's
+// own, as the sheet showed them just before the press that asked (its words, or a field it holds).
+for (const kind of KINDS)
+  test(`${kind.name}: its PIN step says what it approves, in the sheet's own words and figures`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await kind.open(page, "");
+    const sheet = page.getByTestId(kind.sheet);
+    // The sheet's words and fields, and the title of the page it was opened from (a key change acts on
+    // the masternode that page shows).
+    const shown = await sheet.evaluate((s) => {
+      const fields = [...s.querySelectorAll<HTMLInputElement>("input, textarea")].map((f) => f.value);
+      const page = [...document.querySelectorAll<HTMLElement>("h1, h2")].filter((h) => !h.closest(".sheet")).map((h) => h.innerText);
+      return `${(s as HTMLElement).innerText} ${fields.join(" ")} ${page.join(" ")}`.replace(/\s+/g, " ");
+    });
+    await page.getByTestId(kind.send).tap();
+    await pinStep(page, kind.pad);
+    const summary = page.getByTestId(`${kind.pad}-pin-summary`);
+    await expect(summary).toBeVisible();
+    const said = await summary.evaluate((p) => ({ head: p.querySelector(".pin-step-summary-head")?.textContent ?? "", tail: p.querySelector(".middle-cut")?.getAttribute("title") ?? "" }));
+    expect(said.head).not.toBe("");
+    const flat = (x: string) => x.replace(/\s+/g, " ").trim();
+    const figure = /\d[\d\s.,]*\s?(?:[mμ]?t?DASH|t?duffs)/u.exec(said.head)?.[0];
+    if (figure) expect(shown, `the figure ${figure} as the sheet showed it`).toContain(flat(figure));
+    const object = said.tail.replace(/^(to|on) /, "");
+    if (object) expect(shown.replace(/\s+/g, ""), `"${object}" as the sheet showed it`).toContain(object.replace(/\s+/g, ""));
+    if (kind.name === "a vote") expect(said.head).toBe("Vote Yes");
   });

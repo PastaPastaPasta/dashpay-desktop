@@ -7,6 +7,7 @@ import { CopyValue, DetailRow } from "./detail";
 import { usePhoneAmount, type PhoneAmount } from "./phoneAmount";
 import { Sheet } from "./sheet";
 import { useDismiss, useMeasure } from "./sheetPopover";
+import { summaryMark } from "./stepSummary";
 import "./transfer-summary.css";
 
 /** The room from the visible top of `el`'s sheet body (or its parent) down to the inside of `el`'s top edge,
@@ -255,12 +256,16 @@ function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duf
   );
 }
 
+/** The verb a PIN step over a review says it approves with (`ReviewSummary`'s `action`). */
+export type ReviewAction = "send" | "shield" | "topUp" | "withdraw" | "move" | "return";
+const ACTION_BY_BOUND = { exact: "action", about: "actionAbout", atLeast: "actionAtLeast" } as const;
+
 /** A move's or a send's review: what arrives as its one headline, then From and To, one line with every
  * fee (its breakdown a click away when there is more than one), and the total that leaves From. Total less
  * the fees is what arrives, to the duff. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, remember,
+  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, remember, action,
 }: {
   testId: string;
   source: ReviewSource;
@@ -292,6 +297,9 @@ export function ReviewSummary({
   details?: ReactNode;
   /** Keep the fees line for the result of `owner`'s `key` (`confirmedFees`). */
   remember?: { owner: object; key: unknown };
+  /** What a PIN step over this review says it approves (components/stepSummary.tsx): this verb with
+   * what arrives as the review bounds it, and To as the review names it. */
+  action?: ReviewAction;
 }) {
   const t = useT();
   const phone = usePhoneAmount();
@@ -314,7 +322,7 @@ export function ReviewSummary({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remember?.owner, remember?.key, lineKey]);
   return (
-    <section className="review-summary" data-testid={testId}>
+    <section className="review-summary" data-testid={testId} {...(action && summaryMark(t(`components.pinStep.${ACTION_BY_BOUND[receivedBound]}.${action}`, { amount: hero(d.received) }), destination || address ? t(`components.pinStep.tail.${action}`, { who: destination || address! }) : ""))}>
       <div className="review-summary-hero">
         <p className="review-summary-caption">{t(`transfer.review.hero.${who}.${receivedBound}`)}</p>
         <p className="review-summary-amount">

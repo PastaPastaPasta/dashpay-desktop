@@ -13,6 +13,7 @@ import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
 import { QuestionSheet, Sheet } from "../components/sheet";
+import { summaryMark } from "../components/stepSummary";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
@@ -185,6 +186,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const model = recoveryFor(useBackend(), walletId);
   useModel(model);
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   const syncing = shieldedWaitText(status.data);
@@ -214,7 +216,13 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
       {own.map((p) => {
         const why = finishWhy(p.kind, shielded, fund, syncing);
         return (
-          <p key={p.txid} className="pending-transfer-row" data-testid="pending-row" data-state={p.state}>
+          <p
+            key={p.txid}
+            className="pending-transfer-row"
+            data-testid="pending-row"
+            data-state={p.state}
+            {...summaryMark(tr("components.pinStep.finish", { amount: exact.duffs(p.duffs) }), p.recipient ? tr("components.pinStep.tail.send", { who: p.recipient }) : "")}
+          >
             {p.recipientUnavailable ? (
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
@@ -536,7 +544,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
 function RestoreDestination({ locks, model, format, close }: { locks: UnfinishedLock[]; model: RecoveryModel; format: (duffs: number) => string; close: () => void }) {
   const tr = useT();
   const amount = format(locks.filter((lock) => lock.recoveryPlan).reduce((total, lock) => total + lock.duffs, 0));
-  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" arm onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
+  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} summary={{ head: tr("components.pinStep.recover", { amount }), tail: tr("components.pinStep.recoverTo") }} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" arm onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
 }
 
 /** MG's confirmation of a recover: the amount Platform's proved state showed left just now. */

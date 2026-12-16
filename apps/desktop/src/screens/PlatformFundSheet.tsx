@@ -39,6 +39,7 @@ export function PlatformFundReview({ quote: q, duffs, remember }: { quote: Platf
   return (
     <ReviewSummary
       testId="platform-fund-confirm"
+      action="topUp"
       source="core"
       remember={remember}
       destination={C.confirm.rows.toValue}

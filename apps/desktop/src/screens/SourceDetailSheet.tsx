@@ -1,6 +1,7 @@
 // The details of a Shielded or Platform-address row in Activity. Such a row has no Core transaction,
 // so the sheet shows its own activity record, from the reads Activity already holds.
 
+import { summaryMark } from "../components/stepSummary";
 import { useId } from "react";
 import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
 import { errorMessage, hasCode } from "../api/backend";
@@ -12,7 +13,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
-import { detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { contactName, detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { useModel } from "../onboarding/model";
 import { cancelFor, cancelResult, cancelResultText, CANCEL_COPY, recipientOf, type CancelKind, type PlatformCancelFlow } from "../platform/cancel";
@@ -48,10 +49,12 @@ const movesInstead = (e: unknown) => hasCode(e, "credits.send_out_of_range") || 
  * offered where the cancel is refused. */
 export function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: PlatformCancelFlow; record: PlatformActivity; kind: CancelKind; activity: readonly PlatformActivity[] | null | undefined; network: NetworkInfo; onMove: () => void }) {
   useModel(flow);
+  const t = useT();
   const outcomeId = useId();
   const display = useDisplay(network);
   const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
+  const whom = contactName(record.contact) ?? record.to;
   const { step, quote } = flow;
   const refusal = (e: unknown) => {
     if (hasCode(e, "platform.restored")) return CANCEL_COPY.restoreRefusal(kind);
@@ -97,7 +100,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
       </div>
     );
   return (
-    <div className="tx-actions" data-testid="platform-cancel-confirm">
+    <div className="tx-actions" data-testid="platform-cancel-confirm" {...summaryMark(t("components.pinStep.cancelTransfer", { amount: credits(record.credits) }), whom ? t("components.pinStep.tail.cancel", { who: whom }) : "")}>
       <p className="topup-title">{CANCEL_COPY.title(kind)}</p>
       {flow.quoteError ? (
         <p className="form-problem" role="alert" data-testid="platform-cancel-quote-error">

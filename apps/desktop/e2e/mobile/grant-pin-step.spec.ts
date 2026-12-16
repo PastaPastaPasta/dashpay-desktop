@@ -4,7 +4,7 @@ import { deliverConnect, quoted } from "../connect";
 import { armed, openTransfer, type TransferRoute } from "../helpers";
 import { fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
-import { expectOnePad } from "./geometry";
+import { expectOnePad, expectSummaryFits } from "./geometry";
 import { expectTappable } from "./reach";
 import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
@@ -24,12 +24,39 @@ const CASES = [
   { project: "iphone-webkit", w: 390, h: 844, extra: "&safeTop=47&safeBottom=34", os: "ios" as Os },
   { project: "iphone-webkit", w: 375, h: 667, extra: "&safeTop=20", os: "ios" as Os },
   { project: "android-chromium", w: 360, h: 740, extra: "&safeTop=24&safeBottom=16", os: "android" as Os },
+  { project: "android-chromium", w: 360, h: 640, extra: "&safeTop=24&safeBottom=16", os: "android" as Os },
 ];
 const SCALES = [1, 1.3];
 
 /** What a press noted just before it: the sheet's place, its body's scroll, the review's total row
  * as the review draws it (its words and its figure: "" when it has none) and its headline amount. */
-type Pressed = { id: string; height: number; top: number; scroll: number; target: string; total: string; headline: string };
+type Pressed = { id: string; height: number; top: number; scroll: number; target: string; total: string; headline: string; review: Review };
+
+/** A review as the user left it: its words, and each field's value and each choice's state. */
+type Review = { text: string; fields: string[] };
+const squash = (x: string) => x.replace(/\s+/g, "");
+
+/** A figure the review showed: in its words, or typed in a field beside its unit (a price being set). */
+function figureShown(shown: string, fields: string[], figure: string) {
+  if (squash(shown).includes(squash(figure))) return true;
+  const unit = /[mμ]?t?DASH$|t?duffs$/u.exec(figure)![0];
+  const number = figure.slice(0, -unit.length).trim();
+  return shown.includes(unit) && fields.some((f) => f.includes(`=${number}|`));
+}
+
+function reviewOf(sheet: Element): Review {
+  const body = sheet.querySelector<HTMLElement>(".sheet-body");
+  const fields = [...(body?.querySelectorAll<HTMLElement>("input, textarea, select, [aria-pressed], [aria-checked], [aria-selected]") ?? [])].map((e) => {
+    const f = e as HTMLInputElement;
+    return `${e.dataset.testid ?? e.tagName}=${f.value ?? ""}|${f.checked ?? ""}|${e.getAttribute("aria-pressed") ?? ""}|${e.getAttribute("aria-checked") ?? ""}|${e.getAttribute("aria-selected") ?? ""}`;
+  });
+  return { text: (body?.innerText ?? "").replace(/\s+/g, " ").trim(), fields };
+}
+
+/** Commands that prepare, quote, send or authorise something: Back from a step calls none of them. */
+const PREPARES_OR_SENDS = /quote|preview|prepare|send|broadcast|submit|register|approve|transfer|withdraw|top_up|move|return_from|finish|start|vote|sign_psbt|sign_message|_sign$|delist|resend|recover|^grant(_request)?$/;
+/** Reads whose names match the above: a list of unfinished sends is reread when a flow ends. */
+const READS = new Set(["send_routes"]);
 const pressedAt = (page: Page) => page.evaluate(() => (window as unknown as { __pressed: Pressed }).__pressed);
 
 /** A test's look at the review just before its confirming press. */
@@ -42,7 +69,8 @@ async function press(target: Locator) {
   await beforePress.at?.(target);
   await armed(target);
   await expect(target).toBeEnabled({ timeout: 20_000 });
-  await target.evaluate(async (el) => {
+  await target.evaluate(async (el, reviewSource) => {
+    const review = new Function(`return (${reviewSource})`)() as (sheet: Element) => unknown;
     // Once the sheet has slid in: its resting place.
     await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)));
     const sheet = el.closest<HTMLElement>(".sheet");
@@ -52,7 +80,7 @@ async function press(target: Locator) {
     const rows = sheet ? [...sheet.querySelectorAll(".review-summary-total")].filter((r) => !r.closest(".review-fee-sheet-parts")) : [];
     const total = rows.length === 1 ? `${text(rows[0].querySelector(".detail-label"))} ${text(rows[0].querySelector(".detail-value"))}`.trim() : "";
     (window as unknown as { __pressed: unknown }).__pressed = sheet
-      ? { id: sheet.dataset.testid, height: Math.round(sheet.getBoundingClientRect().height), top: Math.round(sheet.getBoundingClientRect().top), scroll: Math.round(body?.scrollTop ?? 0), target: el.dataset.testid, total, headline: text(sheet.querySelector(".review-summary-amount")) }
+      ? { id: sheet.dataset.testid, height: Math.round(sheet.getBoundingClientRect().height), top: Math.round(sheet.getBoundingClientRect().top), scroll: Math.round(body?.scrollTop ?? 0), target: el.dataset.testid, total, headline: text(sheet.querySelector(".review-summary-amount")), review: review(sheet) }
       : null;
     // Every sheet's place in every frame from the press on, and whether a step is drawn in it.
     const w = window as unknown as { __frames: Frame[]; __frameLoop?: number };
@@ -68,7 +96,7 @@ async function press(target: Locator) {
       w.__frameLoop = requestAnimationFrame(look);
     };
     look();
-  });
+  }, reviewOf.toString());
   await target.tap();
 }
 
@@ -387,7 +415,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
         test.fixme(info.project.name === "android-chromium" && name === "ConfirmSheet (reference)" && c.w === 360 && c.h === 740 && scale === 1.3, "#2436: Pay's confirmation sheet covers the PIN pad's 0 and Delete keys");
         test.setTimeout(120_000);
         if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
-        if (c.w !== 390 && c.os === "ios") await page.setViewportSize({ width: c.w, height: c.h });
+        await page.setViewportSize({ width: c.w, height: c.h });
         await openPhone(page, flow.scenario, "light", `&unlock=pin-nobio${c.extra}${scale !== 1 ? `&textScale=${scale}` : ""}`, c.os);
         await flow.go(page);
         await expect(page.getByTestId(`${pad}-keys`)).toBeVisible({ timeout: 20_000 });
@@ -395,6 +423,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
         await expectTappable(page.getByTestId(pad));
         if (flow.pad) return;
         await expectTappable(page.getByTestId("grant-sheet-cancel"));
+        await expectSummaryFits(page.getByTestId("grant-sheet-summary"));
         // The height was decided before the step was drawn: the bottom edge never moved, the sheet
         // only grew upward, and the line above the dots is one line, whether or not it shows.
         const host = page.locator(".sheet").filter({ has: page.getByTestId(pad) });
@@ -448,9 +477,25 @@ for (const [name, flow] of Object.entries(FLOWS)) {
       const figure = total.replace(/^Total(, (about|up to))? /, "");
       if (pressed.id === host && pressed.headline && pressed.headline !== figure) await expect(line).not.toHaveText(pressed.headline);
     }
-    // The step is named by its sheet's title and that line.
+    // The step says what it approves: its summary, whose figure and name are the review's own, as
+    // the review showed them at the press (its words, or a field it holds).
+    const summary = page.getByTestId("grant-sheet-summary");
+    await expect(summary).toBeVisible();
+    const said = await summary.evaluate((p) => ({
+      head: p.querySelector(".pin-step-summary-head")?.textContent ?? "",
+      tail: p.querySelector(".middle-cut")?.getAttribute("title") ?? "",
+    }));
+    info.annotations.push({ type: "summary", description: `${said.head} | ${said.tail}` });
+    const flat = (x: string) => x.replace(/\s+/g, " ").trim();
+    const shown = flat(`${pressed.review.text} ${pressed.review.fields.join(" ")} ${await page.getByTestId(host!).locator(".sheet-title").textContent()}`);
+    const figure = /\d[\d\s.,]*\s?(?:[mμ]?t?DASH|t?duffs)/u.exec(said.head)?.[0];
+    if (figure) expect(figureShown(shown, pressed.review.fields, figure), `the figure ${figure} as the review showed it: ${shown}`).toBe(true);
+    const object = said.tail.replace(/^(to|on) /, "");
+    // An address may be drawn in groups or cut across two lines: the same characters, in order.
+    if (object) expect(squash(shown), `"${object}" as the review showed it`).toContain(squash(object));
+    // The step is named by its sheet's title, that summary and that line.
     const title = await page.getByTestId(host!).locator(".sheet-title").textContent();
-    await expect(page.getByTestId("grant-sheet")).toHaveAttribute("aria-label", [title?.trim(), total].filter(Boolean).join(", ") || "Authorize");
+    await expect(page.getByTestId("grant-sheet")).toHaveAttribute("aria-label", [title?.trim(), flat(`${said.head} ${said.tail}`), total].filter(Boolean).join(", ") || "Authorize");
     const place = () =>
       page.getByTestId(host!).evaluate((s) => ({ id: s.dataset.testid, height: Math.round(s.getBoundingClientRect().height), top: Math.round(s.getBoundingClientRect().top), scroll: Math.round(s.querySelector<HTMLElement>(".sheet-body")!.scrollTop) }));
     const during = await place();
@@ -465,13 +510,21 @@ for (const [name, flow] of Object.entries(FLOWS)) {
       });
       expect(content, "the step does not scroll").toBeLessThanOrEqual(1);
     }
-    // Back: the review as it was, the sheet where it was.
+    // Back: the review as it was, the sheet where it was, its words, fields and choices unchanged, and
+    // nothing prepared, quoted or sent again on the way.
+    const callsAt = await page.evaluate(() => window.__dwFixture!.calls.length);
     await expect(page.getByTestId("grant-sheet-cancel")).toHaveText("Back");
     await page.getByTestId("grant-sheet-cancel").tap();
     await expect(page.getByTestId(`${pad}-keys`)).toHaveCount(0);
     await settle(page);
     const back = await place();
-    if (pressed.id === host) expect({ height: back.height, top: back.top, scroll: back.scroll }).toEqual({ height: pressed.height, top: pressed.top, scroll: pressed.scroll });
+    if (pressed.id === host) {
+      expect({ height: back.height, top: back.top, scroll: back.scroll }).toEqual({ height: pressed.height, top: pressed.top, scroll: pressed.scroll });
+      expect(await page.getByTestId(host!).evaluate((s, source) => (new Function(`return (${source})`)() as (sheet: Element) => unknown)(s), reviewOf.toString()), "the review as it was").toEqual(pressed.review);
+    }
+    await page.waitForTimeout(1_000);
+    const since = await page.evaluate((n) => window.__dwFixture!.calls.slice(n), callsAt);
+    expect(since.filter((c) => PREPARES_OR_SENDS.test(c) && !READS.has(c)), "Back prepares and sends nothing").toEqual([]);
     // Nothing was authorised by the step left; the same press again, and one PIN gives one grant,
     // still one once what it started has run.
     expect(await grants(page)).toBe(asked);
@@ -501,7 +554,7 @@ for (const c of CASES)
       test.skip(info.project.name !== c.project, `${c.project} only`);
       test.setTimeout(120_000);
       await page.clock.setFixedTime(FIXTURE_NOW);
-      if (c.w !== 390 && c.os === "ios") await page.setViewportSize({ width: c.w, height: c.h });
+      await page.setViewportSize({ width: c.w, height: c.h });
       const extra = `&unlock=pin-nobio${c.extra}${scale !== 1 ? `&textScale=${scale}` : ""}`;
       const measure = (pad: string, leave: string) =>
         page.locator(".sheet").filter({ has: page.getByTestId(`${pad}-keys`) }).evaluate(
@@ -702,23 +755,49 @@ test("a fees breakdown kept inside the review is never the step's line: the revi
   await expect(line).not.toContainText("9.99");
 });
 
-test("the step's line is what the grant was asked for: a later change to the hidden review does not reach it", async ({ page }) => {
+// What a step says is what its review said at the press, frozen: a review that says something else
+// while the step shows (a quote read again) takes the step's place back, and nothing is authorised.
+for (const [what, change] of [
+  ["its total", (sheet: Element) => void (sheet.querySelector(".review-summary-total .detail-value")!.textContent = "9.99 tDASH")],
+  ["what it approves", (sheet: Element) => sheet.querySelector("[data-step-summary]")!.setAttribute("data-step-summary", "Withdraw 9.99 tDASH")],
+] as const)
+  test(`a review whose ${what} changes while its PIN step shows takes the step's place back; nothing is authorised`, async ({ page }) => {
+    await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+    await FLOWS.WithdrawSheet.go(page);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const pressed = (await pressedAt(page))!;
+    await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
+    await expect(page.getByTestId("grant-sheet-summary")).toContainText(/^Withdraw (about )?[\d.\u2009 ]+ tDASH/);
+    await enterPin(page, "grant-sheet-pin", PIN.slice(0, 3));
+    await page.locator(".sheet").filter({ has: page.getByTestId("grant-sheet") }).evaluate(change);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
+    await expect(page.getByTestId("withdraw-go")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "grant" || c === "credits_withdraw").length)).toBe(0);
+  });
+
+test("a review read again with the same figures keeps its PIN step: what was typed stays and the PIN authorises once", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
   await FLOWS.WithdrawSheet.go(page);
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
-  const pressed = (await pressedAt(page))!;
-  const step = page.getByTestId("grant-sheet");
-  const name = await step.getAttribute("aria-label");
-  expect(name).toContain(pressed.total);
-  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
-  // The hidden review's total moves on (a refreshed quote), and the step draws again (a refusal).
-  await page.locator(".sheet").filter({ has: step }).locator(".review-summary-total .detail-value").evaluate((v) => void (v.textContent = "9.99 tDASH"));
-  await enterPin(page, "grant-sheet-pin", "000000");
-  await expect(page.getByTestId("grant-sheet-pin-status")).toHaveText(/Wrong PIN/);
-  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
-  await expect(step).toHaveAttribute("aria-label", name!);
+  await enterPin(page, "grant-sheet-pin", PIN.slice(0, 3));
+  // As while a quote is read again: its summary and its total gone for a moment, then back as they were.
+  await page.locator(".sheet").filter({ has: page.getByTestId("grant-sheet") }).evaluate(async (sheet) => {
+    const mark = sheet.querySelector<HTMLElement>("[data-step-summary]")!;
+    const total = sheet.querySelector<HTMLElement>(".review-summary-total .detail-value")!;
+    const [head, figure] = [mark.dataset.stepSummary!, total.textContent];
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    mark.removeAttribute("data-step-summary");
+    total.textContent = "";
+    await frame();
+    await frame();
+    mark.dataset.stepSummary = head;
+    total.textContent = figure;
+    await frame();
+  });
+  await expect(page.getByTestId("grant-sheet-pin-dots")).toHaveAttribute("data-count", "3");
+  await enterPin(page, "grant-sheet-pin", PIN.slice(3));
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "credits_withdraw").length)).toBe(1);
 });
-
 
 // The line's figure is what the grant binds: the cap the press asked for, to the duff the review
 // shows (a cap in credits shows truncated to the duff).
@@ -809,7 +888,7 @@ for (const c of LINE_CASES)
     expect(line).not.toContain("9.99");
   });
 
-test("the step's line is the total as pressed: a change between the press and the step does not reach it", async ({ page }) => {
+test("a review that changes between the press and its PIN step takes the step's place back", async ({ page }) => {
   beforePress.at = (target) => changeAtPress(target, "9.99 tDASH");
   try {
     await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
@@ -817,11 +896,12 @@ test("the step's line is the total as pressed: a change between the press and th
   } finally {
     beforePress.at = null;
   }
-  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
   const pressed = (await pressedAt(page))!;
   expect(pressed.total).toMatch(/^Total, up to 1\.845 tDASH$/);
-  // The review did change under the press.
-  await expect(page.locator(".sheet").filter({ has: page.getByTestId("grant-sheet") }).locator(".review-summary-total .detail-value")).toContainText("9.99");
-  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
-  expect(await page.getByTestId("grant-sheet").getAttribute("aria-label")).toContain(pressed.total);
+  // The review did change under the press: the step that asked does not stay, the review is back.
+  const review = page.locator(".sheet").filter({ has: page.getByTestId("withdraw-go") });
+  await expect(review.locator(".review-summary-total .detail-value")).toContainText("9.99");
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
+  await expect(page.getByTestId("withdraw-go")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "grant" || c === "credits_withdraw").length)).toBe(0);
 });

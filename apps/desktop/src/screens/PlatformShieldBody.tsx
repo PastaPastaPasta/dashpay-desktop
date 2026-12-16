@@ -24,6 +24,7 @@ export function PlatformShieldReview({ quote: q, amount, remember, balance }: { 
   return (
     <ReviewSummary
       testId="platform-shield-quote"
+      action="shield"
       source="platform"
       remember={remember}
       destination={tr("transfer.pools.shielded")}

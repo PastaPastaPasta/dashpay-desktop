@@ -3,6 +3,7 @@
 // way back to the app. The flow is dashpay/connect.ts. The app's name is its own claim, so it is
 // never styled as trusted.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
@@ -196,6 +197,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   return (
     <form
       className="connect-form"
+      {...summaryMark(flow.quote ? t("components.pinStep.signIn", { amount: platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount) }) : t("components.pinStep.signInNoLimit"), t("dashpay.connect.app.claim", { label: sheet.label }))}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();

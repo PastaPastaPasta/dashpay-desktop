@@ -3,6 +3,7 @@
 // routed by destination. The confirm starts it and its sheet follows it to Sent; left before it
 // lands, a route lives in history (RoutePending.tsx).
 
+import { summaryMark } from "../../components/stepSummary";
 import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -259,7 +260,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   return (
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
       <div className="form-stack">
-        <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
+        <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: pay.duffs(quote.amountDuffs) }), t("components.pinStep.tail.send", { who: quote.recipient }))}>
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!compact}>
             {compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
           </Row>

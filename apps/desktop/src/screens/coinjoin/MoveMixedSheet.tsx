@@ -124,6 +124,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               <p className="sheet-text">{MOVE_COPY.confirm.message}</p>
               <ReviewSummary
                 testId="move-mixed-plan"
+                action="move"
                 source="mixed"
                 destination={t("transfer.pools.core")}
                 received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
@@ -150,6 +151,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               <p className="sheet-text">{MOVE_COPY.shielded.message}</p>
               <ReviewSummary
                 testId="move-mixed-plan"
+                action="move"
                 source="mixed"
                 destination={t("transfer.pools.shielded")}
                 remember={{ owner: flow, key: quote }}

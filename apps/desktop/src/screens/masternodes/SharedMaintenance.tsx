@@ -3,6 +3,7 @@
 // signs or spends takes a `masternodeOp` grant capped at the engine's own figure (§3.4). An action
 // whose amount is unknown, or a send this network refuses (MG's mainnet ruling), is absent (D14).
 
+import { summaryMark } from "../../components/stepSummary";
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, KeyChangeRequest, SharedSession, SharedShares, Standby, WalletSummary } from "../../api/generated/types";
@@ -11,7 +12,7 @@ import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { shortDate } from "../../governance/model";
-import { useT } from "../../i18n";
+import { t as tNow, useT } from "../../i18n";
 import { handoffRefusedText } from "../../masternodes/operations";
 import { mnKeys, useMasternodesRefresh } from "../../masternodes/queries";
 import {
@@ -64,6 +65,8 @@ export type MaintenanceSheet =
 
 type Segment = "alone" | "together" | "standby";
 
+/** A PIN step's object for a sheet of `c`: its registration session, where the wallet holds it. */
+const who = (c: MaintenanceCtx) => (c.session ? tNow(`${P}.sessionRow`, { code: c.session.code }) : "");
 const mineOf = (c: MaintenanceCtx) => c.shares.shares.filter((f) => f.mine);
 
 /** The pane's (and the Standby segment's) stored standbys, with Save a copy… and the one send the
@@ -242,7 +245,7 @@ export function MainnetDissolveNote() {
 function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, networkName } = useSharedText(c.network);
+  const { dash, exact, networkName } = useSharedText(c.network);
   const share = aloneActorShare(c.session);
   const [accepted, setAccepted] = useState(false);
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
@@ -336,7 +339,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
             </Notice>
           ) : (
             <>
-              <p className="sh-row-copy" data-testid="sh-dissolve-leaves">
+              <p className="sh-row-copy" data-testid="sh-dissolve-leaves" {...summaryMark(t("components.pinStep.shared.dissolve", { amount: exact(dissolveCap(p)) }), who(c))}>
                 {p.penalty > 0
                   ? t(`${P}.dissolve.leavesPenalty`, { total: dash(dissolveCap(p)), penalty: dash(p.penalty), fee: dash(p.fee) })
                   : t(`${P}.dissolve.leavesFee`, { total: dash(dissolveCap(p)) })}
@@ -369,7 +372,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
 function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { shown, dash } = useSharedText(c.network);
+  const { shown, dash, exact } = useSharedText(c.network);
   const n = c.shares.shares.length;
   const suggested = togetherFee(n);
   const amount = useAmountField(shown, shown.full(suggested));
@@ -388,6 +391,7 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   };
   return (
     <form
+      {...summaryMark(fee === null ? "" : t("components.pinStep.shared.dissolveTogether", { amount: exact(fee) }), who(c))}
       className="mg-step"
       data-testid="sh-dissolve-together-form"
       onSubmit={(e) => {
@@ -436,7 +440,7 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
 function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash } = useSharedText(c.network);
+  const { dash, exact } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.createAsk`));
   const mine = mineOf(c);
   const create = async () => {
@@ -446,6 +450,7 @@ function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => 
   return (
     <Sheet title={t(`${D}.createTitle`)} width="small" testId="sh-standby-create-sheet" closable={!g.busy} onClose={onClose}>
       <form
+        {...summaryMark(t("components.pinStep.shared.createStandby", { amount: exact(standbyCreateCap(c.shares, STANDBY_FEE)) }), who(c))}
         className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
@@ -498,6 +503,7 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
   return (
     <Sheet title={t(`${D}.exportTitle`)} width="small" testId="sh-standby-export" closable={!g.busy} onClose={onClose}>
       <form
+        {...summaryMark(t("components.pinStep.shared.exportStandby"), who(c))}
         className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
@@ -550,7 +556,7 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
 function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; standby: Standby; send: StandbySend; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash } = useSharedText(c.network);
+  const { dash, exact } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.sendAsk`));
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
   const mine = c.shares.shares.some((f) => f.index === standby.shareIndex && f.mine);
@@ -595,7 +601,7 @@ function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; st
               </Notice>
             )
           )}
-          <p className="sh-row-copy" data-testid="sh-standby-send-leaves">
+          <p className="sh-row-copy" data-testid="sh-standby-send-leaves" {...summaryMark(send.cap > 0 ? t("components.pinStep.shared.sendStandby", { amount: exact(send.cap) }) : t("components.pinStep.shared.sendStandbyOther"), who(c))}>
             {leaves}
           </p>
           <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-send-credential" />
@@ -655,6 +661,7 @@ function KeyChangeSheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void
   return (
     <Sheet title={t(`${P}.keyChange.title`)} width="medium" testId="sh-keychange" closable={!g.busy} onClose={onClose}>
       <form
+        {...summaryMark(t("components.pinStep.shared.keyChange"), who(c))}
         className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();

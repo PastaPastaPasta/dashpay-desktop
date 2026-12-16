@@ -1036,6 +1036,8 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     await openPhone(page, "home-pending-shield-ask", "light", "&unlock=pin-nobio");
     await finish(page);
     await expect(page.getByTestId("grant-sheet-biometric")).toHaveCount(0);
+    // The step says what its Finish approves: the row's own transfer, its amount whole.
+    await expect(page.getByTestId("grant-sheet-summary")).toContainText(/^Finish this transfer of \d[\d.]* tDASH/);
     await enterPin(page, "grant-sheet-pin", PIN);
     await finished(page);
   });

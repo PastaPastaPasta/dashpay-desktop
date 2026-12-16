@@ -12760,6 +12760,51 @@ html:not([data-layout="compact"]) .compact-only {
   display: none;
 }
 
+/* What a PIN step approves (components/stepSummary.tsx): the action with its amount on one line, never
+   cut; to whom or on what on a second line, cut in the middle where it is longer than the line. */
+.pin-step-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+}
+
+.pin-step-summary-head {
+  max-width: 100%;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  white-space: nowrap;
+}
+
+.pin-step-summary-tail {
+  color: var(--dw-role-text-secondary);
+}
+
+.grant-in-place:not(:has(.pin-pad)) > .pin-step-summary {
+  display: none;
+}
+
+.middle-cut {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.middle-cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.middle-cut-end {
+  flex: none;
+}
+
 .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential .pin-pad) > .sheet-body > :not(.sheet-credential) {
   display: none;
 }

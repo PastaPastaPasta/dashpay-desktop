@@ -28,6 +28,7 @@ import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 import { giveWay, leaveBehind } from "./sheetExit";
+import { NO_SUMMARY, readSummary, summaryMark, type StepSummary } from "./stepSummary";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -57,7 +58,7 @@ function hold(by: number) {
 /** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
  * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
  * cannot tell. */
-let lastPress: { el: Element; at: number; taken: boolean; reviews: Map<Element, { line: StepLine; place: SheetPlace }> } | null = null;
+let lastPress: { el: Element; at: number; taken: boolean; reviews: Map<Element, { line: StepLine; place: SheetPlace; summary: StepSummary }> } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false, reviews: new Map() };
@@ -70,7 +71,7 @@ function noteLines(el: Element) {
   const panels = new Set<Element>(hosts.filter((h) => h.panel.contains(el)).map((h) => h.panel));
   const sheet = el.closest<HTMLElement>(".sheet");
   if (sheet) panels.add(sheet);
-  for (const panel of panels) lastPress.reviews.set(panel, { line: stepLine(panel as HTMLElement), place: sheetPlace(panel as HTMLElement) });
+  for (const panel of panels) lastPress.reviews.set(panel, { line: stepLine(panel as HTMLElement), place: sheetPlace(panel as HTMLElement), summary: readSummary(panel, el) });
 }
 if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
@@ -134,6 +135,22 @@ export function lineAsPressed(panel: HTMLElement | null): StepLine {
 export function placeAsPressed(panel: HTMLElement | null): SheetPlace {
   if (!panel) return NO_PLACE;
   return pressedReview(panel)?.place ?? sheetPlace(panel);
+}
+
+/** What `panel`'s review said it approves at the press that asked (`components/stepSummary.tsx`); a
+ * step asked from another sheet (a question that closed on its confirm) takes that sheet's. */
+export function summaryAsPressed(panel: HTMLElement | null): StepSummary {
+  if (!panel) return NO_SUMMARY;
+  const own = ownSummaryAsPressed(panel);
+  if (own.head) return own;
+  const asker = lastPress?.el.closest(".sheet");
+  const theirs = asker && asker !== panel ? pressedReview(asker as HTMLElement)?.summary : undefined;
+  return theirs?.head ? theirs : own;
+}
+
+/** `panel`'s own summary at the press: what it must keep saying while its step shows. */
+export function ownSummaryAsPressed(panel: HTMLElement): StepSummary {
+  return pressedReview(panel)?.summary ?? readSummary(panel);
 }
 
 function pressedReview(panel: HTMLElement) {
@@ -685,9 +702,12 @@ export function QuestionSheet({
   onClose,
   arm = false,
   destructive = false,
+  summary,
 }: {
   title: string;
   text: string;
+  /** What a PIN step its confirm asks for approves (components/stepSummary.tsx). */
+  summary?: StepSummary;
   confirm: string;
   testId: string;
   confirmTestId: string;
@@ -703,7 +723,7 @@ export function QuestionSheet({
   const cancelIsClose = !arm && !destructive;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
-      <p className="sheet-text">{text}</p>
+      <p className="sheet-text" {...(summary && summaryMark(summary.head, summary.tail))}>{text}</p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" data-autofocus={!(compact && cancelIsClose) || undefined} data-dismiss={cancelIsClose || undefined} data-testid={`${testId}-cancel`} onClick={onClose}>
           {t("common.cancel")}

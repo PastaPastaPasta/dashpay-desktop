@@ -2,6 +2,7 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
+import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -340,7 +341,7 @@ export function BalancePaySheet({
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
-              <p className="pay-payee-names" data-testid="pay-balance-payee">
+              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(t("components.pinStep.action.send", { amount: credit(quote.credits) }), t("components.pinStep.tail.send", { who: name }))}>
                 <span className="pay-payee-name">{name}</span>
                 <span className="contact-row-username">{sub}</span>
               </p>
