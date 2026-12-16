@@ -2,7 +2,7 @@
 // payment request it reads waits, alone, for the unlock, which lands on Pay filled in. On a phone
 // (a native scanner, else the web camera).
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { device } from "../app/device";
@@ -25,13 +25,13 @@ export function scanPrompt(state: ScanToPayState): { key: "lock.scanPay.ready" |
   return null;
 }
 
-export function ScanToPay({ network, state, setState, tile }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void; tile: boolean }) {
+/** `before` is the page the window showed before the scan put Pay there, for Discard: the lock screen
+ * keeps it with `state`, so a Scan to pay drawn again (a phone turned across the layouts) still knows it. */
+export function ScanToPay({ network, state, setState, before, tile }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void; before: { current: Route | null }; tile: boolean }) {
   const t = useT();
   const b = useBackend();
   const native = device.info.capabilities.nativeScan;
   const [camera, setCamera] = useState(false);
-  /** The page the window showed before the scan put Pay there, for Discard. */
-  const before = useRef<Route | null>(null);
   // A phone's action, as Quick Receive's companion; a computer's lock screen stays as it was.
   if (!device.info.mobile || (!native && !cameraSupported())) return null;
 
