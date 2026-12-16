@@ -33,6 +33,7 @@ import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
+import { useShieldLocks } from "../history/shieldLocks";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -125,21 +126,27 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const listSources = mode === "list" && !text && !localFilter;
   const showAll = listSources && category.id === "all";
   const showReceipts = listSources && category.id === "received";
-  const extra = useMemo(() => {
-    if (!showAll && !showReceipts) return [];
+  // Every Platform and Shielded record, which gives an own lock its figure in every view; the list shows them only
+  // under "All" (and Shielded receipts under "Received").
+  const { sources, extra } = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
     const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
-    if (showReceipts) return pool.filter((row) => row.category === "received");
     // A move out of Shielded of several transitions is its one row: not its transitions' receipts too.
     const receipts = moveLegRows(shielded.data).receipts;
     const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
-    return withRoutes([...own.map((a, _, all) => platformRow(a, all)), ...pool], routes.list);
+    const all = withRoutes([...own.map((a, _, every) => platformRow(a, every)), ...pool], routes.list);
+    if (showReceipts) {
+      const received = pool.filter((row) => row.category === "received");
+      return { sources: received, extra: received };
+    }
+    return { sources: all, extra: showAll ? all : [] };
   }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+  const competing = useShieldLocks(walletId);
   // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
   const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
-    [shownCore, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing }),
+    [shownCore, history.hasNextPage, extra, sources, competing, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;

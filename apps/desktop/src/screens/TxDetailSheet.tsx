@@ -23,7 +23,8 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { detailRow, isPlatformFund, platformFundId, shieldArrived, shieldedRow } from "../history/sourceRows";
+import { detailArrived, detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { useShieldLocks } from "../history/shieldLocks";
 import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
@@ -786,7 +787,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
   // While the name is held the amount shows without a sign: the sign is the name's.
   // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
-  const arrived = fund?.state === "done" ? creditsToDuffs(fund.credits) : shieldLock && row && shieldedLegs.data ? shieldArrived(row, shieldedLegs.data.map((a) => shieldedRow(a))) : undefined;
+  const competing = useShieldLocks(walletId, named?.purpose?.kind === "shield");
+  const arrived = detailArrived(named, fund, shieldedLegs.data, competing);
   const ownLock = named?.txType === "assetLock" && type === "platformTransfer";
   const moved = ownLock ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
   // Platform's estimate of the credit reads as one, as the Platform line under it does.

@@ -83,3 +83,57 @@ test("Home and Activity show each Core ↔ Platform move once, with the credit o
   await expect(page.locator('[data-txid^="platform:fromCore:"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+/** Adds an Add to Platform to the funded wallet: a Core lock (`purpose`, as the engine names it, or none) with its
+ * done Platform credit. */
+async function addFunding(page: import("@playwright/test").Page, named: boolean, estimated: boolean) {
+  await page.evaluate(({ lock, named, estimated }) => {
+    const fixture = window.__dwFixture!;
+    const wallet = fixture.world.wallets[0];
+    const platform = fixture.world.pending.platform!;
+    const at = Math.floor(Date.now() / 1000) - 60;
+    const status = { kind: "confirmed", confirmations: 6, instantLocked: false, chainLocked: true, maturesIn: null } as const;
+    wallet.rows.unshift({ txid: lock, txType: "assetLock", category: "platform", recordIndex: 0, status, blockHeight: 1_352_000, fee: 254, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, timestamp: at, amount: -2_000_000, ...(named ? { purpose: { kind: "platformTopUp" } as const } : {}) });
+    platform.activity = [
+      { kind: "fromCore", state: "done", address: platform.receive.address, to: null, expectedDuffs: null, feeCredits: null, mayLand: false, estimated, id: `fund-${lock}`, at: at + 5, credits: "1980000000" },
+      ...platform.activity,
+    ];
+    const event = { network: fixture.world.launch.network.dirName, walletId: wallet.summary.walletId };
+    fixture.emit({ ...event, kind: "historyChanged", txids: [lock] });
+    fixture.emit({ ...event, kind: "platform", change: { domain: "platformAddresses" } });
+  }, { lock: LOCK, named, estimated });
+}
+
+test("an Add to Platform the engine names reads as one row with the credit and its estimate, in the list and its details", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await addFunding(page, true, true);
+  await page.getByTestId("sidebar-activity").click();
+  const row = page.locator(`[data-txid="${LOCK}"]`);
+  await expect(row.locator(".tx-row-amount")).toHaveText(/^\u2066?≈ 0\.0198/);
+  await expect(row).toHaveAttribute("data-icon", "internalTransfer");
+  await expect(page.locator('[data-txid^="platform:fromCore:"]')).toHaveCount(0);
+  await row.click();
+  await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^\u2066?≈ 0\.0198/);
+  expect(errors).toEqual([]);
+});
+
+test("an Add to Platform keeps its figure in the Table and in a search, as the list shows it", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await addFunding(page, false, false);
+  await page.getByTestId("sidebar-activity").click();
+  const row = page.locator(`[data-txid="${LOCK}"]`);
+  await expect(row.locator(".tx-row-amount")).toHaveText(/^\u2066?0\.0198/);
+  await page.getByTestId("tx-mode-table").click();
+  const cell = page.locator("tr", { has: page.locator(`[data-txid="${LOCK}"]`) }).locator("td.num").first();
+  await expect(cell).toHaveText(/^\u2066?0\.0198/);
+  await page.getByTestId("tx-mode-list").click();
+  await page.getByTestId("tx-search").locator("input").fill(LOCK.slice(0, 12));
+  await expect(page.locator(`[data-txid="${LOCK}"] .tx-row-amount`)).toHaveText(/^\u2066?0\.0198/);
+  expect(errors).toEqual([]);
+});

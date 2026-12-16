@@ -16,7 +16,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { TxGroups, TxTable, type RowContext } from "../components/history";
 import { display } from "../format/display";
 import { DEFAULT_PREFS } from "../app/ui";
-import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, detailArrived, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformFundId, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
 import { moveView } from "../shielded/testNotes";
@@ -1129,5 +1129,57 @@ describe("a move out of Shielded of several transitions in the whole Activity li
     const { rows } = activityList([core("other", 900)], false, extra);
     expect(rows.filter((r) => r.txid.includes("from-shielded") || r.txid.startsWith("shielded:"))).toHaveLength(1);
     expect(rows.map((r) => r.txid)).toContain("shielded:unshield:a");
+  });
+});
+
+describe("an own lock shows one figure in every view and in its details", () => {
+  const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${duffs}`;
+  const fund = (estimated = false) => platformRow(act("fund-lock", { kind: "fromCore", credits: "1980000000", at: 1200, estimated }));
+
+  it("pairs an own Platform top-up the engine names with its exact credit, as a lock nothing names: one row, the credit and its estimate", () => {
+    const named: TxRow = { ...core("lock", 1000, -2_000_000), txType: "assetLock", category: "platform", fee: 254, purpose: { kind: "platformTopUp" }, ownMove: true };
+    expect(platformFundId(named)).toBe("fund-lock");
+    const rows = mergeActivity([named], false, [fund(true)]);
+    expect(ids(rows)).toEqual(["lock"]);
+    expect(rowFigure(rows[0], fmt).text).toBe("≈ 1980000");
+    expect(detailArrived(named, act("fund-lock", { kind: "fromCore", credits: "1980000000", estimated: true }), undefined)).toBe(1_980_000);
+    // Another purpose, or a top-up that may fund someone else, keeps its own figure; its record stays apart.
+    for (const other of [{ ...named, ownMove: false }, { ...named, purpose: { kind: "identityTopUp", identityIndex: null } } as TxRow]) {
+      expect(platformFundId(other)).toBeNull();
+      expect(ids(mergeActivity([other], false, [fund()]))).toEqual(["platform:fromCore:fund-lock", "lock"]);
+    }
+  });
+
+  it("gives a Table or a search, which list no Platform or Shielded record, the figure the list shows", () => {
+    const lock: TxRow = { ...core("lock", 1000, -2_000_000), txType: "assetLock", category: "platform", fee: 254 };
+    const all = activityList([lock], false, [fund()]);
+    const table = activityList([lock], false, [], undefined, { sources: [fund()] });
+    expect(ids(table.rows)).toEqual(["lock"]);
+    expect(table.extraShown).toEqual([]);
+    expect(rowFigure(table.rows[0], fmt)).toEqual(rowFigure(all.rows[0], fmt));
+    expect(rowFigure(table.rows[0], fmt)).toEqual({ text: "1980000", duffs: 1_980_000, below: false });
+  });
+
+  it("pairs two nearby Shields' unlinked adds as one set, so History and each details heading agree", () => {
+    const lock = (txid: string, timestamp: number, amount: number): TxRow => ({ ...core(txid, timestamp), txType: "assetLock", category: "platform", amount, fee: 263, purpose: { kind: "shield" } });
+    const add = (id: string, credits: string, createdAt: number) => shieldedRow(shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status: "confirmed", createdAt }));
+    const locks = [lock("l2", 1010, -200_100_263), lock("l1", 1000, -200_000_263)];
+    const adds = [add("a1", "199835860000", 1011), add("a2", "199935860000", 1020)];
+    const listed = mergeActivity(locks, false, adds, locks);
+    const shown = new Map(listed.map((row) => [row.txid, rowFigure(row, fmt).duffs]));
+    for (const l of locks) expect(shieldArrived(l, adds, locks)).toBe(shown.get(l.txid));
+    // A view that lists one of them pairs it as the whole list does.
+    const one = activityList([locks[1]], false, [], undefined, { sources: adds, competing: locks });
+    expect(rowFigure(one.rows[0], fmt).duffs).toBe(shown.get("l1"));
+  });
+
+  it("gives a Shield a rescan names the add it made, in its details as in History, not the amount it locked less its fee", () => {
+    const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent", fee: 263 };
+    const legs = [shield("s1", { kind: "shieldFromCore", direction: "selfTransfer", credits: "19835860000", status: "confirmed", createdAt: 905, coreTxid: "lock1" })];
+    const named = detailRow(lock, { shielded: { data: legs, isPending: false }, status: { data: null, isPending: false }, names: { data: new Map(), isPending: false } }).row;
+    expect(named?.purpose).toEqual({ kind: "shield" });
+    const listed = mergeActivity(withShieldedLegs([lock], legs), false, legs.map((a) => shieldedRow(a)));
+    expect(rowFigure(listed[0], fmt).duffs).toBe(19_835_860);
+    expect(detailArrived(named, undefined, legs)).toBe(19_835_860);
   });
 });
