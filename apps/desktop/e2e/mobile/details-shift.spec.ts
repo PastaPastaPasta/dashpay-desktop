@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openActivity, openPhone, settle } from "./phone";
 import { authorize } from "../helpers";
+import { failOnResizeLoops } from "../resizeLoops";
+
+failOnResizeLoops();
 
 // Details on a phone open as their own sheet: the confirm's (exact fee and total, how the fee was
 // set) and a transaction's (id, raw transaction, inputs and outputs). Opening and closing them moves
@@ -47,6 +50,8 @@ test("a transaction's Details open over it; the amount, the notes and Details st
   const sheet = page.getByTestId("tx-detail-technical-sheet");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId("tx-detail-txid")).toBeVisible();
+  await expect(sheet.getByTestId("tx-detail-outputs").locator(".amount .glyph").first()).toBeVisible();
+  await expect(sheet.locator(".amount-unit")).toHaveCount(0);
   // The raw transaction on one line.
   const raw = sheet.getByTestId("tx-detail-raw").locator(".address-line");
   expect(new Set((await raw.evaluate((e) => [...e.getClientRects()].map((r) => Math.round(r.top))))).size).toBe(1);
@@ -83,7 +88,7 @@ const sheetBoxes = (page: Page, sheet: string) =>
     }),
   );
 
-test("a review's fees are one line, short, and open in their own sheet; nothing on the review moves", async ({ page }, info) => {
+test("a review's fees are one line, short, and open in their own sheet from Details; nothing on the review moves", async ({ page }, info) => {
   await transferReview(page, info.project.name);
   const fees = page.getByTestId("shielded-quote-fees");
   await expect(fees.locator(".detail-label")).toHaveText("Fees");
@@ -94,8 +99,13 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
   // One line: every piece of the row on the same top.
   expect(new Set(await fees.locator(".detail-label, bdi").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top / 8))))).toHaveProperty("size", 1);
   const before = await sheetBoxes(page, "transfer-sheet");
-  await fees.tap();
-  const parts = page.getByTestId("shielded-quote-fees-sheet");
+  // The fees row is a row like the others (no chevron, nothing to press); every fee is under Details, as on Send.
+  await expect(fees.locator("button, .details-sheet-row-chevron")).toHaveCount(0);
+  // The Total's rule is the hairline every row has, not a darker one.
+  const rule = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).borderTopColor);
+  expect(await rule('[data-testid="shielded-quote-rows"] > .review-summary-total')).toBe(await rule('[data-testid="shielded-quote-fees"]'));
+  await page.getByTestId("shielded-quote-details").tap();
+  const parts = page.getByTestId("shielded-quote-details-sheet");
   await expect(parts).toBeVisible();
   await expect(parts.getByTestId("shielded-quote-fee")).toHaveText(/^0\.\d*[1-9] tDASH$/);
   expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
@@ -121,4 +131,38 @@ test("a result is its mark, its words and Done; the fees are under Details, whic
   await expect(sheet).toHaveCount(0);
   await settle(page);
   expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
+});
+
+// Move mixed coins to Shielded on a phone: its review says every fee and which coins move under one Details, never
+// two (ReviewSummary's Details holds the caller's rows too).
+test("move mixed coins to Shielded: one Details, with every fee and the coins it moves", async ({ page }, info) => {
+  await openPhone(page, "coinjoin-move", "light", "", info.project.name.startsWith("android") ? "android" : "ios");
+  await page.getByTestId("shortcut-transfer").tap();
+  for (const [end, pool] of [["from", "mixed"], ["to", "shielded"]] as const) {
+    if ((await page.getByTestId(`transfer-${end}`).getAttribute("data-pool")) === pool) continue;
+    await page.getByTestId(`transfer-${end}`).tap();
+    await page.getByTestId(`transfer-picker-${pool}`).tap();
+  }
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+  await settle(page);
+  await expect(page.getByTestId("move-mixed-plan-fees").locator("button, .details-sheet-row-chevron")).toHaveCount(0);
+  await expect(page.getByTestId("move-mixed-sheet").locator(".details-sheet-row, .disclosure-toggle")).toHaveCount(1);
+  await page.getByTestId("move-mixed-plan-details").tap();
+  const details = page.getByTestId("move-mixed-plan-details-sheet");
+  await expect(details.getByTestId("move-mixed-pool-fee")).toBeVisible();
+  await expect(details.getByTestId("move-mixed-fully")).toContainText("0.20");
+  // One row design: every row in a card as the fee rows are, its label and figure drawn alike (the fees' total aside).
+  const rows = await details.locator(".detail-row:not(.review-fee-parts-total)").evaluateAll((all) =>
+    all.map((row) => {
+      const style = (sel: string) => {
+        const s = getComputedStyle(row.querySelector(sel)!);
+        return `${s.fontSize} ${s.fontWeight} ${s.color}`;
+      };
+      return { card: row.parentElement!.classList.contains("review-fee-sheet-parts"), padding: getComputedStyle(row).padding, label: style(".detail-label"), value: style(".detail-value") };
+    }),
+  );
+  expect(rows.length).toBeGreaterThanOrEqual(4);
+  expect(rows.every((r) => r.card), "every row in a card").toBe(true);
+  expect([...new Set(rows.map((r) => JSON.stringify({ ...r, card: true })))], "one row design").toHaveLength(1);
 });

@@ -2406,9 +2406,10 @@
   border-top: 0;
 }
 
+/* Each heading stands on its card's edge, as History's day headings do. */
 [data-layout="compact"] .page-notifications .notifications .bell-section-title {
   margin: 0;
-  padding: 0 var(--ph-row-inset);
+  padding: 0;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);

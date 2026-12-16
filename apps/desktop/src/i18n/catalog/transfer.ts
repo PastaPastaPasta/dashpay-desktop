@@ -25,7 +25,6 @@ export const transfer = {
   },
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
-  endLabelWithoutAmount: "{end}: {pool}. {pick}",
   balanceNotKnown: "balance not known",
   mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
   mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",
@@ -36,7 +35,8 @@ export const transfer = {
   platformToCoreIntro: "Your Platform balance moves to your Dash wallet.",
   fee: "Fee about {fee} · You receive about {receive}",
   /** A phone's: `fee` is "< $0.01", "$0.05" or "about 0.0011 DASH". */
-  feePhone: "Fee {fee} · You receive about {receive}",
+  /** A phone's fee line: the fee alone; what arrives is on To's second line. */
+  feePhone: "Fee {fee}",
   quoting: "Working out the fee…",
   /** Under a transfer's progress once its call has run for a second (it may wait for the wallet's start-up). */
   preparing: "Preparing the transfer…",
@@ -99,7 +99,8 @@ export const transfer = {
   },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
-  notEnoughSpendable: "Not enough spendable Dash: {amount} available.",
+  /** More than the source holds: its name ("Dash", "Shielded", "Platform") and its balance as From shows it. */
+  moreThanBalance: "More than your {pool} balance ({amount})",
   why: { amount: "Enter an amount first.", max: "Working out the most you can move…" },
   /** Max from the Dash wallet (one lock of every coin it can spend, payments from contacts included, the fee out
    * of it): what it leaves there, before Confirm. */

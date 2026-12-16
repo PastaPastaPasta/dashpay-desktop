@@ -57,8 +57,6 @@ export const home = {
     arriving: "{amount} arriving",
     /** On its way to a balance not read yet: in the total, so in the row that holds it. */
     moving: "{amount} moving between balances",
-    /** On its way to this balance but stopped (failed, late): in its figure, its card on Home says what to do. */
-    unfinished: "{amount} not finished",
     pendingExcluded: "{amount} held",
     pendingDetail: "Included in your balance while it confirms",
     pendingExcludedDetail: "Not included until it's confirmed",
@@ -67,7 +65,6 @@ export const home = {
     separator: " · ",
     /** Under a balance offered for spending that is lower than Home's Dash: what of Home's figure it leaves out. */
     gap: {
-      confirming: "{amount} confirming",
       coinjoin: "{amount} in CoinJoin",
       reserved: "{amount} reserved",
       /** Coins locked in coin control (dash-qt "Lock unspent"). */
