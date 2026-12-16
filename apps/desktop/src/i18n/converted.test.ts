@@ -59,27 +59,6 @@ const ALLOWED: Record<string, string[]> = {
   // URLs and the wallet file extension are data, including when used as a tooltip.
   "format/explorer.ts": ["https://insight.dash.org/insight/tx/", "https://insight.testnet.networks.dash.org/insight/tx/"],
   "format/walletName.ts": [".dash"],
-  // Existing Activity copy pending its catalog conversion (#2074). Allow individual strings
-  // so new copy in these modules still fails the check.
-  "format/tx.ts": [
-    "Sent to yourself", "Received with", "Received from", "Received via CoinJoin",
-    "Sent to", "Payment to yourself", "Mined", "CoinJoin Mixing", "CoinJoin Collateral Payment",
-    "CoinJoin Make Collateral Inputs", "CoinJoin Create Denominations", "CoinJoin Send", "Platform Transfer",
-    "Dust Receive", "Data", "Masternode Registration", "Masternode Update", "Asset Lock", "Other", "(n/a)",
-    "Received", "Sent", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
-    "Shield", "Unshield", "Top Up", "Withdraw", "Pending", "InstantSend", "Conflicted", "Abandoned",
-    "Not accepted", "Locked", "Today", "Yesterday", "Username @", "to", "from",
-    "Identity created", "Invitation",
-  ],
-  "history/sourceRows.ts": [
-    "Received on Platform", "Sent from Platform", "Sent to a Platform address",
-    "Recovered from an unfinished transfer", "Username payment refund",
-    "Sent to Platform", "Received in Shielded", "Sent from Shielded", "Paid from Shielded", "Shielded change", "Paid from Platform",
-    "Cancel of an earlier move", "Cancel of an earlier payment",
-    "Replaced by a retry", "May still go through",
-  ],
-  // The route header's hidden " to " between two pool names: needs a whole-sentence key (#2074).
-  "screens/TransferSheet.tsx": ["to"],
   // The brand, the wordmark's name in every language (glossary).
   "components/basics.tsx": ["Dash"],
   // The Open URI field's placeholder: the dash: scheme, typed as is in every language.

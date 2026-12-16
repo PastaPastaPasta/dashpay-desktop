@@ -164,6 +164,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, stale = f
           <TokenSendReview
             token={token}
             source={review.source}
+            identity={review.identity}
             recipient={review.recipient}
             amount={review.amount}
             note={review.note}
@@ -274,9 +275,10 @@ export function TokenSendSheet({ walletId, identity, row, token, show, stale = f
   );
 }
 
-export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, stale = false, locked = false, show, onBack, onConfirm }: {
+export function TokenSendReview({ token, source, identity = null, recipient, amount, note, quote, error, busy, stale = false, locked = false, show, onBack, onConfirm }: {
   token: TokenInfo;
   source: SendSource;
+  identity?: string | null;
   recipient: string;
   amount: string;
   note: string | null;
@@ -299,10 +301,18 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
   return (
     <div className="token-review" data-testid="token-send-review-step">
       <dl className="detail-list">
+        <DetailRow label={t("tokens.detail.sendSheet.source")} testId="token-send-source-review">
+          {source === "shielded" ? t("tokens.detail.sendSheet.shielded") : t("tokens.detail.sendSheet.identity")}
+        </DetailRow>
+        {source === "identity" && identity && (
+          <DetailRow label={t("tokens.detail.sendSheet.identity")} testId="token-send-identity-review">
+            <span className="mono">{identity}</span>
+          </DetailRow>
+        )}
         <DetailRow label={t("tokens.detail.sendSheet.amount")} testId="token-send-amount-review">
           <bdi dir="ltr">{amount}</bdi> {tokenName(token)}
         </DetailRow>
-        <DetailRow label={t("tokens.detail.sendSheet.recipient")}>
+        <DetailRow label={t("tokens.detail.sendSheet.recipient")} testId="token-send-recipient-review">
           <span className="mono">{recipient}</span>
         </DetailRow>
         {note && <DetailRow label={t("tokens.detail.sendSheet.note")}>{note}</DetailRow>}
