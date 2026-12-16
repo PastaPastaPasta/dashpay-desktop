@@ -302,3 +302,30 @@ test("Send's Address book picker: titled by the row that opened it, on one line,
   const search = (await page.getByTestId("address-book-search").boundingBox())!;
   expect(search.height).toBeGreaterThanOrEqual(44);
 });
+
+/** Where each coin's decimal point is drawn, left to right, in a table's rows. */
+const points = (page: Page) =>
+  page.getByTestId("coin-table").first().locator(".data-list-title .amount-number").evaluateAll((els) =>
+    els.map((e) => {
+      const text = e.firstChild!;
+      const at = (text.textContent ?? "").indexOf(".");
+      const r = document.createRange();
+      r.setStart(text, at);
+      r.setEnd(text, at + 1);
+      return { figure: e.textContent, x: Math.round(r.getBoundingClientRect().left * 10) / 10 };
+    }),
+  );
+
+for (const scale of [1, 1.3])
+  test(`Coin selection's decimal points share one column, 360 wide, text ×${scale} (C2-35)`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, "funded", "light", scale === 1 ? "" : `&textScale=${scale}`);
+    await fromMore(page, "tools-coinSelection");
+    await page.getByTestId("coin-table").first().waitFor();
+    await settle(page);
+    const drawn = await points(page);
+    // Coins of more than one size: "20.00000000" and "7.50000000".
+    expect(new Set(drawn.map((d) => (d.figure ?? "").indexOf("."))).size).toBeGreaterThan(1);
+    expect(new Set(drawn.map((d) => d.x)), JSON.stringify(drawn)).toHaveProperty("size", 1);
+  });

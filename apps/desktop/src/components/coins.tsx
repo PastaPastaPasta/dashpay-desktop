@@ -2,7 +2,7 @@
 // Tools ▸ Coin Selection render these, over the same `txid:vout` selection. Coin Selection adds
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
@@ -158,8 +158,13 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
-  // decimals and the unit, in figures that line up.
-  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />;
+  // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
+  const figure = { "--coin-figure": `${Math.max(0, ...coins.map((u) => shown.full(u.amount).length))}ch` } as CSSProperties;
+  const phoneAmount = (u: Utxo) => (
+    <span className="coin-figure" style={figure}>
+      <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
+    </span>
+  );
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",

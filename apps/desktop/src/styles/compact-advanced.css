@@ -303,6 +303,14 @@
   white-space: nowrap;
 }
 
+/* Each coin's figure ends where the table's longest one ends (its width in figures, `--coin-figure`):
+   with tabular digits and one number of decimals, their decimal points share a column. */
+[data-layout="compact"] .coin-figure .amount-number {
+  display: inline-block;
+  min-width: var(--coin-figure);
+  text-align: end;
+}
+
 /* The exact figure is never cut: a coin row's text is at least as wide as its amount, the label under
    it takes what is left, and the date at the end wraps between its words to make room. */
 [data-layout="compact"] [data-testid="coin-table"] .data-list-text {
