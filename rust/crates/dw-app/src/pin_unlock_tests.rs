@@ -3481,3 +3481,41 @@ fn pin_to_passphrase_refuses_a_credential_marker_before_the_pin_counts() {
         "{status}"
     );
 }
+
+#[test]
+fn pin_to_passphrase_refuses_unfinished_recovery_before_pin_attempt() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).expect("unlocked");
+    let path = session_dir(&demo).join("pin-unlock.json");
+    let current: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let pending = json!({
+        "version": 1,
+        "slot": "dw-pin-22222222222222222222222222222222",
+        "vaultId": null,
+        "previous": { "slot": current["slot"], "vaultId": current["vaultId"] },
+        "replaces": current["vaultId"],
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&pending).unwrap()).unwrap();
+    let wrong = if PIN == "000000" { "111111" } else { "000000" };
+    demo.err(
+        "authorize",
+        json!({
+            "purpose": { "kind": "changeCredential" },
+            "walletId": null,
+            "credential": { "kind": "pin", "pin": wrong, "forPassphrase": true },
+        }),
+        "app.device_unlock_recovery_unfinished",
+    );
+    demo.err(
+        "pin_to_passphrase",
+        json!({ "pin": wrong, "newPassphrase": "stronger" }),
+        "app.device_unlock_recovery_unfinished",
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["pinAttemptsLeft"]),
+        (&json!(true), &Value::Null),
+        "{status}"
+    );
+}

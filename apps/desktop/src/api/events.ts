@@ -26,6 +26,7 @@ import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
 import { announceable, feedSync, resetSyncProgress } from "./syncDisplay";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
+import { forgetCreatedWallet } from "../app/createdWallet";
 
 /** DP1-09 D28: a status read while a sync pass held the wallet's state is `startupIncomplete` (the
  * engine's identity read was not live, so it proves nothing), and no Platform signal follows when
@@ -84,6 +85,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         // A two-step payment's step 2 sent on its own (dw-engine `route_auto_finish`) sends no event of its own.
         keys.sendRoutes(event.walletId),
         keys.payoutUnlocks(event.walletId),
+        keys.shieldLocks(event.walletId),
       ];
     // A registration parks for an unlock or an authorization without writing its row, so
     // without a Platform signal (DP1-08 D19).
@@ -257,6 +259,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "walletRemoved") {
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
+      // A wallet added again with the same id is a restore, not the one created here.
+      forgetCreatedWallet(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
       client.removeQueries({ queryKey: keys.governanceAll, predicate: (q) => q.queryKey.includes(event.walletId) });
       // Home's last figures went with its rows: a wallet added again starts without them.
@@ -340,7 +344,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         else if (
           (event.kind === "balances" && queryKey[0] === mnKeys.listAll[0] && queryKey[1] === "list" && queryKey[2] === event.walletId) ||
           // A first read still out may predate the change: it is cancelled, not joined.
-          queryKey[0] === keys.payoutUnlocks("")[0]
+          queryKey[0] === keys.payoutUnlocks("")[0] ||
+          queryKey[0] === keys.shieldLocks("")[0]
         )
           void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
         else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });

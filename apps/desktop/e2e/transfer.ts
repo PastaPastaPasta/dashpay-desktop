@@ -364,7 +364,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "coreToShielded", "1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough (?:Dash in your wallet|spendable Dash): /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -489,7 +489,8 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "coreToPlatform", "1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough spendable Dash: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Dash balance \(\d+\.\d{8} tDASH\)$/);
+      await expect(page.getByTestId("transfer-to").locator(".transfer-end-balance")).not.toContainText("+");
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
       expect(await callsOf(page, "platform_fund_quote")).toBe(0);
     },
@@ -585,7 +586,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "shieldedToCore", "5");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough in Shielded: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Shielded balance \(1\.25\d* tDASH\)$/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -665,7 +666,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await typed(page, "shieldedToPlatform", "5");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough in Shielded: /);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^More than your Shielded balance \(1\.25\d* tDASH\)$/);
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
@@ -867,7 +868,8 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-body")).not.toContainText("Dash wallet");
       await expect(page.getByTestId("transfer-max")).toBeEnabled();
       const received = page.getByTestId("transfer-to").locator(".transfer-end-balance");
-      await expect(received).toBeEmpty();
+      // Shielded's own balance until an amount is typed.
+      await expect(received).toHaveText(/^1\.25\d* tDASH$/);
       await page.getByTestId("transfer-amount").fill("0.1");
       await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about 0\.00002.* · You receive about 0\.1/);
       await expect(received).toHaveText("+0.10000000 tDASH");
