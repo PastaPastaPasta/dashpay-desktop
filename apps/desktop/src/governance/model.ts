@@ -385,7 +385,7 @@ export function youSummary(nodes: VotingMasternode[] | undefined): string | null
   return t("masternodes.governance.you.some", { seen: seen.length, total: valid.length });
 }
 
-/** Open, with a valid masternode of this wallet that has no resolved vote of its own (MG-00 D45/D49, #541).
+/** Open, with a valid masternode of this wallet that has no resolved vote of its own (MG-00 D45/D49, issue 541).
  * A vote seen only under a shared voting key (`keyLastVote`) does not hide the proposal. */
 export function needsMyVote(row: Pick<ProposalRow, "status">, nodes: VotingMasternode[] | undefined): boolean {
   if (isEnded(row) || row.status === "funded") return false;

@@ -881,7 +881,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
 }
 
 /** Raw transaction hex row: truncated preview + copy button, with an expandable selectable block
- * when the hex exceeds 32 characters (#452). */
+ * when the hex exceeds 32 characters (issue 452). */
 export function RawTransactionRow({ rawHex, defaultExpanded = false }: { rawHex: string; defaultExpanded?: boolean }) {
   const t = useT();
   const compact = useCompact();
@@ -893,15 +893,16 @@ export function RawTransactionRow({ rawHex, defaultExpanded = false }: { rawHex:
         <span className="tx-raw-row">
           <CopyValue value={rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || !expandable ? undefined : `${rawHex.slice(0, 32)}…`} />
           {expandable && (
-            <button
+            <DashButton
               type="button"
-              className="tx-raw-toggle"
+              variant="tintedBlue"
+              size="small"
               data-testid="tx-detail-raw-toggle"
               aria-expanded={expanded}
               onClick={() => setExpanded((v) => !v)}
             >
               {t(expanded ? "activity.detail.hideRawTransaction" : "activity.detail.showRawTransaction")}
-            </button>
+            </DashButton>
           )}
         </span>
         {expandable && expanded && (

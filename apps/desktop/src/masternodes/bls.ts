@@ -1,4 +1,4 @@
-// Pure-TypeScript BLS12-381 G1 compressed public key validator (#455).
+// Pure-TypeScript BLS12-381 G1 compressed public key validator (issue 455).
 // Checks the 48-byte compressed G1 format used by Dash operator BLS keys (basic and legacy):
 // compression flag set, non-infinity, x < p, on-curve (y^2 = x^3 + 4 mod p), and prime-order-q
 // subgroup membership ([q]P = O).

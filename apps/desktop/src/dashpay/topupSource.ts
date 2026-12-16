@@ -80,7 +80,7 @@ export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlat
 });
 
 /** What the fee address keeps on the quoted plan (`debitCredits - credits`), which Platform's
- * `DeductFromInput(0)` can draw the metered fee from (#646). */
+ * `DeductFromInput(0)` can draw the metered fee from (issue 646). */
 export function feeAddressKeeps(q: Pick<TopUpFromPlatformQuote, "debitCredits" | "credits">): string {
   const keeps = BigInt(q.debitCredits) - BigInt(q.credits);
   return String(keeps > 0n ? keeps : 0n);

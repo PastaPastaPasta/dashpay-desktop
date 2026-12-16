@@ -156,9 +156,9 @@ export async function renderQrPng(matrix: QrMatrix, caption?: string): Promise<U
     canvas.height = qrPx + captionHeight;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = "white";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#000000";
+      ctx.fillStyle = "black";
       for (let y = 0; y < matrix.size; y++) {
         for (let x = 0; x < matrix.size; x++) {
           if (matrix.modules[y * matrix.size + x]) {

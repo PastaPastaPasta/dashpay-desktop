@@ -39,7 +39,7 @@ export const contenderText = (identity: string, name?: string | null): string =>
   name ? t(`${P}.contender`, { name, identity: shortIdentity(identity) }) : shortIdentity(identity);
 
 /** Like `contenderText`, but truncates long spellings (up to 63-char DPNS labels) so the shortened
- * identity stays visible in single-line list summaries (#597). */
+ * identity stays visible in single-line list summaries (issue 597). */
 export const compactContenderText = (identity: string, name?: string | null): string => {
   if (!name) return shortIdentity(identity);
   const shown = name.length > MAX_SUMMARY_NAME ? `${name.slice(0, MAX_SUMMARY_NAME - 1)}…` : name;

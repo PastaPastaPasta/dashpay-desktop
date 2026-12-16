@@ -52,7 +52,7 @@ type Operator = "given" | "self";
 type Voting = "wallet" | "address";
 type Reward = RewardChoice["kind"];
 
-/** Reusable reward-destination picker for both shared masternode setup and join (#695). */
+/** Reusable reward-destination picker for both shared masternode setup and join (issue 695). */
 export function RewardPicker({
   reward,
   address,
@@ -240,7 +240,7 @@ export function SharedSetup({
   const next = async () => {
     if (problems[step].length) return setShowProblems(true);
     // Ensure external voting/reward addresses are validated against the active network even if the
-    // user pressed Continue before the debounced check settled (#455).
+    // user pressed Continue before the debounced check settled (issue 455).
     if (step === "masternode" && voting === "address") {
       const addr = votingAddress.trim();
       const cls = trimmedVoting === addr && votingCheck.data ? votingCheck.data : await b.classifyAddress(network.dirName, addr).catch(() => undefined);

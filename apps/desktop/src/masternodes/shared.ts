@@ -544,14 +544,14 @@ export function dashText(duffs: number): string {
   return frac ? `${whole}.${frac}` : String(whole);
 }
 
-/** An operator public key as typed: must be a valid BLS12-381 G1 compressed public key; 64 hex is a pasted secret (D27, #455). */
+/** An operator public key as typed: must be a valid BLS12-381 G1 compressed public key; 64 hex is a pasted secret (D27, issue 455). */
 export function operatorKeyProblem(text: string): "secret" | "invalid" | null {
   const k = text.trim();
   if (/^[0-9a-fA-F]{64}$/.test(k)) return "secret";
   return isValidBlsPublicKey(k) ? null : "invalid";
 }
 
-/** Validates an external voting or reward address classification against the active network (#455). */
+/** Validates an external voting or reward address classification against the active network (issue 455). */
 export function sharedAddressProblem(
   cls: AddressClass | undefined,
   allowScriptHash: boolean,
@@ -567,7 +567,7 @@ export function sharedAddressProblem(
   return t("masternodes.shared.setup.error.address");
 }
 
-/** A shared registration fee in duffs (1..=MAX_SHARED_FEE), or `null` when invalid (#520). */
+/** A shared registration fee in duffs (1..=MAX_SHARED_FEE), or `null` when invalid (issue 520). */
 export function parseSharedFee(text: string): number | null {
   const trimmed = text.trim();
   if (!/^\d{1,9}$/.test(trimmed)) return null;
@@ -575,7 +575,7 @@ export function parseSharedFee(text: string): number | null {
   return n >= 1 && n <= MAX_SHARED_FEE ? n : null;
 }
 
-/** Whether the session sheet expects another participant's pasted reply in this state (#714). */
+/** Whether the session sheet expects another participant's pasted reply in this state (issue 714). */
 const NO_PASTE_ROWS: ReadonlySet<string> = new Set([
   "join",
   "lock",
