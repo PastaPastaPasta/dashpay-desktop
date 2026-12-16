@@ -1990,9 +1990,8 @@
 
 /* A sheet that cannot show everything over the keypad (TransferSheet's `useWholeRows`, `data-tight`; an SE, a 360×740
    Android, a 390×844 iPhone at text size 1.3) keeps From in view where it can (B2-06). Tight: To takes its own two lines'
-   height, not From's three, the swap still on the line between them, the sheet's gaps close to 8 px, Continue sits 8 px
-   over the keypad and Android's header keeps only the grabber's band. No line is shared or cut: the limit, the fee and a
-   refusal keep their own. */
+   height, not From's three, the swap still on the line between them, the sheet's gaps close to 8 px and Continue sits 8 px
+   over the keypad. No line is shared or cut: the limit, the fee and a refusal keep their own. */
 [data-layout="compact"] [data-testid="transfer-sheet"][data-tight] {
   --transfer-foot: var(--dw-space-s);
 }
@@ -2006,11 +2005,6 @@
 /* Continue 8 px over the keypad, not 16. */
 [data-layout="compact"] [data-testid="transfer-sheet"][data-tight] > .sheet-body {
   padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
-}
-
-/* Android's header keeps the grabber's band (it ends 9 px down) and gives the rest to the sheet. */
-[data-layout="compact"][data-os="android"] [data-testid="transfer-sheet"][data-tight] > .sheet-header {
-  padding-top: 10px;
 }
 
 [data-layout="compact"] [data-testid="transfer-sheet"][data-tight] [data-testid="transfer-body"] {
@@ -2059,9 +2053,10 @@
   padding-top: var(--dw-space-xs);
 }
 
-/* Tighter than that (`data-tight="4"`; a 360×740 at text size 1.3), From gives up its caption, what of Home's Dash it
-   leaves out (an amount it refuses still says so), and takes To's two lines' height, and the amount gives up its value
-   in money under the digits (the fee line and the review still say money). From's figure stays. */
+/* The last step (`data-tight="4"`, TransferSheet's `lastStep`; a 360×740 at text size 1.3), taken only where it makes
+   everything fit: From gives up its caption, what of Home's Dash it leaves out (an amount it refuses still says so), and
+   takes To's two lines' height, and the amount gives up its value in money under the digits (the fee line and the review
+   still say money). From's figure stays. */
 [data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] .transfer-end > .transfer-from-gap {
   display: none;
 }

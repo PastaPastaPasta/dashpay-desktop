@@ -482,11 +482,10 @@ const HOW: Partial<Record<RouteId, () => string>> = {
 
 /** A phone sheet that cannot show everything over the keypad lays out tighter, one step at a time (CSS `data-tight`): 1
  * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
- * need; 3 also closes the form's gaps and the space over Continue to 6 px; 4 also drops From's caption (what of Home's
- * Dash it leaves out: a refusal still says it) and the amount's value in money under its digits (the fee line and the
- * review still say money). Every amount route lays out alike, so the step the first one takes holds for all of them.
- * Raised, never lowered, while the sheet is open, so nothing goes back and forth. `false`: no tighter step left. */
-function tighten(body: HTMLElement, most = 4): boolean {
+ * need; 3 also closes the form's gaps and the space over Continue to 6 px. Every amount route lays out alike, so the step
+ * the first one takes holds for all of them. Raised, never lowered, while the sheet is open, so nothing goes back and
+ * forth. `false`: no tighter step left (the last one is `lastStep`'s). */
+function tighten(body: HTMLElement, most = 3): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   const level = Number(sheet?.dataset.tight ?? 0);
   if (!sheet || level >= most) return false;
@@ -494,8 +493,34 @@ function tighten(body: HTMLElement, most = 4): boolean {
   return true;
 }
 
-/** The height each phone sheet's body last had on an amount route: Mixing's step, picked from one, keeps it. */
+/** The sheets that have weighed the last step, once each while open. */
+const weighedLast = new WeakSet<HTMLElement>();
+
+/** The last step (`data-tight="4"`): From's caption (what of Home's Dash it leaves out; a refusal still says it) and the
+ * amount's value in money under its digits (the fee line and the review still say money) go, only where that makes
+ * everything fit: where it still would not, the sheet stays a step looser, caption and money kept, and stops on a row's
+ * edge. Weighed once per open, before the sheet is painted, so neither line comes and goes afterwards. */
+function lastStep(body: HTMLElement, over: () => number): boolean {
+  const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
+  if (!sheet || sheet.dataset.tight !== "3" || weighedLast.has(sheet)) return false;
+  weighedLast.add(sheet);
+  sheet.dataset.tight = "4";
+  if (over() <= 1) return true;
+  sheet.dataset.tight = "3";
+  return false;
+}
+
+/** How tall each phone sheet's content last was on an amount route (the room added round the amount aside): Mixing's
+ * step, picked from one, keeps it. Content, not the body's box, so the keypad going and coming as the route changes
+ * does not change it. */
 const formHeights = new WeakMap<HTMLElement, number>();
+
+/** How tall `body`'s content is, to the fraction of a pixel (`scrollHeight` rounds): its children's extent and its foot. */
+function contentHeight(body: HTMLElement): number {
+  const top = body.getBoundingClientRect().top - body.scrollTop;
+  const bottom = Math.max(0, ...[...body.children].map((child) => child.getBoundingClientRect().bottom - top));
+  return bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+}
 
 /** A phone too short to keep From in view with the keypad up (B2-06): the sheet's body stops scrolling only on a
  * row's edge (the card's top, the line between From and To, the card's bottom), never through a row, and the room
@@ -524,7 +549,7 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
       // Not in view: tighter first, and only then a row's edge. Tighter for the sheet's own rows and held lines, not for
       // a reason longer than the lines held for it: what is typed never takes a line away.
       const grown = [fee, limit].reduce((sum, line) => sum + (line ? Math.max(0, line.offsetHeight - (parseFloat(getComputedStyle(line).minHeight) || 0)) : 0), 0);
-      if (reach - grown > 1 && reach - grown > card + 1 && tighten(body)) return fit();
+      if (reach - grown > 1 && reach - grown > card + 1 && (tighten(body) || lastStep(body, () => body.scrollHeight - body.clientHeight - slack - grown))) return fit();
       const stop = fits || reach <= card + 1 ? null : ([card + from.offsetHeight, card + ends.offsetHeight].find((edge) => edge >= reach) ?? reach);
       const room = stop === null ? 0 : stop - reach;
       // A reveal made before the sheet tightened may have scrolled into the foot: everything fits, so back to the top.
@@ -539,7 +564,7 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
         el.style.setProperty("--transfer-slack-below", `${room - above}px`);
       }
       if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
-      formHeights.set(body, body.getBoundingClientRect().height);
+      formHeights.set(body, contentHeight(body) - room);
     };
     // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
     const swap = ends.querySelector<HTMLElement>(".transfer-swap");
@@ -979,7 +1004,7 @@ function MixingStep({ children }: { children: ReactNode }) {
     // sheet grows.
     const form = actions.parentElement!;
     const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
-    const extra = (formHeights.get(body) ?? 0) - body.getBoundingClientRect().height;
+    const extra = (formHeights.get(body) ?? 0) - contentHeight(body);
     if (extra > 0.01) root.style.setProperty("--transfer-mix-form", `${form.getBoundingClientRect().height + extra}px`);
     const fit = () => {
       // Never held taller than the body can be (the keypad up since): where the hold is what makes the form that tall,
