@@ -8,7 +8,7 @@ import type { WalletChoice } from "../onboarding/model";
 import type { VerifyChip } from "../onboarding/phraseCheck";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
-import { completeWord, partialWord, RESTORE_COUNTS } from "../onboarding/words";
+import { completeWord, deadEndWord, partialWord, RESTORE_COUNTS } from "../onboarding/words";
 import { useCompact } from "../app/layout";
 import { t as tNow, useT } from "../i18n";
 import { DashButton, EyeIcon } from "./basics";
@@ -204,12 +204,17 @@ export function PhraseInput({
   const t = useT();
   const id = useId();
   const [blurred, setBlurred] = useState(false);
-  const typing = partialWord(text) !== "" && !blurred;
-  const problem = entry.shownProblem(typing);
-  const complete = (word: string) => onChange(completeWord(text, word));
-  const [pasteNote, setPasteNote] = useState(false);
   // A phone also marks the words not in the word list in place, and counts the words.
   const compact = useCompact();
+  // On a phone a last word that can no longer become a word is wrong already: once its check is in,
+  // it is marked and named as an earlier one is.
+  const typing = partialWord(text) !== "" && !blurred && (!compact || entry.pending || !deadEndWord(text));
+  const problem = entry.shownProblem(typing);
+  const complete = (word: string) => onChange(completeWord(text, word));
+  // A finished phrase needs no suggestions on a phone: nothing floats over what follows it, and
+  // nothing completes a word the screen did not offer.
+  const offered = entry.suggestions.length > 0 && !(compact && entry.valid);
+  const [pasteNote, setPasteNote] = useState(false);
   const count = text.split(/\s+/u).filter(Boolean).length;
   const target = [...RESTORE_COUNTS].find((n) => n >= count) ?? Math.max(...RESTORE_COUNTS);
   const unknown = compact ? unknownShown(entry, typing) : [];
@@ -241,7 +246,7 @@ export function PhraseInput({
     clearClipboard();
   };
   return (
-    <div className="phrase-input">
+    <div className="phrase-input" data-valid={entry.valid || undefined}>
       <div className="form-field">
         <span className="phrase-input-head">
           <label htmlFor={id}>{t("components.phrase.label")}</label>
@@ -280,7 +285,7 @@ export function PhraseInput({
             if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Tab" && !e.shiftKey && entry.suggestions.length > 0) {
+            if (e.key === "Tab" && !e.shiftKey && offered) {
               e.preventDefault();
               complete(entry.suggestions[0]);
             }
@@ -293,7 +298,7 @@ export function PhraseInput({
         )}
         </div>
       </div>
-      {entry.suggestions.length > 0 && (
+      {offered && (
         <div className="phrase-suggestions" role="group" aria-label={t("components.phrase.suggestions")}>
           {entry.suggestions.map((word) => (
             <button
