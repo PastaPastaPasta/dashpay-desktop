@@ -551,7 +551,7 @@ function PhoneProfile({
         <FoldOnPhone title={PROFILE_COPY.usernames} value={h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : null} testId="profile-usernames-row">
           <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} usernamesOnly />
         </FoldOnPhone>
-        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr">{balance}</bdi>} testId="profile-balance-row">
+        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr" className="ph-value-amount">{balance}</bdi>} testId="profile-balance-row">
           {credits}
         </FoldOnPhone>
         <button type="button" className="fold-row ph-item ph-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>

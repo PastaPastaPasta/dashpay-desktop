@@ -222,6 +222,8 @@ export async function expectReachable(page: Page, control: import("@playwright/t
   const box = await overlayBox(control);
   expect(box.top, "top edge").toBeGreaterThanOrEqual(box.safeTop - 1);
   expect(box.bottom, "bottom edge, above the home indicator").toBeLessThanOrEqual(box.height - box.safeBottom + 1);
+  expect(box.left, "left edge").toBeGreaterThanOrEqual(-1);
+  expect(box.right, "right edge").toBeLessThanOrEqual(box.width + 1);
   const android = (await page.locator("html").getAttribute("data-os")) === "android";
   expect(box.bottom - box.top, "height").toBeGreaterThanOrEqual(android ? 48 : 44);
   const hit = await control.evaluate((el) => {

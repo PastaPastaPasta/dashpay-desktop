@@ -372,6 +372,68 @@ test.describe("DashPay design audit", () => {
     expectGroupedRows(await groupedRows(rows));
   });
 
+  for (const scale of ["1", "1.3"])
+    test(`My profile's balance row keeps a large figure whole and its chevron inside the row (text ${scale})`, async ({ page }, info) => {
+      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`, os(info.project.name));
+      // 12,345.6789 tDASH of credits (1,000 credits a duff).
+      await page.evaluate(() => {
+        for (const i of window.__dwFixture!.world.dashpay!.identities) i.balance = "1234567890000000";
+      });
+      await fromMore(page, "profile");
+      const row = page.getByTestId("profile-balance-row");
+      await row.scrollIntoViewIfNeeded();
+      await settle(page);
+      const m = await row.evaluate((el) => {
+        const box = (e: Element | null) => e!.getBoundingClientRect();
+        const r = box(el);
+        const v = el.querySelector(".ph-item-value")!;
+        const figure = v.querySelector("bdi")!;
+        // The figure: its first text up to the space before the unit, as one range.
+        const text = figure.textContent ?? "";
+        const range = document.createRange();
+        range.setStart(figure.firstChild!, 0);
+        range.setEnd(figure.firstChild!, text.lastIndexOf(" "));
+        const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+        return { row: { left: r.left, right: r.right }, value: { left: box(v).left, right: box(v).right }, chevron: { left: box(el.querySelector(".ph-item-chevron")).left, right: box(el.querySelector(".ph-item-chevron")).right }, text, lines, cut: v.scrollWidth > v.clientWidth + 1 };
+      });
+      expect(m.text).toMatch(/^12\D?345\.\d+ tDASH$/);
+      expect(m.lines, "the figure on one line").toBe(1);
+      expect(m.cut, "nothing of the value cut").toBe(false);
+      expect(m.chevron.right, "the chevron inside the row").toBeLessThanOrEqual(m.row.right + 0.5);
+      expect(m.value.right, "the value before the chevron").toBeLessThanOrEqual(m.chevron.left + 0.5);
+    });
+
+  test("Notifications' event rows are drawn as on main: one line at the callout size, the New row tinted", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    await page.getByTestId("contact-row").first().waitFor();
+    await page.locator('[data-testid="compact-topbar"] button').last().tap();
+    await page.locator(".page-notifications .bell-row.is-new").first().waitFor();
+    await settle(page);
+    const rows = await page.locator(".page-notifications .bell-row:not(.has-actions)").evaluateAll((list) =>
+      list.map((row) => {
+        const title = row.querySelector(".bell-row-title")!;
+        const s = getComputedStyle(title);
+        return { text: title.textContent, size: s.fontSize, lines: Math.round(title.getBoundingClientRect().height / parseFloat(s.lineHeight)), fill: getComputedStyle(row).backgroundColor, isNew: row.classList.contains("is-new") };
+      }),
+    );
+    const callout = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.fontSize = "var(--dw-type-callout-size)";
+      document.body.append(probe);
+      const size = getComputedStyle(probe).fontSize;
+      probe.remove();
+      return size;
+    });
+    const one = rows.find((r) => r.text?.includes("sent you a payment"))!;
+    expect(one.size).toBe(callout);
+    // One line on a 390 pt phone, as on main (a 360 one wraps it on main too).
+    if (page.viewportSize()!.width >= 390) expect(one.lines, one.text ?? "").toBe(1);
+    const fresh = rows.find((r) => r.isNew)!;
+    const seen = rows.find((r) => !r.isNew)!;
+    expect(fresh.fill, "the New row's tint").not.toBe(seen.fill);
+  });
+
   test("C-55 a contact request's page offers two answers, Accept and Ignore, side by side and equal", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await tab(page, "contacts");
@@ -382,6 +444,17 @@ test.describe("DashPay design audit", () => {
     expect(boxes.map((b) => b.id)).toEqual(["contact-accept", "contact-ignore"]);
     expect(boxes[0].top).toBe(boxes[1].top);
     expect(Math.abs(boxes[0].width - boxes[1].width)).toBeLessThanOrEqual(1);
+    // Set as every 50 pt button is (Withdraw's, Join's): the large button's type.
+    const large = await page.evaluate(() => {
+      const b = document.createElement("button");
+      b.className = "dash-button dash-button-large";
+      document.body.append(b);
+      const s = getComputedStyle(b);
+      const type = `${s.fontSize}/${s.fontWeight}`;
+      b.remove();
+      return type;
+    });
+    for (const b of await buttons.all()) expect(await b.evaluate((el) => `${getComputedStyle(el).fontSize}/${getComputedStyle(el).fontWeight}`)).toBe(large);
   });
 
   test("C-56 a contact's page names them in the top bar once their name has scrolled under it", async ({ page }, info) => {
