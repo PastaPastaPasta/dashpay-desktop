@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useCompact } from "../../app/layout";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { chainOf, useDisplay } from "../../format/display";
@@ -146,7 +146,7 @@ function VoteForm({
           {/* What the proposal asks, exactly (a review states its figures every duff); its standing on a line of its own. */}
           <p className="mg-muted mg-small mg-flush mg-vote-amount">
             {t.rich("masternodes.governance.vote.amountLine", {
-              amount: <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} />,
+              amount: <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />,
               payments: paymentsSuffix(row.paymentsRequested),
             })}
           </p>
@@ -160,7 +160,7 @@ function VoteForm({
       ) : (
         <p className="mg-muted mg-small mg-flush">
           {t.rich("masternodes.governance.vote.summary", {
-            amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} />,
+            amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />,
             payments: paymentsSuffix(row.paymentsRequested),
             chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
             votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",

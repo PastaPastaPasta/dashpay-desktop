@@ -10,7 +10,7 @@ import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
-import { AmountText } from "./basics";
+import { AmountText, drawsGlyph } from "./basics";
 
 /** Coin Selection's view of the table. */
 export interface CoinTableDetail {
@@ -147,7 +147,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
         {g.label} <bdi className="mono">{shortAddress(g.address)}</bdi>
       </span>
       <span className="coin-group-total">
-        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} /> · {t("components.coins.count", { count: g.coins.length })}
+        <AmountText className="coin-amount-exact" text={shown.full(g.total)} unitName={shown.name} glyph={drawsGlyph(shown.name)} /> · {t("components.coins.count", { count: g.coins.length })}
       </span>
     </div>
   );
@@ -159,7 +159,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
   // decimals and the unit, in figures that line up.
-  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} />;
+  const phoneAmount = (u: Utxo) => <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />;
   const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
