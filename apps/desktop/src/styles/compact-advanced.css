@@ -308,11 +308,23 @@
 [data-layout="compact"] .coin-figure .amount-number {
   display: inline-block;
   min-width: var(--coin-figure);
+  white-space: nowrap;
   text-align: end;
 }
 
+/* A unit written out (mDASH, μDASH, duffs), where a row is too narrow for a figure, its unit and its
+   date side by side, goes under its figure's end in every row (components/coins.tsx
+   `useUnitsUnder`): the figures keep one column, the two read as one amount, and nothing is drawn
+   over the date. */
+[data-layout="compact"] .coin-figure[data-unit-under] .coin-amount-exact:has(> .amount-unit) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 /* The exact figure is never cut: a coin row's text is at least as wide as its amount, the label under
-   it takes what is left, and the date at the end wraps between its words to make room. */
+   it takes what is left, and the date at the end wraps between its day and its time to make room,
+   never narrower than either. */
 [data-layout="compact"] [data-testid="coin-table"] .data-list-text {
   min-width: min-content;
 }
@@ -323,7 +335,7 @@
 
 [data-layout="compact"] [data-testid="coin-table"] .data-list-trailing {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 [data-layout="compact"] [data-testid="coin-table"] .data-list-trailing > .data-list-subtitle {

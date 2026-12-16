@@ -355,3 +355,69 @@ test("Console: after each command the newest entry is in view above the pinned c
   // The log grew taller than the screen: the page scrolled to follow it.
   expect(await page.locator(".console-log").evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(640);
 });
+
+/** Each coin row as drawn: its figure's and unit's text boxes against its date's and its label's, where
+ * its unit sits against its figure, and whether rows meet. */
+const coinRows = (page: Page) =>
+  page.getByTestId("coin-table").first().locator(".data-list-row").evaluateAll((rows) => {
+    const boxes = (el: Element | null) => {
+      if (!el) return [];
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return [...r.getClientRects()].filter((b) => b.width > 0);
+    };
+    // What an amount draws: its figure, its unit written out, or the glyph (never its name for a screen reader).
+    const drawn = (amount: Element | null) =>
+      amount ? [...boxes(amount.querySelector(".amount-number")), ...boxes(amount.querySelector(".amount-unit")), ...[...amount.querySelectorAll(".glyph")].map((g) => g.getBoundingClientRect())] : [];
+    const meet = (a: DOMRect[], b: DOMRect[]) => a.some((x) => b.some((y) => x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5));
+    return rows.map((row, i) => {
+      const amount = row.querySelector(".coin-amount-exact");
+      const number = amount?.querySelector(".amount-number")?.getBoundingClientRect();
+      const unit = amount?.querySelector(".amount-unit")?.getBoundingClientRect();
+      const next = rows[i + 1]?.getBoundingClientRect();
+      return {
+        text: amount?.textContent ?? "",
+        overDate: meet(drawn(amount), boxes(row.querySelector(".data-list-trailing"))),
+        overLabel: meet(drawn(amount), boxes(row.querySelector(".data-list-text > .data-list-subtitle"))),
+        // A unit that goes under its figure sits under it, inside the figure's span.
+        unitApart: !!number && !!unit && unit.top >= number.bottom - 0.5 && (unit.right > number.right + 1 || unit.left < number.left - 1),
+        overNext: !!next && row.getBoundingClientRect().bottom > next.top + 0.5,
+      };
+    });
+  });
+
+const UNIT_CASES = [
+  { unit: "dash", name: "tDASH", lang: "" },
+  { unit: "microDash", name: "μtDASH", lang: "" },
+  { unit: "duffs", name: "tduffs", lang: "" },
+  { unit: "duffs", name: "tduffs", lang: "ar" },
+] as const;
+
+for (const c of UNIT_CASES)
+  for (const scale of [1, 1.3])
+    test(`Coin selection in ${c.name}${c.lang ? `, ${c.lang}` : ""}: no coin's figure meets its date, its label or the next row, 360 wide, text ×${scale} (C2-35)`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      await openPhone(page, "funded", "light", `${scale === 1 ? "" : `&textScale=${scale}`}${c.lang ? `&lang=${c.lang}` : ""}`);
+      await page.evaluate((unit) => {
+        const f = window.__dwFixture!;
+        f.world.settings.ui = { ...f.world.settings.ui, unit };
+        f.relaunch();
+      }, c.unit);
+      await page.locator('[data-testid="compact-topbar"]').first().waitFor();
+      if (c.lang) await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await fromMore(page, "tools-coinSelection");
+      await page.getByTestId("coin-table").first().waitFor();
+      await settle(page);
+      const rows = await coinRows(page);
+      expect(rows.length).toBeGreaterThan(2);
+      for (const r of rows) {
+        expect(r, r.text).toMatchObject({ overDate: false, overLabel: false, unitApart: false, overNext: false });
+        // Read as one amount: the figure, then its unit, once.
+        if (c.unit !== "dash") expect(r.text.split(c.name).length - 1, r.text).toBe(1);
+      }
+      await coinsWhole(page);
+      // The figures still end in one column (a unit may go under its figure).
+      const ends = await page.getByTestId("coin-table").first().locator(".data-list-title .amount-number").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
+      expect(new Set(ends).size, ends.join(",")).toBe(1);
+    });

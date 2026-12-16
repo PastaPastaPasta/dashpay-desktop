@@ -2,7 +2,7 @@
 // Tools ▸ Coin Selection render these, over the same `txid:vout` selection. Coin Selection adds
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
-import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useCompact } from "../app/layout";
 import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
@@ -46,6 +46,34 @@ export function longestFigure(coins: readonly Utxo[], full: (duffs: number) => s
   let longest = 0;
   for (const u of coins) longest = Math.max(longest, full(u.amount).length);
   return longest;
+}
+
+/** A table's figures that write their unit out (mDASH, μDASH, duffs): where any row is too narrow for
+ * its figure, its unit and its date side by side, every row writes its unit under its figure
+ * (`data-unit-under`), so the figures keep one column, left to right and right to left. */
+function useUnitsUnder(figures: string, on: boolean, deps: readonly unknown[]) {
+  useLayoutEffect(() => {
+    if (!on || typeof ResizeObserver === "undefined") return;
+    const all = () => [...document.querySelectorAll<HTMLElement>(`[data-figures="${figures}"]`)];
+    const check = () => {
+      const each = all();
+      for (const f of each) f.removeAttribute("data-unit-under");
+      const cramped = each.some((f) => {
+        const row = f.closest<HTMLElement>(".data-list-main");
+        const date = row?.querySelector(".data-list-trailing")?.getBoundingClientRect();
+        if (!row || !date) return false;
+        const amount = f.getBoundingClientRect();
+        return row.scrollWidth > row.clientWidth + 0.5 || (amount.left < date.right - 0.5 && date.left < amount.right - 0.5);
+      });
+      for (const f of each) f.toggleAttribute("data-unit-under", cramped);
+    };
+    check();
+    const list = all()[0]?.closest(".data-list");
+    const watch = new ResizeObserver(check);
+    if (list) watch.observe(list);
+    return () => watch.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [figures, on, ...deps]);
 }
 
 /** A date's day and its time, cut from `text` (the formatter's string) where `parts` (its
@@ -170,8 +198,10 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
   const compact = useCompact();
   const figure = useMemo(() => (compact ? ({ "--coin-figure": `${longestFigure(coins, shown.full)}ch` } as CSSProperties) : undefined), [compact, coins, shown]);
+  const figures = useId();
+  useUnitsUnder(figures, compact && !drawsGlyph(shown.name), [coins, shown]);
   const phoneAmount = (u: Utxo) => (
-    <span className="coin-figure" style={figure}>
+    <span className="coin-figure" data-figures={figures} style={figure}>
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
     </span>
   );
