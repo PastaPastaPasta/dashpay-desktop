@@ -3531,3 +3531,92 @@ fn a_busy_listing_leaves_a_planned_transition_as_it_reads() {
     super::super::shielded_move::plan_tests::set_moving(&fx.s, fx.wallet, false);
     assert_eq!(shown[0].state, State::Unfinished, "{shown:?}");
 }
+
+/// #2366: seven notes group as 5+2 instead of 6+1 so the last transition avoids
+/// paying a dummy action fee, raising Max by one action's fee while keeping
+/// single-transition Max at 6 notes.
+#[test]
+fn seven_notes_group_as_five_and_two_saving_one_action_fee() {
+    let v = version(LATEST);
+    let seven: Vec<ShieldedNote> = (1..=7).map(|n| note(n, DASH)).collect();
+    let one = 6 * DASH - wfee(6);
+    let split = 7 * DASH - wfee(5) - wfee(2);
+    let greedy = 7 * DASH - wfee(6) - wfee(1);
+    assert!(split > greedy, "5+2 must save one action fee over 6+1");
+
+    assert_eq!(
+        whole_of_sources(&account_0(&seven), To::Core, v, 1),
+        (one, false),
+        "single-transition Max still takes 6 notes"
+    );
+    assert_eq!(whole_of(&seven, To::Core, v), (split, true));
+
+    let steps = plan_of(&seven, split, To::Core, v).unwrap();
+    assert_eq!(steps.len(), 2);
+    assert_eq!((steps[0].notes.len(), steps[1].notes.len()), (5, 2));
+    assert_eq!(steps[0].fee, wfee(5));
+    assert_eq!(steps[1].fee, wfee(2));
+    assert_eq!(steps[0].credits + steps[1].credits, split);
+
+    // Same for Platform unshield moves.
+    let split_platform = 7 * DASH - ufee(5) - ufee(2);
+    assert_eq!(whole_of(&seven, To::Platform, v), (split_platform, true));
+    let psteps = plan_of(&seven, split_platform, To::Platform, v).unwrap();
+    assert_eq!((psteps[0].notes.len(), psteps[1].notes.len()), (5, 2));
+    assert_eq!(psteps[0].fee + psteps[1].fee, ufee(5) + ufee(2));
+}
+
+/// #2311: tampered move records with overflowing step totals or invalid step
+/// counts read as unreadable (never panic or wrap) and are never run.
+#[test]
+fn tampered_move_record_totals_and_step_counts_read_as_unreadable() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let step = |credits, fee| MoveStep {
+        account: 0,
+        credits,
+        fee,
+        notes: vec![hex::encode([1u8; 32])],
+        noted: StepNote::Planned,
+        activity: None,
+    };
+    let cases = [
+        ("empty", vec![]),
+        (
+            "too-many",
+            (0..=moves::MAX_TRANSITIONS)
+                .map(|_| step(DASH, wfee(2)))
+                .collect(),
+        ),
+        ("step-overflow", vec![step(u64::MAX, 1)]),
+        (
+            "sum-overflow",
+            vec![step(u64::MAX - 10, 5), step(20, 1)],
+        ),
+    ];
+    for (id, steps) in cases {
+        let rec = MoveRecord {
+            v: RECORD_V,
+            id: id.into(),
+            to: To::Core,
+            address: core_address(9).to_string(),
+            created_at: 1,
+            steps,
+            dismissed: false,
+            opening: false,
+        };
+        let raw = serde_json::to_string(&rec).unwrap();
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        fx.engine
+            .block_on(async move { write_raw(&s, wallet, id, &raw).await });
+    }
+    assert!(records(&fx).is_empty(), "none of the tampered records read as known");
+    let views = run(&fx, &lib, |s, lib| async move {
+        moves::views(&s, fx.wallet, &*lib).await
+    })
+    .unwrap();
+    assert_eq!(views.len(), 4);
+    assert!(views.iter().all(|v| v.state == State::Unreadable));
+    let refused = finish(&fx, &lib, "sum-overflow", &fx.grant(10 * DASH)).unwrap_err();
+    assert_eq!(refused.code(), "invalid_argument");
+}

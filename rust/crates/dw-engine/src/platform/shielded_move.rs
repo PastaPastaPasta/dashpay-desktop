@@ -250,11 +250,34 @@ pub struct MoveRecord {
 
 impl MoveRecord {
     pub fn credits(&self) -> u64 {
-        self.steps.iter().map(|s| s.credits).sum()
+        self.steps
+            .iter()
+            .fold(0u64, |t, s| t.saturating_add(s.credits))
     }
 
     pub fn fee(&self) -> u64 {
-        self.steps.iter().map(|s| s.fee).sum()
+        self.steps.iter().fold(0u64, |t, s| t.saturating_add(s.fee))
+    }
+
+    /// Validates the persisted step count and checked totals (#2311).
+    /// A tampered record with zero steps, more than `MAX_TRANSITIONS` steps,
+    /// or overflowing step totals reads as unreadable rather than panicking
+    /// or wrapping.
+    fn valid_totals(&self) -> bool {
+        if self.steps.is_empty() || self.steps.len() > MAX_TRANSITIONS {
+            return false;
+        }
+        let mut total = 0u64;
+        for step in &self.steps {
+            let Some(step_total) = step.credits.checked_add(step.fee) else {
+                return false;
+            };
+            let Some(next) = total.checked_add(step_total) else {
+                return false;
+            };
+            total = next;
+        }
+        true
     }
 }
 
@@ -419,6 +442,39 @@ struct Run {
     change: bool,
 }
 
+/// When a greedy transition taking `t_prev` notes (`> MIN_ACTIONS`) would leave
+/// the next transition with at most 1 note, checks whether laying those two
+/// transitions out as `(t_prev - 1)` notes followed by `2` notes moves strictly
+/// more credits by avoiding a dummy action fee (#2366).
+#[allow(clippy::too_many_arguments)]
+fn rebalance_last_two(
+    pool: &[&ShieldedNote],
+    max: usize,
+    limits: Limits,
+    kind: ShieldedFeeKind,
+    version: &PlatformVersion,
+    min_moved: u64,
+    t_prev: usize,
+    greedy_total: u64,
+) -> Result<Option<((u64, usize), (u64, usize))>, ShieldedError> {
+    if t_prev <= MIN_ACTIONS || pool.len() <= t_prev {
+        return Ok(None);
+    }
+    let (m1, t1) = most_in_one(pool, t_prev - 1, limits.max, kind, version)?;
+    if t1 == 0 || m1 < min_moved {
+        return Ok(None);
+    }
+    let (m2, t2) = most_in_one(&pool[t1..], max, limits.max, kind, version)?;
+    if t2 < MIN_ACTIONS || m2 < min_moved {
+        return Ok(None);
+    }
+    if m1.saturating_add(m2) > greedy_total {
+        Ok(Some(((m1, t1), (m2, t2))))
+    } else {
+        Ok(None)
+    }
+}
+
 /// What each transition of `kind` moves from one account's `notes`, the
 /// most it can with no change, largest notes first, at most `limits.max`
 /// (the limit of one withdrawal), at most `transitions` of them: one that
@@ -428,6 +484,11 @@ struct Run {
 /// last transition may: the library selects that note first for any
 /// transition of its account, and its change has no nullifier a step could
 /// name until the library has it.
+///
+/// When the last transition of an account would take one note after a
+/// transition of more than [`MIN_ACTIONS`] notes, `moves` records the
+/// marginal gain of the `(t_prev - 1) + 2` split (#2366) so every prefix
+/// `moves[..k]` equals the maximum movable in `k` transitions.
 fn runs(
     notes: &[ShieldedNote],
     kind: ShieldedFeeKind,
@@ -436,12 +497,16 @@ fn runs(
     transitions: usize,
 ) -> Result<Run, ShieldedError> {
     let max = bound::max_notes(kind, version)?;
-    let mut pool = unspent(notes);
+    let pool = unspent(notes);
+    let min_moved = limits.min.saturating_add(SLACK);
     let mut moves = Vec::new();
+    let mut consumed = 0usize;
+    let mut prev: Option<(usize, u64, usize)> = None;
     while moves.len() < transitions {
-        let (most, taken) = most_in_one(&pool, max, limits.max, kind, version)?;
-        if taken == 0 && !pool.is_empty() {
-            let (over, _) = most_in_one(&pool[..1], 1, u64::MAX, kind, version)?;
+        let rest = &pool[consumed..];
+        let (most, taken) = most_in_one(rest, max, limits.max, kind, version)?;
+        if taken == 0 && !rest.is_empty() {
+            let (over, _) = most_in_one(&rest[..1], 1, u64::MAX, kind, version)?;
             if over > limits.max {
                 moves.push(limits.max);
                 return Ok(Run {
@@ -451,15 +516,51 @@ fn runs(
                 });
             }
         }
-        if most < limits.min.saturating_add(SLACK) {
+        if most < min_moved {
+            if let Some((prev_start, prev_most, prev_taken)) = prev
+                && rest.len() == 1
+                && let Some(((m1, t1), (m2, t2))) = rebalance_last_two(
+                    &pool[prev_start..],
+                    max,
+                    limits,
+                    kind,
+                    version,
+                    min_moved,
+                    prev_taken,
+                    prev_most,
+                )?
+            {
+                moves.push(m1.saturating_add(m2).saturating_sub(prev_most));
+                consumed = prev_start + t1 + t2;
+            }
             break;
         }
+        if taken == 1
+            && let Some((prev_start, prev_most, prev_taken)) = prev
+            && (rest.len() == 1 || moves.len() + 1 == transitions)
+            && let Some(((m1, t1), (m2, t2))) = rebalance_last_two(
+                &pool[prev_start..],
+                max,
+                limits,
+                kind,
+                version,
+                min_moved,
+                prev_taken,
+                prev_most.saturating_add(most),
+            )?
+        {
+            moves.push(m1.saturating_add(m2).saturating_sub(prev_most));
+            consumed = prev_start + t1 + t2;
+            prev = None;
+            continue;
+        }
+        prev = Some((consumed, most, taken));
         moves.push(most);
-        pool.drain(..taken);
+        consumed += taken;
     }
     Ok(Run {
         moves,
-        every: pool.is_empty(),
+        every: consumed >= pool.len(),
         change: false,
     })
 }
@@ -653,12 +754,50 @@ fn lay_out(
     let mut slots: usize = order.iter().map(|(_, n)| n).sum();
     for (account, count) in order {
         let mut pool = unspent(&sources[account]);
-        for _ in 0..*count {
+        for idx in 0..*count {
             if left == 0 {
                 break;
             }
             slots -= 1;
-            let (whole, _) = most_in_one(&pool, max, limits.max, kind, version)?;
+            let (whole, taken) = most_in_one(&pool, max, limits.max, kind, version)?;
+            // When this is the second-to-last transition of `account` and
+            // greedy selection would leave only one note for the last
+            // transition, split as `(taken - 1) + 2` to avoid paying a dummy
+            // action fee (#2366).
+            let whole = if idx + 2 == *count
+                && taken > MIN_ACTIONS
+                && pool.len() > taken
+                && left > whole
+            {
+                let (next_whole, next_taken) =
+                    most_in_one(&pool[taken..], max, limits.max, kind, version)?;
+                let greedy_total = whole.saturating_add(
+                    if next_taken > 0 && next_whole >= limits.min {
+                        next_whole
+                    } else {
+                        0
+                    },
+                );
+                if next_taken <= 1
+                    && let Some(((m1, _), _)) = rebalance_last_two(
+                        &pool,
+                        max,
+                        limits,
+                        kind,
+                        version,
+                        limits.min,
+                        taken,
+                        greedy_total,
+                    )?
+                    && left.saturating_sub(m1) >= limits.min
+                {
+                    m1
+                } else {
+                    whole
+                }
+            } else {
+                whole
+            };
             // A note that alone moves more than one withdrawal's limit: only
             // a last transition takes it, leaving change.
             let most = if whole == 0 { limits.max } else { whole };
@@ -956,8 +1095,7 @@ pub(crate) fn view_of(
     let not_done = || (record.steps.iter().enumerate()).filter(|(i, _)| !done(*i));
     let moved = (record.steps.iter().enumerate())
         .filter(|(i, _)| done(*i))
-        .map(|(_, s)| s.credits)
-        .sum();
+        .fold(0u64, |t, (_, s)| t.saturating_add(s.credits));
     let left = free.map_or(0, |free| {
         not_done()
             .flat_map(|(_, s)| s.notes.iter())
@@ -965,9 +1103,9 @@ pub(crate) fn view_of(
             .fold(0u64, |t, v| t.saturating_add(*v))
     });
     let remaining = match state {
-        ShieldedMoveState::Unfinished => not_done()
-            .map(|(_, s)| s.credits.saturating_add(s.fee))
-            .sum(),
+        ShieldedMoveState::Unfinished => not_done().fold(0u64, |t, (_, s)| {
+            t.saturating_add(s.credits.saturating_add(s.fee))
+        }),
         _ => 0,
     };
     let expected_duffs = match (record.to, version) {
@@ -1034,7 +1172,9 @@ fn key_of(id: &str) -> String {
 
 fn read_record(id: &str, raw: String) -> Result<Stored, Other> {
     match serde_json::from_str::<MoveRecord>(&raw) {
-        Ok(record) if record.v == RECORD_V && record.id == id => Ok(Stored { record, raw }),
+        Ok(record) if record.v == RECORD_V && record.id == id && record.valid_totals() => {
+            Ok(Stored { record, raw })
+        }
         _ => {
             let value = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
             Err(Other {
