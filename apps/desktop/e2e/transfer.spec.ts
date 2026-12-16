@@ -576,15 +576,20 @@ test.describe("Transfer quotes", () => {
   });
 
   // Once the balances are read the sheet puts focus on the amount, unless the user has put it on the sheet's header (its
-  // close button) meanwhile; the loading line's Cancel goes with the line, so focus moves on from there.
-  for (const put of ["nothing", "Cancel", "Close"] as const)
+  // close button) meanwhile; the loading line's Cancel goes with the line, so focus moves on from there, as from the
+  // sheet itself (a click on the loading line).
+  for (const put of ["nothing", "Cancel", "the loading line", "Close"] as const)
     test(`the shortcut before the balances are read: with focus put on ${put}, the found route ${put === "Close" ? "leaves it there" : "focuses the amount"}`, async ({ page }) => {
       await open(page, "funded", "&hold=shielded_status&hold=platform_addresses");
       await page.getByTestId("shortcut-transfer").click();
       await expect(page.getByTestId("transfer-loading")).toBeVisible();
       const close = page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" });
+      if (put === "the loading line") {
+        await page.getByTestId("transfer-loading").click();
+        await expect(page.getByTestId("transfer-sheet")).toBeFocused();
+      }
       // By keys, from where the sheet put focus: on to Cancel, and back to Close.
-      if (put !== "nothing") {
+      if (put === "Cancel" || put === "Close") {
         const cancel = page.getByTestId("transfer-cancel");
         for (let i = 0; i < 4 && !(await cancel.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
         await expect(cancel).toBeFocused();

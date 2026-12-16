@@ -377,6 +377,39 @@ for (const [width, height, device, system, extra] of PHONES)
       expect(Math.abs((await top()) - before), "the sheet's top, the field tapped").toBeLessThanOrEqual(0.5);
     });
 
+// Picked with the keypad down (the sheet taller), then the keypad up: the step holds no more than the body has room for,
+// and settles: frame after frame, nothing it sets changes.
+test("Mixing picked with the keypad down, then the keypad up: the held room settles", async ({ page }) => {
+  test.skip(os(test.info().project.name) !== "android");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page, "&safeTop=24&safeBottom=16");
+  await page.locator("#transfer-sheet-title").tap();
+  await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+  await settle(page);
+  await pick(page, "to", "mixing");
+  await page.getByTestId("mix-amount-amount").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const frames = await page.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        const seen: string[] = [];
+        const step = document.querySelector<HTMLElement>(".transfer-mixing-step")!;
+        const body = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"] .sheet-body')!;
+        const sample = () => {
+          seen.push(`${step.style.cssText} ${body.scrollTop}`);
+          if (seen.length < 30) requestAnimationFrame(sample);
+          else done(seen);
+        };
+        requestAnimationFrame(sample);
+      }),
+  );
+  expect(new Set(frames).size, `one state in 30 frames: ${[...new Set(frames)].join(" / ")}`).toBe(1);
+  const start = await page.getByTestId("mix-amount-start").boundingBox();
+  const pad = await page.getByTestId("amount-keypad").boundingBox();
+  expect(start!.y + start!.height).toBeLessThanOrEqual(pad!.y + 0.5);
+});
+
 // The Mixing step with the keypad up, with the re-audit's safe areas, whatever height the Mix form holds for its line
 // under the amount (as it is, and held at one, two and three lines; the CoinJoin form holds it). In this order, what
 // must be in view: Start, pinned over the keypad as Continue is; the line under the amount, whole over Start (what the

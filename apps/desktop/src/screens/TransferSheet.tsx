@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
-import { handlingUserEvent } from "../app/userGesture";
+import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -950,6 +950,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   );
 }
 
+/** Keys that scroll what has focus: one pressed in the Mixing step's body outside its field is the user's scroll. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
 /** The Mixing step. On a phone its Start is pinned over the keypad, as Continue is, so the Mix form's line under the
  * amount (what the mix may take, or why it cannot) is brought up over Start whenever it would be under it: as the step
  * lays out, as the keypad comes up and as the line changes, whatever height the line takes. */
@@ -967,12 +970,15 @@ function MixingStep({ children }: { children: ReactNode }) {
     if (!keypad || !root || !body || !line || !actions || !ends || !from) return;
     // Picked from an amount route, the sheet keeps that route's height: the room left goes over Start, and the line
     // takes it as it grows, before the sheet grows.
-    const was = formHeights.get(body) ?? 0;
+    let was = formHeights.get(body) ?? 0;
     const fit = () => {
       const added = (name: string) => parseFloat(root.style.getPropertyValue(name)) || 0;
       const held = added("--transfer-mix-hold");
       const over = body.scrollHeight - body.clientHeight;
-      const hold = Math.max(0, over > 1 ? held - over : held + was - body.getBoundingClientRect().height);
+      const height = body.getBoundingClientRect().height;
+      // Taller than the body can now be (the keypad up since): held only as tall as it can be.
+      if (over > 1) was = Math.min(was, height);
+      const hold = Math.max(0, over > 1 ? held - over : held + was - height);
       if (Math.abs(hold - held) > 0.01) root.style.setProperty("--transfer-mix-hold", `${hold}px`);
       const slack = added("--transfer-slack-above");
       const top = body.getBoundingClientRect().top;
@@ -989,18 +995,24 @@ function MixingStep({ children }: { children: ReactNode }) {
       if (Math.abs(body.scrollTop - stop) > 0.5) {
         body.scrollTop = stop;
         // Not laid out that far yet (a refusal's words still arriving): again on the next frame.
-        if (Math.abs(body.scrollTop - stop) > 0.5) frame = requestAnimationFrame(fit);
+        if (Math.abs(body.scrollTop - stop) > 0.5) {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(fit);
+        }
       }
     };
     let frame = 0;
     // A line that empties and refills within a frame (a new amount's words) can pull the body back with no size
-    // change left to see: a scroll the user did not make fits again. One they make stands until something resizes.
+    // change left to see: a scroll the user did not make fits again. One they make (a finger, a wheel, the body's
+    // scroll bar, a scrolling key) stands until something resizes.
     let user = false;
     const resized = () => {
       user = false;
       fit();
     };
-    const touched = () => {
+    const touched = (e: Event) => {
+      if (e.type === "pointerdown" && e.target !== body) return;
+      if (e instanceof KeyboardEvent && (!SCROLL_KEYS.has(e.key) || (e.target instanceof Element && takesText(e.target)))) return;
       user = true;
     };
     const scrolled = () => {
@@ -1008,7 +1020,7 @@ function MixingStep({ children }: { children: ReactNode }) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(fit);
     };
-    const inputs = ["pointerdown", "wheel", "keydown"] as const;
+    const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
     fit();
     const sizes = new ResizeObserver(resized);
     for (const el of [line, actions, actions.parentElement!, body, ends]) sizes.observe(el);
@@ -1152,7 +1164,7 @@ function useFocusKey(t: TransferModel, here: RouteId | null, stepName: string): 
     const sheet = document.querySelector('[data-testid="transfer-sheet"]');
     const put = (e: FocusEvent) => {
       const el = e.target as Element;
-      if (sheet?.contains(el)) userPut.current = handlingUserEvent() && !el.closest('[data-testid="transfer-body"]');
+      if (sheet?.contains(el)) userPut.current = handlingUserEvent() && !!el.closest(".sheet-header");
     };
     document.addEventListener("focusin", put);
     return () => document.removeEventListener("focusin", put);
