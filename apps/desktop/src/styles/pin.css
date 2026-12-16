@@ -279,6 +279,21 @@ html .lock-screen[data-unlock="pin"] {
   cursor: pointer;
 }
 
+/* The lock report under "Forgot PIN?": a block of a readable measure, centred as the column is, its
+   heading and note centred; its list one block as wide as its longest line, centred, each line
+   starting at its own start edge with the bullet beside it (as on the phone, compact-lock.css). */
+.pin-lock-hero .lock-report {
+  width: min(100%, 34em);
+  text-align: center;
+}
+
+.pin-lock-hero .lock-report-flows {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: start;
+}
+
 /* Quick Receive and Scan to pay: one compact row of icons with short names above the keys. */
 .pin-lock-quick {
   display: flex;

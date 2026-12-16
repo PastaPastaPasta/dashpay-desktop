@@ -79,3 +79,35 @@ for (const size of SIZES)
         const key = (await page.getByTestId("lock-pin-key-5").boundingBox())!;
         expect(key.height).toBeGreaterThanOrEqual(47.5);
       });
+
+for (const size of [{ width: 960, height: 600 }, { width: 1280, height: 720 }])
+  for (const scale of ["1", "1.3"])
+    test(`a ${size.width} × ${size.height} tablet lock's report, text ${scale}: centred under Forgot PIN?, its list one centred block with each bullet beside its line`, async ({ page }, info) => {
+      test.skip(info.project.name === "iphone-chromium", "two engines are enough here");
+      await tabletLock(page, size, 3, scale, info.project.name === "android-chromium" ? "android" : "ios");
+      const faults = await page.getByTestId("lock-screen").evaluate((root) => {
+        const out: string[] = [];
+        const mid = (r: DOMRect) => (r.left + r.right) / 2;
+        const report = root.querySelector<HTMLElement>("[data-testid=lock-report]")!;
+        const forgot = root.querySelector<HTMLElement>("[data-testid=lock-forgot]")!;
+        const r = report.getBoundingClientRect();
+        if (Math.abs(mid(r) - mid(forgot.getBoundingClientRect())) > 1) out.push(`report off Forgot PIN?'s centre by ${(mid(r) - mid(forgot.getBoundingClientRect())).toFixed(1)}`);
+        const em = parseFloat(getComputedStyle(report).fontSize);
+        if (r.width > 40 * em) out.push(`report ${r.width.toFixed(0)} px wide, over 40 em`);
+        const title = document.createRange();
+        title.selectNodeContents(report.querySelector(".lock-report-title")!);
+        if (Math.abs(mid(title.getBoundingClientRect()) - mid(r)) > 1) out.push("heading not centred");
+        const list = report.querySelector<HTMLElement>(".lock-report-flows")!;
+        const l = list.getBoundingClientRect();
+        if (Math.abs(mid(l) - mid(r)) > 1) out.push(`list off centre by ${(mid(l) - mid(r)).toFixed(1)}`);
+        for (const li of list.querySelectorAll<HTMLElement>("li")) {
+          const text = document.createRange();
+          text.selectNodeContents(li);
+          const first = [...text.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top || a.left - b.left)[0];
+          const gap = first.left - li.getBoundingClientRect().left;
+          if (gap > parseFloat(getComputedStyle(li).fontSize)) out.push(`"${li.textContent}" starts ${gap.toFixed(1)} px from its bullet`);
+        }
+        return out;
+      });
+      expect(faults).toEqual([]);
+    });
