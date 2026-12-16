@@ -437,8 +437,8 @@ export async function expectWhole(row: Locator, text?: string) {
 }
 
 /** Where a notice row's buttons sit against its words as drawn: every line of its text (each text
- * node's own boxes, cut to the boxes that clip them) any button overlaps, and how far each button's
- * vertical centre is from the row's. */
+ * node's own boxes, cut to the boxes that clip them) any button overlaps, its focus ring included while
+ * it shows one, and how far each button's vertical centre is from the row's. */
 export const buttonsOverText = (row: Locator, text: string, buttons: string) =>
   row.evaluate(
     (el, [textSel, buttonSel]) => {
@@ -471,11 +471,14 @@ export const buttonsOverText = (row: Locator, text: string, buttons: string) =>
       const centre = (b: Box) => (b.top + b.bottom) / 2;
       return [...el.querySelectorAll(buttonSel)].map((button) => {
         const b = button.getBoundingClientRect();
+        const s = getComputedStyle(button);
+        const ring = button.matches(":focus-visible") && s.outlineStyle !== "none" ? Number.parseFloat(s.outlineOffset) + Number.parseFloat(s.outlineWidth) : 0;
+        const drawnBox = { left: b.left - ring, top: b.top - ring, right: b.right + ring, bottom: b.bottom + ring };
         const over = words.filter((w) => {
-          const m = meet(w, b);
+          const m = meet(w, drawnBox);
           return m.right - m.left > 0.5 && m.bottom - m.top > 0.5;
         }).map((w) => w.text);
-        return { button: (button as HTMLElement).dataset.testid ?? button.className, over, box: { top: b.top, bottom: b.bottom, left: b.left, right: b.right }, offCentre: Math.abs(centre(b) - centre(row)) };
+        return { button: (button as HTMLElement).dataset.testid ?? button.className, over, ring, box: { top: b.top, bottom: b.bottom, left: b.left, right: b.right }, offCentre: Math.abs(centre(b) - centre(row)) };
       });
     },
     [text, buttons] as const,

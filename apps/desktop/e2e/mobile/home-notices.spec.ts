@@ -258,7 +258,8 @@ for (const lang of ["en", "ar"])
             const open = el.querySelector(".home-join-open")!;
             const caption = el.querySelector(".home-notice-caption")?.getBoundingClientRect();
             const top = open.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(open).paddingTop);
-            return { stacked: open.hasAttribute("data-stacked"), rtl: getComputedStyle(el).direction === "rtl", caption: caption && { top: caption.top, left: caption.left, right: caption.right }, line: caption && (top + caption.top) / 2 };
+            const gap = Number.parseFloat(getComputedStyle(open).rowGap) || 0;
+            return { stacked: open.hasAttribute("data-stacked"), rtl: getComputedStyle(el).direction === "rtl", caption: caption && { top: caption.top, left: caption.left, right: caption.right }, line: caption && (top + caption.top - gap) / 2 };
           });
           for (const b of await buttonsOverText(row, ".home-join-title, .home-notice-caption", ".home-notice-action, .home-join-dismiss")) {
             const what = `${testId}: ${b.button} ${JSON.stringify({ ...at, box: b.box })}`;
@@ -271,6 +272,18 @@ for (const lang of ["en", "ar"])
               expect.soft(b.box.bottom, what).toBeLessThanOrEqual(at.caption.top + 0.5);
               expect.soft(Math.abs(at.rtl ? at.caption.left - b.box.left : at.caption.right - b.box.right), what).toBeLessThanOrEqual(0.5);
             }
+          }
+          // Focused from the keyboard, the button's ring is drawn over none of the row's words either.
+          const action = row.locator(".home-notice-action");
+          if (at.caption && !at.stacked && (await action.isEnabled())) {
+            await action.focus();
+            await page.keyboard.press("Tab");
+            await page.keyboard.press("Shift+Tab");
+            await expect(action).toBeFocused();
+            const [ring] = await buttonsOverText(row, ".home-join-title, .home-notice-caption", ".home-notice-action");
+            expect.soft(ring.ring, testId).toBeGreaterThan(0);
+            expect.soft(ring.over, `${testId}: focused ${JSON.stringify(ring)}`).toEqual([]);
+            await page.keyboard.press("Escape");
           }
         }
         // The address is one line, its middle elided to the room it has: enough of its start and its end to check it by.

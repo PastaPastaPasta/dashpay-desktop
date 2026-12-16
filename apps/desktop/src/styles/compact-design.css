@@ -356,8 +356,10 @@
   border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
 }
 
+/* 52 tall; a title of two lines grows it rather than reach up into the grabber's band. */
 [data-layout="compact"] .sheet-header {
-  height: 52px;
+  height: auto;
+  min-height: 52px;
 }
 
 [data-layout="compact"] .sheet-header::before {
@@ -374,6 +376,12 @@
   font-weight: var(--ph-weight-semibold);
   line-height: var(--ph-headline-line);
   text-wrap: balance;
+}
+
+/* iOS: room above and below the title, inside the × column's 44 while it is one line (so it sits where
+   it always has), keeping two lines 2 under the grabber. Android's title has the header's own padding. */
+[data-layout="compact"]:not([data-os="android"]) .sheet-title {
+  padding-block: 5px;
 }
 
 /* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
@@ -1823,7 +1831,11 @@
 }
 
 /* With a caption under them, the title and the button share a line as tall as the button, the title
-   centred on it, so the button ends where the caption starts. */
+   centred on it; the caption starts 4 under it, clear of the button's focus ring. */
+[data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) {
+  row-gap: var(--dw-space-xxs);
+}
+
 [data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) > .home-notice-action {
   margin-block: 0;
 }
