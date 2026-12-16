@@ -28,7 +28,7 @@ import {
   type StoreScreenName,
   type UpgradeNoticeName,
 } from "./errors";
-import { landSend, PENDING_HANDLERS, switchedWorld } from "./pending";
+import { landSend, pendingHandler, switchedWorld } from "./pending";
 import { landIncoming } from "./incoming";
 import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
 import { acceptOutgoing, HANDLERS, recordPhraseBackup, registrationRun, type Ctx } from "./handlers";
@@ -72,7 +72,7 @@ export interface FixtureOptions {
    * wait: dw-app answers it from its launch options, before the window shows anything. */
   delayMs?: number;
   /** Commands held from the page's start (`hold=<command>`): every call to `command` waits until
-   * `release(command)` is called, so a refetch under load cannot overtake the held first read (#2351).
+   * `release(command)` is called, so a refetch under load cannot overtake the held first read.
    * A relaunch holds them again. */
   holds?: CommandName[];
   /** The saved language (`lang=<tag>`, MP-14): a shipped one or a pseudo-locale (`en-XA` long,
@@ -402,7 +402,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         : null;
       // A held call that is set to fail fails late, as it answers.
       if (cls && !held.has(key) && !progress) throw sampleError(cls);
-      const handler = (HANDLERS[cmd as CommandName] ?? PENDING_HANDLERS[cmd]) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
+      const handler = (HANDLERS[cmd as CommandName] ?? pendingHandler(cmd)) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
       if (!handler) throw notImplemented(cmd);
       // The phone's system prompt comes first, as dw-app shows it before it reads the device secret.
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
@@ -503,7 +503,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       heldSettlement = new Promise<void>((resolve) => (release = resolve));
       return release;
     },
-    release: (command) => void startReleases.get(command)?.(),
+    release: (command) => {
+      startReleases.get(command)?.();
+      startReleases.delete(command);
+    },
     advanceRegistration: (draft, walletId = FIXTURE_WALLET_ID) => registrationRun.advance(ctx, walletId, draft),
     failRegistration: (draft, code, retryable, walletId = FIXTURE_WALLET_ID) => registrationRun.fail(ctx, walletId, draft, code, retryable),
     acceptRequest: (contact, walletId = FIXTURE_WALLET_ID) => acceptOutgoing(ctx, walletId, contact),

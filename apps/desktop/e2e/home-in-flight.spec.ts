@@ -9,7 +9,7 @@ import { run } from "./transfer";
 
 const FUNDED = "32.04698287 tDASH";
 // Longer than HERO_FIRST_READ_MS (5 s) so a loaded WebKit runner does not time out while the
-// initial balance skeleton is legitimately still up (#2354).
+// initial balance skeleton is legitimately still up.
 const SETTLE_TIMEOUT = 15_000;
 
 test("a move from Shielded to the Dash wallet keeps the total: it arrives as Dash pending", async ({ page }) => {
@@ -72,7 +72,7 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
 }
 
 /** Opens Home with the page clock paused before navigation so the 1 s incoming-transfers wait and
- * the 5 s HERO_FIRST_READ_MS bound cannot expire during a slow page load under WebKit load (#2354). */
+ * the 5 s HERO_FIRST_READ_MS bound cannot expire during a slow page load. */
 async function openPausedHome(page: import("@playwright/test").Page, extra: string) {
   const start = new Date("2026-06-01T09:00:00Z").getTime();
   await page.clock.install({ time: start });

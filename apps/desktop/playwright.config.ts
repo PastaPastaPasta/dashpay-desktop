@@ -24,8 +24,8 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
-    // On a loaded CI runner WebKit occasionally exceeds the default 5 s expect timeout on first paint.
-    // One retry keeps main green while Playwright still reports any retry as flaky.
+    // Loaded CI runners can delay WebKit's first paint and remount search fields.
+    // Playwright reports tests that need this retry as flaky.
     { name: "webkit", retries: process.env.CI ? 1 : 0, use: { browserName: "webkit" } },
   ],
 });

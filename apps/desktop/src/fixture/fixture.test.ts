@@ -431,7 +431,7 @@ describe("fixture backend", () => {
     expect(await able.deviceUnlockPinProbe!()).toEqual({ pinUnknown: false });
   });
 
-  it("holds every call for a startup hold= option until release() is called (#2351)", async () => {
+  it("holds every call for a startup hold= option until release() is called", async () => {
     const { b, fixture } = backend({ scenario: "funded", holds: ["shielded_status"] });
     let firstDone = false;
     let secondDone = false;
