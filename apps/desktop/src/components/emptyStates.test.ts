@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressBookEmpty, activityFiltersApplied, catchUpArrival, coinsEmptyCopy, contactsDisplay, contactsHeaderAdd, EMPTY, historyEmptyCopy, listArrival, listDisplay, listShowsCount, optionalHistorySource, sourceGap, walletListGate, walletReadyToOpen, type ListArrival } from "./emptyStates";
+import { addressBookEmpty, activityFiltersApplied, catchUpArrival, coinsEmptyCopy, contactsDisplay, contactsHeaderAdd, EMPTY, historyEmptyCopy, keepsSettled, listArrival, listDisplay, listShowsCount, optionalHistorySource, sourceGap, walletListGate, walletReadyToOpen, type ListArrival } from "./emptyStates";
 
 const reading = (over: Partial<{ running: boolean; caughtUp: boolean; tipHeight: number | null }> = {}) => ({
   running: false,
@@ -37,6 +37,23 @@ describe("catch-up for one wallet", () => {
     // The network not being caught up wins, even when the scan height looks finished.
     expect(catchUpArrival({ status: reading({ running: true, tipHeight: 100 }), failed: false, scanPending: false, scanFailed: false, scanHeight: 100 })).toBe("syncing");
     expect(catchUpArrival({ status: reading({ tipHeight: 100 }), failed: false, scanPending: false, scanFailed: false, scanHeight: 100 })).toBe("stopped");
+  });
+});
+
+describe("settled held across a new block's scan-height read", () => {
+  const held = { wasSettled: true, status: reading({ running: true, caughtUp: true, tipHeight: 103 }), failed: false, rereading: true, scanHeight: 100 };
+
+  it("holds only a settled wallet, a read that is out, a caught-up network and a gap of at most SETTLE_BLOCKS", () => {
+    expect(keepsSettled(held)).toBe(true);
+    expect(keepsSettled({ ...held, scanHeight: 99 })).toBe(false);
+    expect(keepsSettled({ ...held, wasSettled: false })).toBe(false);
+    expect(keepsSettled({ ...held, rereading: false })).toBe(false);
+    expect(keepsSettled({ ...held, scanHeight: null })).toBe(false);
+    expect(keepsSettled({ ...held, scanHeight: undefined })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ running: true, tipHeight: 103 }) })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ tipHeight: 103 }) })).toBe(false);
+    expect(keepsSettled({ ...held, status: null, failed: true })).toBe(false);
+    expect(keepsSettled({ ...held, status: reading({ running: true, caughtUp: true, tipHeight: null }) })).toBe(false);
   });
 });
 
@@ -79,6 +96,34 @@ describe("list display", () => {
       expect(listShowsCount(display, false)).toBe(false);
     }
     expect(listShowsCount(listDisplay({ ...base, rowCount: 1 }), false)).toBe(true);
+  });
+
+  it("keeps the count footer steady across an ordinary new block when smoothed sync is caught up (#64)", () => {
+    const newBlock = listDisplay({ ...base, rowCount: 3, arrival: "syncing", settled: true });
+    expect(newBlock).toEqual({ kind: "rows", incomplete: false });
+    expect(listShowsCount(newBlock, false)).toBe(true);
+    // Starting, stopped, unreadable, or syncing while smoothed sync is also behind still hides the count.
+    for (const arrival of ["starting", "stopped", "unreadable"] as const) {
+      expect(listShowsCount(listDisplay({ ...base, rowCount: 3, arrival, settled: true }), false)).toBe(false);
+    }
+    expect(listShowsCount(listDisplay({ ...base, rowCount: 3, arrival: "syncing", settled: false }), false)).toBe(false);
+    // An empty list still waits for raw catch-up.
+    expect(listDisplay({ ...base, rowCount: 0, arrival: "syncing", settled: true })).toEqual({ kind: "arriving", why: "syncing" });
+  });
+
+  it("does not flash loading on a filtered empty list during a timed background Platform poll (#64)", () => {
+    const polled = optionalHistorySource(
+      { isPending: false, isError: false, isSuccess: true, isFetching: true, data: [{ id: "1" }], backgroundPoll: true },
+      0,
+    );
+    expect(polled).toEqual({ pending: false, failed: false, hasSnapshot: true, rowCount: 0, refreshing: false });
+    expect(listDisplay({ ...base, extras: [polled!] })).toEqual({ kind: "empty" });
+    // An event-driven refresh (backgroundPoll false) still shows arriving.
+    const invalidated = optionalHistorySource(
+      { isPending: false, isError: false, isSuccess: true, isFetching: true, data: [{ id: "1" }], backgroundPoll: false },
+      0,
+    );
+    expect(listDisplay({ ...base, extras: [invalidated!] })).toEqual({ kind: "arriving", why: "pending" });
   });
 
   it("does not offer an empty snapshot that is being read again as empty", () => {
