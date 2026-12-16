@@ -152,10 +152,17 @@ export const MIX_AMOUNT_COPY = {
   mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
+  /** Transfer ▸ To Mixing at rest on a phone: the most its form takes (Start needs an amount there). */
+  restUpTo: (amount: string) => t("coinjoin.mixAmount.restUpTo", { amount }),
   /** A phone's line for a plan: its target (not the amount typed), then the most it may move. */
   phoneLine: (plan: Pick<MixAmountPlan, "targetDash" | "maxCoreDuffs">, figure: (duffs: number) => string) =>
     `${t("coinjoin.mixAmount.phoneTarget", { target: figure(plan.targetDash * DUFFS_PER_DASH) })} ${t("coinjoin.mixAmount.phoneMoves", { amount: figure(plan.maxCoreDuffs) })}`,
 };
+
+/** The widest figures a phone's Mix line is sized for before anything is read: seven integer digits
+ * (8 888 888 Dash, 888 888 888 888 888 duffs as the cap). A wallet past that bound sees the line's
+ * cell grow by a line once its balance is read. */
+export const MIX_LINE_WIDEST: Pick<MixAmountPlan, "targetDash" | "maxCoreDuffs"> = { targetDash: 8_888_888, maxCoreDuffs: 888_888_888_888_888 };
 
 /** One wallet's mix-an-amount move in one place: the typed amount, and Start mixing. */
 export class MixAmountFlow extends Model {

@@ -257,8 +257,13 @@
   display: grid;
 }
 
-[data-layout="compact"] .mix-amount-slot > p {
+[data-layout="compact"] .mix-amount-slot > :is(p, .mix-amount-caveat) {
   grid-area: 1 / 1;
+  align-self: start;
+  margin: 0;
+}
+
+[data-layout="compact"] .mix-amount-caveat p {
   margin: 0;
 }
 

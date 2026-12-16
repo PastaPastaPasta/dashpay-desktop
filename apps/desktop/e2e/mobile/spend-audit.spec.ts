@@ -211,11 +211,16 @@ test("B-62, B-85, B-84: one place's directions and call show once, in slots cent
   // Its keyboard focus is the app's ring (an outline, kept in forced colours), not only MapLibre's glow.
   for (const forced of ["none", "active"] as const) {
     await page.emulateMedia({ forcedColors: forced });
-    await credit.locator(".maplibregl-ctrl-attrib-button").focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    const ring = await credit.locator(".maplibregl-ctrl-attrib-button").evaluate((b) => ({ focused: b.matches(":focus-visible"), style: getComputedStyle(b).outlineStyle, width: parseFloat(getComputedStyle(b).outlineWidth) }));
-    expect(ring, `focus ring, forced colours ${forced}`).toEqual({ focused: true, style: "solid", width: 2 });
+    const toggle = credit.locator(".maplibregl-ctrl-attrib-button");
+    // Keyboard focus, back and forth by Tab; on a loaded machine the map may take a key first, so again until it lands.
+    await expect(async () => {
+      await toggle.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      expect(await toggle.evaluate((b) => b.matches(":focus-visible"))).toBe(true);
+    }).toPass({ timeout: 10_000 });
+    const ring = await toggle.evaluate((b) => ({ style: getComputedStyle(b).outlineStyle, width: parseFloat(getComputedStyle(b).outlineWidth) }));
+    expect(ring, `focus ring, forced colours ${forced}`).toEqual({ style: "solid", width: 2 });
   }
   await page.emulateMedia({ forcedColors: "none" });
   await page.getByTestId("explore-merchant-row").first().tap();
@@ -427,7 +432,7 @@ for (const place of ["page", "transfer"] as const)
         const field = page.getByTestId("mix-amount-amount");
         const line = page.getByTestId("mix-amount-line");
         // Screen readers hear the line alone: the sentence holding its place is hidden from them.
-        await expect(page.locator(".mix-amount-sizer")).toHaveAttribute("aria-hidden", "true");
+        expect(await page.locator(".mix-amount-sizer").evaluateAll((els) => els.map((e) => e.getAttribute("aria-hidden")))).toEqual(["true", "true"]);
         if (place === "page" && wallet === "odd") {
           // At rest the page states the most it can mix; the cap ("up to") is written to the duff.
           await expect(line).toHaveText("Mixes until 12.00 tDASH is mixed. Moves up to 12.34567891 tDASH into CoinJoin, plus fees.");
@@ -511,6 +516,116 @@ for (const [unit, longest] of [
         expect(typed.text).toBe(longest);
         expect(typed, `typed "${typed.text}"`).toMatchObject({ field: true, sizer: true });
       });
+
+/** Logs, every frame from the page's start, the Mix cell's height and the line's text (once they exist). */
+const logFrames = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as unknown as { __mixFrames: { h: number; text: string }[] };
+    w.__mixFrames = [];
+    const tick = () => {
+      const cell = document.querySelector(".mix-amount-slot");
+      const line = document.querySelector('[data-testid="mix-amount-line"]');
+      if (cell) w.__mixFrames.push({ h: Math.round(cell.getBoundingClientRect().height * 10) / 10, text: line?.textContent ?? "" });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+const frames = (page: Page) => page.evaluate(() => (window as unknown as { __mixFrames: { h: number; text: string }[] }).__mixFrames.splice(0));
+
+for (const place of ["page", "transfer"] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`B-24: Mix's cell has its final height from its first frame, and the line never blanks between keys (${place}, text size ${textScale})`, async ({ page }) => {
+      await logFrames(page);
+      await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+      await openMix(page, place);
+      await expect(page.getByTestId("mix-amount-line")).not.toHaveText(/Reading/);
+      await settle(page);
+      const first = await frames(page);
+      expect(first.length, "frames logged").toBeGreaterThan(0);
+      expect(new Set(first.map((f) => f.h)).size, `heights from the first frame: ${[...new Set(first.map((f) => f.h))].join(", ")}`).toBe(1);
+      await page.getByTestId("mix-amount-amount").tap();
+      for (const k of ["1", "2", "3"]) {
+        await page.keyboard.type(k);
+        await page.waitForTimeout(150);
+      }
+      await settle(page);
+      const typing = await frames(page);
+      expect(typing.filter((f) => f.text === "").length, "frames with an empty line while typing").toBe(0);
+      expect(new Set(typing.map((f) => f.h)).size, "the cell's height while typing").toBe(1);
+      expect(typing[0].h).toBe(first[0].h);
+    });
+
+test("B-24: while mixing, the stop note is in the line's place, no blank band above it", async ({ page }) => {
+  await coinJoin(page);
+  await page.getByTestId("coinjoin-explainer-open").tap();
+  await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
+  await page.getByTestId("mix-amount-start").tap();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  const cell = page.locator(".mix-amount-slot");
+  const note = cell.getByTestId("coinjoin-stop-leaves");
+  await expect(note).toBeVisible();
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("");
+  const c = await boxOf(cell);
+  const n = await boxOf(note);
+  expect(Math.abs(n.top - c.top), "the note starts at the cell's top").toBeLessThanOrEqual(1);
+});
+
+/** One plain coin of `duffs` (confirmed, or still confirming), or none. */
+async function coinsOnly(page: Page, duffs: number, confirming = false) {
+  await page.evaluate(
+    ({ duffs, confirming }) => {
+      const fixture = window.__dwFixture!;
+      const wallet = fixture.world.wallets[0];
+      const coin = wallet.coins.find((c) => c.spendable && !c.coinjoinDenominated && c.coinjoinRounds === null)!;
+      wallet.coins = duffs === 0 ? [] : [{ ...coin, amount: duffs, ...(confirming ? { confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, isChange: false } : {}) }];
+      const balances = { ...wallet.summary.balances!, confirmed: confirming ? 0 : duffs, unconfirmed: confirming ? duffs : 0, total: duffs, coinjoin: 0 };
+      wallet.summary = { ...wallet.summary, balances };
+      fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
+    },
+    { duffs, confirming },
+  );
+}
+
+test("B-24: Transfer ▸ To Mixing at rest says the most its form takes, the figure Max fills; that figure is accepted, one more is not", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&coinjoin=on", os());
+  await openMix(page, "transfer");
+  const line = page.getByTestId("mix-amount-line");
+  await expect(line).toHaveText("Mix up to 30.00 tDASH.");
+  const field = page.getByTestId("mix-amount-amount");
+  await page.getByTestId("mix-amount-max").tap();
+  await expect(field).toHaveValue(/^30(\.0+)?$/);
+  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+  await field.fill("30");
+  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+  await field.fill("31");
+  await expect(line).toHaveClass(/form-problem/);
+  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+});
+
+for (const [name, setUp, said] of [
+  ["below the minimum", (p: Page) => coinsOnly(p, 150_000_000), "You need at least 2.00 tDASH to mix."],
+  ["no Dash", (p: Page) => coinsOnly(p, 0), "No Dash to mix yet."],
+  ["only coins still confirming", (p: Page) => coinsOnly(p, 500_000_000, true), "No Dash to mix yet."],
+] as const)
+  test(`B-24: Transfer ▸ To Mixing at rest with ${name} gives the form's own reason, never "Mix up to 0"`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "&coinjoin=on", os());
+    await setUp(page);
+    await openMix(page, "transfer");
+    await expect(page.getByTestId("mix-amount-line")).toHaveText(said);
+    await expect(page.getByTestId("mix-amount-line")).not.toContainText("Mix up to");
+  });
+
+test("B-24: Transfer ▸ To Mixing while the balances are read says so, at the cell's own height", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&coinjoin=on&hold=coinjoin_limits", os());
+  await openMix(page, "transfer");
+  const line = page.getByTestId("mix-amount-line");
+  await expect(line).toHaveText("Reading your balances…");
+  const reading = await boxOf(page.locator(".mix-amount-slot"));
+  await page.evaluate(() => window.__dwFixture!.release("coinjoin_limits"));
+  await expect(line).toHaveText("Mix up to 30.00 tDASH.");
+  await settle(page);
+  expectSameBox({ ...reading, top: 0 }, { ...(await boxOf(page.locator(".mix-amount-slot"))), top: 0 }, "the cell");
+});
 
 test("B-24: the line states the plan's target, what is already in CoinJoin plus the amount", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on", os());

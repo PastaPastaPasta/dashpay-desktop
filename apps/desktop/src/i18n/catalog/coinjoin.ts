@@ -202,6 +202,8 @@ export const coinjoin = {
      * denomination plus a collateral; that money stays in CoinJoin, it is not spent). */
     phoneTarget: "Mixes until {target} is mixed.",
     phoneMoves: "Moves up to {amount} into CoinJoin, plus fees.",
+    /** Transfer ▸ To Mixing at rest on a phone: the most its form accepts (`amount`, whole Dash). */
+    restUpTo: "Mix up to {amount}.",
     aboveCore: "Not enough Dash: {amount} available to mix.",
     belowMinimum: "You need at least {amount} to mix.",
     /** The mixer's target is a whole number of Dash: an amount with decimals is refused. */

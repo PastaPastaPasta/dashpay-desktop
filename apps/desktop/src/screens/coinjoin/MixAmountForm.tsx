@@ -17,7 +17,7 @@ import { FiatLine, useFiat } from "../../fiat/rates";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, MIX_LINE_WIDEST, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
 import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useOneMixButton } from "../../coinjoin/queries";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
@@ -122,10 +122,17 @@ export function MixAmountForm({
   const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const phoneLine = (p: { targetDash: number; maxCoreDuffs: number }) => MIX_AMOUNT_COPY.phoneLine(p, capText);
-  // A phone's line sits over the sentence for the most it can mix, kept hidden in the same cell: the cell
-  // is as tall as the taller of the two at any text size, so a key or a refusal moves nothing.
-  const restCheck = compact && most !== null && most > 0 && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
+  // A phone's line sits over two sentences kept hidden in the same cell: the one for the most it can mix,
+  // and the same sentence at the widest figures a wallet is taken to reach (MIX_LINE_WIDEST), there from
+  // the first frame before anything is read. The cell is as tall as the tallest at any text size, so a
+  // first read, a key or a refusal moves nothing. A wallet past that bound sees the cell grow by a line
+  // once its balance is read.
+  const restCheck = compact && most !== null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const rest = restCheck && "ok" in restCheck ? phoneLine(restCheck.ok) : "";
+  // At rest, empty: the page mixes the most it can (its sentence); Transfer, whose Start needs an amount,
+  // says the most it takes; nothing to mix, the check's own reason; not read yet, that it is reading.
+  // While mixing (the page's Stop is there) the cell keeps the stop note instead.
+  const resting = !compact || text !== "" || idleAction ? null : most === null ? T.loading : restCheck && !("ok" in restCheck) ? restCheck.text : upTo ? null : MIX_AMOUNT_COPY.restUpTo(capText(most));
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
@@ -141,6 +148,12 @@ export function MixAmountForm({
         : most === null
           ? T.loading
           : "");
+  // Between keys the typed text is read again: the line keeps the last sentence rather than blank out.
+  const lastLine = useRef("");
+  const settledLine = compact && typed === undefined ? lastLine.current : (resting ?? line);
+  lastLine.current = settledLine;
+  // While mixing with nothing to say, the stop note takes the line's place, not a blank band above it.
+  const caveatInCell = compact && settledLine === "" && caveat ? caveat : null;
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     if (text === "") flow.setText(fieldAmount(shown, amount), true);
@@ -232,11 +245,15 @@ export function MixAmountForm({
       {compact ? (
         <div className="mix-amount-slot">
           <p className="field-hint mix-amount-sizer" aria-hidden="true">
+            {MIX_AMOUNT_COPY.phoneLine(MIX_LINE_WIDEST, capText)}
+          </p>
+          <p className="field-hint mix-amount-sizer" aria-hidden="true">
             {rest}
           </p>
-          <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
-            {line}
+          <p className={problem || (resting !== null && restCheck !== null && !("ok" in restCheck)) ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
+            {settledLine}
           </p>
+          {caveatInCell && <div className="mix-amount-caveat">{caveatInCell}</div>}
         </div>
       ) : (
         <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
@@ -266,7 +283,7 @@ export function MixAmountForm({
         )}
       </Actions>
       {!showStart && idleNote}
-      {caveat}
+      {!compact && caveat}
     </div>
   );
 }
