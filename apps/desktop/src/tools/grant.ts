@@ -7,6 +7,7 @@ import { hasCode, type Backend } from "../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
+import type { ReviewAtPress } from "../components/sheet";
 
 /** `authorizePlatformSend` only where a tool asks for a `platformSend` grant (Pay from Platform). */
 type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "authorizePlatformSend" | "authorizeSet">>;
@@ -49,7 +50,32 @@ export interface GrantRequest {
   walletId: string | null;
   /** Where the payment goes, shown in the prompt (a Shielded move's own address). */
   to?: string;
+  /** What it approves, carried from the action that started it (`name`): its PIN step says this,
+   * whatever is pressed or read between that action and the request. */
+  named?: NamedRequest;
+  /** The review the step takes the place of, as its action found it: held to that while the step
+   * shows (`own` naming only). */
+  held?: NamedRequest;
 }
+
+/** A request's review as the action that started it found it. `own`: it is the review the step
+ * takes the place of (a press in it), so that review must keep saying it while the step shows; else
+ * it was said elsewhere (a question that closed, a row of another sheet, the flow's own words). */
+export type NamedRequest = ReviewAtPress & { own: boolean };
+
+/** A request named by words said elsewhere than in the review its step takes the place of: a
+ * question that closed, a row of another sheet, the flow's own words for one of several requests. */
+export const namedElsewhere = (summary: ReviewAtPress["summary"]): NamedRequest => ({
+  summary,
+  line: { label: "", figure: "", text: "" },
+  place: { height: null, scroll: null },
+  mark: null,
+  own: false,
+});
+
+/** A request whose action reviewed nothing (a console line, a repair, a scan): its step says what
+ * the purpose asks, as a sheet of its own. */
+export const NOTHING_REVIEWED: NamedRequest = namedElsewhere({ head: "", tail: "" });
 
 export class GrantModel extends Model {
   /** The request waiting for the passphrase; `null` while none is. */
@@ -62,6 +88,8 @@ export class GrantModel extends Model {
   #asking = false;
   /** Moves on every `cancel`: a request cancelled before its prompt showed ends there. */
   #epoch = 0;
+  /** What the next request approves, from the action that starts it. */
+  #naming: NamedRequest | null = null;
 
   /** Taken when a tool's action begins and passed to `obtain` as `since`: a cancel after the
    * action began (a tab or wallet switch) then ends a request it makes later. */
@@ -75,15 +103,26 @@ export class GrantModel extends Model {
     this.lock.subscribe(() => this.changed());
   }
 
+  /** The action just pressed names what the request it starts approves (`components/sheet.tsx`
+   * names every model its review hosts; a question that closes first names its own): the next
+   * request carries it, however long after it is asked. */
+  name(named: NamedRequest) {
+    this.#naming = named;
+  }
+
   /** A grant for `purpose`: at once when the vault's credential will do, else once the user
    * entered the passphrase; `null` when they cancelled, or when a cancel came after `since`
    * (the action's `epoch`). Other refusals throw. */
-  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string): Promise<IssuedGrant | null> {
+  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string, named?: NamedRequest): Promise<IssuedGrant | null> {
     if (since !== this.#epoch) return null;
     if (this.#asking) throw new Error("a grant is already being asked for");
     this.#asking = true;
     grantActivity.asked++;
     const epoch = since;
+    // What this request approves: said by its caller, else by the action that started it.
+    const naming = named ?? this.#naming;
+    const held = this.#naming?.own ? this.#naming : null;
+    this.#naming = null;
     try {
       const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
       if (epoch !== this.#epoch) return null;
@@ -100,7 +139,7 @@ export class GrantModel extends Model {
         if (epoch !== this.#epoch) return null;
       }
       const answer = new Promise<IssuedGrant | null>((resolve) => (this.#answer = resolve));
-      this.pending = to === undefined ? { purpose, walletId } : { purpose, walletId, to };
+      this.pending = { purpose, walletId, ...(to === undefined ? {} : { to }), ...(naming ? { named: naming } : {}), ...(held ? { held } : {}) };
       this.changed();
       void this.lock.load();
       return await answer;
@@ -153,12 +192,14 @@ export class GrantModel extends Model {
       this.revoke(grant);
       return false;
     }
+
     if (ok) this.#finish(grant);
     return ok;
   }
 
   cancel() {
     this.#epoch++;
+    this.#naming = null;
     if (this.pending) this.#finish(null);
   }
 
@@ -170,8 +211,9 @@ export class GrantModel extends Model {
     run: (grant: IssuedGrant) => Promise<T>,
     since = this.#epoch,
     to?: string,
+    named?: NamedRequest,
   ): Promise<{ value: T } | null> {
-    const grant = await this.obtain(purpose, walletId, since, to);
+    const grant = await this.obtain(purpose, walletId, since, to, named);
     if (grant === null) return null;
     try {
       return { value: await run(grant) };

@@ -22,8 +22,8 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { lineAsPressed, lineForGrant, NO_PLACE, NO_STEP_LINE, ownSummaryAsPressed, PinStepLine, placeAsPressed, SheetStep, stepInPlace, summaryAsPressed, type SheetPlace, type StepLine } from "../../components/sheet";
-import { assertNamed, NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
+import { lineForGrant, NO_PLACE, NO_STEP_LINE, PinStepLine, reviewAtAction, SheetStep, sheetPlace, stepInPlace, type SheetPlace, type StepLine } from "../../components/sheet";
+import { assertNamed, NO_SUMMARY, PinStepSummary, reviewHolds, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -66,12 +66,15 @@ export interface Credential {
   ownsStep: (field: StepField) => boolean;
   /** The sheet as the running `authorize` was called, read by the field that draws the step. */
   stepBefore: () => BeforeStep;
+  /** The step that shows says whether its sheet still says what it named; a grant issued once it no
+   * longer does is revoked, never returned (as a money sheet's is): the user is back on the sheet. */
+  holdStep: (holds: (() => boolean) | null) => void;
 }
 
 /** What the sheet was as the grant was asked for, read before the step is drawn into it: its height
  * (the step keeps it), its title, its total as it read at the press (`lineAsPressed`), what it said
  * it approves (`summary`), and what it must keep saying while the step shows (`held`). */
-export type BeforeStep = { place: SheetPlace; line: StepLine; title: string; summary: StepSummary; held: { summary: StepSummary; total: string } };
+export type BeforeStep = { place: SheetPlace; line: StepLine; title: string; summary: StepSummary; held: { summary: StepSummary; total: string; mark?: HTMLElement | null } };
 const NOTHING_BEFORE: BeforeStep = { place: NO_PLACE, line: NO_STEP_LINE, title: "", summary: NO_SUMMARY, held: { summary: NO_SUMMARY, total: "" } };
 /** A field that can draw the step, and reads its sheet as the grant is asked for. */
 export type StepField = { read: () => BeforeStep };
@@ -148,6 +151,9 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const fields = useRef<StepField[]>([]);
   const before = useRef<BeforeStep>(NOTHING_BEFORE);
   const stepBefore = useCallback(() => before.current, []);
+  const stepHolds = useRef<(() => boolean) | null>(null);
+  const holdStep = useCallback((holds: (() => boolean) | null) => void (stepHolds.current = holds), []);
+
   // One `authorize` at a time: a second press before the first one's answer does nothing.
   const running = useRef(false);
   const claimStep = useCallback((field: StepField) => {
@@ -277,6 +283,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       try {
         const grant = await b.authorize(purpose, walletId, credential);
         verdict?.(true);
+        // The sheet said something else while the answer was checked: nothing is sent under it.
+        if (stepHolds.current && !stepHolds.current()) left.current = true;
         setStepOpen(false);
         if (left.current) {
           void b.revokeGrant(grant.id).catch(() => null);
@@ -384,6 +392,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     claimStep,
     ownsStep,
     stepBefore,
+    holdStep,
   };
 }
 
@@ -392,7 +401,9 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
  * to the sheet, dropping what was typed. Closing the sheet is allowed while no PIN is being checked. */
 function PinStep({ c, testId, before }: { c: Credential; testId: string; before: BeforeStep }) {
   const { place } = before;
-  assertNamed(before.summary, before.line, testId);
+  assertNamed(before.summary, testId);
+  // A step that names nothing is drawn in the sheet's body, under its review, which stays on screen.
+  const named = before.summary.head !== "";
   const t = useT();
   const armed = useArmed();
   const step = useRef<HTMLDivElement>(null);
@@ -416,7 +427,13 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
   // What the step says is what the sheet said at the press: a sheet that says something else
   // meanwhile takes the step's place back.
   const [panel, setPanel] = useState<HTMLElement | null>(null);
-  useReviewHeld(panel, panel ? before.held : null, back, holding);
+  useReviewHeld(named ? panel : null, panel ? before.held : null, back, holding);
+  const { holdStep } = c;
+  useEffect(() => {
+    if (!named || !panel) return;
+    holdStep(() => reviewHolds(panel, before.held));
+    return () => holdStep(null);
+  }, [holdStep, named, panel, before.held]);
   const sheetStep = useContext(SheetStep);
   useEffect(() => {
     sheetStep?.(!holding);
@@ -440,7 +457,7 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
     opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
     // The sheet keeps at least the height it had: the step never pulls its top edge down, and Back
     // finds the choice scrolled where it was.
-    const leave = panel ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
+    const leave = panel && named ? stepInPlace(panel, "pinStep", true, place) : () => undefined;
     step.current?.focus({ preventScroll: true });
     return leave;
   }, []);
@@ -492,15 +509,17 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   const anchor = useRef<HTMLDivElement>(null);
   // Read as `authorize` is called, before the step is drawn into the sheet.
   const [self] = useState<StepField>(() => ({
+    // The sheet as the action that asked found it (a press of its Vote, Pay, Register, Sign), never
+    // a later tap: what it approves, its total and its place.
     read: () => {
       const sheet = anchor.current?.closest<HTMLElement>(".sheet") ?? null;
-      const line = lineAsPressed(sheet);
+      const review = reviewAtAction(sheet);
       return {
-        place: placeAsPressed(sheet),
-        line,
+        place: review?.place ?? sheetPlace(sheet),
+        line: review?.line ?? NO_STEP_LINE,
         title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "",
-        summary: summaryAsPressed(sheet),
-        held: { summary: sheet ? ownSummaryAsPressed(sheet) : NO_SUMMARY, total: line.text },
+        summary: review?.summary ?? NO_SUMMARY,
+        held: { summary: review?.summary ?? NO_SUMMARY, total: review?.line.text ?? "", mark: review?.mark ?? null },
       };
     },
   }));
@@ -516,6 +535,8 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   }, [busy, c.error]);
   if (c.pin) {
     const step = c.stepOpen && slot !== undefined && c.ownsStep(self) ? <PinStep c={c} testId={testId} before={c.stepBefore()} /> : null;
+    // Only a step that names what it approves takes the sheet's place; else it stays here, in the body.
+    const place = c.stepBefore().summary.head ? slot : null;
     return (
       <div ref={anchor} className={className ? `mg-credential ${className}` : "mg-credential"} data-pin>
         {c.pinGone ? (
@@ -528,7 +549,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
             {c.waitSecs > 0 && !c.stepOpen && <PinStatus testId={`${testId}-wait`} attemptsLeft={c.attemptsLeft} waitSecs={c.waitSecs} />}
           </>
         )}
-        {step && (slot ? createPortal(step, slot) : step)}
+        {step && (place ? createPortal(step, place) : step)}
       </div>
     );
   }

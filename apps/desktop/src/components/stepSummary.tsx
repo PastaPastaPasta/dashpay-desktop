@@ -7,7 +7,7 @@
 // the review rather than keep saying what was pressed.
 
 import { useEffect, useRef, useState } from "react";
-import { stepLine, type StepLine } from "./sheet";
+import { stepLine } from "./sheet";
 
 /** `head`: the action with its amount or choice ("Send 0.10 tDASH", "Vote Yes"), never cut; `tail`:
  * to whom or on what ("to Bob Builder", "on dash-incubator-nov"), one line cut in the middle. */
@@ -19,21 +19,30 @@ export function summaryMark(head: string, tail = ""): { "data-step-summary": str
   return { "data-step-summary": head, "data-step-summary-tail": tail };
 }
 
-/** `panel`'s summary as it reads now: its one marked element's, or none (no mark, or more than one). */
-export function readSummary(panel: Element | null, at?: Element): StepSummary {
-  // A press inside a marked row (one of a list's) is that row's.
+/** The element that marks `panel`'s summary: the marked row a press `at` is in (one of a list's),
+ * else the panel's one mark; `null` for none, or more than one. */
+export function markAt(panel: Element | null, at?: Element): HTMLElement | null {
   const near = at?.closest<HTMLElement>("[data-step-summary]");
-  const marks = near && panel?.contains(near) ? [near] : panel ? [...panel.querySelectorAll<HTMLElement>("[data-step-summary]")] : [];
-  if (marks.length !== 1) return NO_SUMMARY;
-  return { head: marks[0].dataset.stepSummary ?? "", tail: marks[0].dataset.stepSummaryTail ?? "" };
+  if (near && panel?.contains(near)) return near;
+  const marks = panel ? [...panel.querySelectorAll<HTMLElement>("[data-step-summary]")] : [];
+  return marks.length === 1 ? marks[0] : null;
 }
+
+/** What a mark says now; nothing once it is gone. */
+export const markSays = (mark: HTMLElement | null): StepSummary =>
+  mark?.isConnected ? { head: mark.dataset.stepSummary ?? "", tail: mark.dataset.stepSummaryTail ?? "" } : NO_SUMMARY;
+
+/** `panel`'s summary as it reads now (`markAt`). */
+export const readSummary = (panel: Element | null, at?: Element): StepSummary => markSays(markAt(panel, at));
 
 export const summaryText = (s: StepSummary) => [s.head, s.tail].filter(Boolean).join(" ");
 
-/** A PIN step that says nothing of what it approves (no summary, no total line) is a defect: the
- * fixture build, which every e2e run draws, refuses to draw one, so a new sheet cannot ship it. */
-export function assertNamed(summary: StepSummary, line: StepLine, where: string) {
-  if (import.meta.env.MODE === "fixture" && !summary.head && !line.text) throw new Error(`A PIN step names nothing it approves (${where})`);
+/** A PIN step that says nothing of what it approves is a defect: the fixture build, which every e2e
+ * run draws, refuses to draw one, so a new sheet cannot ship it. Elsewhere such a step does not take
+ * its review's place (the review stays on screen). `__dwLenientSteps` lets a test see that. */
+export function assertNamed(summary: StepSummary, where: string) {
+  const lenient = (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps === true;
+  if (import.meta.env.MODE === "fixture" && !lenient && !summary.head) throw new Error(`A PIN step names nothing it approves (${where})`);
 }
 
 /** A name or an address on one line: whole where it fits, else cut in the middle (its start and its
@@ -78,7 +87,9 @@ export function PinStepSummary({ summary, testId }: { summary: StepSummary; test
   );
 }
 
-type Held = { summary: StepSummary; total: string };
+/** What a review said at its action: `mark`, the element that said it (a pressed row of several), is
+ * the one held to it. */
+type Held = { summary: StepSummary; total: string; mark?: HTMLElement | null };
 
 /** Whether a review now says something other than at the press. A summary or total that is gone
  * (a quote being read again) is not a change: what comes back is compared. */
@@ -93,6 +104,13 @@ export function reviewChanged(now: Held, pressed: Held): boolean {
  * what comes back is compared. A review not yet drawn at the press (a step asked from another
  * sheet's row) holds what it first says, which is returned for the step to show. While `busy` (a
  * PIN or biometric check), leaving waits for its end. */
+/** Whether `panel`'s review still says what it said at its action (`held`); a review never drawn,
+ * or gone for a moment, still holds. */
+export function reviewHolds(panel: HTMLElement | null, held: Held | null): boolean {
+  if (!panel || !held || (!held.summary.head && !held.total)) return true;
+  return !reviewChanged({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text }, held);
+}
+
 export function useReviewHeld(panel: HTMLElement | null, pressed: Held | null, leave: () => void, busy: boolean): StepSummary | null {
   const leaving = useRef(leave);
   leaving.current = leave;
@@ -103,7 +121,7 @@ export function useReviewHeld(panel: HTMLElement | null, pressed: Held | null, l
     const drawn = !!held.summary.head || !!held.total;
     // True once the step has nothing more to watch for.
     const check = () => {
-      const now = { summary: readSummary(panel), total: stepLine(panel).text };
+      const now = { summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text };
       if (!drawn) {
         if (now.summary.head) setFirst(now);
         return !!now.summary.head;

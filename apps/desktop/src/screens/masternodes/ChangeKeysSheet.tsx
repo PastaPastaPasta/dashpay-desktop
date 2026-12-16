@@ -226,7 +226,7 @@ export function ChangeKeysSheet({
             <TextField disabled={busy} testId="mn-change-payout-input" label={t(`${P}.payout.address`)} help={t(`${P}.payout.addressHelp`)} value={form.payoutAddress} error={errors.payoutAddress} onChange={(v) => set({ payoutAddress: v })} />
           )}
         </div>
-        <section className="card-l1 mg-change-review" data-testid="mn-change-review" aria-live="polite" {...summaryMark(t("components.pinStep.changeKeys"), rowName(row))}>
+        <section className="card-l1 mg-change-review" data-testid="mn-change-review" aria-live="polite" {...(current ? summaryMark(t("components.pinStep.changeKeys", { amount: shown.withUnit(current.totalDebit) }), rowName(row)) : {})}>
           <h3 className="mg-section-title">{t(`${P}.review.title`)}</h3>
           {preview.isError && request !== null && debounced === live ? (
             <p className="mg-field-error" role="alert" data-testid="mn-change-preview-error">

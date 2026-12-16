@@ -28,7 +28,7 @@ import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 import { giveWay, leaveBehind } from "./sheetExit";
-import { NO_SUMMARY, readSummary, summaryMark, type StepSummary } from "./stepSummary";
+import { markAt, markSays, type StepSummary } from "./stepSummary";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -58,20 +58,40 @@ function hold(by: number) {
 /** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
  * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
  * cannot tell. */
-let lastPress: { el: Element; at: number; taken: boolean; reviews: Map<Element, { line: StepLine; place: SheetPlace; summary: StepSummary }> } | null = null;
+let lastPress: { el: Element; at: number; taken: boolean } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
-  lastPress = { el, at, taken: false, reviews: new Map() };
+  lastPress = { el, at, taken: false };
 }
-/** Each review around the pressed `el` as it was pressed: what it said it takes (the line of the PIN
- * step its grant asks for) and where it was (the place the step keeps and leaving it restores), read
- * before the press's own handler builds that grant or changes the review. */
-function noteLines(el: Element) {
-  if (!lastPress || lastPress.el !== el) return;
-  const panels = new Set<Element>(hosts.filter((h) => h.panel.contains(el)).map((h) => h.panel));
+
+/** A review as an action pressed in it found it: what it said it approves (`components/stepSummary.tsx`),
+ * its total row (the PIN step's line) and its place (the height the step keeps, the scroll leaving it
+ * restores), read before the action's own handler builds its grant or changes the review. */
+export type ReviewAtPress = { summary: StepSummary; line: StepLine; place: SheetPlace; mark: HTMLElement | null };
+/** Each panel's review at the last action pressed in it: kept until the next action there, so a tap
+ * that starts nothing, or a step asked long after, never reads anything but what the action saw. */
+const atAction = new WeakMap<Element, ReviewAtPress>();
+/** `panel`'s review as its last action found it; `null` when no action was pressed in it. */
+export function reviewAtAction(panel: HTMLElement | null): ReviewAtPress | null {
+  return panel ? (atAction.get(panel) ?? null) : null;
+}
+/** What can start a request: a control, not text or a title. A key of a PIN step is not one. */
+const ACTION = 'button, [role="button"], input[type="submit"], input[type="button"]';
+function noteAction(el: Element) {
+  const control = el.closest(ACTION);
+  if (!control || control.closest(".sheet-credential, .grant-in-place, .cred-step")) return;
+  const at = (panel: HTMLElement): ReviewAtPress => {
+    const mark = markAt(panel, el);
+    return { summary: markSays(mark), line: stepLine(panel), place: sheetPlace(panel), mark };
+  };
   const sheet = el.closest<HTMLElement>(".sheet");
-  if (sheet) panels.add(sheet);
-  for (const panel of panels) lastPress.reviews.set(panel, { line: stepLine(panel as HTMLElement), place: sheetPlace(panel as HTMLElement), summary: readSummary(panel, el) });
+  if (sheet) atAction.set(sheet, at(sheet));
+  // The request the action starts carries what its review said: each model this review hosts is named.
+  for (const host of hosts.filter((h) => h.panel.contains(el))) {
+    const review = at(host.panel);
+    atAction.set(host.panel, review);
+    for (const grants of host.grants) grants.name({ ...review, own: true });
+  }
 }
 if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
@@ -81,7 +101,7 @@ if (typeof document !== "undefined") {
     (e) => {
       if (!(e.target instanceof Element) || e.target.closest("[data-arming]")) return;
       notePress(e.target);
-      noteLines(e.target);
+      noteAction(e.target);
     },
     true,
   );
@@ -120,42 +140,6 @@ export function PinStepLine({ line, testId }: { line: StepLine; testId: string }
       )}
     </p>
   );
-}
-
-/** `panel`'s step line as it read at the press that asked for the grant, the press that also fixed
- * what the grant is for: a later refresh of the review (a quote read while the grant is asked) is
- * not what was authorised. A review the press opened, so had no line yet, reads as it is now. */
-export function lineAsPressed(panel: HTMLElement | null): StepLine {
-  if (!panel) return NO_STEP_LINE;
-  return pressedReview(panel)?.line ?? stepLine(panel);
-}
-
-/** `panel`'s place as it was at the press that asked for the grant (`lineAsPressed`): its height and
- * its body's scroll before the press changed it. */
-export function placeAsPressed(panel: HTMLElement | null): SheetPlace {
-  if (!panel) return NO_PLACE;
-  return pressedReview(panel)?.place ?? sheetPlace(panel);
-}
-
-/** What `panel`'s review said it approves at the press that asked (`components/stepSummary.tsx`); a
- * step asked from another sheet (a question that closed on its confirm) takes that sheet's. */
-export function summaryAsPressed(panel: HTMLElement | null): StepSummary {
-  if (!panel) return NO_SUMMARY;
-  const own = ownSummaryAsPressed(panel);
-  if (own.head) return own;
-  const asker = lastPress?.el.closest(".sheet");
-  const theirs = asker && asker !== panel ? pressedReview(asker as HTMLElement)?.summary : undefined;
-  return theirs?.head ? theirs : own;
-}
-
-/** `panel`'s own summary at the press: what it must keep saying while its step shows. */
-export function ownSummaryAsPressed(panel: HTMLElement): StepSummary {
-  return pressedReview(panel)?.summary ?? readSummary(panel);
-}
-
-function pressedReview(panel: HTMLElement) {
-  const p = lastPress;
-  return p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.reviews.get(panel) : undefined;
 }
 
 /** Duffs per unit, by the unit's name as an amount draws it (amount.ts `unitName`). */
@@ -706,12 +690,9 @@ export function QuestionSheet({
   onClose,
   arm = false,
   destructive = false,
-  summary,
 }: {
   title: string;
   text: string;
-  /** What a PIN step its confirm asks for approves (components/stepSummary.tsx). */
-  summary?: StepSummary;
   confirm: string;
   testId: string;
   confirmTestId: string;
@@ -727,7 +708,7 @@ export function QuestionSheet({
   const cancelIsClose = !arm && !destructive;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
-      <p className="sheet-text" {...(summary && summaryMark(summary.head, summary.tail))}>{text}</p>
+      <p className="sheet-text">{text}</p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" data-autofocus={!(compact && cancelIsClose) || undefined} data-dismiss={cancelIsClose || undefined} data-testid={`${testId}-cancel`} onClick={onClose}>
           {t("common.cancel")}

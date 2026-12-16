@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { HOME } from "../../src/fixture/masternodes";
+import { EXTERNAL_SIGNATURE, HOME, OP_PREPARED } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad, expectSummaryFits } from "./geometry";
 import { boxOf, expectTappable, expectWhole } from "./reach";
+import { capOf, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
 // opens the PIN step, whose pad takes the sheet's place, whole on screen and under nothing, on the
@@ -40,8 +41,8 @@ async function createReview(page: Page, extra = "") {
   await expect(page.getByTestId("create-review-total")).toBeVisible();
 }
 
-async function registerReview(page: Page, extra = "") {
-  await openPhone(page, "reg", "light", `&unlock=pin-nobio${extra}`);
+async function registerReview(page: Page, extra = "", scenario = "reg") {
+  await openPhone(page, scenario, "light", `&unlock=pin-nobio${extra}`);
   await fromMore(page, "masternodes");
   await page.getByTestId("mn-set-up").tap();
   await page.getByTestId("reg-step-type").waitFor();
@@ -61,6 +62,18 @@ async function pinStep(page: Page, pad: string) {
   await settle(page);
   // The step arms before it takes a key (a double tap on the primary types nothing).
   await expect(page.getByTestId(`${pad}-pin-key-1`)).toBeEnabled();
+}
+
+/** What a masternode PIN step says: its head, and its tail whole (a cut one keeps it as its title). */
+const stepSays = (page: Page, pad: string) =>
+  page.getByTestId(`${pad}-pin-summary`).evaluate((p) => ({ head: p.querySelector(".pin-step-summary-head")?.textContent ?? "", tail: p.querySelector(".middle-cut")?.getAttribute("title") ?? "" }));
+
+/** Enters the PIN and returns the cap, in duffs, of the grant it asked for (`recordGrants` first). */
+async function capAsked(page: Page, pad: string) {
+  await enterPin(page, `${pad}-pin`, PIN);
+  await expect.poll(async () => (await grantAsks(page)).length).toBeGreaterThan(0);
+  const [ask] = await grantAsks(page);
+  return capOf(ask.args.purpose ?? ask.args.purposes![0]);
 }
 
 for (const size of SIZES)
@@ -190,8 +203,8 @@ test.describe("the PIN step", () => {
       const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
       expect(Math.abs((await line.boundingBox())!.height - lh), "the line's slot is kept").toBeLessThanOrEqual(1);
       const title = (await page.getByTestId(sheet === "create" ? "create-sheet" : "reg-sheet").locator(".sheet-title").textContent())!.trim();
-      const said = await page.getByTestId(`${sheet}-pin-summary`).evaluate((p) => `${p.querySelector(".pin-step-summary-head")?.textContent ?? ""} ${p.querySelector(".middle-cut")?.getAttribute("title") ?? ""}`.trim());
-      expect(said).toBe(sheet === "create" ? "Create this proposal desktop-translations" : "Set up this masternode 1.2.3.20:19999");
+      const said = await stepSays(page, sheet).then((s) => `${s.head} ${s.tail}`.trim());
+      expect(said).toMatch(sheet === "create" ? /^Create proposal, up to \d[\d.,]* tDASH desktop-translations$/ : /^Set up masternode, up to \d[\d.,]* tDASH 1\.2\.3\.20:19999$/);
       await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", `${title}, ${said}`);
     });
 
@@ -214,6 +227,36 @@ test.describe("the PIN step", () => {
     await release.evaluate((f) => f());
     await expect(page.getByTestId("reg-done-body")).toBeVisible({ timeout: 15_000 });
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "mn_register").length)).toBe(1);
+  });
+
+  // Register's steps after its Review: a saved External registration's Prove, and Try again on one
+  // handed off without peers. Each names the masternode and the debit its grant caps.
+  test("Register ▸ Prove: its PIN step names the masternode and the debit its grant caps", async ({ page }) => {
+    await openPhone(page, "reg-prepared", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId(`mn-op-continue-${OP_PREPARED}`).tap();
+    await page.getByTestId("reg-signature").fill(EXTERNAL_SIGNATURE);
+    await recordGrants(page);
+    await page.getByTestId("reg-submit").tap();
+    await pinStep(page, "reg");
+    const said = await stepSays(page, "reg");
+    expect(said.head).toMatch(/^Set up masternode, up to \d[\d.,]* tDASH$/);
+    expect(said.tail).toMatch(/^\d+\.\d+\.\d+\.\d+:\d+$/);
+    expect(lineDuffs(said.head)).toBe(await capAsked(page, "reg"));
+  });
+
+  test("Register ▸ Not sent ▸ Try again: its PIN step names the masternode and the debit its grant caps", async ({ page }) => {
+    await registerReview(page, "", "reg-not-sent");
+    await page.getByTestId("reg-register").tap();
+    await pinStep(page, "reg");
+    await enterPin(page, "reg-pin", PIN);
+    await expect(page.getByTestId("reg-not-sent")).toBeVisible({ timeout: 15_000 });
+    await recordGrants(page);
+    await page.getByTestId("reg-try-again").tap();
+    await pinStep(page, "reg");
+    const said = await stepSays(page, "reg");
+    expect(said).toEqual({ head: expect.stringMatching(/^Set up masternode, up to \d[\d.,]* tDASH$/), tail: "1.2.3.20:19999" });
+    expect(lineDuffs(said.head)).toBe(await capAsked(page, "reg"));
   });
 
   test("a shared masternode's Sign: its sheet does not close while the PIN is checked, and the PIN's grant signs", async ({ page }) => {
@@ -359,6 +402,23 @@ test.describe("the PIN step", () => {
     expect(await calls(page, (c) => c === "authorize" || c.includes("vote"))).toBe(0);
   });
 
+  // As a money sheet's: what the step named that changes while its PIN is checked sends nothing,
+  // and the review it named comes back.
+  test("a vote whose review changes while its PIN is checked votes nothing; the review comes back", async ({ page }) => {
+    await voteSheet(page, "");
+    await page.getByTestId("vote-outcome-yes").tap();
+    await page.getByTestId("vote-send").tap();
+    await pinStep(page, "vote");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, "vote-pin", PIN);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    await page.getByTestId("vote-sheet").evaluate((s) => s.querySelector("[data-step-summary]")!.setAttribute("data-step-summary", "Vote No"));
+    await release.evaluate((f) => f());
+    await expect(page.getByTestId("vote-pin-step")).toHaveCount(0);
+    await expect(page.getByTestId("vote-send")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "governance_vote").length)).toBe(0);
+  });
+
   test("a wrong PIN says so in the step's reserved line; nothing moves", async ({ page }) => {
     await voteSheet(page, "");
     await page.getByTestId("vote-outcome-yes").tap();
@@ -379,7 +439,8 @@ test.describe("the PIN step", () => {
 // A small phone at large text, where each of these sheets scrolls.
 // (A shared masternode's Sign is short: it does not scroll even on a 320×568 phone at text ×1.3.)
 /** `from`: the row the sheet was opened from, which names what it acts on (a key change's masternode). */
-const KINDS: { name: string; sheet: string; pad: string; send: string; from?: string; open: (page: Page, extra: string) => Promise<void> }[] = [
+/** `debit`: its PIN approves a debit, which its step names by the figure its grant caps. */
+const KINDS: { name: string; sheet: string; pad: string; send: string; from?: string; debit?: true; open: (page: Page, extra: string) => Promise<void> }[] = [
   {
     name: "a vote",
     sheet: "vote-sheet",
@@ -407,6 +468,7 @@ const KINDS: { name: string; sheet: string; pad: string; send: string; from?: st
   {
     name: "a key change",
     sheet: "mn-change-keys-sheet",
+    debit: true,
     pad: "mn-change",
     send: "mn-change-send",
     from: `mn-row-${HOME}`,
@@ -419,8 +481,8 @@ const KINDS: { name: string; sheet: string; pad: string; send: string; from?: st
       await expect(page.getByTestId("mn-change-review-fee")).toBeVisible();
     },
   },
-  { name: "Create a proposal", sheet: "create-sheet", pad: "create", send: "create-pay", open: (page, extra) => createReview(page, extra) },
-  { name: "Register", sheet: "reg-sheet", pad: "reg", send: "reg-register", open: (page, extra) => registerReview(page, extra) },
+  { name: "Create a proposal", sheet: "create-sheet", pad: "create", send: "create-pay", debit: true, open: (page, extra) => createReview(page, extra) },
+  { name: "Register", sheet: "reg-sheet", pad: "reg", send: "reg-register", debit: true, open: (page, extra) => registerReview(page, extra) },
 
 ];
 
@@ -484,6 +546,25 @@ for (const kind of KINDS)
     expect(await sheet.evaluate(look)).toEqual(was);
   });
 
+// Every masternode PIN step keeps what its press named: a click elsewhere in its sheet (its title)
+// while the step shows, and its PIN's check held meanwhile, leave its summary as it was.
+for (const kind of KINDS)
+  test(`${kind.name}: a click elsewhere while its PIN step shows and its check is held leaves the step's summary`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "one phone");
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await kind.open(page, "");
+    await page.getByTestId(kind.send).tap();
+    await pinStep(page, kind.pad);
+    const said = await stepSays(page, kind.pad);
+    expect(said.head).not.toBe("");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, `${kind.pad}-pin`, PIN);
+    await page.getByTestId(kind.sheet).locator(".sheet-title").click();
+    expect(await stepSays(page, kind.pad)).toEqual(said);
+    await release.evaluate((f) => f());
+    await expect(page.getByTestId(`${kind.pad}-pin-step`)).toHaveCount(0, { timeout: 15_000 });
+  });
+
 // Every masternode PIN step says what it approves: its summary, whose figure and name are the sheet's
 // own, as the sheet showed them just before the press that asked (its words, or a field it holds).
 for (const kind of KINDS)
@@ -498,15 +579,18 @@ for (const kind of KINDS)
       const row = from ? (document.querySelector(`[data-testid="${from}"]`)?.textContent ?? "") : "";
       return `${(s as HTMLElement).innerText} ${fields.join(" ")} ${row}`.replace(/\s+/g, " ");
     }, kind.from);
+    await recordGrants(page);
     await page.getByTestId(kind.send).tap();
     await pinStep(page, kind.pad);
-    const summary = page.getByTestId(`${kind.pad}-pin-summary`);
-    await expect(summary).toBeVisible();
-    const said = await summary.evaluate((p) => ({ head: p.querySelector(".pin-step-summary-head")?.textContent ?? "", tail: p.querySelector(".middle-cut")?.getAttribute("title") ?? "" }));
+    await expect(page.getByTestId(`${kind.pad}-pin-summary`)).toBeVisible();
+    const said = await stepSays(page, kind.pad);
     expect(said.head).not.toBe("");
     const flat = (x: string) => x.replace(/\s+/g, " ").trim();
     const figure = /\d[\d\s.,]*\s?(?:[mμ]?t?DASH|t?duffs)/u.exec(said.head)?.[0];
-    if (figure) expect(shown, `the figure ${figure} as the sheet showed it`).toContain(flat(figure));
+    // A debit is named by what its PIN approves: the grant's cap, which may add a margin to what
+    // the sheet previews. Any other figure is the sheet's own.
+    if (kind.debit) expect(figure && lineDuffs(figure), "the figure the grant caps").toBe(await capAsked(page, kind.pad));
+    else if (figure) expect(shown, `the figure ${figure} as the sheet showed it`).toContain(flat(figure));
     const object = said.tail.replace(/^(to|on) /, "");
     if (object) expect(shown.replace(/\s+/g, ""), `"${object}" as the sheet showed it`).toContain(object.replace(/\s+/g, ""));
     if (kind.name === "a vote") expect(said.head).toBe("Vote Yes");

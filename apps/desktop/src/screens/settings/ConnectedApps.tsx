@@ -242,7 +242,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
         ) : (
           <>
             {/* What a PIN step for Disconnect approves: the app, and its fee where there is one. */}
-            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), app.label)} />
+            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: app.label }))} />
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
                 {disconnectErrorText(error, amount)}

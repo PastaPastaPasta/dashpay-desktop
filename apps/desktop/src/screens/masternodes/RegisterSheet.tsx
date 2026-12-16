@@ -569,7 +569,7 @@ export function RegisterSheet({
       preview.isPending || (preview.data && !figures) ? (
         <LoadingState testId="reg-preview-loading" text={t(`${R}.review.checking`)} />
       ) : figures ? (
-        <Review d={d} p={figures} amount={amount} />
+        <Review d={d} p={figures} amount={amount} upTo={shown.withUnit} />
       ) : null;
   else if (step === "prove" && op)
     body = (
@@ -600,7 +600,7 @@ export function RegisterSheet({
           </DetailRow>
         </dl>
         )}
-        <dl className="detail-list card-l1" data-testid="reg-prove-cost">
+        <dl className="detail-list card-l1" data-testid="reg-prove-cost" {...summaryMark(t("components.pinStep.setUp", { amount: shown.withUnit(op.debit) }), op.terms.service)}>
           <DetailRow label={t(`${R}.review.fee`)} testId="reg-prove-fee">
             {amount(op.fee)}
           </DetailRow>
@@ -634,6 +634,7 @@ export function RegisterSheet({
       <Done
         id={id}
         op={op}
+        upTo={shown.withUnit}
         self={d.runner === "self"}
         nodeSecret={d.runner === "self" && d.kind === "evonode" && d.nodeFromWallet}
         // Only an operator key from this wallet's masternode keys has its secret there.
@@ -798,7 +799,7 @@ function stepHeading(step: Step, kind: MasternodeTypeName, self: boolean, t: Ret
   }
 }
 
-function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amount: (duffs: number) => ReactNode }) {
+function Review({ d, p, amount, upTo }: { d: RegDraft; p: MnRegistrationPreview; amount: (duffs: number) => ReactNode; upTo: (duffs: number) => string }) {
   const t = useT();
   const terms = p.terms;
   const self = d.runner === "self";
@@ -806,7 +807,7 @@ function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amoun
   const outpoint = terms.collateralOutpoint ? shortOutpoint(terms.collateralOutpoint) : "";
   return (
     <>
-      <dl className="detail-list card-l1" data-testid="reg-review" {...summaryMark(t("components.pinStep.setUp"), terms.service)}>
+      <dl className="detail-list card-l1" data-testid="reg-review" {...summaryMark(t("components.pinStep.setUp", { amount: upTo(registerCap(p)) }), terms.service)}>
         <DetailRow label={t(`${R}.review.type`)}>{t(`${R}.review.typeValue`, { kind, runner: t(self ? `${R}.review.runSelf` : `${R}.review.runHosted`) })}</DetailRow>
         <DetailRow label={t(`${R}.review.collateral`)} testId="reg-review-collateral">
           {d.collateral === "fund_new"
@@ -873,12 +874,13 @@ export function DoneActions({ proTxHash, notSent, retryOff, id, onClose }: { pro
   );
 }
 
-export function Done({ id, op, self, nodeSecret, onOpenKeys }: { id: string; op: ProTxOperation; self: boolean; nodeSecret: boolean; onOpenKeys: (() => void) | null }) {
+export function Done({ id, op, self, nodeSecret, onOpenKeys, upTo }: { id: string; op: ProTxOperation; self: boolean; nodeSecret: boolean; onOpenKeys: (() => void) | null; upTo?: (duffs: number) => string }) {
   const t = useT();
   const outcome = doneIds(id).outcome;
   if (op.state.kind === "not_sent")
     return (
-      <p className="mg-notice mg-notice-warning" role="alert" id={outcome} data-testid="reg-not-sent">
+      // Try again sends it under a grant of its debit: its PIN step says so.
+      <p className="mg-notice mg-notice-warning" role="alert" id={outcome} data-testid="reg-not-sent" {...(upTo ? summaryMark(t("components.pinStep.setUp", { amount: upTo(op.debit) }), op.terms.service) : {})}>
         {t(`${R}.doneScreen.notSent`, { reason: lastErrorText(op.lastError) ?? "" })}
       </p>
     );

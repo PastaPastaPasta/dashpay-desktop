@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { GrantModel, grantPurposes } from "./grant";
+import { GrantModel, grantPurposes, namedElsewhere } from "./grant";
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
@@ -58,6 +58,41 @@ describe("GrantModel", () => {
     expect(await answer).toBeNull();
     expect(calls.authorize[0].credential).toEqual({ kind: "quickUnlock" });
     expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
+  it("carries what the action that started it named on its request, once, however long after it is asked", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    const summary = { head: "Withdraw 0.10 tDASH", tail: "to yAddr" };
+    vi.useFakeTimers({ toFake: ["performance", "Date"] });
+    try {
+      grants.name(namedElsewhere(summary));
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    const first = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named?.summary).toEqual(summary);
+    grants.cancel();
+    expect(await first).toBeNull();
+    // Used once: the next request names nothing of it.
+    const second = grants.obtain(SPEND, WALLET_A);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named).toBeUndefined();
+    grants.cancel();
+    await second;
+  });
+
+  it("names a request by its caller's own words over the action's, one request at a time", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    grants.name(namedElsewhere({ head: "Recover 0.75 tDASH", tail: "" }));
+    const first = grants.obtain(SPEND, WALLET_A, grants.epoch, undefined, namedElsewhere({ head: "Recover 0.50 tDASH", tail: "" }));
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named?.summary.head).toBe("Recover 0.50 tDASH");
+    grants.cancel();
+    await first;
   });
 
   it("revokes both parts of a payment cancelled during authorization", async () => {

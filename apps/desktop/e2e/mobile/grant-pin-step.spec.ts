@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { TOKEN } from "../../src/fixture/tokens";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { deliverConnect, quoted } from "../connect";
 import { armed, openTransfer, type TransferRoute } from "../helpers";
@@ -902,4 +903,211 @@ test("a review that changes between the press and its PIN step takes the step's 
   await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
   await expect(page.getByTestId("withdraw-go")).toBeVisible();
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "grant" || c === "credits_withdraw").length)).toBe(0);
+});
+
+// Every family: what a step names is carried by its request from the press that started it. Each
+// IPC call from the press on is held 800 ms, and the sheet's title is clicked meanwhile, so a read the
+// request waits on lands after a click elsewhere: the step still says what the pressed review said.
+for (const [name, flow] of Object.entries(FLOWS)) {
+  if (flow.pad) continue;
+  test(`${name}: a click elsewhere while its request starts leaves its step naming what the press approved`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "one phone");
+    test.setTimeout(120_000);
+    if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
+    await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio");
+    beforePress.at = (target) =>
+      target.evaluate((el) => {
+        type Held = { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown, o: unknown) => Promise<unknown> }; __gate?: Promise<void>; __pressSaid?: string; __gated?: boolean };
+        const w = window as unknown as Held;
+        if (!w.__gated) {
+          w.__gated = true;
+          const invoke = w.__TAURI_INTERNALS__.invoke;
+          w.__TAURI_INTERNALS__.invoke = async (c, a, o) => {
+            if (w.__gate) await w.__gate;
+            return invoke(c, a, o);
+          };
+        }
+        el.addEventListener(
+          "click",
+          () => {
+            const sheet = el.closest(".sheet");
+            const marks = sheet ? [...sheet.querySelectorAll<HTMLElement>("[data-step-summary]")] : [];
+            const mark = el.closest<HTMLElement>("[data-step-summary]") ?? (marks.length === 1 ? marks[0] : null);
+            w.__pressSaid = mark ? `${mark.dataset.stepSummary} ${mark.dataset.stepSummaryTail ?? ""}`.trim() : "";
+            let open = () => {};
+            w.__gate = new Promise<void>((r) => (open = r));
+            setTimeout(() => [...document.querySelectorAll<HTMLElement>(".sheet .sheet-title")].at(-1)?.click(), 300);
+            setTimeout(() => (open(), (w.__gate = undefined)), 800);
+          },
+          { capture: true, once: true },
+        );
+      });
+    try {
+      await flow.go(page);
+    } finally {
+      beforePress.at = null;
+    }
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const said = await page.getByTestId("grant-sheet-summary").evaluate((p) => `${p.querySelector(".pin-step-summary-head")?.textContent ?? ""} ${p.querySelector(".middle-cut")?.getAttribute("title") ?? ""}`.trim());
+    const pressed = await page.evaluate(() => (window as unknown as { __pressSaid: string }).__pressSaid);
+    expect(said).not.toBe("");
+    // A question that closed (a restore's destination) names its request in the flow's own words.
+    if (pressed) expect(said).toBe(pressed);
+  });
+}
+
+// A step asked from a row, a list or a question that closes before its grant is asked names what it
+// approves all the same; a price or a payee never differs from what the press sent.
+test.describe("a PIN step whose review is a row, a closed question or a field", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "iphone-webkit", "one phone"));
+  const summary = (page: Page) => page.getByTestId("grant-sheet-summary");
+  const openDetails = async (page: Page, pool: "shielded" | "platform") => {
+    await page.getByTestId(`breakdown-${pool}`).tap();
+    await settle(page);
+    await page.getByTestId("balance-info-sheet").getByTestId("unfinished-details").tap();
+    await expect(page.getByTestId("unfinished-row").first()).toBeVisible();
+  };
+
+  test("Details ▸ Finish on a transfer with no recovery question: the step names that transfer", async ({ page }) => {
+    await openPhone(page, "paddr-recovery-restored", "light", "&unlock=pin-nobio");
+    // A second restored "Add from Dash wallet" transfer, read when the balance's sheet opens: two, so
+    // they are listed in Details, each with its own Finish (no recovery question for these).
+    await page.evaluate(() => {
+      const r = window.__dwFixture!.world.pending.recovery;
+      r.locks.push({ ...r.locks[0], txid: "ab".repeat(32), duffs: 25_000_000 });
+    });
+    await openDetails(page, "platform");
+    const row = page.getByTestId("unfinished-row").filter({ hasText: "0.25" });
+    await row.getByTestId("unfinished-row-finish").tap();
+    await expect(page.getByTestId("restore-destination")).toHaveCount(0);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toHaveText(/^Finish this transfer of 0\.25 tDASH$/);
+  });
+
+  test("the restore question, then a click on its sheet before the step: the step names the recovery confirmed", async ({ page }) => {
+    await openPhone(page, "recovery-restored-mixed", "light", "&unlock=pin-nobio");
+    await openDetails(page, "shielded");
+    await page.getByTestId("unfinished-row-finish").first().tap();
+    await expect(page.getByTestId("restore-destination")).toBeVisible();
+    // The request waits on the lock's status; meanwhile the user taps the sheet that stays.
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
+    await page.getByTestId("restore-to-self").tap();
+    await expect(page.getByTestId("restore-destination")).toHaveCount(0);
+    await page.getByTestId("unfinished-sheet").locator(".sheet-title").tap();
+    await release.evaluate((r) => r());
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Recover 0\.50 tDASH/);
+    await expect(summary(page)).toContainText("to your own Shielded balance");
+  });
+
+  test("Home ▸ Check again's question: the step of its own names the recovery confirmed", async ({ page }) => {
+    await openPhone(page, "recovery-restored-mixed", "light", "&unlock=pin-nobio");
+    await page.getByTestId("restored-checking-action").tap();
+    await page.getByTestId("restore-to-self").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Recover 0\.10 tDASH/);
+  });
+
+  test("List: the price submitted is the step's, and the field takes no edit until the listing settles", async ({ page }) => {
+    await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+    await marketName(page, "alice");
+    await page.getByTestId("marketplace-list").tap();
+    const field = page.getByTestId("marketplace-list-price");
+    await field.fill("5");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("parse_amount"));
+    await page.getByTestId("marketplace-list-confirm").tap();
+    await expect(field).not.toBeEditable();
+    await release.evaluate((r) => r());
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^List for 5 tDASH/);
+  });
+
+  test("a contact's payment: the step names the contact as the review tells two of one name apart", async ({ page }) => {
+    await openPhone(page, FLOWS.PayFromBalance.scenario, "light", "&unlock=pin-nobio");
+    await FLOWS.PayFromBalance.go(page);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const sub = (await page.getByTestId("pay-balance-payee").locator(".contact-row-username").textContent())!.trim();
+    expect(sub).not.toBe("");
+    const tail = await summary(page).locator(".middle-cut").getAttribute("title");
+    expect(tail).toContain(sub);
+  });
+
+  test("restore with several transfers: each step names its own transfer, even when asked 31 s after the press", async ({ page }) => {
+    await page.clock.install();
+    await openPhone(page, "recovery-restored-mixed", "light", "&unlock=pin-nobio");
+    await openDetails(page, "shielded");
+    const finish = (amount: string) => page.getByTestId("unfinished-row").filter({ hasText: amount }).getByTestId("unfinished-row-finish");
+    await finish("0.50").tap();
+    await page.getByTestId("restore-to-self").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Recover 0\.50 tDASH/);
+    await page.getByTestId("grant-sheet-cancel").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
+    await finish("0.25").tap();
+    await page.getByTestId("restore-to-self").tap();
+    await page.clock.fastForward(31_000);
+    await release.evaluate((r) => r());
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Recover 0\.25 tDASH/);
+    await expect(summary(page)).toContainText("to your own Shielded balance");
+  });
+
+  test("Recover's question: the step names the amount and the destination it confirmed", async ({ page }) => {
+    await openPhone(page, "recovery-recoverable", "light", "&unlock=pin-nobio");
+    await page.getByTestId("restored-recoverable-action").tap();
+    const asked = (await page.getByTestId("recover-confirm-text").innerText()).replace(/\s+/g, " ");
+    await page.getByTestId("recover-confirm-ok").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const said = (await summary(page).innerText()).replace(/\s+/g, " ");
+    const figure = /\d[\d.,]*\s?tDASH/.exec(said)?.[0];
+    expect(said).toMatch(/^Recover \d/);
+    expect(asked).toContain(figure);
+    await expect(summary(page)).toContainText("to your Platform balance");
+  });
+
+  test("a token send, whose review hosts no step: the sheet of its own names the amount and the recipient", async ({ page }) => {
+    const to = "tdash1" + "q9".repeat(36);
+    await openPhone(page, "dashpay-tokens", "light", "&unlock=pin-nobio");
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-tokens-row").tap();
+    await page.locator(`[data-testid=tokens-row][data-token="${TOKEN.gem}"]`).tap();
+    await page.getByTestId("token-send").tap();
+    await page.getByTestId("token-send-recipient").fill(to);
+    await page.getByTestId("token-send-amount").tap();
+    for (const key of ["1", "0", "0"]) await page.getByTestId(`amount-key-${key}`).tap();
+    await page.getByTestId("token-send-review").tap();
+    await expect(page.getByTestId("token-send-fee")).not.toContainText("…");
+    await page.getByTestId("token-send-confirm").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Send 100 /);
+    expect(await summary(page).locator(".middle-cut").getAttribute("title")).toBe(`to ${to}`);
+  });
+
+  test("App Connect: the step names the app as its review does, quoted", async ({ page }) => {
+    await openPhone(page, FLOWS.AppConnectSheet.scenario, "light", "&unlock=pin-nobio");
+    await FLOWS.AppConnectSheet.go(page);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const tail = (await summary(page).locator(".middle-cut").getAttribute("title"))!;
+    expect(tail).toMatch(/^to “.+”$/);
+    expect(squash(await page.getByTestId("connect-sheet").innerText())).toContain(squash(tail.slice(4, -1)));
+  });
+
+  // A production build has no fixture to throw: a step nothing named draws its pad with the review
+  // still shown, as before steps took the review's place.
+  test("a step nothing named, outside the fixture's check: its pad is drawn with the review still on screen", async ({ page }) => {
+    await openPhone(page, FLOWS.WithdrawSheet.scenario, "light", "&unlock=pin-nobio");
+    await balanceSheet(page, "profile-withdraw");
+    await page.getByTestId("withdraw-next").tap();
+    await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+    await page.evaluate(() => {
+      (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps = true;
+      for (const m of document.querySelectorAll("[data-step-summary]")) m.removeAttribute("data-step-summary");
+    });
+    await page.getByTestId("withdraw-go").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("grant-sheet-summary")).toHaveCount(0);
+    await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+    expect(await page.getByTestId("withdraw-sheet").evaluate((s) => "stepNamed" in (s as HTMLElement).dataset)).toBe(false);
+  });
 });

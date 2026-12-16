@@ -11,6 +11,7 @@ import { confirmedFees, DetailsPanel, paidFee, ReviewSummary } from "../../compo
 import { usePhoneAmount } from "../../components/phoneAmount";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
+import { summaryMark } from "../../components/stepSummary";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import {
   canRetry,
@@ -193,7 +194,11 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               <p className="sheet-text" data-testid="move-mixed-combine-text">
                 {MOVE_COPY.combine.text(consolidation.chunks.reduce((n, c) => n + c.inputs, 0))}
               </p>
-              <dl className="detail-list topup-quote" data-testid="move-mixed-plan">
+              <dl
+                className="detail-list topup-quote"
+                data-testid="move-mixed-plan"
+                {...summaryMark(t("components.pinStep.combine", { coins: String(consolidation.chunks.reduce((n, c) => n + c.inputs, 0)), amount: amount(planFee(consolidation)) }))}
+              >
                 {mixedRows(consolidation.fullyMixed, consolidation.notFullyMixed)}
                 <Row label={MOVE_COPY.confirm.fee} value={amount(planFee(consolidation))} testId="move-mixed-fee" />
                 <Row label={MOVE_COPY.combine.after} value={String(consolidation.coinsAfter)} testId="move-mixed-coins-after" total />

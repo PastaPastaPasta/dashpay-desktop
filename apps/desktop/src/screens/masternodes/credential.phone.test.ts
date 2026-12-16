@@ -141,6 +141,31 @@ describe("masternode credential on a phone", () => {
     expect(submitted).toEqual([{ kind: "passphrase", passphrase: marker }]);
   });
 
+  it("returns no grant, and revokes it, once the sheet its step named changed while the PIN was checked", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    deviceAnswer = Promise.resolve({ ...status, protected: true, pin: true });
+    authorizeAnswer = Promise.resolve({ id: "grant-7" });
+    await show(true);
+    await tick();
+    await tick();
+    const nothing = { head: "", tail: "" };
+    await act(async () => void seen!.claimStep({ read: () => ({ place: { height: null, scroll: null }, line: { label: "", figure: "", text: "" }, title: "", summary: nothing, held: { summary: nothing, total: "" } }) }));
+    let holds = true;
+    await act(async () => seen!.holdStep(() => holds));
+    let pressed: Promise<unknown> = Promise.resolve();
+    await act(async () => void (pressed = seen!.authorize({ kind: "governance" })));
+    let result: unknown = "unsettled";
+    await act(async () => {
+      seen!.answerStep({ kind: "pin", marker: pinCredential("123456"), verdict: () => undefined });
+      // The sheet says something else while the PIN is checked.
+      holds = false;
+      result = await pressed;
+    });
+    expect(result).toBeNull();
+    expect(submitted).toHaveLength(1);
+    expect(calls).toContain("revokeGrant");
+  });
+
   it("sends no PIN entered in the step once the cache says the wallet no longer takes one", async () => {
     installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
     deviceAnswer = Promise.resolve({ ...status, protected: true, pin: true });

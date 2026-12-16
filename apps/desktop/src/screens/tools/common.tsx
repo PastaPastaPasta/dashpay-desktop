@@ -12,14 +12,14 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, hostOpen, lineAsPressed, lineForGrant, NO_STEP_LINE, PinStepLine, ownSummaryAsPressed, placeAsPressed, Sheet, stepInPlace, summaryAsPressed, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, stepInPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
 import { assertNamed, NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantAsk, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, NOTHING_REVIEWED, PAYMENT_PROMPT, PIN_ONLY, type GrantAsk, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
@@ -31,7 +31,6 @@ const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant
  * biometric once by itself when the press that asked was in that review (or opened it), and closing
  * the review cancels the request. Otherwise it is a sheet of its own. */
 export function GrantSheet({ grants }: { grants: GrantModel }) {
-  const t = useT();
   // The grant model passes on its lock model's changes.
   useModel(grants);
   const hosts = useSheetHosts();
@@ -41,17 +40,18 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   if (request && began.current?.request !== request) {
     const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
     const sheet = host?.panel.classList.contains("sheet") ? host.panel : null;
-    // The review as the grant is asked for, read before the step is drawn into it: its title, and
-    // as it was at the press that asked its height (the step keeps it), its scroll (Cancel restores
-    // it) and its total (a refresh after that press, while the grant is asked or the review hidden,
-    // is not what was authorised).
-    const pressed = host ? lineAsPressed(host.panel) : NO_STEP_LINE;
+    // The review as the action that started the request found it, carried by the request (never a
+    // later press): what it approves, its total (a refresh since, while the grant is asked or the
+    // review hidden, is not what was authorised), its height (the step keeps it) and its scroll
+    // (Back restores it). Named elsewhere (a question that closed), the review is held to what it
+    // first says once drawn.
+    const { named, held } = request;
     const before = {
-      place: placeAsPressed(sheet),
+      place: held ? held.place : sheetPlace(sheet),
       title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "",
-      line: host ? lineForGrant(pressed, capPurposes(request.purpose)) : NO_STEP_LINE,
-      summary: host ? summaryAsPressed(host.panel) : NO_SUMMARY,
-      held: { summary: host ? ownSummaryAsPressed(host.panel) : NO_SUMMARY, total: pressed.text },
+      line: held ? lineForGrant(held.line, capPurposes(request.purpose)) : NO_STEP_LINE,
+      summary: named?.summary ?? NO_SUMMARY,
+      held: held ? { summary: held.summary, total: held.line.text, mark: held.mark } : { summary: NO_SUMMARY, total: "" },
     };
     began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
@@ -64,9 +64,21 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   });
   if (!request || (at && !hosts.includes(at))) return null;
   if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} before={began.current!.before} />;
+  return <GrantAlone grants={grants} request={request} />;
+}
+
+/** A request asked away from any review it could take the place of: a sheet of its own, saying
+ * what its action named (a caller that reviewed nothing says so with `NOTHING_REVIEWED`). */
+function GrantAlone({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
+  const t = useT();
+  const pin = isPinWallet(useDeviceUnlock());
+  const named = request.named;
+  if (pin && named !== NOTHING_REVIEWED) assertNamed(named?.summary ?? NO_SUMMARY, "a grant sheet of its own");
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
+      {named?.summary.head && <PinStepSummary summary={named.summary} testId="grant-sheet-summary" />}
+      {named?.line.text && <PinStepLine line={lineForGrant(named.line, capPurposes(request.purpose))} testId="grant-sheet-line" />}
       <GrantCredential grants={grants} request={request} askAtOnce={false} />
     </Sheet>
   );
@@ -79,7 +91,7 @@ const capPurposes = (ask: GrantAsk) => (ask.kind === "platformSend" ? [] : grant
 /** A review as its grant was asked for. */
 /** `summary`: what the step says it approves; `held`: what the review itself said at the press (its
  * summary and its total), which it must keep saying while the step shows. */
-type BeforeGrant = { place: SheetPlace; title: string; line: StepLine; summary: StepSummary; held: { summary: StepSummary; total: string } };
+type BeforeGrant = { place: SheetPlace; title: string; line: StepLine; summary: StepSummary; held: { summary: StepSummary; total: string; mark?: HTMLElement | null } };
 
 function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; request: GrantRequest; host: SheetHost; before: BeforeGrant }) {
   const t = useT();
@@ -88,9 +100,12 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // A PIN step takes its review's place (styles in app.css): it is named by what it authorises, the
   // sheet's title and its total. Beside a review still on screen (a passphrase), it is the step that
   // authorises it.
-  const takesPlace = isPinWallet(useDeviceUnlock());
+  // Only a step that says what it approves takes the review's place: one that names nothing (a path
+  // no review marks) is drawn under the review, which stays on screen, as before PIN steps.
+  const pin = isPinWallet(useDeviceUnlock());
+  if (pin && request.named !== NOTHING_REVIEWED) assertNamed(before.summary, host.panel.dataset.testid ?? "a review");
+  const takesPlace = pin && before.summary.head !== "";
   const compact = useCompact();
-  if (takesPlace) assertNamed(before.summary, line, host.panel.dataset.testid ?? "a review");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -108,7 +123,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
     const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact";
     const parent = host.slot.parentElement;
-    const leave = stepInPlace(host.panel, "authorizing", sheet, place);
+    const leave = stepInPlace(host.panel, "authorizing", sheet && takesPlace, place);
+    if (takesPlace) host.panel.dataset.stepNamed = "";
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
     const covered = new Set<Element>();
@@ -131,6 +147,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
     return () => {
       watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
+      delete host.panel.dataset.stepNamed;
       leave();
     };
   }, [host]);

@@ -3,17 +3,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertNamed, MiddleCut, NO_SUMMARY, readSummary, reviewChanged, summaryMark } from "./stepSummary";
-import { NO_STEP_LINE } from "./sheet";
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a PIN step's summary", () => {
   it("is read from the review's one mark, and from none where there are two", () => {
-    const marks: { dataset: Record<string, string> }[] = [];
+    const marks: { isConnected: boolean; dataset: Record<string, string> }[] = [];
     const panel = { querySelectorAll: () => marks } as unknown as Element;
     const mark = (head: string, tail: string) => {
       const attrs = summaryMark(head, tail);
-      marks.push({ dataset: { stepSummary: attrs["data-step-summary"], stepSummaryTail: attrs["data-step-summary-tail"] } });
+      marks.push({ isConnected: true, dataset: { stepSummary: attrs["data-step-summary"], stepSummaryTail: attrs["data-step-summary-tail"] } });
     };
     expect(readSummary(panel)).toEqual(NO_SUMMARY);
     mark("Send 0.10 tDASH", "to Bob Builder");
@@ -44,12 +43,17 @@ describe("a PIN step's summary", () => {
     expect(reviewChanged({ summary: NO_SUMMARY, total: "Total 9.99 tDASH" }, pressed)).toBe(true);
   });
 
-  it("names nothing: the fixture build, which every e2e run draws, refuses the step", () => {
+  it("names nothing: the fixture build, which every e2e run draws, refuses the step; a total alone is not a name", () => {
     vi.stubEnv("MODE", "fixture");
-    expect(() => assertNamed(NO_SUMMARY, NO_STEP_LINE, "a sheet")).toThrow(/names nothing it approves \(a sheet\)/);
-    expect(() => assertNamed({ head: "Send 0.10 tDASH", tail: "" }, NO_STEP_LINE, "a sheet")).not.toThrow();
-    expect(() => assertNamed(NO_SUMMARY, { label: "Total", figure: "1.00 tDASH", text: "Total 1.00 tDASH" }, "a sheet")).not.toThrow();
+    expect(() => assertNamed(NO_SUMMARY, "a sheet")).toThrow(/names nothing it approves \(a sheet\)/);
+    expect(() => assertNamed({ head: "Send 0.10 tDASH", tail: "" }, "a sheet")).not.toThrow();
+    (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps = true;
+    try {
+      expect(() => assertNamed(NO_SUMMARY, "a sheet")).not.toThrow();
+    } finally {
+      delete (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps;
+    }
     vi.stubEnv("MODE", "production");
-    expect(() => assertNamed(NO_SUMMARY, NO_STEP_LINE, "a sheet")).not.toThrow();
+    expect(() => assertNamed(NO_SUMMARY, "a sheet")).not.toThrow();
   });
 });

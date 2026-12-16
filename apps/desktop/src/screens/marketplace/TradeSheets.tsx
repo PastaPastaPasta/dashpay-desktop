@@ -71,13 +71,23 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
   const id = useId();
   const [text, setText] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // The price as submitted, held until its listing settles: the field takes no edit meanwhile, and
+  // the PIN step names that price, never one typed after it.
+  const [sent, setSent] = useState<string | null>(null);
   const listed = name.price !== null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const duffs = await b.parseAmount(text.trim(), fmt.unit).catch(() => null);
-    if (typeof duffs !== "number" || duffs <= 0) return setInvalid(true);
-    const credits = (BigInt(duffs) * CREDITS_PER_DUFF).toString();
-    await run(() => trade.list(name, credits));
+    if (sent !== null) return;
+    const price = text.trim();
+    setSent(price);
+    try {
+      const duffs = await b.parseAmount(price, fmt.unit).catch(() => null);
+      if (typeof duffs !== "number" || duffs <= 0) return setInvalid(true);
+      const credits = (BigInt(duffs) * CREDITS_PER_DUFF).toString();
+      await run(() => trade.list(name, credits));
+    } finally {
+      setSent(null);
+    }
   };
   return (
     <Sheet
@@ -89,7 +99,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
       onClose={onClose}
     >
       <form className="pay-form" onSubmit={(e) => void submit(e)}>
-        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
+        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${sent ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
         {listed && (
           <p className="sheet-text" data-testid="marketplace-list-current">
             {t("marketplace.list.current", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
@@ -103,6 +113,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
             data-testid="marketplace-list-price"
             data-autofocus
             value={text}
+            readOnly={sent !== null}
             aria-invalid={invalid ? true : undefined}
             aria-describedby={invalid ? `${id}-invalid` : `${id}-problem`}
             onChange={(e) => {

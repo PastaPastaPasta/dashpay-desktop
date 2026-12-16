@@ -341,7 +341,7 @@ export function BalancePaySheet({
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
-              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(t("components.pinStep.action.send", { amount: credit(quote.credits) }), t("components.pinStep.tail.send", { who: name }))}>
+              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(t("components.pinStep.action.send", { amount: credit(quote.credits) }), sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }))}>
                 <span className="pay-payee-name">{name}</span>
                 <span className="contact-row-username">{sub}</span>
               </p>

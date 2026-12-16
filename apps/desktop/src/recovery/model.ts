@@ -15,7 +15,8 @@ import { messageTable, t } from "../i18n";
 import { en } from "../i18n/en";
 import { Model } from "../onboarding/model";
 import { onMoveSettledNotify } from "../platform/move";
-import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
+import type { StepSummary } from "../components/stepSummary";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../tools/grant";
 import { Preparing } from "../transfer/preparing";
 
 export type RecoveryApi = Pick<
@@ -352,6 +353,9 @@ export class RecoveryModel extends Model {
   readonly grants: GrantModel;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
+  /** What each request's PIN step says it approves, in the screen's words and amounts: one lock's
+   * finish or recover at a time, so each step names what its own PIN approves. */
+  describe: ((ask: { kind: "finish"; lock: UnfinishedLock } | { kind: "recover"; lock: UnfinishedLock; credits: string }) => StepSummary) | null = null;
 
   constructor(
     private readonly api: RecoveryApi,
@@ -470,11 +474,14 @@ export class RecoveryModel extends Model {
     const locks = action.kind === "finish" ? [action.lock] : action.locks;
     for (const lock of locks) {
       if (lock.kind === "platformAddress") touchedPlatform();
+      const said = this.describe?.({ kind: "finish", lock });
       const got = await this.grants.withGrant(
         lock.recoveryPlan ? { kind: "shieldPayment", maxDuffs: 1, plan: lock.recoveryPlan } : platformOp({ maxDuffs: 1, maxCredits: "0" }),
         this.walletId,
         (grant) => (started(), this.preparing.start(), this.api.finishTransfer(this.walletId, lock.kind, lock.txid, lock.vout, grant.id)),
         since,
+        undefined,
+        said ? namedElsewhere(said) : undefined,
       );
       this.preparing.stop();
       if (!got) return { kind: "idle" };
@@ -489,11 +496,14 @@ export class RecoveryModel extends Model {
   async #recover({ lock, credits }: RecoverAsk, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {
     const key = lockKey(lock);
     try {
+      const said = this.describe?.({ kind: "recover", lock, credits });
       const got = await this.grants.withGrant(
         platformOp({ maxDuffs: 1, maxCredits: credits }),
         this.walletId,
         (grant) => (started(), touchedPlatform(), this.api.recoverTransfer(this.walletId, lock.txid, lock.vout, grant.id)),
         since,
+        undefined,
+        said ? namedElsewhere(said) : undefined,
       );
       if (!got) return { kind: "idle" };
       if (got.value.kind === "applied" || got.value.kind === "reportedUsed") {

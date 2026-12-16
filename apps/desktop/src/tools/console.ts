@@ -8,7 +8,7 @@ import type { ConsoleCommand, WalletSummary } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
-import type { GrantModel } from "./grant";
+import { NOTHING_REVIEWED, type GrantModel } from "./grant";
 
 export const HISTORY_LIMIT = 50;
 export const FONT_SIZES = { min: 4, max: 40, default: 12 };
@@ -162,7 +162,7 @@ export class ConsoleModel extends Model {
         out = await this.api.consoleExecute(this.walletId, line, null);
       } catch (e) {
         if (!hasCode(e, "console.authorization_required") || e.data?.kind !== "authorize") throw e;
-        const again = await this.grants.withGrant(e.data.purpose, e.data.walletId, (grant) => this.api.consoleExecute(this.walletId, line, grant.id), since);
+        const again = await this.grants.withGrant(e.data.purpose, e.data.walletId, (grant) => this.api.consoleExecute(this.walletId, line, grant.id), since, undefined, NOTHING_REVIEWED);
         if (again === null) return this.#append("error", ConsoleText.authorizationCancelled);
         out = again.value;
       }

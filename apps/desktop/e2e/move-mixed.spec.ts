@@ -176,6 +176,19 @@ test("MIX-SHIELD above 50 coins, combine first, then wait for them to confirm", 
   expect(errors).toEqual([]);
 });
 
+test("MIX-SHIELD combine first on a PIN wallet: its PIN step names the coins and the fee the review shows", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("coinjoin-move-many", "light", "&unlock=pin-nobio"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await page.getByTestId("coinjoin-move-shield").click();
+  await expect(body(page)).toHaveAttribute("data-step", "combine");
+  const fee = (await page.getByTestId("move-mixed-fee").innerText()).trim();
+  await page.getByTestId("move-mixed-combine").click();
+  await expect(page.getByTestId("grant-sheet-summary")).toHaveText(`Combine 60 coins, fee ${fee}`);
+  expect(errors).toEqual([]);
+});
+
 test("MIX-SHIELD no Move to Shielded where the network has no Shielded", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-move-no-shielded", "light"));
   await page.getByTestId("toolbar").waitFor();
