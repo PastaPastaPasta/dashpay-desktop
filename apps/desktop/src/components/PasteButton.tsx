@@ -3,7 +3,7 @@
 // Elsewhere, and where the system button can't show, this button reads the clipboard itself.
 // Both are the clipboard glyph alone: in its icon form the system button takes this one's colours and corner
 // radius, while its word forms draw a fixed square tint. A window, with no system button, adds the word.
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { useBackend } from "../api/queries";
 import type { PastePlace } from "../api/generated/types";
 import { device } from "../app/device";
@@ -129,7 +129,8 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
   // A tap on the system button counts as a press, and its text is taken only as that press's answer.
   const tapped = useRef<{ id: number; answer: (take: () => void) => void } | null>(null);
   const [answers] = useState(pressAnswers);
-  useEffect(() => {
+  // In the commit that removes the button, not after it: an answer arriving in between must not land.
+  useLayoutEffect(() => {
     answers.mount();
     return () => answers.unmount();
   }, [answers]);
