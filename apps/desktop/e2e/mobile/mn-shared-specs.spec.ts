@@ -8,9 +8,9 @@ import { fromMore, openPhone, settle } from "./phone";
 
 const box = async (l: Locator) => (await l.boundingBox())!;
 
-async function masternodes(page: Page, scenario: string, tab?: string) {
+async function masternodes(page: Page, scenario: string, tab?: string, extra = "") {
   await page.clock.setFixedTime(FIXTURE_NOW);
-  await openPhone(page, scenario);
+  await openPhone(page, scenario, "light", extra);
   await fromMore(page, "masternodes");
   await page.getByTestId("page-masternodes").waitFor();
   if (tab) await page.getByTestId(`masternodes-tabs-${tab}`).tap();
@@ -30,7 +30,8 @@ test("My nodes' group titles sit above their cards, as in Settings (C-11)", asyn
 });
 
 test("a one-step sheet leads with its full-width primary at the gutter; a wizard's pair is equal, side by side (C-24)", async ({ page }) => {
-  await masternodes(page, "governance", "governance");
+  // A passphrase wallet: a PIN wallet's pad keeps Cancel and Vote in one row under it (vote-keys.spec.ts).
+  await masternodes(page, "governance", "governance", "&unlock=passphrase");
   await page.getByTestId("proposal-row-dash-incubator-nov").tap();
   await page.getByTestId("proposal-vote").tap();
   await page.getByTestId("vote-sheet").waitFor();
