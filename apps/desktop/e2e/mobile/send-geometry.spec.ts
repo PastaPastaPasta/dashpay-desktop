@@ -604,6 +604,28 @@ for (const [width, height] of [[390, 844], [360, 740]] as const)
     expect(options.y + options.height, "Options above the fade").toBeLessThanOrEqual(top + 0.5);
   });
 
+// B2-04's rule for a short phone: at 760 high or less the amount takes no room of its own over the form, so From and
+// Options stay above the footer's fade with the keypad up; a taller phone keeps the amount's room.
+for (const [width, height, room] of [[360, 640, 0], [375, 667, 0], [360, 740, 0], [390, 844, 12]] as const)
+  test(`B2-04: on a ${width} × ${height} phone the amount's own room above it is ${room} px, and Options ends above the footer's fade`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openSend(page, info.project.name);
+    await page.getByTestId("pay-address").fill(ADDRESS);
+    await page.getByTestId("pay-amount").tap().catch(() => undefined);
+    await page.getByTestId("amount-keypad").waitFor();
+    for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await page.getByTestId("pay-fee-line").waitFor();
+    await settle(page);
+    const padding = await page.locator(".pay-amount-main").evaluate((el) => parseFloat(getComputedStyle(el).paddingTop));
+    expect(padding, "the amount's room above it").toBe(room);
+    await page.locator(".app-page > main").evaluate((m) => void (m.scrollTop = m.scrollHeight));
+    await settle(page);
+    const footer = page.locator(".pay-panel > .pay-footer");
+    const fade = await footer.evaluate((f) => parseFloat(getComputedStyle(f, "::before").height));
+    const options = await box(page.getByTestId("pay-options-fold"));
+    expect(options.y + options.height, "Options above the fade").toBeLessThanOrEqual((await box(footer)).y - fade + 0.5);
+  });
+
 test("a contact payment whose prepare fails inside the engine reads as a plain not-sent result; its message is under Details only", async ({ page }, info) => {
   await openSend(page, info.project.name, "dashpay-registered");
   await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", "none"));

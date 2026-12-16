@@ -27,7 +27,13 @@ type Case = {
   scenario?: string;
   /** A shipped language's tag (`lang=`). */
   lang?: string;
+  /** Advanced ▸ Fully mixed funds only. */
+  mixedOnly?: boolean;
+  /** Text no key can type, as a hardware keyboard or a paste puts it in the field. */
+  filled?: boolean;
 };
+
+test.slow();
 
 const PROGRESS = { mixed: [10, 10], mixing: [100, 0], both: [100, 10] } as const;
 
@@ -51,6 +57,10 @@ const CASES: Case[] = [
   { name: "a long exact figure in duffs", amount: "200000000000000", line: /^At most 123[\s\u00a0\u202f]?456[\s\u00a0\u202f]?712[\s\u00a0\u202f]?345[\s\u00a0\u202f]?678 tduffs$/, hint: MIXED, coins: [{ amount: 123_456_712_345_678 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed", unit: "duffs" },
   { name: "Max with nothing to send", amount: "", line: "No Dash to send", coins: [], max: true },
   { name: "too large to convert", amount: "999999999999", line: "Too large to convert", fiat: true, scenario: "fiat-testnet-dashpay" },
+  { name: "a negative amount", amount: "-1", filled: true, line: "Enter more than 0", coins: [{ amount: 100_000_000 }] },
+  { name: "not an amount in the unit", amount: "1.2.3", filled: true, line: "Enter an amount in tDASH", coins: [{ amount: 100_000_000 }] },
+  { name: "not an amount in the currency", amount: "1.2.3", filled: true, line: "Enter an amount in USD", fiat: true, scenario: "fiat-testnet-dashpay" },
+  { name: "only mixed coins, too few", amount: "0.8", line: /^Only 0\.10000100 tDASH mixed$/, coins: [{ amount: 50_000_000 }, { amount: 10_000_100, mixed: 4 }], mix: "mixed", mixedOnly: true },
 ];
 
 async function setUnit(page: Page, unit: "milliDash" | "duffs") {
@@ -100,6 +110,18 @@ async function openWith(page: Page, project: string, c: Case, scale: string) {
     await page.goBack();
     await expect(page.getByTestId("pay-options-fold-sheet")).toHaveCount(0);
   }
+  if (c.mixedOnly) {
+    await page.getByTestId("pay-options-fold").tap();
+    await page.getByTestId("pay-more-options-toggle").tap();
+    await page.getByTestId("coin-choice-row").tap();
+    await page.getByTestId("coin-choice-mixed").tap();
+    await settle(page);
+    for (let i = 0; i < 2; i++) {
+      const close = page.locator('.sheet:not(:has([data-testid="pay-amount"])) .sheet-close').last();
+      if (await close.count()) await close.tap().catch(() => undefined);
+      await settle(page);
+    }
+  }
   await page.getByTestId("pay-amount").tap().catch(() => undefined);
   await page.getByTestId("amount-keypad").waitFor();
   if (c.fiat) await page.getByTestId("pay-amount-toggle").tap();
@@ -120,6 +142,7 @@ for (const [width, height, scale] of SIZES)
       await openWith(page, info.project.name, c, scale);
       const before = await layout(page);
       if (c.max) await page.getByTestId("pay-max").tap();
+      else if (c.filled) await page.getByTestId("pay-amount").fill(c.amount);
       else for (const k of c.amount) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
       const said = page.locator(".pay-amount-row .field-error");
       await expect(said).toHaveText(c.line, { timeout: 15_000 });
