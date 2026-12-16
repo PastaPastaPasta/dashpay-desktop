@@ -18,7 +18,7 @@ import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watch
 import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
-import { catchUpArrival } from "../components/emptyStates";
+import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 
 /** A history query without its paging fields. */
@@ -333,7 +333,7 @@ export function usePlatformActivity(walletId: string, enabled = true) {
     refetchInterval: (query) => platformActivityRefetchMs(query.state.data),
   });
   // A timed 30s background poll while a Platform move is pending does not invalidate the query:
-  // mark it so an empty filtered Activity list doesn't flash "Loading transactions" (#64).
+  // mark it so an empty filtered Activity list doesn't flash "Loading transactions".
   const state = client.getQueryState(keys.platformActivity(walletId));
   const backgroundPoll = q.isFetching && !q.isPending && !q.isError && state?.isInvalidated !== true && platformActivityRefetchMs(q.data) !== false;
   return { ...q, backgroundPoll };
@@ -774,7 +774,7 @@ export function scanHeightsStale(owner: object) {
 }
 
 /** The scan-height query function: if a sync event invalidates scan heights while this read is in
- * flight, schedules one trailing invalidation once it settles (exported for unit tests, #64). */
+ * flight, schedules one trailing invalidation once it settles (exported for unit tests). */
 export function scanHeightFetcher(b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) {
   return async ({ signal }: { signal?: AbortSignal }) => {
     const asked = scanStale.get(b) ?? 0;
@@ -799,26 +799,25 @@ export function useWalletScanHeight(walletId: string) {
   });
 }
 
-/** Whether this wallet's empty lists are final (`catchUpArrival`), whether the smoothed sync status
- * is caught up (`settled`), and the way to read again what could not be read. */
+/** Whether this wallet's empty lists are final (`catchUpArrival`), whether its row list is caught up
+ * as the status bar shows it (`settled`, held across a new block's scan-height read by
+ * `keepsSettled`), and the way to read again what could not be read. */
 export function useWalletCatchUp(walletId: string) {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
-  const arrival = catchUpArrival({
-    status: sync.raw,
-    failed: sync.isError,
-    scanPending: scan.isPending,
-    scanFailed: scan.isError,
-    scanHeight: scan.data,
-  });
+  const scanReading = { failed: sync.isError, scanPending: scan.isPending, scanFailed: scan.isError, scanHeight: scan.data };
+  const arrival = catchUpArrival({ status: sync.raw, ...scanReading });
+  const [last, setLast] = useState({ walletId, settled: false });
   const settled =
-    catchUpArrival({
+    catchUpArrival({ status: sync.data, ...scanReading }) === "settled" ||
+    keepsSettled({
+      wasSettled: last.walletId === walletId && last.settled,
       status: sync.data,
       failed: sync.isError,
-      scanPending: scan.isPending,
-      scanFailed: scan.isError,
+      rereading: scan.isFetching && !scan.isPending && !scan.isError,
       scanHeight: scan.data,
-    }) === "settled";
+    });
+  if (last.walletId !== walletId || last.settled !== settled) setLast({ walletId, settled });
   const recheck = () => {
     if (sync.isError) void sync.refetch();
     if (scan.isError) void scan.refetch();

@@ -175,7 +175,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   ];
   const taxChoices = [{ id: "all", title: t("activity.list.allCategories") }, ...[...TAX_CATEGORIES, "internal" as const].map((c) => ({ id: c, title: taxClassTitle(c) }))];
   // The engine's own reading, not the display's hold, plus this wallet's filter checkpoint;
-  // `settled` (the smoothed sync status) keeps the count footer steady across an ordinary new block (#64).
+  // `settled` (the smoothed sync status) keeps the count footer steady across an ordinary new block.
   const { arrival, settled, recheck } = useWalletCatchUp(walletId);
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extraShown.filter((r) => rowSource(r) === "shielded").length;

@@ -4,6 +4,7 @@
 import { hasCode } from "../api/backend";
 import { t } from "../i18n";
 import { en } from "../i18n/en";
+import { SETTLE_BLOCKS } from "../format/sync";
 import type { EmptyArtId } from "./emptyArt";
 
 export interface EmptyAction {
@@ -115,6 +116,24 @@ export function catchUpArrival(input: {
   return "settled";
 }
 
+/** A new block reads the wallet's scan height again. While that read is out, a wallet that was
+ * settled stays settled if the smoothed sync status is caught up and its last checkpoint is at most
+ * `SETTLE_BLOCKS` short of the new tip: the read that lands decides. A failed read, a first read, or
+ * a wider gap is not held. */
+export function keepsSettled(input: {
+  wasSettled: boolean;
+  status?: { running: boolean; caughtUp: boolean; tipHeight: number | null } | null;
+  failed: boolean;
+  rereading: boolean;
+  scanHeight: number | null | undefined;
+}): boolean {
+  if (!input.wasSettled || !input.rereading) return false;
+  if (listArrival({ status: input.status, failed: input.failed }) !== "settled") return false;
+  const height = input.scanHeight ?? null;
+  const tip = input.status?.tipHeight ?? null;
+  return height != null && tip != null && tip - height <= SETTLE_BLOCKS;
+}
+
 /** One source on a list. Absent commands and unsupported features are omitted, not passed as sources. */
 export type ListSource = {
   pending: boolean;
@@ -178,8 +197,8 @@ export function listDisplay(input: {
   hasSnapshot: boolean;
   refreshing?: boolean;
   arrival: ListArrival;
-  /** The smoothed sync status (the status bar's) is caught up: an ordinary new block on a
-   * caught-up wallet keeps a row list counted rather than blinking the footer out (#64). */
+  /** This wallet is caught up by the smoothed sync status (the status bar's), held across a new
+   * block's scan-height read (`keepsSettled`): an ordinary new block keeps a row list counted. */
   settled?: boolean;
   /** Optional sources that are actually on this list. Omit a missing command (`null`). */
   extras?: ListSource[];
