@@ -141,3 +141,62 @@ test("closing the keypad moves the sheet, not its parts", async ({ page }) => {
   expectSameParts(a, b);
   expect(mid(down.sheet!)).toBeGreaterThanOrEqual(mid(up.sheet!) - 0.5);
 });
+
+test("From's balance is never elided from 1M at text size 1.3 on a 360-wide phone (#2321)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&textScale=1.3", os(test.info().project.name));
+  await page.evaluate(() => {
+    const f = (window as unknown as { __dwFixture: { world: { wallets: { summary: { balances: { confirmed: number; total: number } }; coins: { amount: number }[] }[] }; emit: (e: unknown) => void } }).__dwFixture;
+    const w = f.world.wallets[0];
+    w.summary.balances.confirmed = 119_999_999_000_000;
+    w.summary.balances.total = 119_999_999_000_000;
+    if (w.coins[0]) w.coins[0].amount = 119_999_999_000_000;
+  });
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const balance = page.getByTestId("transfer-from").locator(".transfer-end-balance");
+  await expect(balance).toHaveText(/1[\s\u2009,]200[\s\u2009,]010\.\d{2}\s+tDASH/);
+  const metrics = await balance.evaluate((el) => ({
+    clientWidth: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+    textOverflow: getComputedStyle(el).textOverflow,
+  }));
+  expect(metrics.textOverflow).not.toBe("ellipsis");
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+});
+
+test("opening Transfer does not jump in height when the keypad arrives (#2438)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=16", os(test.info().project.name));
+  // Start rAF sampling before tapping Transfer so we capture every frame of the slide + keypad.
+  await page.evaluate(() => {
+    const samples: { height: number; top: number; keypad: boolean }[] = [];
+    let afterKeypad = 0;
+    (window as unknown as { __transferSamples: typeof samples; __transferDone: Promise<typeof samples> }).__transferSamples = samples;
+    (window as unknown as { __transferDone: Promise<typeof samples> }).__transferDone = new Promise((resolve) => {
+      const tick = () => {
+        const sheet = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"]');
+        const keypad = document.querySelector('[data-testid="amount-keypad"]') !== null;
+        if (sheet) {
+          const r = sheet.getBoundingClientRect();
+          samples.push({ height: sheet.offsetHeight, top: Math.round(r.top), keypad });
+        }
+        if (keypad) afterKeypad++;
+        if (afterKeypad >= 20 || samples.length >= 180) resolve(samples);
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  });
+  await page.getByTestId("shortcut-transfer").tap();
+  const samples = await page.evaluate(() => (window as unknown as { __transferDone: Promise<{ height: number; top: number; keypad: boolean }[]> }).__transferDone);
+  const settled = samples.at(-1)!;
+  expect(settled.keypad).toBe(true);
+  // Every visible frame once the sheet starts sliding in (top < 740) already has the final height.
+  const visible = samples.filter((s) => s.top < 740);
+  expect(visible.length).toBeGreaterThan(0);
+  for (const s of visible) {
+    expect(Math.abs(s.height - settled.height)).toBeLessThanOrEqual(2);
+  }
+});

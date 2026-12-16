@@ -158,19 +158,33 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
     let unsupported = false;
     let everShown = false;
     // A slide or a sheet's motion raises no event while it runs: followed frame by frame until the box
-    // holds still (or for two seconds at most).
+    // holds still and no ancestor animation is still moving it (or for two seconds at most).
+    const animatingAncestor = (el: HTMLElement | null): boolean => {
+      for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+        if (typeof node.getAnimations === "function" && node.getAnimations().some((a) => a.playState === "running")) return true;
+      }
+      return false;
+    };
     let seen = "";
     let following = 0;
+    let stable = 0;
+    let live = true;
     const place = () => {
       frame = 0;
       const el = ref.current;
       const box = el && !off ? tappableBox(el) : null;
       const now = JSON.stringify(box);
-      if (now !== seen && following < 120) {
+      const moving = now !== seen || animatingAncestor(el);
+      if (moving) stable = 0;
+      else stable++;
+      if ((moving || stable < 2) && following < 120) {
         seen = now;
         following++;
         frame = requestAnimationFrame(place);
-      } else following = 0;
+      } else {
+        following = 0;
+        stable = 0;
+      }
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
         if (owner === me) owner = null;
@@ -197,7 +211,7 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       });
     };
     const soon = () => {
-      if (!frame) frame = requestAnimationFrame(place);
+      if (live && !frame) frame = requestAnimationFrame(place);
     };
     const stop = b.onShellEvent((e) => {
       if (e.kind === "pasted" && owner === me) latest.current(e.text.trim());
@@ -209,19 +223,34 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       }
     });
     const resized = new ResizeObserver(soon);
-    if (ref.current) resized.observe(ref.current);
+    if (ref.current) {
+      resized.observe(ref.current);
+      if (ref.current.parentElement) resized.observe(ref.current.parentElement);
+    }
+    resized.observe(document.documentElement);
     const mounted = new MutationObserver(soon);
-    mounted.observe(document.body, { childList: true, subtree: true });
+    mounted.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["inert", "class", "style", "hidden", "disabled", "data-state", "data-layout", "data-covered", "aria-hidden"],
+    });
+    void document.fonts?.ready.then(soon);
     const view = window.visualViewport;
     window.addEventListener("scroll", soon, true);
     window.addEventListener("resize", soon);
     view?.addEventListener("resize", soon);
     view?.addEventListener("scroll", soon);
+    document.addEventListener("transitionrun", soon, true);
     document.addEventListener("transitionend", soon, true);
+    document.addEventListener("transitioncancel", soon, true);
+    document.addEventListener("animationstart", soon, true);
     document.addEventListener("animationend", soon, true);
+    document.addEventListener("animationcancel", soon, true);
     document.addEventListener("click", soon, true);
     soon();
     return () => {
+      live = false;
       cancelAnimationFrame(frame);
       void stop.then((f) => f());
       resized.disconnect();
@@ -230,8 +259,12 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
       window.removeEventListener("resize", soon);
       view?.removeEventListener("resize", soon);
       view?.removeEventListener("scroll", soon);
+      document.removeEventListener("transitionrun", soon, true);
       document.removeEventListener("transitionend", soon, true);
+      document.removeEventListener("transitioncancel", soon, true);
+      document.removeEventListener("animationstart", soon, true);
       document.removeEventListener("animationend", soon, true);
+      document.removeEventListener("animationcancel", soon, true);
       document.removeEventListener("click", soon, true);
       if (owner === me) {
         owner = null;

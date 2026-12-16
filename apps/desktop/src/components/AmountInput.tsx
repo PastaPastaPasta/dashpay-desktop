@@ -218,28 +218,35 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "delete"] a
 function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => void }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
+  const owner = useRef({});
   const repeat = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // A sheet still sliding in moves what it holds: the keypad waits for it to settle.
-  const [settled, setSettled] = useState(() => host.getAnimations().length === 0);
+  // A sheet still sliding in has a transform that would trap position:fixed inside it. Mount into
+  // its non-transformed parent (.sheet-scrim) while it slides so --keyboard-inset is reserved on
+  // the first frame and the sheet never jumps after its slide (#2438), then move into the sheet
+  // (without replaying the entrance animation) so screen readers inside aria-modal reach it.
+  const [wasAnimating] = useState(() => host.getAnimations().length > 0);
+  const [settled, setSettled] = useState(() => !wasAnimating);
   useEffect(() => {
     if (settled) return;
     let live = true;
     void Promise.all(host.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => live && setSettled(true));
     return () => void (live = false);
   }, [host, settled]);
+  const target = settled ? host : (host.parentElement ?? document.body);
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
-    const owner = {};
-    const measure = () => setKeypadInset(owner, el.getBoundingClientRect().height);
+    const currentOwner = owner.current;
+    const measure = () => setKeypadInset(currentOwner, el.getBoundingClientRect().height);
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
-    return () => {
-      watch.disconnect();
-      clearKeypadInset(owner);
-    };
-  }, [settled]);
+    return () => watch.disconnect();
+  }, [target]);
+  useLayoutEffect(() => {
+    const currentOwner = owner.current;
+    return () => clearKeypadInset(currentOwner);
+  }, []);
   useEffect(() => () => {
     if (repeat.current) clearTimeout(repeat.current);
   }, []);
@@ -259,9 +266,8 @@ function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => vo
     if (repeat.current) clearTimeout(repeat.current);
     repeat.current = null;
   };
-  if (!settled) return null;
   return createPortal(
-    <div ref={panel} className="amount-keypad" role="group" aria-label={t("components.keypad.label")} data-testid="amount-keypad" onPointerDown={keep} onMouseDown={keep}>
+    <div ref={panel} className="amount-keypad" style={wasAnimating && settled ? { animation: "none" } : undefined} role="group" aria-label={t("components.keypad.label")} data-testid="amount-keypad" onPointerDown={keep} onMouseDown={keep}>
       {KEYS.map((key) => (
         <button
           key={key}
@@ -287,6 +293,6 @@ function Keypad({ host, onKey }: { host: HTMLElement; onKey: (key: string) => vo
         </button>
       ))}
     </div>,
-    host,
+    target,
   );
 }
