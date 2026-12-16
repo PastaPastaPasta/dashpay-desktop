@@ -61,6 +61,19 @@ async function noLabelWithoutFigure(page: Page, pools: string[]) {
   );
   expect(held.length).toBeGreaterThanOrEqual(pools.length);
   for (const slot of held) expect(slot).toEqual({ bars: 2, text: "", hidden: "true", focusable: false });
+  // Its two bars share one centre line, the slot's own, and one height.
+  const lines = await strip.locator(".breakdown-room[data-loading]").evaluateAll((els) =>
+    els.map((el) => {
+      const mid = (r: DOMRect) => r.top + r.height / 2;
+      const [label, figure] = [el.querySelector(".breakdown-title .breakdown-bar")!, el.querySelector(".breakdown-amount .breakdown-bar")!].map((b) => b.getBoundingClientRect());
+      return { slot: mid(el.getBoundingClientRect()), label: mid(label!), figure: mid(figure!), heights: [label!.height, figure!.height] };
+    }),
+  );
+  for (const l of lines) {
+    expect(Math.abs(l.label - l.figure), JSON.stringify(l)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(l.label - l.slot), JSON.stringify(l)).toBeLessThanOrEqual(1);
+    expect(l.heights[0]).toBeCloseTo(l.heights[1], 1);
+  }
 }
 
 for (const scale of ["1", "1.3"]) {
