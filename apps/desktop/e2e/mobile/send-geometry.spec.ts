@@ -519,6 +519,18 @@ for (const height of [740, 640])
     }
   });
 
+test("a watch-only wallet's Advanced shows Create unsigned transaction open, its only way to pay, as main", async ({ page }, info) => {
+  await openPhone(page, "watch-only", "light", "", os(info.project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("compact-title").tap();
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await expect(page.getByTestId("pay-create-psbt")).toBeVisible();
+  await expect(page.getByTestId("pay-psbt-note")).toBeVisible();
+});
+
 test("an unsigned transaction's review closed: focus comes back to what opened it", async ({ page }, info) => {
   await openSend(page, info.project.name);
   await page.getByTestId("pay-address").fill(ADDRESS);

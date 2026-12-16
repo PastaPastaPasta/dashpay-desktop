@@ -27,8 +27,9 @@ export function UnsignedPsbt({
   useEffect(() => {
     if (watchOnly) setOpen(true);
   }, [watchOnly]);
-  // A phone: a row of Advanced's group that opens its own sheet, as the rows above it do (B-36).
-  if (compact)
+  // A phone: a row of Advanced's group that opens its own sheet, as the rows above it do (B-36); a watch-only
+  // wallet's stays open, as in a window, since it is that wallet's only way to pay.
+  if (compact && !watchOnly)
     return (
       <div className="ph-group pay-psbt-group">
         <FoldOnPhone title={t("pay.psbt.summary")} testId="pay-advanced-psbt" rowRef={summaryRef}>
