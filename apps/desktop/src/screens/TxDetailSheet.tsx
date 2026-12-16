@@ -769,8 +769,13 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
   const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
   const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
-  // The name and icon wait for those reads for a moment at most, then show what is known.
+  // A Shield's figure is the add History pairs with it: it waits, as the name does, for Shielded's history and,
+  // when an add names no lock, for the wallet's other Shield locks.
+  const locks = useShieldLocks(walletId, named?.purpose?.kind === "shield");
+  const figureWaits = named?.purpose?.kind === "shield" && (shieldedLegs.isPending || locks.pending);
+  // The name, icon and figure wait for those reads for a moment at most, then show what is known.
   const held = useHeldFor(settling, HOLD_NAME_MS);
+  const figureHeld = useHeldFor(figureWaits, HOLD_NAME_MS);
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
@@ -787,8 +792,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
   // While the name is held the amount shows without a sign: the sign is the name's.
   // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
-  const competing = useShieldLocks(walletId, named?.purpose?.kind === "shield");
-  const arrived = detailArrived(named, fund, shieldedLegs.data, competing);
+  const arrived = detailArrived(named, fund, shieldedLegs.data, locks.locks, locks.pairUnlinked);
   const ownLock = named?.txType === "assetLock" && type === "platformTransfer";
   const moved = ownLock ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
   // Platform's estimate of the credit reads as one, as the Platform line under it does.
@@ -821,7 +825,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   useHeadingFits(summaryRef, `${estimatedCredit ? "≈ " : ""}${exact} ${unit}`);
   return (
     <>
-      <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+      <div ref={summaryRef} className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || figureHeld || undefined} data-figure-held={figureHeld || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">

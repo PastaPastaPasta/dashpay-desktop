@@ -361,11 +361,20 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
-type Pair = { extraIdx: number; coreIdx: number; delta: number };
+/** `keys`: the extra row's and the Core row's txids, which break a tie in time the same way in every view, whatever
+ * the order of the rows it lists. */
+type Pair = { extraIdx: number; coreIdx: number; delta: number; keys?: readonly [string, string] };
+
+const byKey = (a: Pair, b: Pair): number => {
+  if (!a.keys || !b.keys) return 0;
+  const [ae, ac] = a.keys;
+  const [be, bc] = b.keys;
+  return ae < be ? -1 : ae > be ? 1 : ac < bc ? -1 : ac > bc ? 1 : 0;
+};
 
 /** One closest-in-time pairing of `extra` rows with Core rows: each Core row's paired extra row, by index. */
 function matchPairs(pairs: Pair[]): Map<number, number> {
-  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
+  pairs.sort((a, b) => a.delta - b.delta || byKey(a, b) || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
   const matchedExtra = new Set<number>();
   const byCore = new Map<number, number>();
   for (const p of pairs) {
@@ -396,8 +405,10 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
  * added plus at most `SHIELD_FEES_MAX`, the add recorded in the lock's window, closest in time first
  * (issue 1718). What each lock added, by its index in `coreRows`, is `arrived`. `competing`: the wallet's
  * other Shield locks, which an add may pair with instead, so every view and the details sheet pair alike;
- * an add paired with one of them stays. */
-function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[], competing: readonly TxRow[] = []): { extra: ActivityRow[]; arrived: Map<number, number> } {
+ * an add paired with one of them stays. `pairUnlinked` false (the other locks not all read): an add no link
+ * names pairs with no lock, so no lock shows another's add, and one each listed lock may have made is not
+ * listed apart from it. */
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[], competing: readonly TxRow[] = [], pairUnlinked = true): { extra: ActivityRow[]; arrived: Map<number, number> } {
   const none = { extra, arrived: new Map<number, number>() };
   if (extra.length === 0) return none;
   const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
@@ -428,28 +439,30 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[], com
       if (fees < 0 || fees > SHIELD_FEES_MAX) continue;
       const timed = lock.timestamp !== null && r.timestamp !== null;
       if (timed && (r.timestamp! < lock.timestamp! - SHIELD_BEFORE_LOCK_SECS || r.timestamp! > lock.timestamp! + SHIELD_AFTER_LOCK_SECS)) continue;
-      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
+      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED, keys: [r.txid, lock.txid] });
     }
   });
-  if (pairs.length) for (const [core, idx] of matchPairs(pairs)) byCore.set(core, idx);
+  const unpaired = new Set<number>();
+  if (!pairUnlinked) for (const idx of matchPairs(pairs.filter((p) => p.coreIdx >= 0)).values()) unpaired.add(idx);
+  else if (pairs.length) for (const [core, idx] of matchPairs(pairs)) byCore.set(core, idx);
   for (const core of [...byCore.keys()]) if (core < 0) byCore.delete(core);
-  if (byCore.size === 0) return { ...none, extra };
-  const matched = new Set(byCore.values());
+  if (byCore.size === 0 && unpaired.size === 0) return { ...none, extra };
+  const matched = new Set([...byCore.values(), ...unpaired]);
   return { extra: extra.filter((_, idx) => !matched.has(idx)), arrived: new Map([...byCore].map(([core, idx]) => [core, extra[idx].amount])) };
 }
 
 /** What a Shield lock added to Shielded, from Shielded's own adds (`legs`), as History pairs them against the
  * same `competing` locks. */
-export function shieldArrived(lock: TxRow, legs: ActivityRow[], competing: readonly TxRow[] = []): number | undefined {
-  return dedupeCoreShields([lock], legs, competing).arrived.get(0);
+export function shieldArrived(lock: TxRow, legs: ActivityRow[], competing: readonly TxRow[] = [], pairUnlinked = true): number | undefined {
+  return dedupeCoreShields([lock], legs, competing, pairUnlinked).arrived.get(0);
 }
 
 /** What an own lock added where it went, for its details heading, as its History row says: a done Platform fund's
  * credit, else, for a lock named a Shield (by the engine or by Shielded's scan: `named`), its Shielded add. */
-export function detailArrived(named: TxRow | undefined, fund: PlatformActivity | undefined, legs: readonly ShieldedActivity[] | null | undefined, competing: readonly TxRow[] = []): number | undefined {
+export function detailArrived(named: TxRow | undefined, fund: PlatformActivity | undefined, legs: readonly ShieldedActivity[] | null | undefined, competing: readonly TxRow[] = [], pairUnlinked = true): number | undefined {
   if (fund?.state === "done") return creditsToDuffs(fund.credits);
   if (!named || named.purpose?.kind !== "shield" || !legs) return undefined;
-  return shieldArrived(named, legs.map((a) => shieldedRow(a)), competing);
+  return shieldArrived(named, legs.map((a) => shieldedRow(a)), competing, pairUnlinked);
 }
 
 /** Drops the Platform and Shielded withdrawals whose Core payout is listed. Naming the payout is
@@ -542,11 +555,12 @@ function payoutPairs(coreRows: readonly TxRow[], extra: ActivityRow[]): Pair[] {
 
 /** Core `rows` with Platform and Shielded's own records: each own lock with what it added (`sources`, every
  * record, so a view that lists none of them still shows the figure the list does), and the records `extra`
- * lists that no Core row already stands for. `competing`: the wallet's Shield locks, paired as one set. */
-export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter, pairing: { sources?: ActivityRow[]; competing?: readonly TxRow[] } = {}) {
+ * lists that no Core row already stands for. `competing`: the wallet's Shield locks, paired as one set;
+ * `pairUnlinked` false while they are not all read. */
+export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter, pairing: { sources?: ActivityRow[]; competing?: readonly TxRow[]; pairUnlinked?: boolean } = {}) {
   const sources = pairing.sources ?? extra;
   const paired = pairPlatformFunds(rows, sources);
-  const shields = dedupeCoreShields(rows, sources, pairing.competing);
+  const shields = dedupeCoreShields(rows, sources, pairing.competing, pairing.pairUnlinked);
   const kept = new Set<ActivityRow>(shields.extra);
   const funds = new Set(paired.extra.flatMap((row) => (row.platformFund ? [row.platformFund.id] : [])));
   const unpaired = extra.filter((row) => (row.platformFund ? funds.has(row.platformFund.id) : !sources.includes(row) || kept.has(row)));
@@ -560,8 +574,8 @@ export function activityList(rows: ActivityRow[], more: boolean, extra: Activity
   return { rows: merged, extraShown };
 }
 
-export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], competing?: readonly TxRow[]): ActivityRow[] {
-  return activityList(rows, more, extra, undefined, { competing }).rows;
+export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], competing?: readonly TxRow[], pairUnlinked?: boolean): ActivityRow[] {
+  return activityList(rows, more, extra, undefined, { competing, pairUnlinked }).rows;
 }
 
 const decorateSource = (row: ActivityRow): RowDecor => {

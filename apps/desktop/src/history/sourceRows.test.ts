@@ -18,10 +18,11 @@ import { display } from "../format/display";
 import { DEFAULT_PREFS } from "../app/ui";
 import { activityList, activityRowTitle, decorateActivityRow, detailArrived, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformFundId, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
+import { shieldLockSet } from "./shieldLocks";
 import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
 import { moveView } from "../shielded/testNotes";
 import { t } from "../i18n";
-import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
+import { detailWhat, figureType, lockArrived, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -1181,5 +1182,57 @@ describe("an own lock shows one figure in every view and in its details", () => 
     const listed = mergeActivity(withShieldedLegs([lock], legs), false, legs.map((a) => shieldedRow(a)));
     expect(rowFigure(listed[0], fmt).duffs).toBe(19_835_860);
     expect(detailArrived(named, undefined, legs)).toBe(19_835_860);
+  });
+});
+
+describe("two Shields an add may come from pair alike in every view, and only once every Shield lock is read", () => {
+  const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${duffs}`;
+  const lock = (txid: string, amount: number): TxRow => ({ ...core(txid, 1000), txType: "assetLock", category: "platform", amount, fee: 263, purpose: { kind: "shield" } });
+  const leg = (id: string, credits: string, coreTxid?: string) => shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status: "confirmed", createdAt: 1005, ...(coreTxid ? { coreTxid } : {}) });
+  const l2 = lock("l2", -200_100_263);
+  const l1 = lock("l1", -200_000_263);
+  const legs = [leg("a1", "199835860000"), leg("a2", "199935860000")];
+  const figure = (row: TxRow | undefined) => (row ? rowFigure(row, fmt).duffs : undefined);
+  const views = (locks: TxRow[], shown: ShieldedActivity[], competing: readonly TxRow[], pairUnlinked: boolean) => {
+    const adds = shown.map((a) => shieldedRow(a));
+    return {
+      list: figure(mergeActivity(locks, false, adds, competing, pairUnlinked).find((r) => r.txid === "l2")),
+      table: figure(activityList([l2], false, [], undefined, { sources: adds, competing, pairUnlinked }).rows[0]),
+      filtered: figure(activityList([l2], false, adds, undefined, { competing, pairUnlinked }).rows.find((r) => r.txid === "l2")),
+      details: lockArrived({ amount: l2.amount, fee: l2.fee, arrived: detailArrived(l2, undefined, shown, competing, pairUnlinked) }),
+    };
+  };
+
+  it("breaks a tie in time on the add's and the lock's txids, whatever order a view lists them in", () => {
+    for (const locks of [[l2, l1], [l1, l2]])
+      for (const shown of [legs, [...legs].reverse()]) {
+        const adds = shown.map((a) => shieldedRow(a));
+        const paired = { list: 199_935_860, table: 199_935_860, filtered: 199_935_860, details: 199_935_860 };
+        expect(views(locks, shown, locks, true)).toEqual(paired);
+        expect(shieldArrived(l2, adds, locks)).toBe(199_935_860);
+        expect(figure(mergeActivity(locks, false, adds, locks).find((r) => r.txid === "l1"))).toBe(199_835_860);
+      }
+  });
+
+  it("while the other locks are not all read, gives an add no link names to no lock: each view shows what it locked less its fee", () => {
+    const read = (rows: TxRow[], nextCursor: string | null = null) => ({ data: { rows, nextCursor, totalMatching: null }, isError: false });
+    const named = (rows: TxRow[]) => rows;
+    const lockedLessFee = { list: 200_100_000, table: 200_100_000, filtered: 200_100_000, details: 200_100_000 };
+    for (const set of [shieldLockSet(true, { isError: false }, named), shieldLockSet(true, { isError: true }, named), shieldLockSet(true, read([l2, l1], "next"), named)]) {
+      expect(views([l2], legs, set.locks, set.pairUnlinked)).toEqual(lockedLessFee);
+      expect(views([l2, l1], legs, set.locks, set.pairUnlinked).list).toBe(200_100_000);
+      // One add for each listed lock is not listed apart from it; the other, whose lock this view does not list, is.
+      expect(ids(mergeActivity([l2, l1], false, legs.map((a) => shieldedRow(a)), set.locks, set.pairUnlinked))).toEqual(["l2", "l1"]);
+      expect(ids(mergeActivity([l2], false, legs.map((a) => shieldedRow(a)), set.locks, set.pairUnlinked))).toEqual(["shielded:shieldFromCore:a2", "l2"]);
+    }
+    // An add no listed lock may have made is still listed.
+    const far = [shield("sh-far", { kind: "shieldFromCore", direction: "selfTransfer", credits: "50000000000", status: "confirmed", createdAt: 1005 })];
+    expect(ids(mergeActivity([l2], false, far.map((a) => shieldedRow(a)), [], false))).toEqual(["shielded:shieldFromCore:sh-far", "l2"]);
+    // Once the read answers, every view shows the add the whole set pairs it with, together.
+    const answered = shieldLockSet(true, read([l2, l1]), named);
+    expect(views([l2], legs, answered.locks, answered.pairUnlinked)).toEqual({ list: 199_935_860, table: 199_935_860, filtered: 199_935_860, details: 199_935_860 });
+    // An add that names its lock pairs with it whatever the read.
+    const linked = [leg("a1", "199835860000", "l2"), leg("a2", "199935860000")];
+    expect(views([l2], linked, [], false)).toEqual({ list: 199_835_860, table: 199_835_860, filtered: 199_835_860, details: 199_835_860 });
   });
 });

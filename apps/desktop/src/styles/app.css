@@ -3443,6 +3443,12 @@ select.verbatim,
   gap: var(--dw-space-xs);
 }
 
+/* While a Shield's figure waits for the reads that pair it (a moment at most), it keeps its place unseen, so the
+ * heading never shows one figure and then another. */
+.tx-detail-summary[data-figure-held] :is(.tx-detail-amount, .tx-detail-fiat, .tx-detail-fiat-then) {
+  visibility: hidden;
+}
+
 /* The summary's width, for its heading's fit: a line of no height, out of the flow. */
 .tx-detail-room {
   position: absolute;

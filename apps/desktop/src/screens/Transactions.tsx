@@ -141,12 +141,12 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     }
     return { sources: all, extra: showAll ? all : [] };
   }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
-  const competing = useShieldLocks(walletId);
+  const shieldLocks = useShieldLocks(walletId);
   // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
   const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing }),
-    [shownCore, history.hasNextPage, extra, sources, competing, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
+    [shownCore, history.hasNextPage, extra, sources, shieldLocks, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;

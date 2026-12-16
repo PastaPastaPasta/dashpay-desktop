@@ -1071,8 +1071,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     [pages, shielded.data, shieldedStatus.data, payouts.data],
   );
   const more = !!recent.hasNextPage;
-  const competing = useShieldLocks(walletId);
-  const merged = useMemo(() => mergeActivity(withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list), more, extra, competing), [coreRows, more, extra, competing, routes.key, shielded.data]);
+  const shieldLocks = useShieldLocks(walletId);
+  const merged = useMemo(
+    () => mergeActivity(withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list), more, extra, shieldLocks.locks, shieldLocks.pairUnlinked),
+    [coreRows, more, extra, shieldLocks, routes.key, shielded.data],
+  );
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
   const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
