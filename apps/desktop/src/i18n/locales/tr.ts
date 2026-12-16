@@ -10,6 +10,7 @@ export const tr: Record<string, Message> = {
   "app.file.dialog": "Dosya iletişim kutusu gösterilemedi.", "app.file.read": "Dosya okunamadı.", "app.file.write": "Dosya kaydedilemedi.",
   "app.errorBoundary.checkActivity": "Etkinlik’i kontrol et", "app.errorBoundary.transferMessage": "Bu aktarım gösterilirken bir sorun oluştu. Gönderilip gönderilmediğini görmek için Etkinlik’i kontrol edin.", "app.errorBoundary.lockFailed": "Cüzdan kilitlenemedi. Devam etmeden önce tekrar kilitlemeyi deneyin.",
   "onboarding.error.walletOpening": "Bir cüzdan hâlâ açılıyor. Açıldıktan sonra tekrar deneyin.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Önce bu cüzdanı geri yüklemeyi tamamlayın: Unuttum seçeneğini ve kurtarma ifadesini yeniden kullanın.",
   "onboarding.restore.bip39Hint": "Cüzdanınızda BIP39 parolası kullanıyorsanız parolayı aşağıdaki gelişmiş seçeneklere girin.",
   "onboarding.restore.bip39Hint@mobile": "Ek bir kurtarma kelimesi eklediyseniz bu kelimeyi aşağıdaki gelişmiş seçeneklere girin.",
   "onboarding.phrase.wordCount": "Kurtarma ifadeleri 12, 15, 18, 21 veya 24 kelimeden oluşur.", "onboarding.forgot.title": "Parolayı sıfırla", "onboarding.unfinished.title": "Tamamlanmamış aktarımlar",
@@ -104,5 +105,4 @@ export const tr: Record<string, Message> = {
   "pay.route.refused.changed": "Ücretler değişti. Tutarları kontrol edip yeniden başlayın.",
   "pay.route.refused.cancelled": "Bu ödeme iptal edildi.",
   "pay.recipient.myself": "Kendime",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "Önce bu cüzdanı geri yüklemeyi tamamlayın: Unuttum seçeneğini ve kurtarma ifadesini yeniden kullanın.",
 };

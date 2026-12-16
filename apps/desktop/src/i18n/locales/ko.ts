@@ -10,6 +10,7 @@ export const ko: Record<string, Message> = {
   "app.file.dialog": "파일 대화 상자를 표시할 수 없습니다.", "app.file.read": "파일을 읽을 수 없습니다.", "app.file.write": "파일을 저장할 수 없습니다.",
   "app.errorBoundary.checkActivity": "활동 확인", "app.errorBoundary.transferMessage": "이 전송을 표시하는 중 문제가 발생했습니다. 전송되었는지 활동에서 확인하세요.", "app.errorBoundary.lockFailed": "지갑을 잠글 수 없습니다. 계속하기 전에 다시 잠그세요.",
   "onboarding.error.walletOpening": "지갑을 여는 중입니다. 지갑이 열리면 다시 시도하세요.",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "먼저 이 지갑의 복원을 완료하세요. 비밀번호 찾기와 복구 구문을 다시 사용하세요.",
   "onboarding.restore.bip39Hint": "지갑에 BIP39 암호 문구를 설정했다면 아래 고급 옵션에서 입력하세요.",
   "onboarding.restore.bip39Hint@mobile": "복구 단어를 추가했다면 아래 고급 옵션에서 해당 단어를 입력하세요.",
   "onboarding.phrase.wordCount": "복구 문구는 12, 15, 18, 21 또는 24개의 단어입니다.", "onboarding.forgot.title": "암호 재설정", "onboarding.unfinished.title": "완료되지 않은 전송",
@@ -104,5 +105,4 @@ export const ko: Record<string, Message> = {
   "pay.route.refused.changed": "수수료가 바뀌었습니다. 금액을 확인하고 다시 시작하세요.",
   "pay.route.refused.cancelled": "이 결제는 취소되었습니다.",
   "pay.recipient.myself": "나에게",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "먼저 이 지갑의 복원을 완료하세요. 비밀번호 찾기와 복구 구문을 다시 사용하세요.",
 };

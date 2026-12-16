@@ -9,6 +9,7 @@ export const zh: Record<string, Message> = {
   "app.file.dialog": "无法显示文件对话框。", "app.file.read": "无法读取文件。", "app.file.write": "无法保存文件。",
   "app.errorBoundary.checkActivity": "查看活动", "app.errorBoundary.transferMessage": "显示此转账时出现问题。请前往“活动”查看是否已发送。", "app.errorBoundary.lockFailed": "无法锁定钱包。继续前请重试锁定。",
   "onboarding.error.walletOpening": "钱包正在打开。请在打开后重试。",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "请先完成此钱包的恢复：再次使用“忘记了”及其恢复短语。",
   "onboarding.restore.bip39Hint": "如果您的钱包使用 BIP39 密码短语，请在下方的高级选项中输入该短语。",
   "onboarding.restore.bip39Hint@mobile": "如果您添加了额外的恢复词，请在下方的高级选项中输入该词。",
   "onboarding.phrase.wordCount": "恢复短语包含 12、15、18、21 或 24 个单词。", "onboarding.forgot.title": "重置密码", "onboarding.unfinished.title": "未完成的转账",
@@ -103,5 +104,4 @@ export const zh: Record<string, Message> = {
   "pay.route.refused.changed": "手续费已变化。请检查金额后重新开始。",
   "pay.route.refused.cancelled": "这笔付款已取消。",
   "pay.recipient.myself": "给自己",
-  "onboarding.failure.app.device_unlock_recovery_unfinished": "请先完成此钱包的恢复：再次使用“忘记了”及其恢复短语。",
 };
