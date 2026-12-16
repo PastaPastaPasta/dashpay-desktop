@@ -77,10 +77,10 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
         )}
         <span className="console-font" role="group" aria-label={t("tools.console.fontSize")}>
           <DashButton variant="tintedGray" size="small" data-testid="console-font-smaller" aria-label={t("tools.console.fontSmaller")} disabled={model.fontSize <= FONT_SIZES.min} onClick={() => model.setFontSize(model.fontSize - 1)}>
-            {t("tools.console.fontSmallerButton")}
+            <span className="console-font-glyph" aria-hidden="true" data-glyph={t("tools.console.fontSmallerButton")} />
           </DashButton>
           <DashButton variant="tintedGray" size="small" data-testid="console-font-larger" aria-label={t("tools.console.fontLarger")} disabled={model.fontSize >= FONT_SIZES.max} onClick={() => model.setFontSize(model.fontSize + 1)}>
-            {t("tools.console.fontLargerButton")}
+            <span className="console-font-glyph" aria-hidden="true" data-glyph={t("tools.console.fontLargerButton")} />
           </DashButton>
         </span>
         <DashButton variant="tintedGray" size="small" data-testid="console-clear" onClick={() => model.clear()}>
