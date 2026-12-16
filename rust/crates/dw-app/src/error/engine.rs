@@ -677,7 +677,7 @@ mod tests {
         );
         assert_eq!(
             rescan["message"],
-            "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again."
+            "Restart DashPay Desktop or wait for the spend to settle. If needed, run Rescan from the wallet's birth before trying again."
         );
         assert_eq!(
             e(TxActionRefusal::InstantLocked)["message"],

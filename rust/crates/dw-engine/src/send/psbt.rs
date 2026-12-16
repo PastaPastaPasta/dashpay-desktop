@@ -187,8 +187,8 @@ fn held_input_reason(
     }
     if let Some(reason) = excluded {
         let why = match reason {
-            crate::ExclusionReason::ForkKeptLock => {
-                "a chain fork returned a coin that an InstantSend payment may still spend (wait for sync to settle or rescan the wallet)"
+            crate::ExclusionReason::ForkKeptLock | crate::ExclusionReason::RestoredForkInput => {
+                "a chain fork returned a coin that an InstantSend payment may still spend (restart the session or wait for the spend to settle)"
             }
             crate::ExclusionReason::RescanHold => {
                 "waiting for a wallet rescan or pending retry to confirm it is unspent (let the rescan finish or wait for the pending transaction to settle)"

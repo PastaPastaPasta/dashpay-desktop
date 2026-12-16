@@ -49,6 +49,10 @@ pub enum ExclusionReason {
     /// An output of a payment that may never confirm, or of a transaction
     /// built on one ([`pending_unproven`]): shown as pending.
     PendingUnproven,
+    /// A coin a chain reorganization restored while a verified InstantSend
+    /// spend may still take it (`restored_fork_inputs`, session-only, #1171):
+    /// shown as held in coin control and the balance breakdown, never offered.
+    RestoredForkInput,
     /// A coin an abandon or a drop gave back with no evidence that it is
     /// unspent, waiting for that rewind's rescan (`crate::rescan_hold`):
     /// not listed at all.
@@ -67,7 +71,7 @@ impl ExclusionReason {
     /// left out of the coin list altogether.
     pub(crate) fn listed(self) -> bool {
         match self {
-            Self::PendingUnproven => true,
+            Self::PendingUnproven | Self::RestoredForkInput => true,
             Self::RescanHold | Self::ForkKeptLock | Self::Defeated => false,
         }
     }
@@ -399,8 +403,13 @@ impl SessionHub {
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
             .collect();
+        out.extend(
+            kept.restored
+                .iter()
+                .map(|o| (*o, ExclusionReason::RestoredForkInput)),
+        );
         out.extend((rescan.into_iter()).map(|o| (o, ExclusionReason::RescanHold)));
-        out.extend(kept.all().map(|o| (o, ExclusionReason::ForkKeptLock)));
+        out.extend(kept.non_restored().map(|o| (o, ExclusionReason::ForkKeptLock)));
         out.extend(defeated.into_iter().map(|o| (o, ExclusionReason::Defeated)));
         if unknown.is_some() {
             out.extend(
@@ -758,8 +767,13 @@ fn fork_kept_inputs(
             .chain(buffered(true))
             .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
             .chain(h.uncertain_fork_spends.values().flatten().copied())
-            .chain(h.restored_fork_inputs.iter().copied())
             .chain(h.fork_restores.held())
+            .filter(unspent)
+            .collect(),
+        restored: h
+            .restored_fork_inputs
+            .iter()
+            .copied()
             .filter(unspent)
             .collect(),
         unrecorded: locked_unrecorded
@@ -776,6 +790,9 @@ struct LockHolds {
     /// Held for a fork, an evicted lock, or a locked transaction the
     /// history holds but key-wallet does not record.
     other: BTreeSet<OutPoint>,
+    /// Held for the session because a reorg restored them while a verified
+    /// InstantSend spend may still take them (`restored_fork_inputs`, #1171).
+    restored: BTreeSet<OutPoint>,
     /// Held by a verified lock whose transaction neither key-wallet nor the
     /// history has seen yet: the network spent them in a transaction the
     /// wallet will see in the mempool or a block.
@@ -785,16 +802,21 @@ struct LockHolds {
 impl LockHolds {
     fn extend(&mut self, more: Self) {
         self.other.extend(more.other);
+        self.restored.extend(more.restored);
         self.unrecorded.extend(more.unrecorded);
     }
 
-    fn all(&self) -> impl Iterator<Item = OutPoint> + '_ {
+    fn non_restored(&self) -> impl Iterator<Item = OutPoint> + '_ {
         self.other.union(&self.unrecorded).copied()
     }
 
     /// The coins held only by a lock of an unseen transaction.
     fn only_unrecorded(&self) -> BTreeSet<OutPoint> {
-        self.unrecorded.difference(&self.other).copied().collect()
+        self.unrecorded
+            .iter()
+            .filter(|o| !self.other.contains(*o) && !self.restored.contains(*o))
+            .copied()
+            .collect()
     }
 }
 

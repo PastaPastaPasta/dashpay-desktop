@@ -92,7 +92,9 @@ describe("a refused abandon", () => {
   const refused = (refusal: string, message: string) => ({ code: "tx_action_refused", message, data: { kind: "txAction", refusal } });
 
   it("gives a rescanFirst refusal's steps from the catalog, not the engine's text", () => {
-    expect(actionProblem(refused("rescanFirst", "engine text"), "abandon")).toBe("Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again.");
+    expect(actionProblem(refused("rescanFirst", "engine text"), "abandon")).toBe(
+      "Restart DashPay Desktop or wait for the spend to settle. If needed, run Rescan from the wallet's birth before trying again.",
+    );
   });
 
   it("says an Abandon refused while the wallet catches up after a fork can be tried once it has", () => {

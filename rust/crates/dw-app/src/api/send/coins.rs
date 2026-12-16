@@ -58,6 +58,10 @@ pub enum CoinExclusion {
     /// Its payment, or one it was built on, may never confirm: shown as
     /// pending until it does.
     PendingUnproven,
+    /// A coin restored by a chain reorganization while a verified InstantSend
+    /// spend may still take it (`restored_fork_inputs`, #1171): shown as held
+    /// in coin control and the balance breakdown, never offered.
+    RestoredForkInput,
     /// An abandon or a drop gave it back and the rescan that checks it is
     /// not back yet. Such a coin is not listed, so no row carries it.
     RescanHold,
@@ -71,7 +75,7 @@ pub enum CoinExclusion {
     Defeated,
 }
 
-mirror_enum!(EngineExclusion => CoinExclusion { PendingUnproven, RescanHold, ForkKeptLock, Defeated });
+mirror_enum!(EngineExclusion => CoinExclusion { PendingUnproven, RestoredForkInput, RescanHold, ForkKeptLock, Defeated });
 
 impl From<CoinInfo> for Utxo {
     fn from(c: CoinInfo) -> Self {

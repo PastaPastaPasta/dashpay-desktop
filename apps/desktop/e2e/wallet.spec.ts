@@ -1063,7 +1063,9 @@ test.describe("Activity", () => {
     await page.locator(`.tx-row[data-txid="${"5e".repeat(32)}"]`).first().click();
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
-    await expect(page.getByTestId("tx-action-note")).toHaveText("Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again.");
+    await expect(page.getByTestId("tx-action-note")).toHaveText(
+      "Restart DashPay Desktop or wait for the spend to settle. If needed, run Rescan from the wallet's birth before trying again.",
+    );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);
   });
