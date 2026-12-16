@@ -276,6 +276,20 @@ test("Platform to Shielded: Max above Platform's figure is no refusal; To says i
   await expect(page.locator(".review-summary")).toBeVisible();
 });
 
+// Platform to the Dash wallet moves the whole balance: as on the amount routes, the fee line says the fee alone (in money
+// as a phone says it) and To says what arrives, once.
+test("Platform to the Dash wallet: the fee line says the fee alone, To what arrives", async ({ page }) => {
+  await open(page);
+  await pick(page, "from", "platform");
+  await pick(page, "to", "core");
+  const fee = page.getByTestId("transfer-fee");
+  await expect(fee).toHaveText(/^Fee /);
+  const to = page.getByTestId("transfer-to").locator(".transfer-end-balance");
+  await expect(to).toHaveText(/^\+\d/);
+  const arrives = (await to.innerText()).slice(1).split(" ")[0];
+  expect(await fee.innerText(), "the fee line without what arrives").not.toContain(arrives);
+});
+
 // To = Mixing says what arrives only for an amount the Mix form takes; an amount it refuses leaves To on its balance.
 test("Mixing: To says +amount only for an amount the form takes", async ({ page }) => {
   await open(page);

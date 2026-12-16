@@ -751,12 +751,14 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const quote = usePlatformMoveQuote(walletId, !blocked);
   const q = quote.data;
   const credits = (c: string) => fmt(creditsToDuffs(c));
+  const fiat = useFiat();
   // A fee reserve above the estimate counts in full, as the confirmation does, so the fee and what arrives add
-  // up to what leaves.
-  const moveFeeLine = (quoted: NonNullable<typeof q>) => T.fee(
-    credits(BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted)),
-    fmt(quoted.expectedDuffs),
-  );
+  // up to what leaves. A phone says only the fee, in money, as the amount routes do: To says what arrives.
+  const moveFeeLine = (quoted: NonNullable<typeof q>) => {
+    const fees = BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted);
+    if (shown.phone) return T.feePhone(discreet ? shown.masked() : phoneFee(creditsToDuffs(fees), shown, fiat.text));
+    return T.fee(credits(fees), fmt(quoted.expectedDuffs));
+  };
   const movable = pools.platform?.duffs ?? null;
   const refusal = quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : null;
   const ready = !blocked && !!q && !quote.isError;
