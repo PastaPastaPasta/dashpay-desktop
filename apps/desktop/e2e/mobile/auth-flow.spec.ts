@@ -50,7 +50,7 @@ test("a cancelled Face ID leaves the PIN pad in the same sheet; the PIN goes on"
   await page.getByTestId(GO.coreToShielded).tap();
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
   await inPlace(page);
-  // The review's own buttons give way to the step: one way on, and Cancel. The rest of the review
+  // The review's own buttons give way to the step: one way on, and Back. The rest of the review
   // takes no press while it shows.
   await expect(page.getByTestId(GO.coreToShielded)).toBeHidden();
   await expect(page.getByTestId("transfer-body")).toHaveAttribute("inert", "");
@@ -59,11 +59,13 @@ test("a cancelled Face ID leaves the PIN pad in the same sheet; the PIN goes on"
   await expect(page.getByTestId(BODY.coreToShielded)).not.toHaveAttribute("data-step", "confirm", { timeout: 15_000 });
 });
 
-test("Cancel in the step goes back to the review; closing the sheet ends the request", async ({ page }) => {
+test("Back in the step returns to the review; closing the sheet ends the request", async ({ page }) => {
   await openPhone(page, "funded", "light", "&prompt=cancel");
   await toConfirm(page, "coreToShielded");
   await page.getByTestId(GO.coreToShielded).tap();
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
+  // A phone's PIN step leaves by Back, as a masternode's does: the sheet stays open.
+  await expect(page.getByTestId("grant-sheet-cancel")).toHaveText("Back");
   await page.getByTestId("grant-sheet-cancel").tap();
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
   await expect(page.getByTestId(GO.coreToShielded)).toBeVisible();

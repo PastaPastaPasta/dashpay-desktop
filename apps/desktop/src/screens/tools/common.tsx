@@ -79,6 +79,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // sheet's title and its total. Beside a review still on screen (a passphrase), it is the step that
   // authorises it.
   const takesPlace = isPinWallet(useDeviceUnlock());
+  const compact = useCompact();
   const name = (takesPlace && [before.title, line.text].filter(Boolean).join(", ")) || t("tools.grant.title");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
@@ -135,6 +136,9 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   useBackHandler(true, back);
   // On a page the step takes the page's action bar (pinned under the thumb on a phone).
   const page = !host.panel.classList.contains("sheet");
+  // A phone's PIN step in a sheet leaves by Back, as a masternode's does: nothing is authorised and
+  // the review comes back, the sheet still open. Elsewhere it is the request's Cancel.
+  const leave = takesPlace && compact && !page ? t("shell.mobile.back") : t("common.cancel");
   return createPortal(
     <div
       ref={step}
@@ -166,7 +170,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
       <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>
-          {t("common.cancel")}
+          {leave}
         </DashButton>
       </div>
     </div>,

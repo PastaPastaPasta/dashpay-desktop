@@ -10,9 +10,9 @@ import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./gran
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
 // sheet's place: on a PIN wallet without its biometric, for every sheet that hosts one, the pad and
-// the step's Cancel are whole on screen and under nothing at the three phone sizes and both text
+// the step's Back are whole on screen and under nothing at the three phone sizes and both text
 // scales; the sheet keeps its height while the step shows; nothing is authorised before the last
-// digit and one grant after it; Cancel brings the review back as it was. Pay's own review
+// digit and one grant after it; Back brings the review back as it was. Pay's own review
 // (`pay-confirm-pin`) is the reference.
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
@@ -421,7 +421,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
       });
 
   if (flow.pad) continue;
-  test(`${name}: the step's line is the review's total, the step keeps the sheet's height, Cancel restores the review, and one PIN authorises once`, async ({ page }, info) => {
+  test(`${name}: the step's line is the review's total, the step keeps the sheet's height, Back restores the review, and one PIN authorises once`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
     test.setTimeout(120_000);
     if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
@@ -465,7 +465,8 @@ for (const [name, flow] of Object.entries(FLOWS)) {
       });
       expect(content, "the step does not scroll").toBeLessThanOrEqual(1);
     }
-    // Cancel: the review as it was, the sheet where it was.
+    // Back: the review as it was, the sheet where it was.
+    await expect(page.getByTestId("grant-sheet-cancel")).toHaveText("Back");
     await page.getByTestId("grant-sheet-cancel").tap();
     await expect(page.getByTestId(`${pad}-keys`)).toHaveCount(0);
     await settle(page);
@@ -477,7 +478,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     const again = page.getByTestId(pressed.target).filter({ visible: true }).first();
     if (await again.isVisible()) await press(again);
     else {
-      // Cancel closed the question that asked (Unfinished's choice): the flow again from the start.
+      // The question that asked closed on its own confirm (Unfinished's choice): the flow again from the start.
       await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio&safeTop=47&safeBottom=34");
       await flow.go(page);
       asked = await grants(page);
@@ -510,7 +511,7 @@ for (const c of CASES)
               const r = s.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
               return { left: Math.round(r.left - sheet.left), fromBottom: Math.round(sheet.bottom - r.bottom), width: Math.round(r.width), height: Math.round(r.height) };
             };
-            return { keys: box(`${pad}-keys`), dots: box(`${pad}-dots`), leave: box(leave) };
+            return { keys: box(`${pad}-keys`), dots: box(`${pad}-dots`), leave: box(leave), word: s.querySelector(`[data-testid="${leave}"]`)!.textContent };
           },
           [pad, leave],
         );
