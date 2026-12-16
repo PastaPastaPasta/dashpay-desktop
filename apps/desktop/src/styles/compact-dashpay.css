@@ -925,7 +925,7 @@
   background: transparent;
 }
 
-[data-layout="compact"] .claim[data-testid="claim"][data-state="invited"] :is([data-testid="claim-inviter-check"], [data-testid="claim-lines"]) {
+[data-layout="compact"] .claim[data-testid="claim"][data-state="invited"] [data-testid="claim-lines"] {
   display: none;
 }
 

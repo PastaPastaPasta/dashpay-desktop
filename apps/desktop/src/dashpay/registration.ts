@@ -95,6 +95,9 @@ export const REG_COPY = {
   get recovery() {
     return t("dashpay.registration.recovery");
   },
+  get recoveryBesideRepair() {
+    return t("dashpay.registration.recoveryBesideRepair");
+  },
   failed: reg("failed", ["title", "another", "startNew", "reviewCost"]),
   stopped: reg("stopped", ["title"]),
   done: withTable(reg("done", ["next", "action", "requestSent", "requestRefused"]), {
@@ -410,9 +413,9 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
 
   // Unknown funding first: a failed row may still wait on it (m4 §2.2 `waiting`).
   if (row.waiting === "fundingUnknown")
-    return base("repair", progressTitle, [COPY.repair.unknown, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair)]);
+    return base("repair", progressTitle, [COPY.repair.unknown, REG_COPY.recoveryBesideRepair], [act("repair", REG_COPY.progress.repair)]);
   if (row.waiting === "needsFinish")
-    return base("repair", progressTitle, [COPY.repair.finish, REG_COPY.recovery], [act("finish", REG_COPY.progress.finish), act("repair", REG_COPY.progress.repair)]);
+    return base("repair", progressTitle, [COPY.repair.finish, REG_COPY.recoveryBesideRepair], [act("finish", REG_COPY.progress.finish), act("repair", REG_COPY.progress.repair)]);
 
   const f = row.failure;
   if (f) {
@@ -429,7 +432,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     // D27: the engine may take a new start past it (its lock settled), so a new name is offered;
     // a refusal shows this row again (`registration.in_progress`).
     if (row.fundsCommitted)
-      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recovery], [act("repair", REG_COPY.progress.repair), act("another", anotherLabel)]);
+      return base("stopped", REG_COPY.stopped.title, [why, REG_COPY.recoveryBesideRepair], [act("repair", REG_COPY.progress.repair), act("another", anotherLabel)]);
     // F22: a run whose plan changed goes back to Confirm with a new quote.
     if (row.fromPlatform && f.code === "registration.quote_changed")
       return base("failed", REG_COPY.failed.title, [why], [act("reconfirm", REG_COPY.failed.reviewCost)], { step: null });

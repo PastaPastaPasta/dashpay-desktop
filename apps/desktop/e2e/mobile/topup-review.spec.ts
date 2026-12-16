@@ -206,6 +206,19 @@ test("Back from Other leaves no typed amount behind: the preset picked, or the o
   await page.getByTestId("topup-next").tap();
   await expect(page.getByTestId("topup-pay")).toBeEnabled();
   expect((await reviewFigures(page))[0]).toBe("0.10 tDASH");
+  // Reviewed as a custom amount, then Back to its step and Back again: the preset chosen before is still the one.
+  await page.getByTestId("topup-back").tap();
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-field").fill("0.5");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+  expect((await reviewFigures(page))[0]).toBe("0.50 tDASH");
+  await page.getByTestId("topup-back").tap();
+  await expect(page.getByTestId("topup-other-field")).toHaveValue("0.5");
+  await page.getByTestId("topup-other-back").tap();
+  await expect(page.getByTestId("topup-preset-10000000").locator("input")).toBeChecked();
+  await expect(page.getByTestId("topup-preset-5000000").locator("input")).not.toBeChecked();
 });
 
 // The custom amount is typed in the display unit, so it names that unit: the Dash mark for DASH, the unit written

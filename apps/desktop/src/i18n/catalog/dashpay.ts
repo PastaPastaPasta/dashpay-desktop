@@ -454,8 +454,10 @@ export const dashpay = {
     },
     recovery:
       "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
-    /** A phone's screen says the rest with its actions. */
-    "recovery@mobile": "Your funds are safe.",
+    /** Beside Open Repair: a phone's screen says the rest with that action. */
+    recoveryBesideRepair:
+      "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
+    "recoveryBesideRepair@mobile": "Your funds are safe.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the fee" },
     stopped: { title: "Registration stopped" },
     done: {

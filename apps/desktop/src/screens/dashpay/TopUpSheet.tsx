@@ -21,7 +21,7 @@ import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useCostTable, usePendingTopUps, useTopUpQuote } from "../../dashpay/profileQueries";
-import { amountCanChange, type AmountChoice, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpDuffs, topUpErrorText, unshieldCreditsFor, TopUpFlow } from "../../dashpay/topup";
+import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpDuffs, topUpErrorText, unshieldCreditsFor, TopUpFlow } from "../../dashpay/topup";
 import {
   canPay,
   FROM_PLATFORM_COPY,
@@ -135,14 +135,12 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const otherField = useRef<HTMLInputElement>(null);
   const { choice } = flow;
   const [otherStep, setOtherStep] = useState(() => compact && choice.kind === "other");
-  const before = useRef<AmountChoice>(choice.kind === "other" ? { kind: "preset", duffs: PRESETS[0] } : choice);
   const openOther = () => {
-    if (choice.kind !== "other") before.current = choice;
     if (choice.kind !== "other") flow.choose({ kind: "other", text: "" });
     setOtherStep(true);
   };
   const closeOther = () => {
-    flow.choose(before.current);
+    flow.choose(flow.beforeOther);
     setOtherStep(false);
   };
   const text = choice.kind === "other" ? choice.text.trim() : "";
