@@ -1096,8 +1096,9 @@ test.describe("Security", () => {
   test("a PIN wallet's page: PIN, Face ID, Confirm every payment; no passphrase, no Forgot", async ({ page }) => {
     await openPhone(page);
     await fromMore(page, "settings-security");
-    await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your PIN");
     await expect(page.getByTestId("settings-change-pin")).toHaveText("Change PIN");
+    // Change PIN says what protects it: no line under the group (A36).
+    await expect(page.getByTestId("settings-encryption-state")).toHaveCount(0);
     await expect(page.getByTestId("settings-change-passphrase")).toHaveCount(0);
     await expect(page.getByTestId("settings-forgot")).toHaveCount(0);
     await expect(page.getByTestId("settings-biometric-row")).toHaveText("Face ID");
@@ -1106,10 +1107,12 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-spend-limit-rule")).toHaveCount(0);
   });
 
-  test("U3: with payments up to the limit allowed, the one rule says it, no timer", async ({ page }) => {
+  test("U3, A36: with payments up to the limit allowed, the limit is its row alone: no caption, no timer", async ({ page }) => {
     await openPhone(page, "funded-signing-window");
     await fromMore(page, "settings-security");
-    await expect(page.getByTestId("settings-spend-limit-rule")).toHaveText("In total, until you lock or leave the app.");
+    await expect(page.getByTestId("settings-spend-limit")).toBeVisible();
+    await expect(page.getByTestId("settings-spend-limit-rule")).toHaveCount(0);
+    await expect(page.getByTestId("settings-payments")).not.toContainText("until you lock or leave the app");
     await expect(page.getByTestId("settings-use-passphrase")).toBeHidden();
   });
 

@@ -88,10 +88,10 @@ test("C-41: CoinJoin's Restore defaults is an action in a group of its own, in t
 });
 
 test("C-44: what protects the wallet is a line under the group, not a row in it", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=device");
   await fromMore(page, "settings-security");
   const state = page.getByTestId("settings-encryption-state");
-  await expect(state).toHaveText("Protected by your PIN");
+  await expect(state).toHaveText("Protected by Face ID and your iPhone passcode");
   expect(await state.evaluate((el) => el.closest(".settings-card") === null)).toBe(true);
 });
 

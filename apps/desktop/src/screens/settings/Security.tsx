@@ -153,7 +153,8 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
 }
 
 /** A phone's one line on what protects the wallet: "Protected by Face ID and your iPhone passcode".
- * A PIN's or a passphrase's biometric is the switch under it, by its own name: not said twice. */
+ * A PIN's or a passphrase's biometric is the switch under it, by its own name: not said twice. A PIN
+ * wallet has none: Change PIN above says it. */
 function useProtectionLine(encrypted: boolean): string {
   const t = useT();
   const status = useDeviceUnlock();
@@ -161,7 +162,7 @@ function useProtectionLine(encrypted: boolean): string {
   if (!encrypted) return t("settings.security.protectedBy.nothing");
   // Until the phone answers, only what the vault says.
   if (!status) return SecurityText.encrypted;
-  if (isPinWallet(status)) return t("settings.security.protectedBy.pin");
+  if (isPinWallet(status)) return "";
   if (status.protected) {
     const kind = unlockMethod(status);
     return kind === "passcode" || kind === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
@@ -272,7 +273,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
           )}
         </div>
       </SettingsCard>
-      {mobile && (
+      {mobile && protection && (
         <p className="ph-group-footer" data-testid="settings-encryption-state">
           {protection}
         </p>
@@ -533,13 +534,6 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         </select>
       </div>
       </ChoiceOnPhone>
-      {/* A phone's window opens at every full unlock (PIN, passphrase, biometric, the phone's lock)
-          and lasts until the lock or the user leaves; a computer keeps its five minutes. */}
-      {device.info.mobile && !limit.unreadable && (
-        <Hint testId="settings-spend-limit-rule">
-          {t("settings.security.limitRule")} {limitInfo}
-        </Hint>
-      )}
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
           <span className="form-problem">{pinWallet ? t("settings.security.pin.spendLimitUnreadable") : t("settings.security.spendLimitUnreadable")}</span>
