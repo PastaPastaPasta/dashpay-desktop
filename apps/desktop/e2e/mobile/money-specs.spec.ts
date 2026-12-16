@@ -9,6 +9,23 @@ import { amountRowBoxes, expectAmountInTrack, expectAmountWhole, expectSameAmoun
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
+// A fit that resizes what an observer watches in the middle of the browser's delivery leaves a notification
+// undelivered ("ResizeObserver loop …"), and a synchronous render from the wrong place makes React warn about
+// flushSync: either one, from the console, as an uncaught error or as the window's error event, fails the test.
+const loops = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }) => {
+  const seen: string[] = [];
+  loops.set(page, seen);
+  const note = (text: string) => /ResizeObserver loop|flushSync/i.test(text) && seen.push(text);
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && note(m.text()));
+  page.on("pageerror", (e) => note(e.message));
+  await page.exposeFunction("__dwResizeLoop", (text: string) => note(text));
+  await page.addInitScript(() => window.addEventListener("error", (e) => (window as unknown as { __dwResizeLoop: (t: string) => void }).__dwResizeLoop(String(e.message))));
+});
+test.afterEach(async ({ page }) => {
+  expect(loops.get(page) ?? [], "no ResizeObserver loop, no flushSync warning").toEqual([]);
+});
+
 async function openTransfer(page: Page, extra = "") {
   await openPhone(page, "funded", "light", extra, os(test.info().project.name));
   await page.getByTestId("shortcut-transfer").tap();
@@ -170,11 +187,11 @@ test("an amount resting in the field fits again when its room narrows and grows 
   await key(page, "123456");
   await settle(page);
   expect((await drawn(page)).size, "at 390 the large size").toBe("l");
-  // Each painted frame: the size, the overflow and the room to the mark, read at the start of the next frame
-  // (what the last one painted), and only while the box has the width the last frame's resize observers saw:
-  // a width the page has not been through a frame with yet was never painted.
+  // Each painted frame: the box's width, the size, the overflow and the room to the mark, read at the start of
+  // the next frame (what the last one painted), and only while the box has the width the last frame's resize
+  // observers saw: a width the page has not been through a frame with yet was never painted.
   await page.evaluate((gaps) => {
-    const w = window as unknown as { __painted: { size: string; over: number; gap: number }[]; __watch: boolean };
+    const w = window as unknown as { __painted: { box: number; size: string; over: number; gap: number }[]; __watch: boolean };
     w.__painted = [];
     w.__watch = true;
     // The field's box: the nearest around it that is drawn (a label drawn as its contents has none).
@@ -193,7 +210,7 @@ test("an amount resting in the field fits again when its room narrows and grows 
       const r = input.getBoundingClientRect();
       const right = r.left + (input.clientWidth + Math.min(text, input.clientWidth)) / 2;
       const size = display.getAttribute("data-size")!;
-      w.__painted.push({ size, over: Math.max(input.scrollWidth - input.clientWidth, sizer.scrollWidth - sizer.clientWidth), gap: display.querySelector(".amount-unit")!.getBoundingClientRect().left - right - (gaps[size] ?? 0) });
+      w.__painted.push({ box: seen, size, over: Math.max(input.scrollWidth - input.clientWidth, sizer.scrollWidth - sizer.clientWidth), gap: display.querySelector(".amount-unit")!.getBoundingClientRect().left - right - (gaps[size] ?? 0) });
     };
     new ResizeObserver(() => {
       seen = box.getBoundingClientRect().width;
@@ -204,22 +221,89 @@ test("an amount resting in the field fits again when its room narrows and grows 
     };
     requestAnimationFrame(tick);
   }, MARK_GAP as Record<string, number>);
-  // Narrower: the six digits take the next size; wider again: the large size comes back.
+  // Each width is held until a frame has been painted with the box laid out at it (a headless engine may paint
+  // few frames): then the painted sizes, in order, are the large one in the wide box, the next one in the narrow
+  // box, and the large one in the wide box again, nothing between.
+  type Painted = { box: number; size: string; over: number; gap: number };
+  const frames = () => page.evaluate(() => (window as unknown as { __painted: Painted[] }).__painted);
+  await expect.poll(async () => (await frames()).length).toBeGreaterThan(0);
+  const wide = (await frames())[0].box;
   await page.setViewportSize({ width: 360, height: 760 });
-  await expect.poll(async () => (await drawn(page)).size).toBe("s");
-  await page.waitForTimeout(300);
+  await expect.poll(async () => (await frames()).some((p) => p.box < wide)).toBe(true);
   await page.setViewportSize({ width: 390, height: 760 });
-  await expect.poll(async () => (await drawn(page)).size).toBe("l");
-  await page.waitForTimeout(300);
+  await expect.poll(async () => {
+    const all = await frames();
+    return all.findIndex((p) => p.box < wide) < all.length - 1 && all.at(-1)!.box === wide;
+  }).toBe(true);
   const painted = await page.evaluate(() => {
-    const w = window as unknown as { __painted: { size: string; over: number; gap: number }[]; __watch: boolean };
+    const w = window as unknown as { __painted: Painted[]; __watch: boolean };
     w.__watch = false;
     return w.__painted;
   });
-  expect(painted.length).toBeGreaterThan(10);
-  expect(new Set(painted.map((p) => p.size)), "both sizes painted").toEqual(new Set(["l", "s"]));
+  const runs = painted.map((p) => `${p.box < wide ? "narrow" : p.box === wide ? "wide" : p.box}:${p.size}`).filter((p, i, all) => i === 0 || p !== all[i - 1]);
+  expect(runs, "the painted sizes in order").toEqual(["wide:l", "narrow:s", "wide:l"]);
   expect(painted.filter((p) => p.over > 0.5 || p.gap < -0.5), "no frame with a digit cut or on the mark").toEqual([]);
 });
+
+// Transfer and Send opened with nothing typed; the longest amount typed as the sheet opens, the keypad sent away
+// and brought back, another route picked: on each phone the amount's observer re-fits without leaving the
+// sheet's own a notification it cannot take (the guard above).
+const PHONES = [
+  [360, 740, "1.3", "&safeTop=24&safeBottom=16"],
+  [390, 844, "1.3", "&safeTop=47&safeBottom=34"],
+  [375, 667, "1", "&safeTop=20"],
+  [375, 667, "1.3", "&safeTop=20"],
+] as const;
+for (const [width, height, scale, insets] of PHONES) {
+  test(`Transfer and Send on a ${width} × ${height} phone at text size ${scale}: opened with nothing typed`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openTransfer(page, `&textScale=${scale}${insets}`);
+    await expect(page.getByTestId("transfer-amount")).toHaveValue("");
+    await page.locator("#transfer-sheet-title").tap();
+    await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+    await settle(page);
+    await openPhone(page, "funded", "light", `&textScale=${scale}${insets}`, os(test.info().project.name));
+    await page.getByTestId("shortcut-send").tap();
+    await page.getByTestId("pay-amount").tap().catch(() => undefined);
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  });
+  test(`Transfer on a ${width} × ${height} phone at text size ${scale}: a long amount, the keypad away and back, a route picked`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openTransfer(page, `&textScale=${scale}${insets}`);
+    await key(page, "20000.12345678");
+    await expect(page.getByTestId("transfer-amount")).toHaveValue("20000.12345678");
+    await settle(page);
+    await page.locator("#transfer-sheet-title").tap();
+    await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+    await settle(page);
+    await page.getByTestId("transfer-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    if ((await page.getByTestId("transfer-to").getAttribute("data-pool")) !== "platform") {
+      await page.getByTestId("transfer-to").tap();
+      await page.getByTestId("transfer-picker-platform").tap();
+      await settle(page);
+    }
+  });
+  test(`Send on a ${width} × ${height} phone at text size ${scale}: a long amount, the keypad away and back`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openPhone(page, "funded", "light", `&textScale=${scale}${insets}`, os(test.info().project.name));
+    await page.getByTestId("shortcut-send").tap();
+    await page.getByTestId("pay-amount").tap().catch(() => undefined);
+    await page.getByTestId("amount-keypad").waitFor();
+    await key(page, "20000.12345678");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("20000.12345678");
+    await settle(page);
+    await page.getByTestId("compact-title").tap();
+    await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+    await settle(page);
+    await page.getByTestId("pay-amount").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+  });
+}
 
 test("Max shows that it is on, and goes off when the amount is edited", async ({ page }) => {
   await openTransfer(page);
