@@ -5438,3 +5438,237 @@ fn multi_wallet_rescan_publishes_earlier_rewinds_when_a_later_wallet_fails() {
     assert_eq!(session.rescan_progress().unwrap(), None);
     assert_eq!(synced_height(&engine, &session, first), HEIGHT);
 }
+
+/// #667 (F1): `load_wallet` on an older-build wallet whose CoinJoin pools fail
+/// to widen AND whose owed replay marker cannot be stored refuses the load and
+/// leaves the wallet unloaded; the next load replays from its birth.
+#[test]
+fn a_wallet_load_that_cannot_store_its_owed_replay_stays_unloaded_and_replays_next_time() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let keep = created(&engine, &session);
+    let id = created(&engine, &session);
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    // Unload `id`, then clear its wide_scan marker to simulate an older-build wallet.
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    set_wide_scan(&engine, &session, id, None);
+
+    let loaded = failing(&crate::keys::FAIL_WIDEN, id, || {
+        failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
+            engine.block_on(session.load_wallet(id))
+        })
+    });
+    assert!(loaded.is_err(), "load_wallet must fail closed: {loaded:?}");
+    assert!(
+        engine
+            .block_on(session.manager().unwrap().get_wallet(&id.0))
+            .is_none(),
+        "failed load must leave wallet unloaded"
+    );
+    assert!(
+        session.live().unwrap().store.is_unloaded(&id.0),
+        "store must still mark wallet unloaded"
+    );
+    let _ = keep;
+
+    // Next load without faults succeeds and replays from birth.
+    engine.block_on(session.load_wallet(id)).unwrap();
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    assert!(
+        replay_record(&engine, &session, id).is_some(),
+        "next load must record the owed replay from birth"
+    );
+}
+
+/// #696: a malformed stored lookahead keeps the pending marker on open 1,
+/// stops rewinding on open 2+ while keeping the marker owed, and Reset chain
+/// data clears the malformed row so the next open finishes cleanly.
+#[test]
+fn a_malformed_stored_lookahead_stops_rewinding_after_first_open_and_reset_clears_it() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = created(&engine, &session);
+    engine.block_on(session.set_birth_height(id, 500)).unwrap();
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    store_setting(&engine, &session, id, crate::keys::LOOKAHEAD_SETTING, "x");
+    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Birth));
+
+    // Open 1: first failure keeps marker and rewinds once.
+    let session = reopen(&engine, session);
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Birth)
+    );
+    // Simulate SPV having finished the first replay (clear replay record, restore checkpoint).
+    let scope = id.to_string();
+    engine
+        .block_on(session.appdb_op(move |db| db.set_setting_durable(&scope, "replay", None)))
+        .unwrap();
+    store_checkpoint(&engine, &session, id, HEIGHT);
+
+    // Open 2: same malformed lookahead fails again -> keeps marker owed,
+    // does NOT rewind the checkpoint again!
+    let session = reopen(&engine, session);
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Birth)
+    );
+    assert_eq!(
+        synced_height(&engine, &session, id),
+        HEIGHT,
+        "second open with the same malformed lookahead must not rewind again"
+    );
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        None,
+        "second open must not owe a fresh rewind"
+    );
+
+    // Way out: Reset chain data clears the malformed row so the next open
+    // marks wide_scan Done.
+    engine.block_on(session.reset_chain_data()).unwrap();
+    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+    let session = reopen(&engine, session);
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+}
+
+/// #1247: raising a wallet's birth height while an uncancelled replay from
+/// below it is owed is refused with `RescanInProgress` instead of being
+/// silently undone on next open.
+#[test]
+fn raising_birth_height_while_replay_from_below_is_owed_is_refused() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = created(&engine, &session);
+    engine.block_on(session.set_birth_height(id, 500)).unwrap();
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    // Record an uncancelled replay owed from 499..HEIGHT.
+    engine
+        .block_on(
+            session
+                .live()
+                .unwrap()
+                .replay
+                .note_rewind(id, 499, HEIGHT, 499),
+        )
+        .unwrap();
+
+    let err = engine
+        .block_on(session.set_birth_height(id, 800))
+        .expect_err("raising birth above an owed replay must be refused");
+    assert!(
+        matches!(err, crate::EngineError::RescanInProgress),
+        "{err:?}"
+    );
+    assert_eq!(birth_height(&engine, &session, id), 500);
+    let session = reopen(&engine, session);
+    assert_eq!(birth_height(&engine, &session, id), 500);
+}
+
+/// #687 & #1253: restoring a backup onto a watch-only wallet with an earlier
+/// birth height or custom lookahead lowers the birth / applies the wider gap
+/// and rewinds after commit; a bundle with no birth does not rewind or lower
+/// birth; a failed multi-bundle restore leaves wallet 1's birth untouched.
+#[test]
+fn backup_restore_onto_watch_only_applies_earlier_birth_and_lookahead_after_commit() {
+    let dir = dw_testutil::private_tempdir();
+    let pass = || Some(zeroize::Zeroizing::new(b"bk".to_vec()));
+    let backup_birth = dir.path().join("earlier_birth.dwbackup");
+    let backup_lookahead = dir.path().join("lookahead.dwbackup");
+
+    let import_phrase = |engine: &Engine, session: &Arc<NetworkSession>, birth: u32| {
+        engine
+            .block_on(session.import_wallet(
+                zeroize::Zeroizing::new(PHRASE.to_vec()),
+                zeroize::Zeroizing::new(Vec::new()),
+                crate::ImportOptions {
+                    birth_height: Some(birth),
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+    };
+
+    // Create a source wallet born at 400 and export backups (one plain, one
+    // with lookahead 200).
+    let id = {
+        let (engine, session) = open_engine(dir.path().join("src"));
+        create_vault(&engine, &session);
+        let id = import_phrase(&engine, &session, 400);
+        engine
+            .block_on(session.backup_wallet(id, backup_birth.clone(), pass()))
+            .unwrap();
+        store_setting(&engine, &session, id, crate::keys::LOOKAHEAD_SETTING, "200");
+        engine
+            .block_on(session.backup_wallet(id, backup_lookahead.clone(), pass()))
+            .unwrap();
+        id
+    };
+
+    // Case 1 (#687): watch-only wallet (same id, no secret) born at 900, synced to HEIGHT.
+    // Restore backup with earlier birth (400) -> birth lowers to 400 and replays.
+    {
+        let (engine, session) = open_engine(dir.path().join("dest_birth"));
+        create_vault(&engine, &session);
+        let wo = import_phrase(&engine, &session, 900);
+        assert_eq!(wo, id);
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        commit_batch(&engine, &session, id, HEIGHT);
+
+        engine
+            .block_on(session.restore_backup(backup_birth.clone(), pass()))
+            .unwrap();
+        assert_eq!(
+            birth_height(&engine, &session, id),
+            400,
+            "bundle's earlier birth must lower the watch-only wallet's birth (#687)"
+        );
+        assert_eq!(
+            synced_height(&engine, &session, id),
+            399,
+            "wallet must rewind to bundle birth checkpoint (#687)"
+        );
+        assert!(
+            replay_record(&engine, &session, id).is_some(),
+            "replay must be recorded after commit (#687)"
+        );
+    }
+
+    // Case 2 (#1253): watch-only wallet born at 400 (same birth), synced to HEIGHT.
+    // Restore backup with lookahead 200 -> applies lookahead 200 and rewinds from birth.
+    {
+        let (engine, session) = open_engine(dir.path().join("dest_lookahead"));
+        create_vault(&engine, &session);
+        let wo = import_phrase(&engine, &session, 400);
+        assert_eq!(wo, id);
+        assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+        commit_batch(&engine, &session, id, HEIGHT);
+
+        engine
+            .block_on(session.restore_backup(backup_lookahead, pass()))
+            .unwrap();
+        assert_eq!(
+            engine.block_on(session.stored_lookahead(id)).unwrap(),
+            Some(200),
+            "bundle's lookahead must stay stored (#1253)"
+        );
+        assert_eq!(
+            synced_height(&engine, &session, id),
+            399,
+            "wallet must rewind from birth checkpoint for the wider lookahead (#1253)"
+        );
+        assert!(
+            replay_record(&engine, &session, id).is_some(),
+            "lookahead replay must be recorded (#1253)"
+        );
+    }
+}

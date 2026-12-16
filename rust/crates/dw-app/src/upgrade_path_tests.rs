@@ -933,18 +933,31 @@ fn replay_problems(
     };
     let mut found = Vec::new();
     if NARROW_SCAN_RELEASES.contains(&tag) {
-        let first = replayed(first, "replayed");
+        let first_replayed = replayed(first, "replayed");
         for wallet in expected["wallets"]
             .as_array()
             .map_or(&[][..], Vec::as_slice)
         {
             let id = wallet["walletId"].as_str().unwrap().to_ascii_lowercase();
-            if !first.contains(&id) {
+            if !first_replayed.contains(&id) {
                 found.push((
                     "open 1".to_string(),
                     format!("wallet {id} was not replayed"),
                 ));
             }
+        }
+        // Watch-only wallets without CoinJoin or stored lookahead must not be
+        // replayed on upgrade (#667 N1).
+        if let Some(id) = expected["watchOnly"]
+            .get("walletId")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            && replayed(first, "replayedAny").contains(&id)
+        {
+            found.push((
+                "open 1".to_string(),
+                format!("watch-only wallet {id} was replayed"),
+            ));
         }
     }
     let again = replayed(second, "replayedAny");

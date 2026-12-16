@@ -409,17 +409,15 @@ impl NetworkSession {
         let tip = self.hub.tracker().tip_height();
         let target = tip.map_or(target, |tip| target.min(tip)).max(live);
         let floor = || {
-            let contacts = (info.identity_manager.managed_identities())
+            let pairs = (info.identity_manager.managed_identities())
                 .flat_map(|m| m.dashpay().established_contacts().values())
                 .map(|c| {
-                    (c.outgoing_request.core_height_created_at)
-                        .min(c.incoming_request.core_height_created_at)
-                })
-                .min();
-            match contacts {
-                Some(funding) if funding <= live => funding,
-                _ => birth,
-            }
+                    (
+                        c.outgoing_request.core_height_created_at,
+                        c.incoming_request.core_height_created_at,
+                    )
+                });
+            contact_rewind_floor(birth, live, pairs)
         };
         if let Err(e) = (session.replay)
             .note_seen(wallet, live, target, birth, floor)
@@ -510,16 +508,15 @@ impl NetworkSession {
             tracing::info!(wallet = %wallet, checkpoint, target, "rewound the filter checkpoint for a replay");
         }
         let flipped = self.hub.update_wallet_state(wallet, |s| {
+            let catching_up = s.catching_up();
             s.scan_target = match how {
                 Rewind::Resume { .. } => target,
                 Rewind::Now | Rewind::Ahead => s.scan_target.max(target),
             };
-            if !lower {
-                return false;
+            if lower {
+                s.note_rewind(checkpoint);
+                s.synced_height = checkpoint;
             }
-            s.note_rewind(checkpoint);
-            let catching_up = s.catching_up();
-            s.synced_height = checkpoint;
             catching_up != s.catching_up()
         });
         if flipped {
@@ -655,10 +652,15 @@ impl NetworkSession {
                     (floor, 0)
                 }
             };
-            self.hub.update_wallet_state(wallet, |s| {
+            let flipped = self.hub.update_wallet_state(wallet, |s| {
+                let catching_up = s.catching_up();
                 s.scan_target = s.scan_target.max(target);
                 s.replay_cancelled = Some(s.replay_cancelled.map_or(reached, |h| h.min(reached)));
+                catching_up != s.catching_up()
             });
+            if flipped {
+                self.hub.pump.mark_balances(wallet);
+            }
             self.hub.mark_drops(wallet);
         };
         let record = match live.replay.get(wallet).await {
@@ -1159,6 +1161,46 @@ impl NetworkSession {
                 (every.iter()).try_for_each(|w| crate::tx_actions::forget_spend_notes(db, *w))
             })
             .await?;
+            // Clear any malformed stored lookahead / legacy range rows so a
+            // wallet stuck on unparseable stored ranges can recover via Reset
+            // chain data (#696). Valid rows stay untouched.
+            for (wallet, _) in &wallets {
+                this.clear_malformed_stored_ranges(*wallet).await;
+            }
+            // Drop permanently unreadable `core_transactions` rows and stale /
+            // malformed `core_instant_locks` rows without a record so a damaged
+            // row or orphaned lock does not block Abandon/Remove Unconfirmed
+            // forever (#654). Every wallet rewinds to its birth below.
+            let unread_by_wallet: Vec<(WalletId, std::collections::HashSet<dashcore::Txid>)> =
+                wallets
+                    .iter()
+                    .map(|(w, _)| {
+                        let set =
+                            (this.hub.history).read_wallet(w, |h| h.unreadable_records.clone());
+                        (*w, set)
+                    })
+                    .filter(|(_, set)| !set.is_empty())
+                    .collect();
+            let had_incomplete_or_orphans = wallets.iter().any(|(w, _)| {
+                (this.hub.history)
+                    .read_wallet(w, |h| h.load_incomplete || !h.lock_parents.is_empty())
+            });
+            let (dropped_txs, dropped_locks) = {
+                let db_path = this.data_dir().join(crate::session::WALLET_DB_FILE);
+                let persister = Arc::clone(&this.live()?.persister);
+                let flush_ids: Vec<[u8; 32]> = wallets.iter().map(|(w, _)| w.0).collect();
+                tokio::task::spawn_blocking(move || {
+                    for id in flush_ids {
+                        let _ = persister.flush(id);
+                    }
+                    crate::history_ops::repair_unreadable_rows_and_stale_locks(
+                        &db_path,
+                        &unread_by_wallet,
+                    )
+                })
+                .await?
+                .map_err(|e| EngineError::Storage(format!("repair stored rows: {e}")))?
+            };
             let dir = this.data_dir().join(SPV_DIR);
             tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
                 Ok(()) => Ok(()),
@@ -1170,11 +1212,18 @@ impl NetworkSession {
             (manager.wallet_manager_arc().write().await).clear_awaiting_chain_lock();
             *this.hub.rescan() = None;
             this.hub.tracker().reset();
+            let wallet_ids: Vec<WalletId> = wallets.iter().map(|(w, _)| *w).collect();
             for (wallet, checkpoint) in wallets {
                 this.rewind_recorded(&manager, wallet, checkpoint).await?;
                 this.refresh_wallet_state(&manager, wallet).await;
                 this.hub.pump.mark_history(wallet, None);
                 this.hub.pump.mark_balances(wallet);
+            }
+            if (dropped_txs > 0 || dropped_locks > 0 || had_incomplete_or_orphans)
+                && !wallet_ids.is_empty()
+                && let Err(e) = this.load_history_for(wallet_ids).await
+            {
+                tracing::warn!(error = %e, "could not reload history after reset chain data");
             }
             this.hub.pump.mark_sync();
             Ok(())
@@ -1216,32 +1265,68 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            // Serialize with wallet load/attach/remove/reset so no concurrent
+            // lifecycle change races the birth update (#1247).
+            let _wallets = this.wallet_lifecycle.hold().await;
             let live = this.live()?;
             this.require_wallet(&wallet_id)?;
             // Without a known tip the height cannot be checked.
             if this.known_tip().is_some_and(|tip| height > tip) {
                 return Err(EngineError::HeightOutOfRange(height));
             }
+            let checkpoint = height.saturating_sub(1);
+            // Raising the birth while an uncancelled replay from below it is
+            // still owed would be silently undone on the next open when
+            // `resume_replay` lowers the birth back to `record.reached + 1`
+            // (#1247).
+            if let Some(record) = live.replay.get(wallet_id).await?
+                && !record.cancelled
+                && record.reached < checkpoint
+            {
+                return Err(EngineError::RescanInProgress);
+            }
             // A lower birth than the checkpoint owes a rescan from it: no
             // second rescan is started, and the replay is stored before the
-            // birth, so a quit in between leaves it owed.
-            let checkpoint = height.saturating_sub(1);
-            let synced = {
-                let wm = live.manager.wallet_manager_arc();
-                let wm = wm.read().await;
-                (wm.get_wallet_info(&wallet_id.0)).map_or(0, |i| i.core_wallet.synced_height())
-            };
-            if checkpoint < synced {
-                if this.rescan_running() {
-                    return Err(EngineError::RescanInProgress);
+            // birth, so a quit in between leaves it owed. Read the checkpoint
+            // and record the rewind under the manager's write lock so SPV
+            // cannot advance past `checkpoint` between the check and the write.
+            let mut prepared = false;
+            let mut recorded = false;
+            loop {
+                let needs_prepare = {
+                    let wm = live.manager.wallet_manager_arc();
+                    let wm = wm.write().await;
+                    match wm.get_wallet_info(&wallet_id.0) {
+                        Some(info) if checkpoint < info.core_wallet.synced_height() => {
+                            if this.rescan_running() {
+                                return Err(EngineError::RescanInProgress);
+                            }
+                            if prepared {
+                                this.record_rewind_locked(wallet_id, info, checkpoint)
+                                    .await?;
+                                recorded = true;
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                        _ => false,
+                    }
+                };
+                if needs_prepare {
+                    (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
+                    prepared = true;
+                } else {
+                    break;
                 }
-                (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
-                this.record_rewind(&live.manager, wallet_id, checkpoint)
-                    .await?;
             }
             let synced = this.store_birth_height(wallet_id, height).await?;
             this.refresh_wallet_state(&live.manager, wallet_id).await;
             if checkpoint < synced {
+                if !recorded {
+                    this.record_rewind(&live.manager, wallet_id, checkpoint)
+                        .await?;
+                }
                 this.start_rescan(vec![wallet_id], height, |_| height)
                     .await?;
             }
@@ -1249,6 +1334,25 @@ impl NetworkSession {
             Ok(())
         })
         .await
+    }
+}
+
+/// Lowest replay floor for a DashPay backfill seen at `live`, flooring any
+/// missing (0) contact creation height at the wallet's `birth` checkpoint
+/// so a missing height never pulls the replay to block 0 (#1248).
+fn contact_rewind_floor(
+    birth: u32,
+    live: u32,
+    contact_heights: impl IntoIterator<Item = (u32, u32)>,
+) -> u32 {
+    let contacts = contact_heights
+        .into_iter()
+        .flat_map(|(out_h, in_h)| [out_h, in_h])
+        .filter(|&h| h > 0)
+        .min();
+    match contacts {
+        Some(funding) if funding <= live => funding,
+        _ => birth,
     }
 }
 
@@ -1460,5 +1564,15 @@ mod tests {
         let c = better_chainlock(c, (9, h(2)));
         assert_eq!(c, Some((10, h(1))));
         assert_eq!(better_chainlock(c, (11, h(3))), Some((11, h(3))));
+    }
+
+    #[test]
+    fn contact_rewind_floor_ignores_missing_zero_heights() {
+        // Wallet born at 700 (birth checkpoint 699), live at 750.
+        assert_eq!(contact_rewind_floor(699, 750, [(0, 0)]), 699);
+        assert_eq!(contact_rewind_floor(699, 750, [(0, 800)]), 699);
+        assert_eq!(contact_rewind_floor(699, 750, [(0, 650)]), 650);
+        assert_eq!(contact_rewind_floor(699, 750, [(640, 720)]), 640);
+        assert_eq!(contact_rewind_floor(699, 750, []), 699);
     }
 }

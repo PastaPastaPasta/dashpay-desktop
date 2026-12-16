@@ -102,10 +102,16 @@ struct Shared {
     /// this engine, where that way out allows starting over in a new folder
     /// ([`Engine::recover_in_fresh_folder`]).
     refused: std::sync::Mutex<HashMap<DashNetwork, Refused>>,
+    /// Set to `true` when [`Engine::shutdown`] (or `Drop`) starts so an
+    /// in-progress [`Engine::open_network`] cancels instead of holding
+    /// `sessions` until wallet loads finish (#604).
+    shutting_down: tokio::sync::watch::Sender<bool>,
     /// The data root's instance lock (`dw_fs::instance`): another process's
     /// engine, dwcli's or an app's, is refused the root while this one has
     /// it.
     _instance: dw_fs::instance::InstanceLock,
+    #[cfg(test)]
+    pub(crate) pause_open: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,
 }
 
 /// A refused open's way out that [`Engine::recover_in_fresh_folder`] reads.
@@ -246,7 +252,10 @@ impl Engine {
                 sink,
                 sessions: Mutex::new(HashMap::new()),
                 refused: std::sync::Mutex::new(HashMap::new()),
+                shutting_down: tokio::sync::watch::channel(false).0,
                 _instance: instance,
+                #[cfg(test)]
+                pause_open: std::sync::Mutex::new(None),
             }),
         })
     }
@@ -322,7 +331,24 @@ impl Engine {
         let shared = Arc::clone(&self.shared);
         self.handle
             .spawn(async move {
-                let mut sessions = shared.sessions.lock().await;
+                let mut shutdown_rx = shared.shutting_down.subscribe();
+                if *shutdown_rx.borrow() {
+                    return Err(EngineError::NetworkNotOpen(
+                        "engine is shutting down".into(),
+                    ));
+                }
+                let mut sessions = tokio::select! {
+                    biased;
+                    _ = shutdown_rx.wait_for(|&s| s) => {
+                        return Err(EngineError::NetworkNotOpen("engine is shutting down".into()));
+                    }
+                    guard = shared.sessions.lock() => guard,
+                };
+                if *shutdown_rx.borrow() {
+                    return Err(EngineError::NetworkNotOpen(
+                        "engine is shutting down".into(),
+                    ));
+                }
                 if let Some(existing) = sessions.get(&network) {
                     return Ok(Arc::clone(existing));
                 }
@@ -334,14 +360,35 @@ impl Engine {
                         return Err(e);
                     }
                 };
-                let mut opened = NetworkSession::open(
-                    network.clone(),
-                    dir,
-                    Arc::clone(&shared.sink),
-                    opts,
-                    shared.config.vault.clone(),
-                )
-                .await;
+                #[cfg(test)]
+                let pause = shared.pause_open.lock().unwrap().take();
+                let open_fut = async {
+                    #[cfg(test)]
+                    if let Some(pause) = pause {
+                        pause
+                            .reached
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                        pause.release.notified().await;
+                    }
+                    NetworkSession::open(
+                        network.clone(),
+                        dir,
+                        Arc::clone(&shared.sink),
+                        opts,
+                        shared.config.vault.clone(),
+                    )
+                    .await
+                };
+                // Cancel an in-progress open immediately when `Engine::shutdown`
+                // begins so quitting during startup does not wait for wallet
+                // loads to finish (#604).
+                let mut opened = tokio::select! {
+                    biased;
+                    _ = shutdown_rx.wait_for(|&s| s) => {
+                        return Err(EngineError::NetworkNotOpen("engine is shutting down".into()));
+                    }
+                    res = open_fut => res,
+                };
                 shared.note_open(&network, &mut opened);
                 let session = opened?;
                 sessions.insert(network.clone(), Arc::clone(&session));
@@ -579,6 +626,7 @@ impl Engine {
 
     /// Closes every open session.
     pub async fn shutdown(&self) -> Result<(), EngineError> {
+        let _ = self.shared.shutting_down.send(true);
         let shared = Arc::clone(&self.shared);
         self.handle
             .spawn(async move {
@@ -632,6 +680,7 @@ impl Drop for Engine {
     /// possibly the UI thread — never blocks (review L2). Storage is released
     /// shortly after `drop` returns, not before.
     fn drop(&mut self) {
+        let _ = self.shared.shutting_down.send(true);
         let Some(rt) = self.runtime.take() else {
             return;
         };
@@ -658,5 +707,65 @@ impl Drop for Engine {
             // blocking here; the runtime is dropped in the background.
             tracing::warn!(error = %e, "could not start the engine drop thread");
         }
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+
+    struct NoEvents;
+    impl EventSink for NoEvents {
+        fn emit(&self, _: EngineEvent) {}
+    }
+
+    /// Quitting while `open_network` is in progress (e.g. paused during wallet
+    /// loads) must return promptly without waiting for the load (#604).
+    #[test]
+    fn shutdown_cancels_in_progress_open_network_within_bound() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = Arc::new(
+            Engine::new(
+                EngineConfig {
+                    data_root: dir.path().join("data"),
+                    worker_threads: Some(2),
+                    vault: Default::default(),
+                },
+                Arc::new(NoEvents),
+            )
+            .unwrap(),
+        );
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *engine.shared.pause_open.lock().unwrap() = Some(Arc::clone(&pause));
+
+        let opening = {
+            let engine = Arc::clone(&engine);
+            std::thread::spawn(move || {
+                engine
+                    .block_on(engine.open_network(DashNetwork::Regtest, SessionOptions::default()))
+            })
+        };
+
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while !pause.reached.load(std::sync::atomic::Ordering::SeqCst) {
+            assert!(
+                Instant::now() < deadline,
+                "open_network did not reach pause"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let started = Instant::now();
+        engine.block_on(engine.shutdown()).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "shutdown waited {:?} for paused open_network",
+            started.elapsed()
+        );
+        // The paused open was cancelled with NetworkNotOpen (never released).
+        assert!(matches!(
+            opening.join().unwrap(),
+            Err(EngineError::NetworkNotOpen(_))
+        ));
     }
 }

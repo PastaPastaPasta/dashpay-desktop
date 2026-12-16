@@ -523,9 +523,29 @@ impl NetworkSession {
             if this.hub.run_on_published(id) {
                 return Err(EngineError::Internal("test: quit after the publish".into()));
             }
-            // Its replay was noted before the publish; a failure here is
-            // logged with it.
-            let _ = this.restore_loaded_wallet(&live.manager, id).await;
+            // Fail closed when neither pool widening nor persisting the owed
+            // replay marker succeeds: keep the wallet unloaded (or held with
+            // `loading = true` if it cannot be removed) so a narrow-pool
+            // wallet is never published with unheld spends (#667).
+            if let Err(e) = this.restore_loaded_wallet(&live.manager, id).await {
+                live.store.set_unloaded(id.0, true);
+                if (this.platform)
+                    .remove_from_manager(&this.leases, &live.manager, &live.appdb, id)
+                    .await
+                    .is_ok()
+                {
+                    if let Err(error) = this.index_closed_lock_targets(id).await {
+                        tracing::warn!(wallet = %id, %error, "could not index all closed-wallet InstantSend targets");
+                    }
+                    this.hub.unload_wallet(&id);
+                    this.hub.restore.forget_wallet_checks(id, false);
+                    this.spends.forget_wallet(&id);
+                    this.coin_fences.forget(&id);
+                } else {
+                    live.store.set_unloaded(id.0, false);
+                }
+                return Err(e);
+            }
             #[cfg(test)]
             let pause = this.hub.pause_load.lock().unwrap().take();
             #[cfg(test)]

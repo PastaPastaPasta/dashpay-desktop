@@ -490,11 +490,14 @@ impl WalletState {
         self.tip_checkpoint.is_some_and(|c| self.synced_height >= c)
     }
 
-    /// The scan has not processed the birth block yet (review M-3): the
-    /// balance holds what the wallet has seen so far, which can miss coins
-    /// in blocks not scanned yet.
+    /// The scan has not processed the birth block yet or a replay has not
+    /// caught back up to its scan target (review M-3, #1242): the balance
+    /// holds what the wallet has seen so far, which can miss coins in blocks
+    /// not scanned yet.
     pub fn catching_up(&self) -> bool {
-        self.synced_height == 0 || self.synced_height < self.birth_height
+        self.synced_height == 0
+            || self.synced_height < self.birth_height
+            || self.synced_height < self.scan_target
     }
 
     /// The balance known so far: confirmed coins the scan found, and the
@@ -5472,5 +5475,34 @@ mod tests {
         assert_eq!(rereads.load(SeqCst), 1);
         let b = hub.wallet_state(&W).unwrap().balances();
         assert_eq!((b.confirmed, b.unconfirmed), (COIN, 0));
+    }
+
+    /// Rewinding a synced wallet keeps `catching_up` true even after the scan
+    /// passes `birth_height`, clearing only once `scan_target` is reached (#1242).
+    #[test]
+    fn catching_up_stays_true_while_replay_is_below_scan_target() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.update_wallet_state(W, |s| {
+            s.birth_height = 500;
+            s.synced_height = 1000;
+            s.scan_target = 1000;
+        });
+        assert!(!hub.wallet_state(&W).unwrap().catching_up());
+
+        // Rewind to birth checkpoint (499): catching up.
+        hub.update_wallet_state(W, |s| {
+            s.synced_height = 499;
+        });
+        assert!(hub.wallet_state(&W).unwrap().catching_up());
+
+        // Advance past birth (600) but still below target (1000): still catching up.
+        assert!(!hub.update_heights(W, Some(600), Some(600)));
+        assert!(hub.wallet_state(&W).unwrap().catching_up());
+        assert!(hub.wallet_state(&W).unwrap().balances().catching_up);
+
+        // Reach target (1000): catching_up flips to false.
+        assert!(hub.update_heights(W, Some(1000), Some(1000)));
+        assert!(!hub.wallet_state(&W).unwrap().catching_up());
+        assert!(!hub.wallet_state(&W).unwrap().balances().catching_up);
     }
 }

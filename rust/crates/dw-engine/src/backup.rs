@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use base64::Engine as _;
 use dw_appdb::{SqlValue, TableRows};
 use dw_vault::{Credential, GrantPurpose, LockState, Vault, VaultError, WalletBackupBundle};
+use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -295,7 +296,17 @@ fn bundled_setting<'a>(
 
 /// A wallet a restore registered: its id, whether it is new, and the
 /// settings of one that was there before, to put back on a rollback.
-type Restored = (WalletId, bool, Option<dw_appdb::PriorRows>);
+/// One wallet restored by `restore_backup_inner`, kept for post-commit
+/// catch-up (#687, #1253) and rollback on a later bundle's failure.
+struct Restored {
+    id: WalletId,
+    created: bool,
+    prior: Option<dw_appdb::PriorRows>,
+    prior_birth: Option<u32>,
+    prior_marker: Option<Option<crate::keys::WideScan>>,
+    post_commit_birth: Option<u32>,
+    post_commit_lookahead: Option<u32>,
+}
 
 /// The keys of wallet `id`'s settings rows in a bundle.
 fn bundled_setting_keys(tables: &[TableRows], id: WalletId) -> Vec<String> {
@@ -840,7 +851,7 @@ impl NetworkSession {
                 .restore_one(&held, network, id, secret, payload, &mut done)
                 .await
             {
-                self.roll_back_restore(&held, &done).await;
+                self.roll_back_restore_entries(&held, &done).await;
                 return Err(e);
             }
             #[cfg(test)]
@@ -853,14 +864,22 @@ impl NetworkSession {
         // Only now, with every bundle restored and its app rows inserted:
         // a failed restore must leave no automatic backup of a wallet it
         // rolled back, and no bring-up holding its keys.
-        for &(id, _, _) in &done {
+        for entry in &done {
+            if !entry.created {
+                self.finish_backup_attach(
+                    entry.id,
+                    entry.post_commit_birth,
+                    entry.post_commit_lookahead,
+                )
+                .await;
+            }
             self.platform
-                .signal_at(committed, PlatformSignal::WalletAdded(id));
+                .signal_at(committed, PlatformSignal::WalletAdded(entry.id));
             // E0-04 §8.6 (review L-4): as `load_wallet`.
-            self.leases.wallet_opened(id);
-            self.schedule_automatic_backup(id);
+            self.leases.wallet_opened(entry.id);
+            self.schedule_automatic_backup(entry.id);
         }
-        Ok(done.into_iter().map(|(id, _, _)| id).collect())
+        Ok(done.into_iter().map(|entry| entry.id).collect())
     }
 
     /// Restores one opened bundle; pushes the wallet to `done` once it is
@@ -916,17 +935,38 @@ impl NetworkSession {
         let lookahead = bundled_lookahead(&tables, id)?;
         let existed = self.manager()?.get_wallet(&id.0).await.is_some();
         // A wallet already there gets back, if the restore fails later, the
-        // settings it writes: its range and the bundle's rows (its salt).
-        let prior = if existed {
+        // settings it writes (its range and the bundle's rows), its prior
+        // birth height and its prior wide-scan marker (#687, #1253).
+        let (prior, prior_birth, prior_marker, post_commit_lookahead) = if existed {
             let mut keys = bundled_setting_keys(&tables, id);
             if !keys.iter().any(|k| k == crate::compat::ISSUED_SETTING) {
                 keys.push(crate::compat::ISSUED_SETTING.to_owned());
             }
             let appdb = self.live()?.appdb;
             let wid = id.to_string();
-            Some(tokio::task::spawn_blocking(move || appdb.prior_settings(&wid, &keys)).await??)
+            let prior =
+                tokio::task::spawn_blocking(move || appdb.prior_settings(&wid, &keys)).await??;
+            let manager = self.manager()?;
+            let prior_birth = {
+                let wm = manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                wm.get_wallet_info(&id.0)
+                    .map(|info| info.core_wallet.birth_height())
+            };
+            let existing_gap = self.stored_lookahead(id).await.ok().flatten();
+            let effective_gap = lookahead
+                .map(|gap| gap.max(existing_gap.unwrap_or(crate::keys::DEFAULT_LOOKAHEAD)));
+            let prior_marker = Some(self.wide_scan(id).await?);
+            // Record the pending replay before the lookahead row commits
+            // (inside `import_secret_locked`) so a crash in between still
+            // replays for the wider gap on next open (#1253).
+            if effective_gap.is_some() && issued.is_none() {
+                let birth_cp = prior_birth.unwrap_or(0).saturating_sub(1);
+                self.note_narrow_below(&manager, id, birth_cp).await?;
+            }
+            (Some(prior), prior_birth, prior_marker, effective_gap)
         } else {
-            None
+            (None, None, None, None)
         };
         let state = crate::compat::ImportedState {
             issued,
@@ -934,13 +974,19 @@ impl NetworkSession {
             ..Default::default()
         };
         let options = ImportOptions {
-            birth_height: Some(payload.birth_height.unwrap_or(0)),
+            // For an already-registered wallet, keep `None` when the bundle
+            // carries no birth so a missing birth is never treated as 0 (#687).
+            birth_height: if existed {
+                payload.birth_height
+            } else {
+                Some(payload.birth_height.unwrap_or(0))
+            },
             core_compat: false,
             name: (payload.name.as_deref())
                 .map(crate::wallets::without_bidi_controls)
                 .filter(|n| !n.trim().is_empty()),
-            // A wallet there before gets it with its rows, as on main: an
-            // attach would rewind it before the restore commits.
+            // A wallet there before gets it with its rows, and applies/rewinds
+            // after all bundles commit (#1253).
             lookahead: lookahead.filter(|_| !existed),
         };
         match self
@@ -954,12 +1000,25 @@ impl NetworkSession {
             )
             .await
         {
-            Ok(_) => done.push((id, !existed, prior)),
-            Err(EngineError::WalletAlreadyExists(_)) => {
-                return Err(BackupFailure::AlreadyExists(id).into());
+            Ok(_) => done.push(Restored {
+                id,
+                created: !existed,
+                prior,
+                prior_birth,
+                prior_marker,
+                post_commit_birth: if existed { payload.birth_height } else { None },
+                post_commit_lookahead,
+            }),
+            Err(e) => {
+                if let Some(marker) = prior_marker {
+                    self.set_wide_scan(id, marker).await;
+                }
+                return Err(match e {
+                    EngineError::WalletAlreadyExists(_) => BackupFailure::AlreadyExists(id).into(),
+                    EngineError::Vault(e) => vault_failure(e),
+                    e => e,
+                });
             }
-            Err(EngineError::Vault(e)) => return Err(vault_failure(e)),
-            Err(e) => return Err(e),
         }
         tracing::info!(wallet_id = %id, "restored app metadata from backup");
         // The bell's count, which the imported rows moved (DP2-05).
@@ -1019,13 +1078,30 @@ impl NetworkSession {
     /// is unloaded and its rows and vault records deleted; keys attached
     /// to a watch-only wallet are deleted again and its settings put back.
     /// Best effort: a failing step is logged and the rest still runs.
+    #[cfg(test)]
     pub(crate) async fn roll_back_restore(
         self: &Arc<Self>,
         held: &Lifecycle<'_>,
-        done: &[Restored],
+        done: &[(WalletId, bool, Option<dw_appdb::PriorRows>)],
     ) {
-        for (id, created, prior) in done.iter().rev() {
-            let (id, created) = (*id, *created);
+        let entries: Vec<Restored> = done
+            .iter()
+            .map(|(id, created, prior)| Restored {
+                id: *id,
+                created: *created,
+                prior: prior.clone(),
+                prior_birth: None,
+                prior_marker: None,
+                post_commit_birth: None,
+                post_commit_lookahead: None,
+            })
+            .collect();
+        self.roll_back_restore_entries(held, &entries).await;
+    }
+
+    async fn roll_back_restore_entries(self: &Arc<Self>, held: &Lifecycle<'_>, done: &[Restored]) {
+        for entry in done.iter().rev() {
+            let (id, created) = (entry.id, entry.created);
             // Still marked as being restored, so no bring-up was admitted for
             // it; a status read since is stale. Its discoveries end, and none
             // starts until the rollback of it is done: the wallet out of the
@@ -1054,8 +1130,30 @@ impl NetworkSession {
                 live.tap.forget(&id);
             }
             self.forget_secret(held, id).await;
-            if let Some(prior) = prior {
+            if let Some(prior) = &entry.prior {
                 self.restore_imported_state(prior.clone()).await;
+            }
+            if !created {
+                if let Some(old_birth) = entry.prior_birth
+                    && let Ok(manager) = self.manager()
+                {
+                    let current = {
+                        let wm = manager.wallet_manager_arc();
+                        let wm = wm.read().await;
+                        wm.get_wallet_info(&id.0)
+                            .map(|info| info.core_wallet.birth_height())
+                    };
+                    if current != Some(old_birth) {
+                        if let Err(e) = self.store_birth_height(id, old_birth).await {
+                            tracing::warn!(wallet_id = %id, error = %e, "could not restore birth height on rollback");
+                        } else {
+                            self.refresh_wallet_state(&manager, id).await;
+                        }
+                    }
+                }
+                if let Some(marker) = entry.prior_marker {
+                    self.set_wide_scan(id, marker).await;
+                }
             }
             self.sink.emit(if created {
                 EngineEvent::WalletRemoved {
