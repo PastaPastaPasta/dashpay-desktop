@@ -214,6 +214,11 @@ select.verbatim,
   height: 100%;
 }
 
+/* Under the lock screen just after an unlock, until the page is drawn (app/unlockCover.ts). */
+[data-veiled] {
+  visibility: hidden;
+}
+
 /* What a network switch's card covers (App): no box of its own, only its inertness. */
 .app-under-switch {
   display: contents;

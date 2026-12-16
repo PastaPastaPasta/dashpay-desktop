@@ -7,7 +7,7 @@ import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
-import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
+import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
@@ -16,7 +16,7 @@ import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBou
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
-import { focusIsLost, SheetLayer, useLayeredSheet } from "../components/sheet";
+import { focusIsLost, placeFocus, SheetLayer, useLayeredSheet } from "../components/sheet";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
@@ -45,6 +45,7 @@ import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { launchReady, mark } from "./startup";
+import { UNLOCK_COVER_MS, useHomeDrawnAt } from "./unlockCover";
 import { useDeviceUnlock } from "./useDeviceUnlock";
 import {
   preloadScreens,
@@ -150,6 +151,7 @@ function WalletChrome({
   sheet,
   inert,
   layerInert,
+  veiled,
   canLock,
   onLock,
 }: {
@@ -160,6 +162,8 @@ function WalletChrome({
   sheet: boolean;
   inert: boolean;
   layerInert: boolean;
+  /** Under the lock screen just after an unlock: drawn, but neither seen, reachable nor read out. */
+  veiled: boolean;
   canLock: boolean;
   onLock: () => void;
 }) {
@@ -329,7 +333,7 @@ function WalletChrome({
       {/* The wallet finishes its transfers on their way, whatever screen shows. */}
       {wallet && <PendingTransfersDriver key={wallet.walletId} walletId={wallet.walletId} />}
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
-      <div className="app-chrome" inert={inert}>
+      <div className="app-chrome" inert={inert || veiled} aria-hidden={veiled || undefined} data-veiled={veiled || undefined}>
         <SheetLayer.Provider value={layer}>
           {compact ? (
             <CompactTopBar wallets={wallets.data ?? []} wallet={wallet} chip={chip} walletDashPay={walletDashPay} unread={unread} />
@@ -414,7 +418,7 @@ function WalletChrome({
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
-      <div className="sheet-layer" ref={layerSet} inert={layerInert} />
+      <div className="sheet-layer" ref={layerSet} inert={layerInert || veiled} aria-hidden={veiled || undefined} data-veiled={veiled || undefined} />
       {/* Pages render into their own boxes, which only the shown one has in the document. */}
       {pages.map((r) => (
         <KeptPage key={r} shown={r === route && !more} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
@@ -503,12 +507,35 @@ function Shell() {
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
   // Home says so itself (Overview).
   const atHome = useUi((s) => s.route === "home");
+  // A phone's More is drawn over the page the route names (WalletChrome).
+  const compactLayout = useCompact();
+  const moreOpen = useUi((s) => s.more) && compactLayout;
   useEffect(() => {
     if (locked || atHome) return;
     const t = setTimeout(launchReady, 250);
     return () => clearTimeout(t);
   }, [locked, atHome]);
   const lockShown = lock.data?.state === "locked";
+  // From the lock screen's unlock (`at`) until Home is drawn (app/unlockCover.ts): `open` once the
+  // gate opened. The gate may open before the unlock's answer: an attempt under way (`trying`) then
+  // starts it. A lock after the gate opened ends it, and the lock screen starts over (`lockKey`).
+  const [opening, setOpening] = useState<{ at: number; open: boolean } | null>(null);
+  const [trying, setTrying] = useState(false);
+  const [lockKey, setLockKey] = useState(0);
+  // Each opening of the gate retires the unlocks begun before it: their late answers count for nothing.
+  const gateOpens = useRef(0);
+  const wasLocked = useRef(locked);
+  if (wasLocked.current && !locked) gateOpens.current += 1;
+  wasLocked.current = locked;
+  if (!locked && trying) {
+    setTrying(false);
+    if (!opening) setOpening({ at: performance.now(), open: true });
+  }
+  if (opening && !opening.open && !locked) setOpening({ ...opening, open: true });
+  if (opening?.open && locked) {
+    setOpening(null);
+    setLockKey((k) => k + 1);
+  }
   // The gate dropped the wallet's queries as it closed; anything a view still mounted then asked
   // for goes too, now that the views are gone.
   useLayoutEffect(() => {
@@ -538,11 +565,16 @@ function Shell() {
   const backFromLock = useRef(false);
   useEffect(() => {
     if (locked && lockShown) backFromLock.current = true;
-    else if (!locked && backFromLock.current && wallet) {
+    else if (!locked && !opening && backFromLock.current && wallet) {
       backFromLock.current = false;
-      if (focusIsLost()) focusPage();
+      // A sheet that opened under the lock screen as it went could not take focus then: it takes it now.
+      const sheet = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
+      if (focusIsLost()) {
+        if (sheet) placeFocus(sheet, { current: null });
+        else focusPage();
+      }
     }
-  }, [locked, lockShown, wallet]);
+  }, [locked, lockShown, wallet, opening]);
 
   const lockGuard = useVaultLockGuard();
   const canLock = lock.data?.encrypted === true && !locked;
@@ -571,6 +603,19 @@ function Shell() {
   const walletsLoading = gate === "loading" ? <LoadingState testId="wallets-loading" text={tr("app.loadingWallet")} /> : null;
   // A wipe in progress holds it back until the vault is gone or its failure was seen (U-04 D33).
   const onboarding = !locked && !wiping && (addWallet || noWallet);
+  const drawnAt = useHomeDrawnAt();
+  // Home waits only while it is the page on top: More over it (a phone) is drawn once the wallet is read.
+  const homeOnTop = atHome && !moreOpen;
+  const drawn = opening?.open === true && (gate === "error" || onboarding || (!!wallet && (!homeOnTop || drawnAt >= opening.at)));
+  useLayoutEffect(() => {
+    if (drawn) setOpening(null);
+  }, [drawn]);
+  const openingAt = opening?.at;
+  useEffect(() => {
+    if (openingAt === undefined) return;
+    const t = window.setTimeout(() => setOpening(null), openingAt + UNLOCK_COVER_MS - performance.now());
+    return () => window.clearTimeout(t);
+  }, [openingAt]);
   useEffect(() => {
     if (noWallet) ui.set({ onboarding: true });
     else if (locked && addWallet) ui.set({ onboarding: false });
@@ -586,7 +631,7 @@ function Shell() {
     savedLinks.trigger();
   };
 
-  const sheet = !!(detail && wallet);
+  const sheet = !!(detail && wallet) && !opening;
   const layered = useLayeredSheet();
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
   // a wallet is open.
@@ -594,7 +639,7 @@ function Shell() {
   // A request that came over WalletConnect opens only for the wallet its session was approved for.
   const connectScope = connect?.walletConnect?.walletId;
   const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
-  const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  const connectWallet = connect && connectTarget && !locked && !opening && !onboarding && !notice ? connectTarget : null;
   const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
@@ -603,7 +648,7 @@ function Shell() {
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,
-    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null,
+    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null || opening !== null,
   });
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
@@ -613,6 +658,8 @@ function Shell() {
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
+  // Under the lock screen after an unlock a dialog waits, and opens once it has gone.
+  const drawnDialog = opening && shown !== "about" ? null : shown;
   return (
     // Whose avatars every list may show (DP4-03 D12): the window's wallet, others' only with
     // "Load contact pictures" on.
@@ -629,6 +676,7 @@ function Shell() {
           sheet={sheet}
           inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null}
           layerInert={notice || onboarding}
+          veiled={opening !== null}
           canLock={canLock}
           onLock={lockNow}
         />
@@ -644,17 +692,17 @@ function Shell() {
           onClose={closeConnect}
         />
       )}
-      {shown === "openUri" && (
+      {drawnDialog === "openUri" && (
         <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
           <OpenUriSheet network={network.dirName} />
         </SheetErrorBoundary>
       )}
-      {shown === "recoveryPhrase" && (
+      {drawnDialog === "recoveryPhrase" && (
         <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null, recoveryBackup]} onClose={closeDialog}>
           <RecoveryPhraseSheet key={recoveryBackup ? "backup" : "show"} walletId={recoveryWallet ?? wallet?.walletId ?? null} backup={recoveryBackup} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "mnKeys" && wallet && (
+      {drawnDialog === "mnKeys" && wallet && (
         <SheetErrorBoundary
           scope="sheet:mnKeys"
           resetKeys={[wallet.walletId, mnKeysRole]}
@@ -664,17 +712,17 @@ function Shell() {
           <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "unlock" && (
+      {drawnDialog === "unlock" && (
         <SheetErrorBoundary scope="sheet:unlock" onClose={closeDialog}>
           <UnlockSheet onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "sync" && (
+      {drawnDialog === "sync" && (
         <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
           <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      {shown === "savedLinks" && (
+      {drawnDialog === "savedLinks" && (
         <SheetErrorBoundary scope="sheet:savedLinks" onClose={closeDialog}>
           <SavedLinksSheet onClose={closeDialog} />
         </SheetErrorBoundary>
@@ -684,8 +732,25 @@ function Shell() {
           <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />
         </SheetErrorBoundary>
       )}
-      {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. */}
-      {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice || shown === "about"} onForgot={() => ui.set({ forgotPassphrase: true })} />}
+      {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. Once
+          unlocked it stays over them, its controls off, until they are drawn. */}
+      {((locked && (lockShown || trying)) || opening) && (
+        <LockScreen
+          key={lockKey}
+          network={network}
+          walletId={lastWalletId}
+          covered={opening !== null || forgot || notice || shown === "about"}
+          opening={opening !== null}
+          epoch={gateOpens.current}
+          onTrying={(on, epoch) => {
+            if (epoch === gateOpens.current) setTrying(on);
+          }}
+          onOpened={(epoch) => {
+            if (epoch === gateOpens.current && walletGateClosed()) setOpening((o) => o ?? { at: performance.now(), open: false });
+          }}
+          onForgot={() => ui.set({ forgotPassphrase: true })}
+        />
+      )}
       {shown === "about" && (
         <SheetErrorBoundary scope="sheet:about" onClose={closeDialog}>
           <AboutSheet launch={launch} />
