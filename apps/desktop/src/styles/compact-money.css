@@ -1350,6 +1350,15 @@
   display: none;
 }
 
+/* While the PIN pad shows, the review's facts stay on screen above it (#2436): the card sticks at the top of the
+   sheet's body and what lies between it and the pad scrolls under it. Where the whole card and the pad do not
+   fit, only its fee and Total stay (ConfirmSheet sets how far the card may rise). */
+[data-layout="compact"] .confirm[data-facts-pinned] > [data-testid="pay-confirm-facts"] {
+  position: sticky;
+  top: var(--facts-pinned-top, 0px);
+  z-index: var(--z-raised);
+}
+
 /* ------------------------------------------------------------------ the sent sheet (ResultSheet) */
 
 [data-layout="compact"] .result {
