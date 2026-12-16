@@ -516,7 +516,7 @@ for (const name of TWO_FEES)
       const toggle = p.locator(".sheet").filter({ has: target }).locator('[data-testid$="-fees-toggle"]');
       await expect(toggle, "more than one fee").toHaveCount(1);
       await toggle.tap();
-      const parts = p.locator(".review-fee-sheet-parts .review-summary-total");
+      const parts = p.locator(".review-fee-sheet-parts .review-fee-parts-total");
       await expect(parts).toBeVisible();
       sum = (await parts.innerText()).replace(/\s+/g, " ").trim();
       await p.locator('.sheet[data-testid$="-fees-sheet"] .sheet-close').tap();
@@ -578,29 +578,31 @@ test("the step's line is what the grant was asked for: a later change to the hid
 
 // The line's figure is what the grant binds: the cap the press asked for, to the duff the review
 // shows (a cap in credits shows truncated to the duff).
-const KNOWN_BELOW_CAP: Record<string, string> = {
-  // Its review's total is the estimate, 0.10002, under the cap the grant asks, 0.10006: the
-  // review is being corrected on the money lane's branch (its review-spec commit).
-  "TransferSheet-platformToShielded": "review total is an estimate below the grant's cap: money lane's Platform→Shielded review fix",
-};
+// Reviews whose Total is an estimate the grant does not bind (Platform's metered fee has no cap): the
+// Total is unmarked (ReviewSummary `binds`), so their step shows no line.
+const NO_LINE = new Set(["TransferSheet-platformToShielded"]);
 const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
 for (const name of WITH_TOTAL)
   test(`${name}: the line's figure is the cap of the grant the press asked for`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
-    test.fail(name in KNOWN_BELOW_CAP, KNOWN_BELOW_CAP[name]);
     const flow = FLOWS[name];
     await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio");
     await recordGrants(page);
     await flow.go(page);
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
     const line = await page.getByTestId("grant-sheet-line").innerText();
+    if (NO_LINE.has(name)) {
+      expect(line.trim(), "an estimate is not the PIN's line").toBe("");
+      return;
+    }
     await enterPin(page, "grant-sheet-pin", PIN);
     await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
     const [ask] = await grantAsks(page);
     const purposes = ask.args.purposes ?? [ask.args.purpose!];
     const cap = purposes.reduce((sum, p) => sum + capOf(p), 0);
     info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
-    expect(Math.floor(cap), `"${line}" against the grant's cap`).toBe(lineDuffs(line));
+    // A cap in credits is shown rounded up to the duff, never below what the PIN binds.
+    expect(lineDuffs(line), `"${line}" against the grant's cap`).toBe(Math.ceil(cap));
   });
 
 test("the step's line is the total as pressed: a change between the press and the step does not reach it", async ({ page }) => {

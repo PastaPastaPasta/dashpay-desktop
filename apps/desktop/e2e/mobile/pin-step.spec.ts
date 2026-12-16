@@ -267,7 +267,7 @@ test.describe("the PIN step", () => {
     const keys = await boxOf(page.getByTestId("vote-pin-keys"));
     const sheet = await boxOf(page.getByTestId("vote-sheet"));
     await enterPin(page, "vote-pin", "000000");
-    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Wrong PIN · \d+ tries left$/);
+    await expect(page.getByTestId("vote-pin-status")).toHaveText("Wrong PIN");
     expect(await boxOf(page.getByTestId("vote-pin-keys"))).toEqual(keys);
     expect(await boxOf(page.getByTestId("vote-sheet"))).toEqual(sheet);
     await enterPin(page, "vote-pin", PIN);
