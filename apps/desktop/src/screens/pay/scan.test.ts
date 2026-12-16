@@ -18,7 +18,7 @@ function setup() {
       text.startsWith(`dash:${SHIELDED}`)
         ? { kind: "pay", uri: { address: SHIELDED, amount: 10000000, label: null, message: null, memo: "Für Ana" }, username: null }
         : text.startsWith("dash:")
-          ? { kind: "pay", uri: { address: ADDRESS, amount: 150000000, label: "Coffee", message: null, memo: null }, username: null }
+          ? { kind: "pay", uri: { address: ADDRESS, amount: 150000000, label: "Coffee", message: null, memo: null }, username: text.includes("user=alice") ? "alice" : null }
           : { kind: "rejected", reason: { kind: "notALink" } },
     ),
     classifyAddress: vi.fn(async (_n: string, text: string) =>
@@ -72,5 +72,11 @@ describe("Pay ▸ Scan with Camera", () => {
     onScanned.mockClear();
     await model.codes([`dash:${SHIELDED}?amount=0.1&memo=F%C3%BCr%20Ana`]);
     expect(onScanned).toHaveBeenCalledWith({ address: SHIELDED, amount: 10000000, label: null, message: null, memo: "Für Ana" });
+  });
+
+  it("preserves user= from a scanned dash: payment link (#450)", async () => {
+    const { model, onScanned } = setup();
+    await model.codes([`dash:${ADDRESS}?user=alice`]);
+    expect(onScanned).toHaveBeenCalledWith({ address: ADDRESS, amount: 150000000, label: "Coffee", message: null, memo: null, username: "alice" });
   });
 });

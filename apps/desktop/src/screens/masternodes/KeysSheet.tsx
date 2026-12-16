@@ -13,7 +13,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { noCopy, ProtectionPending } from "../../components/phrase";
+import { noCopy, ProtectionPending, ProtectionText } from "../../components/phrase";
 import { focusIsLost, Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -238,26 +238,26 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
   return (
     <dl className="detail-list" data-testid={`mn-key-${k.index}-panel`}>
       <DetailRow label={t(`${P}.path`)}>
-        <CopyValue value={k.derivationPath} label={t(`${P}.path`)} mono />
+        <CopyValue value={k.derivationPath} action={t(`${P}.copyPath`)} mono />
       </DetailRow>
       {k.address && (
         <DetailRow label={t(`${P}.address`)} testId={`mn-key-${k.index}-address`}>
-          <CopyValue value={k.address} label={t(`${P}.address`)} mono truncate line />
+          <CopyValue value={k.address} action={t(`${P}.copyAddress`)} mono truncate line />
         </DetailRow>
       )}
       {k.platformNodeId && (
         <DetailRow label={t(`${P}.nodeId`)} testId={`mn-key-${k.index}-node-id`}>
-          <CopyValue value={k.platformNodeId} label={t(`${P}.nodeId`)} mono truncate line />
+          <CopyValue value={k.platformNodeId} action={t(`${P}.copyNodeId`)} mono truncate line />
         </DetailRow>
       )}
       {!k.address && (
         <DetailRow label={t(`${P}.publicKey`)} testId={`mn-key-${k.index}-public-key`}>
-          <CopyValue value={k.publicKeyHex} label={t(`${P}.publicKey`)} mono truncate line />
+          <CopyValue value={k.publicKeyHex} action={t(`${P}.copyPublicKey`)} mono truncate line />
         </DetailRow>
       )}
       {k.legacyPublicKeyHex && (
         <DetailRow label={t(`${P}.legacyPublicKey`)} testId={`mn-key-${k.index}-legacy-key`}>
-          <CopyValue value={k.legacyPublicKeyHex} label={t(`${P}.legacyPublicKey`)} mono truncate line />
+          <CopyValue value={k.legacyPublicKeyHex} action={t(`${P}.copyLegacyPublicKey`)} mono truncate line />
         </DetailRow>
       )}
       <DetailRow label={t(`${P}.privateKey`)} testId={`mn-key-${k.index}-secret`}>
@@ -266,7 +266,7 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
             {t(`${P}.noSeed`)}
           </span>
         ) : protection !== "on" && protection !== "unavailable" ? (
-          <ProtectionPending protection={protection} />
+          <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
         ) : (
           <>
             <Reveal walletId={walletId} k={k} />
@@ -303,9 +303,9 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   if (model.step === "shown" && s) {
     return (
       <div className="mg-key-secret" data-testid={`mn-key-${k.index}-revealed`}>
-        {s.wif && <SecretLine label={t(`${P}.wif`)} value={s.wif} testId="wif" role={k.role} />}
-        <SecretLine label={t(`${P}.hex`)} value={s.privateKeyHex} testId="hex" role={k.role} />
-        {s.tenderdashKey && <SecretLine label={t(`${P}.tenderdash`)} value={s.tenderdashKey} testId="tenderdash" role={k.role} />}
+        {s.wif && <SecretLine label={t(`${P}.wif`)} copyAction={t(`${P}.copyWif`)} value={s.wif} testId="wif" role={k.role} />}
+        <SecretLine label={t(`${P}.hex`)} copyAction={t(`${P}.copyHex`)} value={s.privateKeyHex} testId="hex" role={k.role} />
+        {s.tenderdashKey && <SecretLine label={t(`${P}.tenderdash`)} copyAction={t(`${P}.copyTenderdash`)} value={s.tenderdashKey} testId="tenderdash" role={k.role} />}
         <p className="mg-small mg-muted" data-testid={canCopySecret(k.role) ? "mn-key-copy-warning" : "mn-key-no-copy"}>
           {t(canCopySecret(k.role) ? `${P}.copyWarning` : `${P}.noCopy`)}
         </p>
@@ -370,12 +370,12 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
   );
 }
 
-function SecretLine({ label, value, testId, role }: { label: string; value: string; testId: string; role: MasternodeKeyRoleName }) {
+function SecretLine({ label, copyAction, value, testId, role }: { label: string; copyAction: string; value: string; testId: string; role: MasternodeKeyRoleName }) {
   return (
     <div className="mg-key-secret-line" data-testid={`mn-key-secret-${testId}`}>
       <span className="mg-small mg-muted">{label}</span>
       {canCopySecret(role) ? (
-        <CopyValue value={value} label={label} mono secret />
+        <CopyValue value={value} action={copyAction} mono secret />
       ) : (
         <span className="mono mg-key-no-copy" translate="no" onCopy={noCopy} onCut={noCopy}>
           {value}

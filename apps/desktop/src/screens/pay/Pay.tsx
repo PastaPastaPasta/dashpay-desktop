@@ -284,6 +284,7 @@ export function Pay({
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
     if (s.memo) setMemo(s.memo);
+    if (s.username) setLinkUsername(s.username);
   };
   const onScanned = useRef<(s: Scanned) => void>(() => undefined);
   onScanned.current = (s) => {
