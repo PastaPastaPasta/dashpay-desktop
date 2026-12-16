@@ -575,6 +575,33 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("transfer-max")).toBeEnabled();
   });
 
+  // Once the balances are read the sheet puts focus on the amount, unless the user has put it on the sheet's header (its
+  // close button) meanwhile; the loading line's Cancel goes with the line, so focus moves on from there.
+  for (const put of ["nothing", "Cancel", "Close"] as const)
+    test(`the shortcut before the balances are read: with focus put on ${put}, the found route ${put === "Close" ? "leaves it there" : "focuses the amount"}`, async ({ page }) => {
+      await open(page, "funded", "&hold=shielded_status&hold=platform_addresses");
+      await page.getByTestId("shortcut-transfer").click();
+      await expect(page.getByTestId("transfer-loading")).toBeVisible();
+      const close = page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" });
+      // By keys, from where the sheet put focus: on to Cancel, and back to Close.
+      if (put !== "nothing") {
+        const cancel = page.getByTestId("transfer-cancel");
+        for (let i = 0; i < 4 && !(await cancel.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+        await expect(cancel).toBeFocused();
+        if (put === "Close") {
+          for (let i = 0; i < 4 && !(await close.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
+          await expect(close).toBeFocused();
+        }
+      }
+      await page.evaluate(() => {
+        window.__dwFixture!.release("shielded_status");
+        window.__dwFixture!.release("platform_addresses");
+      });
+      await expect(page.getByTestId("transfer-amount")).toBeEnabled();
+      if (put === "Close") await expect(close).toBeFocused();
+      else await expect(page.getByTestId("transfer-amount")).toBeFocused();
+    });
+
   test("keyboard: every pick returns focus to the amount when the route can run, else to the end picked", async ({ page }) => {
     const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName ?? null);
     const pick = async (end: "from" | "to", pool: string) => {

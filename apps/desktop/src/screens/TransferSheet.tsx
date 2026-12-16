@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
+import { handlingUserEvent } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -1006,7 +1007,7 @@ function TransferSheetDialog({
 }) {
   const tr = useT();
   return (
-    <Sheet title={steps ? T.routeNames[steps] : T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={`${t.awaitingDefault ? "default" : (here ?? "")}:${stepName}`}>
+    <Sheet title={steps ? T.routeNames[steps] : T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={useFocusKey(t, here, stepName)}>
       <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
@@ -1020,6 +1021,35 @@ function TransferSheetDialog({
       </div>
     </Sheet>
   );
+}
+
+/** The sheet's focus key: focus goes again to the sheet's first control (the amount) on a new route or step, and once
+ * the default route is found, unless the user has put focus on the sheet's header (its ×) while it was being found.
+ * What the user focused in the body (its Cancel) goes with the loading line, so focus moves on from there. */
+function useFocusKey(t: TransferModel, here: RouteId | null, stepName: string): string {
+  const waiting = useRef(false);
+  const userPut = useRef(false);
+  const kept = useRef<RouteId | null | undefined>(undefined);
+  if (t.awaitingDefault) {
+    waiting.current = true;
+    kept.current = undefined;
+  } else if (waiting.current) {
+    waiting.current = false;
+    if (userPut.current) kept.current = here;
+  } else if (kept.current !== undefined && kept.current !== here) kept.current = undefined;
+  useEffect(() => {
+    if (!t.awaitingDefault) return;
+    userPut.current = false;
+    const sheet = document.querySelector('[data-testid="transfer-sheet"]');
+    const put = (e: FocusEvent) => {
+      const el = e.target as Element;
+      if (sheet?.contains(el)) userPut.current = handlingUserEvent() && !el.closest('[data-testid="transfer-body"]');
+    };
+    document.addEventListener("focusin", put);
+    return () => document.removeEventListener("focusin", put);
+  }, [t.awaitingDefault]);
+  const held = t.awaitingDefault || (kept.current !== undefined && kept.current === here);
+  return `${held ? "default" : (here ?? "")}:${stepName}`;
 }
 
 /** Home's Transfer sheet; it also carries the passphrase sheets of the Platform routes. */
@@ -1040,7 +1070,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   const defaultHere = defaultRoute(pools);
   const mainnet = network.kind === "mainnet";
   useEffect(() => t.setMainnet(mainnet), [t, mainnet]);
-  useEffect(() => t.settleDefault(defaultHere), [t, t.awaitingDefault, defaultHere]);
+  // Before the sheet is painted: with the balances read, it opens on the route's form, not the loading line.
+  useLayoutEffect(() => t.settleDefault(defaultHere), [t, t.awaitingDefault, defaultHere]);
   // After a pick the picked item is gone: focus goes to the amount when the route can run, else back
   // to that end's button (after the sheet's own move to its first control).
   const body = useRef<HTMLDivElement>(null);
