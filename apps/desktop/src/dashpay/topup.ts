@@ -42,7 +42,7 @@ const MIN_TOP_UP = 1_000_000;
 export const minTopUp = (costs: Pick<CostTable, "topUpMinDuffs"> | undefined) => Math.max(MIN_TOP_UP, costs?.topUpMinDuffs ?? 0);
 
 export function identityShortfall(error: unknown): bigint | null {
-  if ((!hasCode(error, "platform.insufficient_credits") && !hasCode(error, "connect.credits")) || error.data?.kind !== "credits") return null;
+  if ((!hasCode(error, "platform.insufficient_credits") && !hasCode(error, "connect.credits") && !hasCode(error, "sign.credits")) || error.data?.kind !== "credits") return null;
   const { needed, available } = error.data;
   const shortfall = BigInt(needed) - BigInt(available);
   return shortfall > 0n ? shortfall : null;

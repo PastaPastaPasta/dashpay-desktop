@@ -322,11 +322,29 @@ impl Fixture {
         (self.coins().len(), b.total, b.coinjoin)
     }
 
+    /// Starts SPV and waits for it to run with dashd connected. After a
+    /// reload the scan height comes from the store and a rescan replays
+    /// stored filters, so neither later wait needs a peer to finish.
     fn start_spv(&self) {
         self.engine.block_on(self.session.start_spv()).unwrap();
         let deadline = Instant::now() + LOAD_WAIT;
         while self.session.spv_state().unwrap() != SpvState::Running {
             assert!(Instant::now() < deadline, "SPV did not start");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.wait_connected();
+    }
+
+    /// Waits for dashd to be a connected peer: a broadcast without one is
+    /// refused with `NoPeers`.
+    fn wait_connected(&self) {
+        let deadline = Instant::now() + LOAD_WAIT;
+        while self.session.sync_snapshot().unwrap().connected_peers == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "SPV never connected to dashd (SPV {:?})",
+                self.session.spv_state().ok()
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -554,6 +572,7 @@ fn spend_by_psbt(f: &Fixture, node: &Dashd, coin: OutPoint) {
         dashcore::consensus::encode::serialize(&spend),
         spend.txid().to_string(),
     );
+    f.wait_connected();
     send_and_mine(node, &txid, &raw, || {
         f.engine.block_on(f.session.broadcast_psbt(signed))
     });
@@ -622,6 +641,7 @@ fn coinjoin_coins_past_99_reload_replay_once_and_spend_against_dashd() {
         &txid,
         &(-10 * COIN as i64).to_string(),
     ]);
+    f.wait_connected();
     let out = f.engine.block_on(draft.broadcast(Arc::clone(&prepared)));
     assert!(
         matches!(

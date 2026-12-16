@@ -9,6 +9,9 @@ mod address_transitions;
 pub(crate) mod app_connect;
 mod app_connect_net;
 mod app_connect_plan;
+pub(crate) mod app_sign;
+mod app_sign_describe;
+mod app_sign_net;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;
@@ -169,6 +172,8 @@ pub use app_connect::{
     ConnectToken, ConnectTokenCharge, ConnectTokenCost, ConnectedApp, ConnectedAppKey,
     ConnectedApps, DisconnectDone, DisconnectQuote,
 };
+pub use app_sign::{SignDone, SignKeyInfo, SignSheet};
+pub use app_sign_describe::{SignField, SignItem, SignWarning};
 pub(crate) use avatar::{Locks, keyed_lock};
 pub use bringup::CREATED_HERE_BUDGET;
 pub use contacts::{
@@ -185,7 +190,7 @@ pub use credits::{
 pub use dashpay::{BearerSecret, DashPay};
 pub use errors::{
     AvatarError, ConnectError, ContactError, CreditsError, IdentityError, InvitationError,
-    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError,
+    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError, SignError,
 };
 pub use flows::{
     BudgetPurpose, BudgetView, DispatchResolution, DispatchResolved, DispatchState, FlowKind,

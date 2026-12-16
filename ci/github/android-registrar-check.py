@@ -81,6 +81,9 @@ def registrars(tools: str) -> list[str]:
             meta[m.group(1)] = m.group(2)
     if path and path[-1][1] == "meta-data":
         close_meta()
+    if not found and ("ComponentDiscoveryService" in tree or KEY in tree):
+        fail("manifest mentions ComponentDiscoveryService or Firebase components, "
+             "but 0 registrars were parsed (aapt2 xmltree output format may have changed)")
     return sorted(set(found))
 
 

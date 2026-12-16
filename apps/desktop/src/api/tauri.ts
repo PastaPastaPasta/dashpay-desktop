@@ -531,6 +531,12 @@ export class IpcBackend implements Backend {
   appConnectList = cmd.appConnectList;
   appConnectDisconnectQuote = cmd.appConnectDisconnectQuote;
   appConnectDisconnect = cmd.appConnectDisconnect;
+  appSignSheet = cmd.appSignSheet;
+  appSignApprove = cmd.appSignApprove;
+  appSignRetryBroadcast = cmd.appSignRetryBroadcast;
+  appSignDeny = cmd.appSignDeny;
+  appSignReturn = cmd.appSignReturn;
+  appSignDismiss = cmd.appSignDismiss;
   shellSync = cmd.shellSync;
   warnings = () => cmd.warnings();
   consoleCommands = () => cmd.consoleCommands();

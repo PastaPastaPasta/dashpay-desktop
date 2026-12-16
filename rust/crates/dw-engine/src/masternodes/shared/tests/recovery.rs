@@ -436,6 +436,11 @@ fn fork_without_wallet_event(f: &Fx, id: &str, catch_up: bool, locked: bool) -> 
     for reconcile in reconciles {
         f.run(reconcile).unwrap();
     }
+    // Wait for any async balance reread spawned by `apply_wallet_event(&mined)`
+    // (or earlier setup) before truncating: otherwise that reread can acquire
+    // `wm.read()` right after `truncate_above(1)` and call `detect_truncation`,
+    // clearing `txid`'s `block_info` before the assertion below (#2355).
+    f.session.hub.settle_rereads();
     f.session.hub.history.with_wallet(wallet, |h| {
         assert_eq!(h.txs[&txid].context.block_info().unwrap().height(), 2);
         if locked {

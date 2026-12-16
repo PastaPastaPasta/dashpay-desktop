@@ -208,6 +208,7 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
+    pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
@@ -261,6 +262,18 @@ pub(crate) struct PlatformRuntime {
     /// runs meanwhile. Apart from `shielded_passes` so a lock's drain waits
     /// for the passes only, not for a spend's network call.
     pub(crate) shielded_spends: tokio::sync::RwLock<()>,
+    /// The background shielded passes a spend waiting in
+    /// `shielded_pool::hold_passes` may take the turn of (#2295).
+    pub(crate) shielded_pass_preempt: Mutex<super::shielded_pool::PassPreempt>,
+    /// Tests: run once each, inside the pass's preemptible scope, at the
+    /// next pass to reach their phase.
+    #[cfg(test)]
+    pub(crate) pass_probes: Mutex<
+        std::collections::VecDeque<(
+            super::shielded_pool::PassPhase,
+            super::shielded_pool::PassProbe,
+        )>,
+    >,
     /// Held to read by each shielded call that signs (a send, an unshield,
     /// a shield, its "Check again") from before it enters the session to
     /// its end; to write by an in-app close from its check of the wallets
@@ -669,6 +682,7 @@ impl PlatformRuntime {
             shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
+            app_sign: Default::default(),
             auto_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
@@ -696,6 +710,9 @@ impl PlatformRuntime {
             #[cfg(test)]
             release_net: Mutex::new(None),
             shielded_spends: tokio::sync::RwLock::new(()),
+            shielded_pass_preempt: Mutex::default(),
+            #[cfg(test)]
+            pass_probes: Mutex::default(),
             close_preflight: tokio::sync::RwLock::new(()),
             wallet_loads: tokio::sync::RwLock::new(()),
             #[cfg(test)]
@@ -1231,6 +1248,7 @@ impl PlatformRuntime {
         self.incoming.forget(id);
         self.payments.forget(id);
         self.absence_expiries.forget(id);
+        self.app_sign.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

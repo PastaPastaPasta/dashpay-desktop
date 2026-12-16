@@ -291,6 +291,8 @@ import type {
   ShieldedSpendQuote,
   ShieldedStatus,
   ShieldedSyncInfo,
+  SignDone,
+  SignSheet,
   SpvStateName,
   Standby,
   StandbyVariantName,
@@ -3550,6 +3552,53 @@ export function appConnectDisconnect(walletId: string, identity: string, request
 }
 
 /**
+ * The approval sheet for a `dashpay://sign` transition-signing request
+ * `link_id` on `wallet_id`.
+ */
+export function appSignSheet(walletId: string, linkId: string): Promise<SignSheet> {
+  return invoke<SignSheet>("app_sign_sheet", { walletId, linkId });
+}
+
+/**
+ * Signs and broadcasts the `dashpay://sign` transition `link_id` under
+ * `grant` (an `appSign` grant bound to the sheet's identity, transition
+ * hash, and key id).
+ */
+export function appSignApprove(walletId: string, linkId: string, grant: string): Promise<SignDone> {
+  return invoke<SignDone>("app_sign_approve", { walletId, linkId, grant });
+}
+
+/**
+ * Re-broadcasts the identical signed bytes of a `dashpay://sign` request
+ * whose initial broadcast failed transiently.
+ */
+export function appSignRetryBroadcast(walletId: string, linkId: string): Promise<SignDone> {
+  return invoke<SignDone>("app_sign_retry_broadcast", { walletId, linkId });
+}
+
+/**
+ * The user declined the `dashpay://sign` request (`ac=declined`).
+ */
+export function appSignDeny(linkId: string): Promise<null> {
+  return invoke<null>("app_sign_deny", { linkId });
+}
+
+/**
+ * Opens the return link of an answered OS-delivered `dashpay://sign`
+ * request in the system browser with `ac=<status>`.
+ */
+export function appSignReturn(linkId: string): Promise<null> {
+  return invoke<null>("app_sign_return", { linkId });
+}
+
+/**
+ * Forgets the `dashpay://sign` request when its sheet closes.
+ */
+export function appSignDismiss(linkId: string): Promise<null> {
+  return invoke<null>("app_sign_dismiss", { linkId });
+}
+
+/**
  * Every console command, sorted by name.
  */
 export function consoleCommands(): Promise<Array<ConsoleCommand>> {
@@ -5847,6 +5896,12 @@ export type CommandArgs = {
   app_connect_list: { walletId: string; identity: string };
   app_connect_disconnect_quote: { walletId: string; identity: string; request: string };
   app_connect_disconnect: { walletId: string; identity: string; request: string; grant: string };
+  app_sign_sheet: { walletId: string; linkId: string };
+  app_sign_approve: { walletId: string; linkId: string; grant: string };
+  app_sign_retry_broadcast: { walletId: string; linkId: string };
+  app_sign_deny: { linkId: string };
+  app_sign_return: { linkId: string };
+  app_sign_dismiss: { linkId: string };
   console_commands: {  };
   console_redact: { line: string };
   console_execute: { walletId: string | null; line: string; grantId: string | null };
@@ -6468,6 +6523,12 @@ export type CommandResults = {
   app_connect_list: ConnectedApps;
   app_connect_disconnect_quote: DisconnectQuote;
   app_connect_disconnect: DisconnectDone;
+  app_sign_sheet: SignSheet;
+  app_sign_approve: SignDone;
+  app_sign_retry_broadcast: SignDone;
+  app_sign_deny: null;
+  app_sign_return: null;
+  app_sign_dismiss: null;
   console_commands: Array<ConsoleCommand>;
   console_redact: string;
   console_execute: ConsoleOutput;
@@ -7091,6 +7152,12 @@ export const COMMANDS: Record<CommandName, string> = {
   app_connect_list: "connect",
   app_connect_disconnect_quote: "connect",
   app_connect_disconnect: "connect",
+  app_sign_sheet: "connect",
+  app_sign_approve: "connect",
+  app_sign_retry_broadcast: "connect",
+  app_sign_deny: "connect",
+  app_sign_return: "connect",
+  app_sign_dismiss: "connect",
   console_commands: "console",
   console_redact: "console",
   console_execute: "console",
@@ -7626,6 +7693,19 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "connect.plan_changed",
   "connect.send_failed",
   "connect.failed",
+  "sign.network",
+  "sign.unsupported",
+  "sign.invalid",
+  "sign.stale",
+  "sign.unknown_identity",
+  "sign.wrong_wallet",
+  "sign.no_eligible_key",
+  "sign.answered",
+  "sign.credits",
+  "sign.broadcast_failed",
+  "sign.outcome_unknown",
+  "sign.nothing_to_retry",
+  "sign.rejected",
   "avatar.too_large",
   "avatar.unsupported",
   "avatar.fetch_failed",

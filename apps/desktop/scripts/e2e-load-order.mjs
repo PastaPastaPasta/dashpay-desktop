@@ -31,8 +31,22 @@ for (const spec of specs) {
     failed.push(`${relative(app, spec)}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
+const fixtureModules = walk(join(app, "src/fixture"))
+  .filter((f) => /\.[mc]?[jt]sx?$/.test(f) && !/\.test\.[mc]?[jt]sx?$/.test(f))
+  .sort();
+let fixtureCount = 0;
+for (const mod of fixtureModules) {
+  graph++;
+  fixtureCount++;
+  const url = pathToFileURL(mod).href;
+  try {
+    await import(`data:text/javascript,${encodeURIComponent(`import ${JSON.stringify(`${url}?graph=${graph}`)};`)}`);
+  } catch (error) {
+    failed.push(`${relative(app, mod)} (fixture entry): ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 if (failed.length) {
-  console.error(`e2e load order: ${failed.length} of ${graph} spec files throw when a fresh worker loads them first:\n  ${failed.join("\n  ")}`);
+  console.error(`e2e load order: ${failed.length} of ${graph} entry graphs throw when loaded first:\n  ${failed.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`e2e load order: all ${graph} spec files load when a fresh worker loads them first`);
+console.log(`e2e load order: all ${graph - fixtureCount} spec files and ${fixtureCount} fixture modules load when entered first`);
