@@ -8,12 +8,12 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { hasCode, isAppError } from "../../api/backend";
-import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
+import type { AuthGrant, CredentialSpec, DeviceUnlockStatus, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { device as host } from "../../app/device";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
-import { useDeviceProtection, useDeviceUnlock, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
+import { useDeviceProtection, useDeviceUnlockQuery, usePinRecheck, usePinWaitUntil } from "../../app/useDeviceUnlock";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
@@ -80,7 +80,12 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const b = useBackend();
   // A phone that has not said yet whether the wallet is device-protected draws no field.
   const { isProtected: device, pending: devicePending } = useDeviceProtection(active);
-  const status = useDeviceUnlock(active);
+  // The status as last read: a change of its query's key (the lock, the wallets with secrets) starts
+  // that query empty, and a moment without a read is not "no PIN wallet" (a step being typed in stays).
+  const unlock = useDeviceUnlockQuery(active);
+  const lastStatus = useRef<DeviceUnlockStatus | null | undefined>(undefined);
+  if (unlock.data !== undefined) lastStatus.current = unlock.data;
+  const status = lastStatus.current ?? null;
   const pin = isPinWallet(status);
   // A grant the window never issues (a vote, a masternode operation) takes the PIN itself (tools/grant.ts PIN_ONLY).
   const pinBiometric = windowAmount !== null && pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
@@ -131,9 +136,10 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   // Gone with the sheet: a press waiting on the step ends as Back would end it.
   useEffect(() => () => answerStep(null), [answerStep]);
   // No longer a PIN wallet (a refusal said the wallet unlocks with the phone's lock, and its status read
-  // so): a press waiting on the step ends with nothing, and no PIN is asked again.
+  // so): a press waiting on the step ends with nothing, and no PIN is asked again. Only a status that
+  // was read says so.
   useEffect(() => {
-    if (!pin) answerStep(null);
+    if (lastStatus.current !== undefined && !pin) answerStep(null);
   }, [pin, answerStep]);
   useEffect(() => {
     if (retryAt === null) return;

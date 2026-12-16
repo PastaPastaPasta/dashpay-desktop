@@ -16,12 +16,17 @@ let lockAnswer: Promise<unknown> | null;
 let pinWallet = false;
 let authorizeAnswers: (() => Promise<unknown>)[] = [];
 let revoked: string[] = [];
+// Holds the device-unlock reads until released (a status query that has not answered yet).
+let deviceHold: Promise<unknown> | null = null;
 const backend = new Proxy({} as Backend, {
   get: (_, name: string) => (...args: unknown[]) => {
     calls.push(name);
     if (name === "lockStatus") return lockAnswer ?? Promise.resolve({ encrypted: true, locked: false, retryAfterSecs: null });
     if (name === "paymentAuthentication") return Promise.resolve(true);
-    if (name === "deviceUnlockStatus") return Promise.resolve(pinWallet ? { pin: true, protected: true, biometricUnlock: false, biometrics: false, keyLost: false, pinAttemptsLeft: null, pinWaitSecs: 0 } : null);
+    if (name === "deviceUnlockStatus") {
+      const status = () => (pinWallet ? { pin: true, protected: true, biometricUnlock: false, biometrics: false, keyLost: false, pinAttemptsLeft: null, pinWaitSecs: 0 } : null);
+      return deviceHold ? deviceHold.then(status) : Promise.resolve(status());
+    }
     if (name === "authorize") return authorizeAnswers.shift()?.() ?? Promise.reject(new Error("unexpected authorize"));
     if (name === "revokeGrant") revoked.push(args[0] as string);
     return Promise.resolve(null);
@@ -48,6 +53,7 @@ describe("useCredential", () => {
     pinWallet = false;
     authorizeAnswers = [];
     revoked = [];
+    deviceHold = null;
     seen = null;
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.stubGlobal("window", { HTMLIFrameElement: class {}, setInterval, clearInterval });
@@ -205,6 +211,29 @@ describe("useCredential", () => {
       expect(seen?.pin).toBe(false);
       expect(run.result()).toBeNull();
       expect(seen?.stepOpen).toBe(false);
+      expect(authorizes()).toBe(1);
+    });
+
+    it("the status query's key changes mid-step, a PIN wallet before and after: the step stays, and the press settles once", async () => {
+      const run = await start();
+      let release: () => void = () => {};
+      deviceHold = new Promise((r) => (release = () => r(null)));
+      lockAnswer = Promise.resolve({ encrypted: true, locked: false, retryAfterSecs: null, walletsWithSecrets: ["w"] });
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["lockStatus"] });
+      });
+      for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+      // The new key's read is out: its query has no answer yet.
+      const reads = client.getQueryCache().findAll({ queryKey: ["deviceUnlock"] });
+      expect(reads.some((q) => q.state.status === "pending")).toBe(true);
+      expect(seen?.pin).toBe(true);
+      expect(seen?.stepOpen).toBe(true);
+      expect(run.result()).toBe("pending");
+      await act(async () => release());
+      authorizeAnswers.push(granted("g-1"));
+      await answer(typed("123456").answer);
+      expect(run.result()).toEqual({ id: "g-1" });
+      expect(run.settled()).toBe(1);
       expect(authorizes()).toBe(1);
     });
 
