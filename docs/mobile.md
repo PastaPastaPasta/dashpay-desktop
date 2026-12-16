@@ -196,12 +196,10 @@ xcrun simctl launch $udid org.dash.wallet.mobile
   <dir>` renders `<dir>/ios/*.png` for `Assets.xcassets/AppIcon.appiconset`.
   The App Store refuses an icon with an alpha channel: the committed PNGs
   are flattened.
-- The deployment floor is iOS 16.2 (matching the renderer's `safari16` target
-  and CSS `color-mix()` floor in `apps/desktop/public/webview-floor.js`).
-  `rust/.cargo/config.toml` sets `IPHONEOS_DEPLOYMENT_TARGET` to the same
-  value: without it the C code that cc builds (blst, ring, secp256k1, SQLite)
-  targets the SDK's version while rustc links for iOS 10, and blst's
-  `___chkstk_darwin` stays unresolved.
+- The deployment floor is iOS 15.0. `rust/.cargo/config.toml` sets
+  `IPHONEOS_DEPLOYMENT_TARGET` to the same value: without it the C code that
+  cc builds (blst, ring, secp256k1, SQLite) targets the SDK's version while
+  rustc links for iOS 10, and blst's `___chkstk_darwin` stays unresolved.
 - A debug link prints `ld: __eh_frame section too large … compact unwind
   table`. It is harmless.
 

@@ -5,7 +5,7 @@ import PackageDescription
 let package = Package(
   name: "tauri-plugin-dw-device",
   platforms: [
-    .iOS("16.2")
+    .iOS(.v15)
   ],
   products: [
     .library(
