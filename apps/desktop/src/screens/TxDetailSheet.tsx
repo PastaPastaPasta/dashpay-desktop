@@ -15,7 +15,6 @@ import { navigate, ui, useUi } from "../app/ui";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
-import { DetailAmount } from "../components/DetailAmount";
 import { CompactOnly } from "../components/adaptive";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -778,7 +777,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </p>
           )}
         </div>
-        <DetailAmount className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
         <CompactOnly>
           <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
         </CompactOnly>

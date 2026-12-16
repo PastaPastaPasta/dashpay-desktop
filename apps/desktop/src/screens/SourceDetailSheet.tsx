@@ -8,7 +8,6 @@ import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";
 import { ui } from "../app/ui";
 import { AmountText, DashButton, Icon } from "../components/basics";
-import { DetailAmount } from "../components/DetailAmount";
 import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -212,7 +211,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <DetailAmount className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">

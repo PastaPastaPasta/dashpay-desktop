@@ -38,33 +38,21 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await pay(page);
 }
 
-/** What a camera reads from the drawn QR: the element's screenshot, decoded fast via downscaled RGBA base64 (#2475). */
+/** What a camera reads from the drawn QR: the element's screenshot, decoded. */
 async function decodeQr(page: Page, testId: string): Promise<string | null> {
-  const png = await page.getByTestId(testId).screenshot({ animations: "disabled" });
-  const { b64, width, height } = await page.evaluate(async (src) => {
+  const png = await page.getByTestId(testId).screenshot();
+  const { data, width, height } = await page.evaluate(async (b64) => {
     const img = new Image();
-    img.src = `data:image/png;base64,${src}`;
+    img.src = `data:image/png;base64,${b64}`;
     await img.decode();
-    // Cap at 240 px on the longest side and transfer as base64 instead of a million-element JSON array.
-    const maxDim = 240;
-    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-    const width = Math.max(1, Math.round(img.naturalWidth * scale));
-    const height = Math.max(1, Math.round(img.naturalHeight * scale));
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
     const ctx = canvas.getContext("2d")!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 0, 0, width, height);
-    const bytes = ctx.getImageData(0, 0, width, height).data;
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return { b64: btoa(bin), width, height };
+    ctx.drawImage(img, 0, 0);
+    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
   }, png.toString("base64"));
-  const buf = Buffer.from(b64, "base64");
-  return jsQR(new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.byteLength), width, height)?.data ?? null;
+  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
 }
 
 async function pay(page: Page) {

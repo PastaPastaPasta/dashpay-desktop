@@ -74,14 +74,4 @@ describe("pressAnswers", () => {
     a.press()(() => (taken = true));
     expect(taken).toBe(true);
   });
-
-  it("drops an in-flight answer once cancelled (Paste turned off), then takes later presses (#2484)", () => {
-    const a = pressAnswers();
-    const stale = a.press();
-    a.cancel();
-    const taken: string[] = [];
-    stale(() => taken.push("stale"));
-    a.press()(() => taken.push("fresh"));
-    expect(taken).toEqual(["fresh"]);
-  });
 });

@@ -399,10 +399,4 @@ describe("Pay from Platform", () => {
     expect(SEND_COPY.feeSource("a", "b")).toMatch(/usually about a, but can be up to what that address holds \(b after this payment, plus anything sent to it later\)/);
     expect(JSON.stringify(SEND_COPY).toLowerCase()).not.toMatch(/at most|expected/);
   });
-
-  it("uses retry-specific copy when a held tip retry cannot verify the tip address (#2242)", () => {
-    expect(sendErrorText(appError("credits.tip_changed"), credits)).toMatch(/Reopen the profile/);
-    expect(sendErrorText(appError("credits.tip_changed"), credits, [row("ps-1")], "ps-1")).toMatch(/for this retry.*earlier payment may still go through/);
-    expect(sendErrorText(appError("credits.tip_changed"), credits, [], "ps-1")).toMatch(/for this retry/);
-  });
 });

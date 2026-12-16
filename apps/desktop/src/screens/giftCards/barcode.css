@@ -138,13 +138,6 @@
   text-align: start;
 }
 
-/* On a phone, size each row to the OS tap target (44 pt iOS, 48 dp Android) so adjacent copy
-   buttons (card code and PIN) never overlap (#2475). */
-[data-layout="compact"] .gift-redeem-row {
-  min-height: var(--compact-tap, 44px);
-  padding-block: 0;
-}
-
 .gift-redeem-row:last-child {
   border-bottom: 0;
 }

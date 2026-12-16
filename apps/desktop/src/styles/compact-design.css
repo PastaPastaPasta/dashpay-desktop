@@ -2309,7 +2309,7 @@
     justify-content: center;
     align-content: center;
     column-gap: var(--dw-space-xs);
-    min-height: max(44px, calc(var(--ph-footnote-line) + calc(13rem / 16) + 2 * var(--dw-space-xxxs)));
+    min-height: 44px;
     padding: var(--dw-space-xxxs) var(--dw-space-s);
     border-radius: 0;
   }
@@ -2353,28 +2353,8 @@
     display: none;
   }
 
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount,
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-amount {
-    display: inline-flex;
-    align-items: center;
-    height: var(--ph-footnote-line);
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
     font-size: var(--ph-footnote-size);
-    line-height: var(--ph-footnote-line);
-    white-space: nowrap;
-  }
-
-  /* Folded on a short screen: keep the pending skeleton compact and captions on one line so
-     reading Shielded/Platform never squeezes a neighbour's caption onto a second line (#2481). */
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pending] .breakdown-amount > [aria-hidden="true"] {
-    inline-size: 3.2em;
-  }
-
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown.hero-room .breakdown-subtitle {
-    display: none;
-  }
-
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-subtitle {
-    max-width: none;
     white-space: nowrap;
   }
 

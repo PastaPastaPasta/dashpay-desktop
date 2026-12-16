@@ -60,24 +60,6 @@ for (const scale of ["1", "1.3"]) {
     still(pending, all, "Shielded read");
   });
 
-  if (scale === "1.3") {
-    test("short screen (<720 px) at text 1.3: the card under the balance strip never drops while Shielded/Platform load (#2481)", async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 660 });
-      await open(page, "funded", "1.3", "&hold=shielded_status&hold=platform_addresses");
-      const pending = await look(page);
-      await release(page, "platform_addresses");
-      await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
-      await settle(page);
-      const mid = await look(page);
-      expect(mid.card, "after Platform read").toBe(pending.card);
-      await release(page, "shielded_status");
-      await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-      await settle(page);
-      const done = await look(page);
-      expect(done.card, "after Shielded read").toBe(pending.card);
-    });
-  }
-
   test(`text ${scale}: a held read that answers zero is a zero row in its slot; nothing moves`, async ({ page }) => {
     await open(page, "funded-shielded-zero", scale, "&hold=shielded_status&hold=platform_addresses");
     const pending = await look(page);

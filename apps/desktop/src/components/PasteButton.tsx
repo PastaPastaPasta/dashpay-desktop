@@ -3,7 +3,7 @@
 // Elsewhere, and where the system button can't show, this button reads the clipboard itself.
 // Both are the clipboard glyph alone: in its icon form the system button takes this one's colours and corner
 // radius, while its word forms draw a fixed square tint. A window, with no system button, adds the word.
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { useBackend } from "../api/queries";
 import type { PastePlace } from "../api/generated/types";
 import { device } from "../app/device";
@@ -35,8 +35,6 @@ export function pressAnswers() {
         if (mounted && n === newest) take();
       };
     },
-    /** Drops every in-flight press answer (e.g. when Paste is turned off or disabled). */
-    cancel: () => void ++newest,
     mount: () => void (mounted = true),
     unmount: () => void (mounted = false),
   };
@@ -128,7 +126,7 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
   // A tap on the system button counts as a press, and its text is taken only as that press's answer.
   const tapped = useRef<{ id: number; answer: (take: () => void) => void } | null>(null);
   const [answers] = useState(pressAnswers);
-  useLayoutEffect(() => {
+  useEffect(() => {
     answers.mount();
     return () => answers.unmount();
   }, [answers]);
@@ -136,14 +134,6 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
   // Offered only when the clipboard holds text (asked without reading it, so no prompt).
   const [hasText, setHasText] = useState(true);
   const off = !!disabled || !hasText;
-  const offRef = useRef(off);
-  offRef.current = off;
-  // Turning Paste off drops any in-flight clipboard read or system Paste tap (#2484).
-  useLayoutEffect(() => {
-    if (!off) return;
-    answers.cancel();
-    tapped.current = null;
-  }, [off, answers]);
 
   useEffect(() => {
     if (!system) return;
@@ -190,7 +180,10 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
       } else following = 0;
       if (box === null || unsupported) {
         if (owner === me && placed !== "") void device.placePaste(null);
-        if (owner === me) owner = null;
+        if (owner === me) {
+          owner = null;
+          tapped.current = null;
+        }
         placed = "";
         return;
       }
@@ -221,15 +214,12 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
         pressed.current?.();
         tapped.current = { id: e.id, answer: answers.press() };
       } else if (e.kind === "pasted" && owner === me) {
-        if (offRef.current || !ref.current?.isConnected) return;
         const text = e.text.trim();
         const tap = tapped.current;
         if (e.id === undefined) latest.current(text);
         else if (tap?.id === e.id) {
           tapped.current = null;
-          tap.answer(() => {
-            if (!offRef.current && ref.current?.isConnected) latest.current(text);
-          });
+          tap.answer(() => latest.current(text));
         }
       }
       // The shell takes the button away when the app goes to the background (`away`, not `covered`): placed
@@ -276,11 +266,7 @@ export function PasteButton({ onText, onPress, label, clearAfter, disabled, clas
     <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => {
         pressed.current?.();
         const answer = answers.press();
-        void device.readClipboard().then((text) =>
-          answer(() => {
-            if (!offRef.current && ref.current?.isConnected) latest.current(text);
-          }),
-        );
+        void device.readClipboard().then((text) => answer(() => latest.current(text)));
       }}>
       <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="6" y="4.5" width="12" height="16" rx="2" />

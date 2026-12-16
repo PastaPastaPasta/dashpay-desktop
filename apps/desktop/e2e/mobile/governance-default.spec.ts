@@ -27,7 +27,7 @@ test("turned off in Settings ▸ Advanced, it stays off when Masternodes opens",
   await expect(page.getByTestId("settings-governance-data")).not.toBeChecked();
 });
 
-test("create proposal review: Payments label never overlaps its value at 360 px and text ×1.3 (#2466)", async ({ page }) => {
+test("create proposal review: Payments label clears its value at 360 px and text ×1.3", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await openPhone(page, "governance", "light", "&textScale=1.3");
   await fromMore(page, "masternodes");
@@ -43,11 +43,14 @@ test("create proposal review: Payments label never overlaps its value at 360 px 
   await page.getByTestId("create-continue").tap();
   const row = page.getByTestId("create-review-payments");
   await expect(row).toBeVisible();
-  const label = row.locator("dt").boundingBox();
-  const value = row.locator("dd").boundingBox();
-  const [lb, vb] = await Promise.all([label, value]);
-  expect(lb).not.toBeNull();
-  expect(vb).not.toBeNull();
-  const overlaps = lb!.x < vb!.x + vb!.width && vb!.x < lb!.x + lb!.width && lb!.y < vb!.y + vb!.height && vb!.y < lb!.y + lb!.height;
-  expect(overlaps, `label ${JSON.stringify(lb)} overlaps value ${JSON.stringify(vb)}`).toBe(false);
+  const label = row.locator("dt");
+  await expect(label).toHaveText("Payments");
+  const labelRight = await label.evaluate((el) => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getBoundingClientRect().right;
+  });
+  const valueLeft = await row.locator("dd").evaluate((el) => el.getBoundingClientRect().left);
+  expect(labelRight).toBeLessThan(valueLeft);
+  await expect(page.getByTestId("create-review-total")).toBeInViewport({ ratio: 1 });
 });

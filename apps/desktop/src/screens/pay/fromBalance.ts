@@ -143,7 +143,7 @@ export function fromRows(i: FromInputs): FromRow[] {
   const routed = (source: PaySource): { reason: string | null; next?: FromRow["next"] } => {
     if (!i.directAddress || i.dest === undefined) return { reason: null };
     const route = pairRoute(source, i.dest);
-    if (i.tip && route.kind === "coreToShielded") return { reason: t("dashpay.tips.shieldedOnly"), next: "coreToShielded" };
+    if (i.tip && route.kind === "coreToShielded") return { reason: t("dashpay.tips.shieldedOnly") };
     if (i.tip && route.kind === "twoStep") return { reason: t("dashpay.tips.directOnly") };
     const reason = pairNote(route, LABEL[source]);
     return reason === null ? { reason } : { reason, next: nextMove(route) };

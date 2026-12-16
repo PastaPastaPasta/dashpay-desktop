@@ -457,22 +457,3 @@ describe("the Shielded estimate beside a contact payment", () => {
     expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 });
-
-describe("DashPay Shielded tip from Dash wallet (#2242)", () => {
-  it("explains why Dash wallet cannot pay a Shielded tip and offers Transfer as the next action", () => {
-    const rows = fromRows({
-      directAddress: true,
-      dest: "shielded",
-      tip: true,
-      discreet: false,
-      acceptsToo: false,
-      coreDuffs: 100_000_000,
-      shielded: 0,
-      platform: 0,
-      amount: (d) => `${d}`,
-    });
-    const core = rows.find((r) => r.source === "core");
-    expect(core?.reason).toMatch(/so the address can be checked just before payment/i);
-    expect(core?.next).toBe("coreToShielded");
-  });
-});

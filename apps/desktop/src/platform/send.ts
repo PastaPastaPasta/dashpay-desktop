@@ -254,7 +254,6 @@ export function sendErrorText(e: unknown, credits: (c: string) => string, activi
       }
     }
     case "credits.tip_changed":
-      if (retryOf != null) return t(stillHeld(activity, retryOf) ? "dashpay.tips.retryHeldChanged" : "dashpay.tips.retryChanged");
       return t("dashpay.tips.changed");
     case "credits.quote_changed":
       return SEND_COPY.quoteChanged;

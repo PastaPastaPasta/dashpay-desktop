@@ -14,7 +14,7 @@ import { useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinR
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { isPinCredential, isPinWallet, pinCredential } from "../../app/pin";
 import { device as host } from "../../app/device";
-import { elementOnScreen, padOnScreen, PinPadView, usePinEntry } from "../../components/PinPad";
+import { PinPadView, usePinEntry } from "../../components/PinPad";
 import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
 import { verifyTip, type TipRecipient } from "../../dashpay/tips";
@@ -295,38 +295,9 @@ export function ConfirmSheet({
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
-  // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
-  const seenTotal = useRef(false);
-  useEffect(() => {
-    if (!pinPad) {
-      seenTotal.current = false;
-      return;
-    }
-    const check = () => {
-      const total = form.current?.querySelector<HTMLElement>('[data-testid="pay-confirm-total"]') ?? null;
-      if (elementOnScreen(total)) seenTotal.current = true;
-    };
-    check();
-    const scroller = form.current?.closest<HTMLElement>(".sheet-body");
-    scroller?.addEventListener("scroll", check, { passive: true });
-    return () => scroller?.removeEventListener("scroll", check);
-  }, [pinPad]);
   const pinEntry = usePinEntry({
     disabled: !pinPad || pinBlocked,
     active: pinPad,
-    beforeKey: (pad) => {
-      const total = form.current?.querySelector<HTMLElement>('[data-testid="pay-confirm-total"]') ?? null;
-      if (total && elementOnScreen(total)) seenTotal.current = true;
-      if (total && !seenTotal.current) {
-        total.scrollIntoView?.({ block: "center" });
-        return false;
-      }
-      if (!padOnScreen(pad)) {
-        pad.scrollIntoView?.({ block: "nearest" });
-        return false;
-      }
-      return true;
-    },
     onComplete: async (pin) => {
       pinSecret.current = pinCredential(pin);
       pinRefused.current = false;

@@ -381,10 +381,9 @@ test("Add a token: a system Paste answered after another ID was typed and submit
   await fromMore(page, "profile");
   await page.getByTestId("profile-tokens-row").tap();
   await page.getByTestId("tokens-add").tap();
-  // Type first, then tap system Paste, then submit: the submit drop (not the hand-edit guard) drops the late paste (#2484).
-  await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
   await systemPasteOver(page, "token-add-paste");
   await shell(page, { kind: "pasteBegan", id: 1 });
+  await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
   await hold(page, "token_add");
   await page.getByTestId("token-add-submit").tap();
   await expect(page.getByTestId("token-add-submit")).toHaveText(tokens.addSheet.adding);
@@ -496,40 +495,5 @@ test("Send: a Paste answered after the address was typed and Paste went away cha
   await answerRead(page, 0, `dash:${to}?amount=0.1`);
   await page.waitForTimeout(300);
   await expect(page.getByTestId("pay-amount")).not.toHaveValue(/^0\.10?$/);
-  expect(errors).toEqual([]);
-});
-
-test("a system Paste that briefly loses and regains control before its text arrives still fills the field (#2484)", async ({ page }, info) => {
-  const errors = await start(page, info, { extra: "&pasteButton=1" });
-  await openSend(page);
-  await systemPasteOver(page, "token-send-paste");
-  await shell(page, { kind: "pasteBegan", id: 1 });
-  // Open and close the source sheet before `pasted` arrives: Paste loses and regains the system control.
-  await page.getByTestId("token-send-source").tap();
-  await expect(page.getByTestId("token-send-source-sheet")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __dwPastePlaces: unknown[] }).__dwPastePlaces.at(-1) ?? null)).toBeNull();
-  await page.getByTestId("token-send-source-sheet").getByRole("radio", { name: "Shielded" }).tap();
-  await expect(page.getByTestId("token-send-source-sheet")).toHaveCount(0);
-  await systemPasteOver(page, "token-send-paste");
-  await shell(page, { kind: "pasted", text: B, id: 1 });
-  await expect(page.getByTestId("token-send-recipient")).toHaveValue(B);
-  expect(errors).toEqual([]);
-});
-
-test("a Paste read answered after Paste was disabled changes nothing (#2484)", async ({ page }, info) => {
-  const errors = await start(page, info, { extra: "&pasteButton=1" });
-  await openSend(page);
-  await page.getByTestId("token-send-recipient").fill(A);
-  await page.getByTestId("token-send-paste").evaluate((el: HTMLButtonElement) => el.click());
-  await expect.poll(() => reads(page)).toBe(1);
-  // Empty the clipboard hint so Paste turns off while the read is still in flight.
-  await page.evaluate(() => {
-    (window as unknown as { __dwPasteHint: boolean }).__dwPasteHint = false;
-    window.dispatchEvent(new Event("focus"));
-  });
-  await expect(page.getByTestId("token-send-paste")).toBeDisabled();
-  await answerRead(page, 0, B);
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId("token-send-recipient")).toHaveValue(A);
   expect(errors).toEqual([]);
 });

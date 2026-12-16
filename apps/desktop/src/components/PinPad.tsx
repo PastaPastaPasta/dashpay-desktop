@@ -42,59 +42,6 @@ export function padCovered(pad: HTMLElement | null): boolean {
   return open[open.length - 1] !== own;
 }
 
-const CLIP_OVERFLOW = /auto|scroll|hidden|clip/;
-
-/** The visible box of `el` clipped to the viewport and every scrollable or clipping ancestor. */
-export function visibleClip(el: HTMLElement): { top: number; bottom: number; left: number; right: number; width: number; height: number } {
-  const win = el.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
-  const vv = win?.visualViewport;
-  let top = vv?.offsetTop ?? 0;
-  let left = vv?.offsetLeft ?? 0;
-  let right = left + (vv?.width ?? win?.innerWidth ?? 0);
-  let bottom = top + (vv?.height ?? win?.innerHeight ?? 0);
-  for (let p = el.parentElement; p && p !== el.ownerDocument?.documentElement; p = p.parentElement) {
-    const s = win?.getComputedStyle?.(p);
-    if (!s) continue;
-    const clipX = CLIP_OVERFLOW.test(s.overflowX);
-    const clipY = CLIP_OVERFLOW.test(s.overflowY);
-    if (!clipX && !clipY) continue;
-    const r = p.getBoundingClientRect();
-    if (clipX) {
-      left = Math.max(left, r.left);
-      right = Math.min(right, r.right);
-    }
-    if (clipY) {
-      top = Math.max(top, r.top);
-      bottom = Math.min(bottom, r.bottom);
-    }
-  }
-  return { top, bottom, left, right, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
-}
-
-/** Whether `el` is meaningfully visible on screen (not scrolled past the viewport or a scroll container). */
-export function elementOnScreen(el: HTMLElement | null): boolean {
-  if (!el || el.getClientRects().length === 0) return false;
-  const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return false;
-  const clip = visibleClip(el);
-  const visW = Math.min(r.right, clip.right) - Math.max(r.left, clip.left);
-  const visH = Math.min(r.bottom, clip.bottom) - Math.max(r.top, clip.top);
-  if (visW <= 0 || visH <= 0) return false;
-  const needH = Math.min(r.height * 0.5, clip.height * 0.5, 44);
-  const needW = Math.min(r.width * 0.5, clip.width * 0.5, 44);
-  return visH >= needH && visW >= needW;
-}
-
-/** Whether `pad` (its dots and keys, when present) is visible on screen so hardware-keyboard digits never authorise blind. */
-export function padOnScreen(pad: HTMLElement | null): boolean {
-  if (!elementOnScreen(pad)) return false;
-  const dots = pad?.querySelector?.<HTMLElement>(".pin-dots-wrap");
-  if (dots && !elementOnScreen(dots)) return false;
-  const keys = pad?.querySelector?.<HTMLElement>(".pin-keys");
-  if (keys && !elementOnScreen(keys)) return false;
-  return true;
-}
-
 /** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
 export function usePinEntry({
   onComplete,
@@ -103,7 +50,6 @@ export function usePinEntry({
   hold = false,
   onClear,
   onInput,
-  beforeKey,
 }: {
   onComplete: PinSubmit;
   disabled?: boolean;
@@ -114,8 +60,6 @@ export function usePinEntry({
   onClear?: () => void;
   /** A digit or Delete the pad took. */
   onInput?: () => void;
-  /** Called before a hardware-keyboard digit is accepted; return `false` to reject it (e.g. after scrolling required context into view). */
-  beforeKey?: (pad: HTMLDivElement) => boolean;
 }): PinEntry {
   const digits = useRef("");
   const [count, setCount] = useState(0);
@@ -137,8 +81,6 @@ export function usePinEntry({
   cleared.current = onClear;
   const input = useRef(onInput);
   input.current = onInput;
-  const guardKey = useRef(beforeKey);
-  guardKey.current = beforeKey;
   const held = useRef(false);
   const root = useRef<HTMLDivElement | null>(null);
   const blocked = disabled || busy;
@@ -211,25 +153,13 @@ export function usePinEntry({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
-      // Only a pad that is drawn, on top, and on screen takes keys: with none drawn, under a sheet
-      // or inert, or scrolled out of view, a digit must not enter a PIN blind (#2486).
+      // Only a pad that is drawn and on top takes the keys: with none drawn, or one under a sheet
+      // or inert, a digit is not a PIN.
       const pad = root.current;
       if (!pad || pad.getClientRects().length === 0 || padCovered(pad)) return;
-      if (/^\d$/.test(e.key)) {
-        if (guardKey.current && !guardKey.current(pad)) {
-          e.preventDefault();
-          return;
-        }
-        if (!padOnScreen(pad)) {
-          pad.scrollIntoView?.({ block: "nearest" });
-          e.preventDefault();
-          return;
-        }
-        press(e.key);
-      } else if (e.key === "Backspace") {
-        if (!padOnScreen(pad)) return;
-        remove();
-      } else return;
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") remove();
+      else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
