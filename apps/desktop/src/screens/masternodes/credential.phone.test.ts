@@ -141,6 +141,29 @@ describe("masternode credential on a phone", () => {
     expect(submitted).toEqual([{ kind: "passphrase", passphrase: marker }]);
   });
 
+  it("sends no PIN entered in the step once the cache says the wallet no longer takes one", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    deviceAnswer = Promise.resolve({ ...status, protected: true, pin: true });
+    await show(true);
+    await tick();
+    await tick();
+    expect(seen?.pin).toBe(true);
+    const nothing = { head: "", tail: "" };
+    await act(async () => void seen!.claimStep({ read: () => ({ place: { height: null, scroll: null }, line: { label: "", figure: "", text: "" }, title: "", summary: nothing, held: { summary: nothing, total: "" } }) }));
+    let pressed: Promise<unknown> = Promise.resolve();
+    await act(async () => void (pressed = seen!.authorize({ kind: "governance" })));
+    expect(seen?.stepOpen).toBe(true);
+    const unlockQuery = client.getQueryCache().findAll({ queryKey: keys.deviceUnlock }).find((query) => query.isActive());
+    let result: unknown = "unsettled";
+    await act(async () => {
+      client.setQueryData(unlockQuery!.queryKey, { ...status, protected: true, pin: false });
+      seen!.answerStep({ kind: "pin", marker: pinCredential("123456"), verdict: () => undefined });
+      result = await pressed;
+    });
+    expect(result).toBeNull();
+    expect(submitted).toEqual([]);
+  });
+
   it("refuses a delayed passphrase submission once the cache switches to device authorization", async () => {
     installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
     deviceAnswer = Promise.resolve({ ...status, protected: false });

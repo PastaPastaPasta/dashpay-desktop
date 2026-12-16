@@ -215,6 +215,12 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - monotonicMs()) / 1000));
 
   /** The PIN step's next answer; `null` at once when no field can draw the step. */
+  /** The method as last read: the cache now, or where its key has no read yet, the last read status. */
+  const cachedMethod = () => {
+    const now = client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(client.getQueryData<LockStatus>(keys.lockStatus)));
+    return authorizationMethod(now === undefined ? lastStatus.current : now);
+  };
+
   const askStep = () =>
     new Promise<StepAnswer>((resolve) => {
       if (fields.current.length === 0) return resolve(null);
@@ -257,6 +263,13 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
           secret = answer.marker;
           verdict = answer.verdict;
         }
+      }
+      // The method changed while the step was up: nothing is sent under it.
+      if (cachedMethod() !== "pin") {
+        verdict?.(true);
+        left.current = true;
+        setStepOpen(false);
+        return null;
       }
       const credential: CredentialSpec = asking ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
       const typed = isPinCredential(secret);
@@ -308,9 +321,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     // authorises nor ends the first press's hold on its sheet.
     if (running.current) return new Promise<never>(() => undefined);
     // A press can wait for a fresh transaction preview while the authorization method changes.
-    const currentLock = client.getQueryData<LockStatus>(keys.lockStatus);
-    const currentStatus = client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(currentLock));
-    if (committedRevision.current !== revision || authorizationMethod(currentStatus) !== method) return Promise.resolve(null);
+    if (committedRevision.current !== revision || cachedMethod() !== method) return Promise.resolve(null);
     return authorizeOnce(purpose);
   };
 
