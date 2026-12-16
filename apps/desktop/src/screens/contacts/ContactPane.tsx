@@ -63,10 +63,13 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
     watch.observe(heading);
     return () => watch.disconnect();
   }, [selected?.contact, adding, pushed.className]);
+  // Closing, the pane keeps what it showed as it slides out.
+  const shownSlot = useRef(slot);
+  if (!pushed.closing) shownSlot.current = slot;
   if (!pushed.shown) return null;
   return (
-    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
-      {slot}
+    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
+      {shownSlot.current}
     </aside>
   );
 }
