@@ -499,9 +499,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
-    /** A spending limit: `amount` is a number of DASH. */
-    dash: "{amount} DASH",
-    duffs: "{amount} duffs",
+    /** A spending limit: `amount` is a number and `unit` is the network's unit name. */
+    amountWithUnit: "{amount} {unit}",
     /** The engine reports the sealed spending limit as unreadable (issue 173, item 10). MG's words. */
     spendLimitUnreadable: "Your spending limit couldn't be read, so every payment asks for your passphrase. Set it again.",
     spendLimitSetAgain: "Set limit again…",
