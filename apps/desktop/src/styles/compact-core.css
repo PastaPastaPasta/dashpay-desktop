@@ -1052,9 +1052,23 @@
   box-sizing: border-box;
 }
 
+/* The header of a step with Back: Back on the wordmark's centre line (not the wordmark-and-chip
+   block's), and the network chip a full step above the step bars. Welcome's and the notice's
+   headers, with no Back, stay as they are. */
 [data-layout="compact"] .onboarding-header {
-  row-gap: var(--dw-space-s);
+  row-gap: var(--dw-space-m);
   margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) {
+  align-items: start;
+}
+
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) > .onboarding-header-side {
+  display: flex;
+  height: var(--onboarding-logo-height, 30px);
+  align-items: center;
+  overflow: visible;
 }
 
 /* The step indicator: one bar per step under the brand, the ones done in the accent. */
@@ -1257,12 +1271,57 @@
   background: var(--dw-role-accent-tint);
 }
 
-[data-layout="compact"] .onboarding-protect-art .lock-hero-glyph {
-  stroke: var(--dw-role-accent);
+/* One emblem size and colour on every first-run step (Face ID, a fingerprint, the backup's key). */
+[data-layout="compact"] .onboarding-protect-art {
+  color: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .onboarding-protect-art :is(.lock-hero-glyph, .vicon) {
+  width: 48px;
+  height: 48px;
+  stroke: currentColor;
+}
+
+/* The key is long and flat: on the diagonal it fills the square as the face does. */
+[data-layout="compact"] .onboarding-protect-art .onboarding-protect-key {
+  transform: rotate(-45deg);
 }
 
 [data-layout="compact"] .onboarding-protect-art ~ :is(.onboarding-title, .onboarding-text, .onboarding-note, .form-problem) {
   text-align: center;
+}
+
+/* First run's quiet links (Advanced options, Use a passphrase instead) take a whole target: 44 pt on
+   iOS, 48 dp on Android. */
+[data-layout="compact"][data-os="android"] :is(.pin-step-foot, .advanced-link) {
+  min-height: 48px;
+}
+
+/* Choices whose label can wrap: the radio sits on the first line, as Export's do; a one-line choice
+   is a full tap tall with its line centred, and a longer one grows downwards. */
+[data-layout="compact"] .check-row:has(> input[type="radio"]) {
+  align-items: flex-start;
+  padding-block: calc((var(--compact-tap) - var(--dw-type-subhead-line)) / 2);
+}
+
+[data-layout="compact"] .scan-start {
+  gap: 0;
+}
+
+/* The legend on the labels' edge, as every other label. */
+[data-layout="compact"] .scan-start-title {
+  padding-inline: 0;
+}
+
+[data-layout="compact"] .scan-start > :not(.check-row) {
+  margin-block: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .check-row > input[type="radio"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: calc((var(--dw-type-subhead-line) - 20px) / 2) 0 0;
 }
 
 [data-layout="compact"] .onboarding-protect-art ~ .onboarding-actions {
@@ -1302,8 +1361,10 @@
   font-size: var(--dw-type-body-size);
 }
 
+/* The message under the chips, centred as the step is; its line is kept. */
 [data-layout="compact"] [data-testid="verify-mistake"] {
   min-height: var(--dw-type-footnote-line);
+  text-align: center;
 }
 
 /* Restore: the phrase field with Paste beside its label; the suggestions keep one reserved row under
@@ -1344,6 +1405,44 @@
   align-items: center;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* In the page (not docked over the keyboard), the chips scroll to the screen's edge, not the
+   gutter's, and rest at the gutter. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions {
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+  scroll-padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+/* First run's restore keeps no empty row for the chips: the verdict line sits right under the field
+   and the next line (the extra-word hint) right under it; the chips, while a word is typed without
+   the keyboard (over the keyboard they dock, below), float over what follows, never moving it. */
+[data-layout="compact"] .onboarding-body .phrase-input {
+  position: relative;
+  grid-template-rows: auto minmax(var(--dw-type-footnote-line), auto);
+}
+
+[data-layout="compact"] .onboarding-body .phrase-input > [aria-live] {
+  grid-row: 2;
+  align-self: start;
+}
+
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-suggestions {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  z-index: var(--z-raised);
+  min-height: calc(var(--compact-tap) + var(--dw-space-xs));
+  background: var(--dw-role-card);
+}
+
+/* While the chips float there over an unfinished phrase, the line and the link under them step aside
+   (their room kept), so no half-covered text shows below them. A phrase Continue can take never hides
+   them: its chips are gone (phrase.tsx), and this rule does not match it either. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note,
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:not([data-valid]):has(> .phrase-suggestions) + .onboarding-note + [data-testid="restore-advanced"] {
+  visibility: hidden;
 }
 
 [data-layout="compact"] .phrase-input > [aria-live] {
