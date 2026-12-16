@@ -161,7 +161,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         val key = newKey(alias, biometricOnly)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        authenticate(invoke, args.prompt, cipher, biometricOnly, onError = { safeDeleteKey(alias) }) { authorized ->
+        authenticate(invoke, args.prompt, cipher, biometricOnly, onError = { deleteKey(alias) }) { authorized ->
           val secret = SecureStoreNative.take(args.request) ?: throw Refused("failed", "no secret was offered")
           try {
             val sealed = authorized.doFinal(secret)
@@ -173,7 +173,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           invoke.resolve(JSObject())
         }
       } catch (e: Throwable) {
-        safeDeleteKey(alias)
+        deleteKey(alias)
         reject(invoke, e)
       }
     }
@@ -298,7 +298,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         bytes.fill(0)
       }
     } catch (e: Throwable) {
-      if (created) safeDeleteKey(alias)
+      if (created) deleteKey(alias)
       throw e
     }
   }
@@ -342,24 +342,6 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Runs a cleanup hook without letting a secondary Keystore error swallow the caller's rejection (#2433). */
-  private fun runCleanup(onError: () -> Unit) {
-    try {
-      onError()
-    } catch (e: Throwable) {
-      Log.w(TAG, "secure store cleanup failed: ${causes(e)}")
-    }
-  }
-
-  /** Deletes `alias` best-effort during error cleanup so Keystore errors never leave an IPC call unanswered (#2433). */
-  private fun safeDeleteKey(alias: String) {
-    try {
-      deleteKey(alias)
-    } catch (e: Throwable) {
-      Log.w(TAG, "cleanup deleteKey failed for $alias: ${causes(e)}")
-    }
-  }
-
   /**
    * Shows the system prompt for `cipher`; `then` runs on the worker with the authorized cipher.
    * One prompt at a time. A biometric-only prompt offers no screen lock: its button cancels.
@@ -373,70 +355,60 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     then: (Cipher) -> Unit,
   ) {
     main.post {
+      val host = activity as? FragmentActivity
+      if (host == null || active != null) {
+        onError()
+        invoke.reject(if (host == null) "the activity cannot host a prompt" else "a prompt is already open", "failed")
+        return@post
+      }
+      val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle(text.title)
+        .apply { text.subtitle?.let { setSubtitle(it) } }
+        .apply {
+          if (biometricOnly) {
+            setAllowedAuthenticators(BIOMETRIC_STRONG)
+            setNegativeButtonText(text.cancel)
+          } else {
+            setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+          }
+        }
+        .build()
       var self: BiometricPrompt? = null
-      try {
-        val host = activity as? FragmentActivity
-        if (host == null || active != null) {
+      val callback = object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          if (active === self) active = null
+          val authorized = result.cryptoObject?.cipher
           worker.execute {
-            runCleanup(onError)
-            invoke.reject(if (host == null) "the activity cannot host a prompt" else "a prompt is already open", "failed")
-          }
-          return@post
-        }
-        val info = BiometricPrompt.PromptInfo.Builder()
-          .setTitle(text.title)
-          .apply { text.subtitle?.let { setSubtitle(it) } }
-          .apply {
-            if (biometricOnly) {
-              setAllowedAuthenticators(BIOMETRIC_STRONG)
-              setNegativeButtonText(text.cancel)
-            } else {
-              setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            try {
+              if (authorized == null) throw Refused("failed", "the prompt returned no cipher")
+              then(authorized)
+            } catch (e: Throwable) {
+              onError()
+              reject(invoke, e)
             }
-          }
-          .build()
-        val callback = object : BiometricPrompt.AuthenticationCallback() {
-          override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-            if (active === self) active = null
-            val authorized = result.cryptoObject?.cipher
-            worker.execute {
-              try {
-                if (authorized == null) throw Refused("failed", "the prompt returned no cipher")
-                then(authorized)
-              } catch (e: Throwable) {
-                runCleanup(onError)
-                reject(invoke, e)
-              }
-            }
-          }
-
-          override fun onAuthenticationError(code: Int, message: CharSequence) {
-            if (active === self) active = null
-            Log.i(TAG, "prompt closed: $code $message")
-            worker.execute {
-              runCleanup(onError)
-              val (refusal, detail) = refusalOf(code)
-              invoke.reject(detail ?: message.toString(), refusal)
-            }
-          }
-
-          override fun onAuthenticationFailed() {
-            // Not recognized: the prompt stays open, and Android locks the biometric out after
-            // too many (onAuthenticationError, ERROR_LOCKOUT), offering the screen lock.
-            Log.i(TAG, "biometric not recognized")
           }
         }
-        val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
-        self = prompt
-        active = prompt
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
-      } catch (e: Throwable) {
-        if (active === self) active = null
-        worker.execute {
-          runCleanup(onError)
-          reject(invoke, e)
+
+        override fun onAuthenticationError(code: Int, message: CharSequence) {
+          if (active === self) active = null
+          Log.i(TAG, "prompt closed: $code $message")
+          worker.execute {
+            onError()
+            val (refusal, detail) = refusalOf(code)
+            invoke.reject(detail ?: message.toString(), refusal)
+          }
+        }
+
+        override fun onAuthenticationFailed() {
+          // Not recognized: the prompt stays open, and Android locks the biometric out after
+          // too many (onAuthenticationError, ERROR_LOCKOUT), offering the screen lock.
+          Log.i(TAG, "biometric not recognized")
         }
       }
+      val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
+      self = prompt
+      active = prompt
+      prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
   }
 

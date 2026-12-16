@@ -539,96 +539,6 @@ pub(crate) fn decode_lock(blob: &[u8]) -> Option<dashcore::InstantLock> {
     decode_stored(blob)
 }
 
-/// Drops permanently unreadable `core_transactions` rows (those reported
-/// unreadable on load plus any row whose txid or blob fails to decode) and
-/// stale/orphaned or malformed `core_instant_locks` rows from `wallet.sqlite`
-/// during Reset chain data (#654). Returns `(dropped_tx_rows, dropped_locks)`.
-pub(crate) fn repair_unreadable_rows_and_stale_locks(
-    db_path: &Path,
-    unreadable: &[(WalletId, HashSet<Txid>)],
-) -> Result<(usize, usize), rusqlite::Error> {
-    if !db_path.exists() {
-        return Ok((0, 0));
-    }
-    let mut conn = rusqlite::Connection::open(db_path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    let tx = conn.transaction()?;
-    let limit = lock_size_limit();
-    let mut dropped_txs = 0usize;
-    for (wallet, txids) in unreadable {
-        for txid in txids {
-            dropped_txs += tx.execute(
-                "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
-                rusqlite::params![wallet.0.as_slice(), txid.as_byte_array().as_slice()],
-            )?;
-        }
-    }
-    let bad_tx_rowids: Vec<i64> = {
-        let mut stmt = tx.prepare(
-            "SELECT rowid, txid, CASE WHEN length(record_blob) <= ?1 THEN record_blob END \
-             FROM core_transactions",
-        )?;
-        let rows = stmt.query_map([limit], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Option<Vec<u8>>>(2)?,
-            ))
-        })?;
-        let mut bad = Vec::new();
-        for row in rows {
-            let (rowid, txid_bytes, blob) = row?;
-            let ok = Txid::from_slice(&txid_bytes).is_ok()
-                && blob.as_deref().and_then(decode_record).is_some();
-            if !ok {
-                bad.push(rowid);
-            }
-        }
-        bad
-    };
-    for rowid in bad_tx_rowids {
-        dropped_txs += tx.execute("DELETE FROM core_transactions WHERE rowid = ?1", [rowid])?;
-    }
-    // Drop lock rows that have no stored transaction record, plus any lock row
-    // whose txid or blob is malformed or exceeds the store's size limit (#654).
-    let mut dropped_locks = tx.execute(
-        "DELETE FROM core_instant_locks WHERE NOT EXISTS \
-         (SELECT 1 FROM core_transactions t WHERE t.wallet_id = core_instant_locks.wallet_id \
-         AND t.txid = core_instant_locks.txid AND t.record_blob IS NOT NULL)",
-        [],
-    )?;
-    let bad_lock_rowids: Vec<i64> = {
-        let mut stmt = tx.prepare(
-            "SELECT rowid, txid, CASE WHEN length(islock_blob) <= ?1 THEN islock_blob END \
-             FROM core_instant_locks",
-        )?;
-        let rows = stmt.query_map([limit], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Option<Vec<u8>>>(2)?,
-            ))
-        })?;
-        let mut bad = Vec::new();
-        for row in rows {
-            let (rowid, txid_bytes, blob) = row?;
-            let ok = Txid::from_slice(&txid_bytes)
-                .ok()
-                .zip(blob.as_deref().and_then(decode_lock))
-                .is_some_and(|(txid, lock)| lock.txid == txid);
-            if !ok {
-                bad.push(rowid);
-            }
-        }
-        bad
-    };
-    for rowid in bad_lock_rowids {
-        dropped_locks += tx.execute("DELETE FROM core_instant_locks WHERE rowid = ?1", [rowid])?;
-    }
-    tx.commit()?;
-    Ok((dropped_txs, dropped_locks))
-}
-
 /// The lock rows stored for some transactions: those with one stored as
 /// verified, and those whose rows are all unverified (#859).
 #[derive(Debug, Default)]
@@ -2418,7 +2328,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             validate_query(&query)?;
-            let records = this.wallet_records_matching(wallet, &query.filter).await?;
+            let records = this.wallet_records(wallet).await?;
             page(records, &query)
         })
         .await
@@ -2458,37 +2368,13 @@ impl NetworkSession {
         &self,
         wallet: WalletId,
     ) -> Result<Vec<crate::TxRecord>, EngineError> {
-        self.wallet_records_matching(wallet, &crate::HistoryFilter::default())
-            .await
-    }
-
-    /// Like [`Self::wallet_records`], skipping entries that
-    /// [`crate::history::entry_may_match_filter`] proves cannot match `filter`
-    /// (#2303).
-    pub(crate) async fn wallet_records_matching(
-        &self,
-        wallet: WalletId,
-        filter: &crate::HistoryFilter,
-    ) -> Result<Vec<crate::TxRecord>, EngineError> {
         let live = self.live()?;
-        if !filter.types.is_empty() || !filter.categories.is_empty() {
-            self.require_wallet(&wallet)?;
-            let any = self.hub.history.read_wallet(&wallet, |h| {
-                h.txs
-                    .values()
-                    .any(|entry| crate::history::entry_may_match_filter(entry, filter))
-            });
-            if !any {
-                return Ok(Vec::new());
-            }
-        }
         let labels = self.labels(&live.appdb, wallet).await?;
         let watch_only = !self.vault.has_wallet_secret(&wallet.0);
         let mut records = self
             .with_view_naming_payees(&live.manager, wallet, |view| {
                 view.history
                     .iter()
-                    .filter(|(_, entry)| crate::history::entry_may_match_filter(entry, filter))
                     .flat_map(|(txid, entry)| records_of(txid, entry, view, &labels).0)
                     .collect::<Vec<_>>()
             })

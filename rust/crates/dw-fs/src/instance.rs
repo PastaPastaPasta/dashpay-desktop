@@ -9,100 +9,17 @@
 
 use std::collections::HashMap;
 use std::fs::{File, TryLockError};
-use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
-
-/// What kind of process holds the data root's instance lock (#426).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HolderKind {
-    /// DashPay Desktop (`dw-app`).
-    App,
-    /// Dash Wallet CLI (`dwcli`) or another engine-only client.
-    Cli,
-    /// Unknown or older holder that recorded no kind.
-    Other,
-}
-
-impl HolderKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::App => "app",
-            Self::Cli => "cli",
-            Self::Other => "other",
-        }
-    }
-
-    fn parse(s: &str) -> Self {
-        match s {
-            "app" => Self::App,
-            "cli" => Self::Cli,
-            _ => Self::Other,
-        }
-    }
-}
-
-/// Metadata recorded in `<root>/instance.lock` by its current holder (#426).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HolderInfo {
-    pub kind: HolderKind,
-    pub pid: u32,
-    pub closing: bool,
-}
-
-fn write_holder(file: &mut File, info: HolderInfo) {
-    let body = format!(
-        "kind={}\npid={}\nclosing={}\n",
-        info.kind.as_str(),
-        info.pid,
-        u8::from(info.closing),
-    );
-    if file.seek(SeekFrom::Start(0)).is_ok()
-        && file.set_len(0).is_ok()
-        && file.write_all(body.as_bytes()).is_ok()
-    {
-        let _ = file.flush();
-    }
-}
-
-/// Reads the holder metadata written into `<root>/instance.lock`, if present
-/// and well-formed (#426). Never follows a symlink.
-pub fn read_holder(root: &Path) -> Option<HolderInfo> {
-    let mut file = crate::open_regular_read(&root.join(InstanceLock::FILE)).ok()?;
-    let mut text = String::new();
-    std::io::Read::by_ref(&mut file)
-        .take(256)
-        .read_to_string(&mut text)
-        .ok()?;
-    let mut kind = None;
-    let mut pid = None;
-    let mut closing = false;
-    for line in text.lines() {
-        let Some((k, v)) = line.split_once('=') else {
-            continue;
-        };
-        match k {
-            "kind" => kind = Some(HolderKind::parse(v)),
-            "pid" => pid = v.parse::<u32>().ok(),
-            "closing" => closing = v == "1",
-            _ => {}
-        }
-    }
-    Some(HolderInfo {
-        kind: kind?,
-        pid: pid?,
-        closing,
-    })
-}
 
 /// The roots this process holds, by canonical path.
 static HELD: LazyLock<Mutex<HashMap<PathBuf, Weak<Held>>>> = LazyLock::new(Mutex::default);
 
 struct Held {
     key: PathBuf,
-    kind: HolderKind,
-    file: Mutex<Option<File>>,
+    file: Option<File>,
 }
 
 impl Drop for Held {
@@ -111,12 +28,7 @@ impl Drop for Held {
     /// holder alive, mid-drop (its entry dead: it waits), or gone.
     fn drop(&mut self) {
         let mut roots = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(
-            self.file
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take(),
-        );
+        drop(self.file.take());
         if roots.get(&self.key).is_some_and(|w| w.strong_count() == 0) {
             roots.remove(&self.key);
         }
@@ -178,28 +90,10 @@ impl InstanceLock {
     /// file ([`crate::open_sole_file`]: never through a symlink, 0600 when
     /// made).
     pub fn acquire(root: &Path, wait: Duration) -> Result<Self, InstanceError> {
-        Self::acquire_as(root, wait, HolderKind::App)
-    }
-
-    /// Like [`Self::acquire`], recording `kind` in the lock file so a refused
-    /// launch can distinguish the desktop app from `dwcli` (#426).
-    pub fn acquire_as(
-        root: &Path,
-        wait: Duration,
-        kind: HolderKind,
-    ) -> Result<Self, InstanceError> {
         let key = std::fs::canonicalize(root).map_err(InstanceError::Io)?;
-        let mut file = locked(&key, wait)?;
-        write_holder(
-            &mut file,
-            HolderInfo {
-                kind,
-                pid: std::process::id(),
-                closing: false,
-            },
-        );
+        let file = locked(&key, wait)?;
         let mut roots = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(Self::held(&mut roots, key, kind, file))
+        Ok(Self::held(&mut roots, key, file))
     }
 
     /// The lock this process already holds on `root`, shared, else the
@@ -209,12 +103,6 @@ impl InstanceLock {
     /// to finish dropping ([`DROP_WAIT`]) and retries a taken lock briefly
     /// ([`BUSY_WAIT`]).
     pub fn share(root: &Path) -> Result<Self, InstanceError> {
-        Self::share_as(root, HolderKind::Cli)
-    }
-
-    /// Like [`Self::share`], recording `kind` when this call takes a fresh
-    /// lock (as opposed to sharing one already held by this process).
-    pub fn share_as(root: &Path, kind: HolderKind) -> Result<Self, InstanceError> {
         let key = std::fs::canonicalize(root).map_err(InstanceError::Io)?;
         let started = Instant::now();
         let mut busy_since = None;
@@ -224,17 +112,7 @@ impl InstanceLock {
                 Some(Some(held)) => return Ok(Self { _held: held }),
                 Some(None) => started.elapsed() >= DROP_WAIT,
                 None => match locked(&key, Duration::ZERO) {
-                    Ok(mut file) => {
-                        write_holder(
-                            &mut file,
-                            HolderInfo {
-                                kind,
-                                pid: std::process::id(),
-                                closing: false,
-                            },
-                        );
-                        return Ok(Self::held(&mut roots, key, kind, file));
-                    }
+                    Ok(file) => return Ok(Self::held(&mut roots, key, file)),
                     Err(InstanceError::Busy) => {
                         busy_since.get_or_insert_with(Instant::now).elapsed() >= BUSY_WAIT
                     }
@@ -249,35 +127,10 @@ impl InstanceLock {
         }
     }
 
-    /// Marks this holder as shutting down in `<root>/instance.lock` (#426).
-    pub fn mark_closing(&self) {
-        let mut guard = self
-            ._held
-            .file
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(file) = guard.as_mut() {
-            write_holder(
-                file,
-                HolderInfo {
-                    kind: self._held.kind,
-                    pid: std::process::id(),
-                    closing: true,
-                },
-            );
-        }
-    }
-
-    fn held(
-        roots: &mut HashMap<PathBuf, Weak<Held>>,
-        key: PathBuf,
-        kind: HolderKind,
-        file: File,
-    ) -> Self {
+    fn held(roots: &mut HashMap<PathBuf, Weak<Held>>, key: PathBuf, file: File) -> Self {
         let held = Arc::new(Held {
             key: key.clone(),
-            kind,
-            file: Mutex::new(Some(file)),
+            file: Some(file),
         });
         roots.insert(key, Arc::downgrade(&held));
         Self { _held: held }
@@ -365,40 +218,5 @@ mod tests {
             Err(InstanceError::Busy)
         ));
         assert!(started.elapsed() >= BUSY_WAIT);
-    }
-
-    #[test]
-    fn holder_metadata_distinguishes_app_cli_and_closing() {
-        let dir = dw_testutil::private_tempdir();
-        let app = InstanceLock::acquire(dir.path(), Duration::ZERO).unwrap();
-        assert_eq!(
-            read_holder(dir.path()),
-            Some(HolderInfo {
-                kind: HolderKind::App,
-                pid: std::process::id(),
-                closing: false,
-            })
-        );
-        app.mark_closing();
-        assert_eq!(
-            read_holder(dir.path()),
-            Some(HolderInfo {
-                kind: HolderKind::App,
-                pid: std::process::id(),
-                closing: true,
-            })
-        );
-        drop(app);
-
-        let cli = InstanceLock::share(dir.path()).unwrap();
-        assert_eq!(
-            read_holder(dir.path()),
-            Some(HolderInfo {
-                kind: HolderKind::Cli,
-                pid: std::process::id(),
-                closing: false,
-            })
-        );
-        drop(cli);
     }
 }

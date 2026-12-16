@@ -57,7 +57,7 @@ describe("masternode credential on a phone", () => {
     installDeviceBridge({ info: desktop });
   });
 
-  it("cannot submit while the device status is unknown", async () => {
+  it("is never ready (no passphrase field) while the device status is unknown", async () => {
     installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
     let answer: (v: unknown) => void = () => {};
     deviceAnswer = new Promise((r) => (answer = r));

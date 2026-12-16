@@ -1858,10 +1858,6 @@ pub(crate) struct WalletHistory {
     /// Own spends a fork removed before the wallet knew their lock.
     /// A later verified lock can restore the pending row and its hold.
     fork_removed_spends: HashMap<Txid, ForkRemovedSpend>,
-    /// Receive-only transactions a fork removed from the active chain (#1275):
-    /// kept out of subsequent history reloads until the transaction is seen
-    /// again (mempool or a new block).
-    fork_removed_receives: HashSet<Txid>,
     /// The last load of the history missed a stored record or mark.
     pub load_incomplete: bool,
     /// Stored records a database error kept from the last load (#1221).
@@ -2019,7 +2015,6 @@ impl WalletHistory {
         self.fork_kept_locks.contains(txid)
             || self.uncertain_fork_spends.contains_key(txid)
             || self.fork_removed_spends.contains_key(txid)
-            || self.fork_removed_receives.contains(txid)
     }
 
     pub(crate) fn remember_if_buffered(&mut self, txid: &Txid, locks: &EarlyInstantLocks) {
@@ -2121,7 +2116,6 @@ impl WalletHistory {
         self.fork_kept_locks.remove(txid);
         self.fork_kept_ancestor_inputs.remove(txid);
         self.fork_removed_spends.remove(txid);
-        self.fork_removed_receives.remove(txid);
     }
 
     /// The ProRegTxs kept out of sight that the history has no own entry
@@ -2153,7 +2147,6 @@ impl WalletHistory {
         let new = !self.txs.contains_key(&record.txid);
         self.fork_kept_locks.remove(&record.txid);
         self.fork_removed_spends.remove(&record.txid);
-        self.fork_removed_receives.remove(&record.txid);
         let entry = self.txs.entry(record.txid).or_insert_with(|| TxEntry {
             tx: record.transaction.clone(),
             context: record.context.clone(),
@@ -2408,8 +2401,6 @@ impl WalletHistory {
                             own_outputs: own_outputs.unwrap_or_default(),
                         },
                     );
-                } else {
-                    self.fork_removed_receives.insert(*txid);
                 }
                 changed.push(*txid);
             }
@@ -3230,11 +3221,7 @@ pub(crate) fn resolve_own_input(
     Some((out.value, owned.address.clone()))
 }
 
-pub(crate) fn own_input(
-    view: &ChainView<'_>,
-    entry: &TxEntry,
-    index: usize,
-) -> Option<(u64, Address)> {
+fn own_input(view: &ChainView<'_>, entry: &TxEntry, index: usize) -> Option<(u64, Address)> {
     let marked = || {
         (entry.abandoned && entry.own_inputs.is_empty() && !view.drops.inputs.is_empty())
             .then(|| {
@@ -3755,79 +3742,6 @@ fn types_of(txid: &Txid, parts: &[Part], view: &ChainView<'_>, labels: &Labels) 
             (t, _) => t,
         })
         .collect()
-}
-
-/// Cheap sound pre-filter for [`records_of`] (#2303): returns `false` only
-/// when `entry` cannot possibly produce any record matching `filter`'s
-/// `types` or `categories`, avoiding full record decomposition on filtered
-/// reads such as `types: [PlatformTransfer]`.
-pub(crate) fn entry_may_match_filter(entry: &TxEntry, filter: &HistoryFilter) -> bool {
-    if !filter.types.is_empty()
-        && !filter
-            .types
-            .iter()
-            .any(|&ty| entry_may_produce_type(entry, ty))
-    {
-        return false;
-    }
-    if !filter.categories.is_empty()
-        && !filter
-            .categories
-            .iter()
-            .any(|&cat| entry_may_produce_category(entry, cat))
-    {
-        return false;
-    }
-    true
-}
-
-fn entry_may_produce_type(entry: &TxEntry, ty: TxType) -> bool {
-    use dashcore::transaction::special_transaction::TransactionType as SpecialType;
-    let special = entry.tx.tx_type();
-    match ty {
-        TxType::PlatformTransfer => matches!(special, SpecialType::AssetUnlock),
-        TxType::AssetLock => matches!(special, SpecialType::AssetLock),
-        TxType::MasternodeRegistration => matches!(special, SpecialType::ProviderRegistration),
-        TxType::MasternodeUpdate => matches!(
-            special,
-            SpecialType::ProviderUpdateService
-                | SpecialType::ProviderUpdateRegistrar
-                | SpecialType::ProviderUpdateRevocation
-        ),
-        TxType::Generated => entry.tx.is_coin_base(),
-        _ => !matches!(
-            special,
-            SpecialType::ProviderRegistration
-                | SpecialType::ProviderUpdateService
-                | SpecialType::ProviderUpdateRegistrar
-                | SpecialType::ProviderUpdateRevocation
-        ),
-    }
-}
-
-fn entry_may_produce_category(entry: &TxEntry, cat: TxCategory) -> bool {
-    use dashcore::transaction::special_transaction::TransactionType as SpecialType;
-    let special = entry.tx.tx_type();
-    match cat {
-        TxCategory::Platform => {
-            matches!(special, SpecialType::AssetLock | SpecialType::AssetUnlock)
-        }
-        TxCategory::Masternode => matches!(
-            special,
-            SpecialType::ProviderRegistration
-                | SpecialType::ProviderUpdateService
-                | SpecialType::ProviderUpdateRegistrar
-                | SpecialType::ProviderUpdateRevocation
-        ),
-        TxCategory::Reward => entry.tx.is_coin_base(),
-        _ => !matches!(
-            special,
-            SpecialType::ProviderRegistration
-                | SpecialType::ProviderUpdateService
-                | SpecialType::ProviderUpdateRegistrar
-                | SpecialType::ProviderUpdateRevocation
-        ),
-    }
 }
 
 /// Every record of one transaction.
@@ -8142,100 +8056,5 @@ mod tests {
             |_| false,
         );
         store.read_wallet(&a, |h| assert!(h.fork_kept_ancestor_inputs.is_empty()));
-    }
-
-    /// Receive-only payment removed by a fork is marked `awaiting_after_fork`
-    /// so a subsequent history reload skips its stale stored row until seen
-    /// again (#1275).
-    #[test]
-    fn a_fork_removed_receive_only_tx_is_skipped_on_reload_until_seen_again() {
-        let mut h = WalletHistory::default();
-        let recv = tx(
-            vec![input(Txid::all_zeros(), 1)],
-            vec![out(50_000, &hash_addr(1))],
-        );
-        let id = recv.txid();
-        h.txs.insert(id, entry(recv.clone(), in_block(101, 0)));
-        h.own_outputs
-            .entry(id)
-            .or_default()
-            .insert(0, (50_000, false));
-
-        h.truncate(&[id], &[], &[], false);
-        assert!(!h.txs.contains_key(&id));
-        assert!(
-            h.awaiting_after_fork(&id),
-            "receive-only tx removed by fork must stay skipped on history reload"
-        );
-
-        // Once the transaction is seen again in a new block or mempool, upsert
-        // clears the suppression and restores the row.
-        let rec = TransactionRecord::new(
-            recv,
-            AccountType::Standard {
-                index: 0,
-                standard_account_type: StandardAccountType::BIP44Account,
-            },
-            TransactionContext::Mempool,
-            TransactionType::Standard,
-            TransactionDirection::Incoming,
-            Vec::new(),
-            Vec::new(),
-            50_000,
-        );
-        assert!(h.upsert(&rec, Some(1)));
-        assert!(!h.awaiting_after_fork(&id));
-        assert!(h.txs.contains_key(&id));
-    }
-
-    /// Type/category pre-filter skips non-matching special transaction kinds
-    /// before full record decomposition (#2303).
-    #[test]
-    fn entry_may_match_filter_prunes_by_special_tx_type() {
-        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-        use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
-        use dashcore::blockdata::transaction::special_transaction::asset_unlock::unqualified_asset_unlock::AssetUnlockBasePayload;
-
-        let plain = entry(
-            tx(
-                vec![input(Txid::all_zeros(), 1)],
-                vec![out(1000, &hash_addr(1))],
-            ),
-            TransactionContext::Mempool,
-        );
-        let mut unlock_tx = tx(vec![], vec![out(1000, &hash_addr(1))]);
-        unlock_tx.special_transaction_payload = Some(TransactionPayload::AssetUnlockPayloadType(
-            AssetUnlockPayload {
-                base: AssetUnlockBasePayload {
-                    version: 1,
-                    index: 1,
-                    fee: 0,
-                },
-                request_info: dashcore::blockdata::transaction::special_transaction::asset_unlock::request_info::AssetUnlockRequestInfo {
-                    request_height: 10,
-                    quorum_hash: dashcore::QuorumHash::all_zeros(),
-                },
-                quorum_sig: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
-            },
-        ));
-        let unlock = entry(unlock_tx, TransactionContext::Mempool);
-
-        let only_unlock = HistoryFilter {
-            types: vec![TxType::PlatformTransfer],
-            ..Default::default()
-        };
-        assert!(!entry_may_match_filter(&plain, &only_unlock));
-        assert!(entry_may_match_filter(&unlock, &only_unlock));
-
-        let only_platform_cat = HistoryFilter {
-            categories: vec![TxCategory::Platform],
-            ..Default::default()
-        };
-        assert!(!entry_may_match_filter(&plain, &only_platform_cat));
-        assert!(entry_may_match_filter(&unlock, &only_platform_cat));
-
-        let unfiltered = HistoryFilter::default();
-        assert!(entry_may_match_filter(&plain, &unfiltered));
-        assert!(entry_may_match_filter(&unlock, &unfiltered));
     }
 }

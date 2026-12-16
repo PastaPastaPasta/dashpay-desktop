@@ -912,70 +912,28 @@ impl AppState {
         }
     }
 
-    /// Maximum time `RunEvent::Exit` waits for `Engine::shutdown` before
-    /// exiting anyway so a hung shutdown never leaves an invisible process
-    /// holding `instance.lock` (#426).
-    pub(crate) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
-
-    /// Marks the app's instance lock as shutting down (#426).
-    pub(crate) fn mark_instance_closing(&self) {
-        if let Some(lock) = &self._instance {
-            lock.mark_closing();
-        }
-    }
-
-    /// Whether an open network session currently has its vault locked (#139).
-    pub(crate) fn is_vault_locked(&self) -> bool {
-        self.session_now()
-            .is_some_and(|s| s.vault().lock_state() == dw_vault::LockState::Locked)
-    }
-
-    /// Shuts a ready engine down within [`Self::SHUTDOWN_TIMEOUT`]. If startup
-    /// has not produced an engine, marks the slot abandoned so late completion
-    /// drops the result without releasing queued commands, and returns without
-    /// waiting on the build.
+    /// Shuts a ready engine down. If startup has not produced an engine, marks
+    /// the slot abandoned so late completion drops the result without releasing
+    /// queued commands, and returns without waiting on the build.
     pub(crate) async fn shutdown_engine(&self) -> Result<(), AppError> {
-        self.shutdown_engine_within(Self::SHUTDOWN_TIMEOUT).await
-    }
-
-    /// Like [`Self::shutdown_engine`], bounded to `timeout` (#426).
-    pub(crate) async fn shutdown_engine_within(&self, timeout: Duration) -> Result<(), AppError> {
-        let step = async {
-            #[cfg(debug_assertions)]
-            if let Some(ms) = std::env::var(DEBUG_QUIT_DELAY)
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-            {
-                tokio::time::sleep(Duration::from_millis(ms)).await;
+        #[cfg(debug_assertions)]
+        if let Some(ms) = std::env::var(DEBUG_QUIT_DELAY)
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
+        match self.engine.begin_shutdown() {
+            ShutdownStep::Ready(engine) => engine.shutdown().await.map_err(AppError::from),
+            ShutdownStep::PendingAbandoned => {
+                eprintln!("dashpay-desktop: quit while the engine was still starting");
+                Ok(())
             }
-            match self.engine.begin_shutdown() {
-                ShutdownStep::Ready(engine) => engine.shutdown().await.map_err(AppError::from),
-                ShutdownStep::PendingAbandoned => {
-                    eprintln!("dashpay-desktop: quit while the engine was still starting");
-                    Ok(())
-                }
-                ShutdownStep::Failed(e) => {
-                    eprintln!("dashpay-desktop: engine did not start: {e}");
-                    Ok(())
-                }
-                ShutdownStep::AlreadyAbandoned => Ok(()),
+            ShutdownStep::Failed(e) => {
+                eprintln!("dashpay-desktop: engine did not start: {e}");
+                Ok(())
             }
-        };
-        match tokio::time::timeout(timeout, step).await {
-            Ok(result) => result,
-            Err(_) => {
-                // Ensure the pending engine slot is abandoned even if the
-                // debug delay elapsed before `begin_shutdown` ran.
-                let _ = self.engine.begin_shutdown();
-                eprintln!(
-                    "dashpay-desktop: engine shutdown timed out after {} ms; exiting anyway",
-                    timeout.as_millis()
-                );
-                Err(AppError::from(EngineError::Internal(format!(
-                    "engine shutdown timed out after {} ms",
-                    timeout.as_millis()
-                ))))
-            }
+            ShutdownStep::AlreadyAbandoned => Ok(()),
         }
     }
 
@@ -1580,32 +1538,5 @@ mod tests {
             drop(slot);
             assert!(pass.await.is_some(), "the pass gets the open session");
         });
-    }
-
-    /// #426: a hung shutdown (simulated with a very high `DW_DEBUG_QUIT_DELAY_MS`)
-    /// is bounded by `shutdown_engine_within` so the process never stays alive
-    /// invisibly holding `instance.lock`.
-    #[test]
-    fn shutdown_engine_within_bounds_a_hung_shutdown() {
-        use tauri::Manager;
-        let demo = crate::ipc_tests::Demo::new();
-        let state = demo.handle().state::<AppState>();
-        // Set a huge debug quit delay to simulate a hung engine shutdown.
-        let prev = std::env::var_os(DEBUG_QUIT_DELAY);
-        // SAFETY: test-local debug delay; restored immediately after the call.
-        unsafe { std::env::set_var(DEBUG_QUIT_DELAY, "60000") };
-        let started = Instant::now();
-        let result =
-            tauri::async_runtime::block_on(state.shutdown_engine_within(Duration::from_millis(50)));
-        match prev {
-            Some(v) => unsafe { std::env::set_var(DEBUG_QUIT_DELAY, v) },
-            None => unsafe { std::env::remove_var(DEBUG_QUIT_DELAY) },
-        }
-        assert!(result.is_err(), "timed-out shutdown should report an error");
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "shutdown_engine_within took {:?}",
-            started.elapsed()
-        );
     }
 }

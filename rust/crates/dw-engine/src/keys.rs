@@ -119,12 +119,6 @@ pub(crate) const DEFAULT_LOOKAHEAD: u32 =
 /// lookahead ([`WideScan`]). Absent on a wallet an older build scanned.
 pub(crate) const WIDE_SCAN_SETTING: &str = "coinjoin.wide_scan";
 
-/// dw-appdb setting (local wallet scope) recording the raw lookahead/issued
-/// settings fingerprint that last failed to apply at open (#696), so a
-/// permanently malformed or unapplicable stored range stops rewinding on every
-/// subsequent open while keeping the replay marker owed.
-const RANGE_FAILURE_SETTING: &str = "bip44.range_fail_fingerprint";
-
 /// The replay record ([`upgrade_mark`]) of the replay from its birth that
 /// a wallet's first open after an upgrade started (local scope): a replay
 /// resumed from that record is shown as the upgrade's. Cleared at an open
@@ -1854,22 +1848,7 @@ impl NetworkSession {
             }
             (from, _) => from,
         };
-        let repeated_range_failure = if raised.is_ok() {
-            self.clear_range_failure(id).await;
-            false
-        } else {
-            self.note_range_failure(id).await
-        };
-        let rewind_from = if repeated_range_failure {
-            tracing::warn!(
-                wallet_id = %id,
-                "stored address range failed to apply again; keeping replay owed without rewinding"
-            );
-            loaded_at
-        } else {
-            from
-        };
-        let widened = match rewind_from {
+        let widened = match from {
             Some(checkpoint) => self.widen_published_wallet(manager, id, checkpoint).await,
             None => ensure_coinjoin_scan_gap(manager, id)
                 .await
@@ -1893,167 +1872,6 @@ impl NetworkSession {
             self.set_wide_scan(id, Some(WideScan::Done)).await;
         }
         Ok(())
-    }
-
-    /// Fingerprint of wallet `id`'s raw stored lookahead and legacy range
-    /// settings for detecting repeated range-application failures (#696).
-    async fn range_failure_fingerprint(&self, id: WalletId) -> String {
-        let key = id.to_string();
-        let raw = self
-            .appdb_op(move |db| {
-                let lookahead = db.setting(&key, LOOKAHEAD_SETTING).ok().flatten();
-                let issued = db
-                    .setting(&key, crate::compat::ISSUED_SETTING)
-                    .ok()
-                    .flatten();
-                Ok((lookahead, issued))
-            })
-            .await;
-        match raw {
-            Ok((lookahead, issued)) => format!("{lookahead:?}|{issued:?}"),
-            Err(_) => "<unreadable>".to_string(),
-        }
-    }
-
-    /// Notes a range-application failure for wallet `id`; returns `true` when
-    /// the exact same stored values already failed on an earlier open (#696).
-    async fn note_range_failure(&self, id: WalletId) -> bool {
-        let fp = self.range_failure_fingerprint(id).await;
-        let scope = dw_appdb::local_scope(&id.to_string());
-        let prev = self
-            .appdb_op(move |db| db.setting(&scope, RANGE_FAILURE_SETTING))
-            .await
-            .ok()
-            .flatten();
-        if prev.as_deref() == Some(fp.as_str()) {
-            return true;
-        }
-        let scope = dw_appdb::local_scope(&id.to_string());
-        let _ = self
-            .appdb_op(move |db| db.set_setting(&scope, RANGE_FAILURE_SETTING, Some(&fp)))
-            .await;
-        false
-    }
-
-    /// Clears any recorded repeated range-application failure for wallet `id`.
-    async fn clear_range_failure(&self, id: WalletId) {
-        let scope = dw_appdb::local_scope(&id.to_string());
-        let _ = self
-            .appdb_op(move |db| {
-                if db.setting(&scope, RANGE_FAILURE_SETTING)?.is_some() {
-                    db.set_setting(&scope, RANGE_FAILURE_SETTING, None)?;
-                }
-                Ok(())
-            })
-            .await;
-    }
-
-    /// Deletes malformed (unparseable) stored lookahead or legacy range rows
-    /// for wallet `id` and resets its repeated-failure tracker (#696). Valid
-    /// stored rows are left untouched.
-    pub(crate) async fn clear_malformed_stored_ranges(&self, id: WalletId) {
-        let key = id.to_string();
-        let local = dw_appdb::local_scope(&key);
-        let cleared = self
-            .appdb_op(move |db| {
-                if let Some(raw) = db.setting(&key, LOOKAHEAD_SETTING)?
-                    && parse_lookahead(&raw).is_none()
-                {
-                    db.set_setting_durable(&key, LOOKAHEAD_SETTING, None)?;
-                }
-                if let Some(raw) = db.setting(&key, crate::compat::ISSUED_SETTING)?
-                    && crate::compat::parse_issued(&raw).is_none()
-                {
-                    db.set_setting_durable(&key, crate::compat::ISSUED_SETTING, None)?;
-                }
-                if db.setting(&local, RANGE_FAILURE_SETTING)?.is_some() {
-                    db.set_setting(&local, RANGE_FAILURE_SETTING, None)?;
-                }
-                Ok(())
-            })
-            .await;
-        if let Err(e) = cleared {
-            tracing::warn!(wallet_id = %id, error = %e, "could not clear malformed stored ranges");
-        }
-    }
-
-    /// Post-commit step after a backup attaches keys to an already-registered
-    /// (watch-only) wallet (#687, #1253): lowers the birth when the bundle
-    /// carries an earlier birth, applies the bundle's wider lookahead (if any),
-    /// and rewinds from the resulting start, shown as a rescan.
-    pub(crate) async fn finish_backup_attach(
-        &self,
-        wallet_id: WalletId,
-        bundle_birth: Option<u32>,
-        bundle_lookahead: Option<u32>,
-    ) {
-        let Ok(manager) = self.manager() else {
-            return;
-        };
-        let birth = birth_checkpoint(&manager, wallet_id).await;
-        let earlier = bundle_birth
-            .map(|h| h.saturating_sub(1))
-            .filter(|&h| h < birth);
-        if earlier.is_none() && bundle_lookahead.is_none() {
-            return;
-        }
-        let requested = earlier.unwrap_or(birth);
-        let (from, _) = match self.note_narrow_below(&manager, wallet_id, requested).await {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!(%wallet_id, error = %e, "could not record backup attach replay");
-                return;
-            }
-        };
-        if from < birth
-            && let Err(e) = self
-                .lower_birth_height(&manager, wallet_id, from.saturating_add(1))
-                .await
-        {
-            tracing::warn!(%wallet_id, error = %e, "could not lower birth height after backup attach");
-            return;
-        }
-        let mut raised = true;
-        if let Some(gap) = bundle_lookahead {
-            match manager.get_wallet(&wallet_id.0).await {
-                Some(wallet) => {
-                    if let Err(e) = apply_lookahead(&wallet, gap, true).await {
-                        raised = false;
-                        tracing::warn!(%wallet_id, error = %e, "could not raise backup-attached lookahead");
-                    }
-                }
-                None => {
-                    raised = false;
-                }
-            }
-            if let Err(e) = self.write_lookahead(wallet_id, gap).await {
-                raised = false;
-                tracing::warn!(%wallet_id, error = %e, "could not store backup-attached lookahead");
-            }
-        }
-        let (_, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
-        if self.widen_published_wallet(&manager, wallet_id, from).await && raised && ranges.is_ok()
-        {
-            self.set_wide_scan(wallet_id, Some(WideScan::Done)).await;
-        }
-        if let Ok(live) = self.live() {
-            match live.replay.get(wallet_id).await {
-                Ok(Some(r)) if !r.cancelled => {
-                    let wm = manager.wallet_manager_arc();
-                    let wm = wm.read().await;
-                    let scanned =
-                        (wm.get_wallet_info(&wallet_id.0)).map(|i| i.core_wallet.synced_height());
-                    if scanned.is_some_and(|h| h < r.target) {
-                        self.publish_replay(wallet_id, r.reached, r.target, false, scanned);
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!(%wallet_id, error = %e, "could not read backup attach replay to show it");
-                }
-            }
-        }
-        self.refresh_wallet_state(&manager, wallet_id).await;
     }
 
     /// Whether wallet `id`, without a [`WIDE_SCAN_SETTING`] (scanned by an
@@ -2138,7 +1956,7 @@ impl NetworkSession {
     /// even one below the wallet's birth. Returns where a replay starts and
     /// the marker replaced, if any. `Err` when the marker cannot be read or
     /// stored.
-    pub(crate) async fn note_narrow_below(
+    async fn note_narrow_below(
         &self,
         manager: &crate::session::Manager,
         id: WalletId,

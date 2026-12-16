@@ -1413,11 +1413,17 @@ impl NetworkSession {
     }
 }
 
-/// Creates `dest` (failing `AlreadyExists` if it exists) readable and writable
-/// by its owner only (0600 on Unix, owner-only DACL on Windows), and writes
-/// and syncs `bytes`. A failed write removes the partial file.
+/// Creates `dest` (failing `AlreadyExists` if it exists) with mode 0600, and
+/// writes and syncs `bytes`. A failed write removes the partial file.
 fn write_new_private_io(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut f = dw_fs::create_new_owner_only(dest)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(dest)?;
     if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
         drop(f);
         let _ = std::fs::remove_file(dest);
@@ -1471,42 +1477,24 @@ pub(crate) fn is_staging_name(name: &str, tag: &str) -> bool {
         })
 }
 
-/// Whether publishing a staged file tries `hard_link` before falling back to
-/// `rename_noreplace`. Android's SELinux policy denies `link(2)` on
-/// `app_data_file` (`avc: denied { link }`), so go straight to
-/// `renameat2(RENAME_NOREPLACE)` there (#2451).
-const PUBLISH_WITH_HARD_LINK: bool = !cfg!(target_os = "android");
-
 /// [`publish_new_private`] through `staging`. Its result covers the folder's
 /// sync, so `Ok` means the name is durable. A staging file it could not
 /// delete after the publish fails it too, the error naming the file.
 fn publish_staged(staging: &Path, dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    publish_staged_with_mode(staging, dest, bytes, PUBLISH_WITH_HARD_LINK, |from, to| {
+    publish_staged_with(staging, dest, bytes, |from, to| {
         std::fs::hard_link(from, to)
     })
 }
 
-#[cfg(test)]
 fn publish_staged_with(
     staging: &Path,
     dest: &Path,
     bytes: &[u8],
     link: impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    publish_staged_with_mode(staging, dest, bytes, true, link)
-}
-
-fn publish_staged_with_mode(
-    staging: &Path,
-    dest: &Path,
-    bytes: &[u8],
-    use_hard_link: bool,
-    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
-) -> std::io::Result<()> {
     let dir = staging.parent().unwrap_or(Path::new("."));
     write_new_private_io(staging, bytes)?;
-    let moved =
-        publish_fault(dir).and_then(|()| move_new_with_mode(staging, dest, use_hard_link, &link));
+    let moved = publish_fault(dir).and_then(|()| move_new_with(staging, dest, &link));
     let left = match moved {
         Ok(left) => left,
         Err(e) => {
@@ -1546,28 +1534,21 @@ pub(crate) const TEMP_MARK: &str = ".tmp-";
 /// ([`dw_fs::rename_noreplace`]), or nothing where there is none. A `from`
 /// left after the link fails it.
 pub(crate) fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    match move_new_with_mode(
-        from,
-        to,
-        PUBLISH_WITH_HARD_LINK,
-        &|from: &Path, to: &Path| std::fs::hard_link(from, to),
-    )? {
+    match move_new_with(from, to, &|from: &Path, to: &Path| {
+        std::fs::hard_link(from, to)
+    })? {
         None => Ok(()),
         Some(e) => Err(e),
     }
 }
 
-/// [`move_new`] with `link` (skipped when `use_hard_link` is false, e.g. on
-/// Android); `Ok(Some(e))`: `to` has it, but `from` could not be removed.
-fn move_new_with_mode(
+/// [`move_new`] with `link`; `Ok(Some(e))`: `to` has it, but `from` could
+/// not be removed.
+fn move_new_with(
     from: &Path,
     to: &Path,
-    use_hard_link: bool,
     link: &impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> std::io::Result<Option<std::io::Error>> {
-    if !use_hard_link {
-        return dw_fs::rename_noreplace(from, to).map(|()| None);
-    }
     match link(from, to) {
         Ok(()) => Ok(std::fs::remove_file(from).err()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
@@ -2394,30 +2375,6 @@ mod tests {
         assert_eq!(names(dir.path()), ["out.dwbackup"]);
         assert_eq!(
             publish_staged_with(&staged(&f), &f, b"y", unsupported)
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::AlreadyExists
-        );
-        assert_eq!(std::fs::read(&f).unwrap(), b"x");
-        assert_eq!(names(dir.path()), ["out.dwbackup"]);
-    }
-
-    /// On Android, SELinux denies `link(2)` in `app_data_file`; skipping the
-    /// hard-link step goes straight to `rename_noreplace` without invoking
-    /// `link`, and still never replaces an existing destination (#2451).
-    #[test]
-    fn rename_only_publish_skips_hard_link_and_never_replaces() {
-        let dir = dw_testutil::private_tempdir();
-        let f = dir.path().join("out.dwbackup");
-        let forbid_link = |_: &Path, _: &Path| -> std::io::Result<()> {
-            panic!("hard_link must not be called when use_hard_link is false");
-        };
-        let staged = |f: &Path| staging_path(f, "t").unwrap();
-        publish_staged_with_mode(&staged(&f), &f, b"x", false, forbid_link).unwrap();
-        assert_eq!(std::fs::read(&f).unwrap(), b"x");
-        assert_eq!(names(dir.path()), ["out.dwbackup"]);
-        assert_eq!(
-            publish_staged_with_mode(&staged(&f), &f, b"y", false, forbid_link)
                 .unwrap_err()
                 .kind(),
             std::io::ErrorKind::AlreadyExists

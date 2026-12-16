@@ -4648,8 +4648,8 @@ fn a_payment_seen_by_its_change_before_its_inputs_has_an_unknown_debit() {
     assert_eq!(debit(mine.txid()), None, "a spend whose inputs are unknown");
     assert_eq!(
         extras(theirs.txid()),
-        (Some(0), false),
-        "an incoming payment from another party has no unresolved own inputs (#474)"
+        (Some(0), true),
+        "an incoming payment"
     );
 
     // A payment this app sent to one of its own receiving addresses, with no
@@ -4664,8 +4664,8 @@ fn a_payment_seen_by_its_change_before_its_inputs_has_an_unknown_debit() {
     mempool(&engine, &session, id, &to_self);
     assert_eq!(
         extras(to_self.txid()),
-        (Some(0), false),
-        "no own scriptSig key and no sent mark yet (#474)"
+        (Some(0), true),
+        "custom change to a receiving address, no sent mark yet"
     );
     let (scope, key, coin) = (
         id.to_string(),
@@ -4692,152 +4692,6 @@ fn a_payment_seen_by_its_change_before_its_inputs_has_an_unknown_debit() {
         debit(copy_only.txid()),
         None,
         "a payment whose sent mark keeps only its copy"
-    );
-}
-
-/// #474 and #387: `inputs_unresolved` is true only when an unrecorded input's
-/// P2PKH scriptSig carries a key belonging to this wallet, and `total_debit`
-/// is `None` (never a partial positive subtotal) when a sent payment spends
-/// both a resolved and an unresolved own input.
-#[test]
-fn unresolved_own_inputs_and_partial_debit_in_tx_detail_extras() {
-    use dashcore::blockdata::script::{Builder as ScriptBuilder, PushBytesBuf};
-    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
-    let own_addr = fresh_address(&engine, &session, id);
-    let recv_addr = fresh_address(&engine, &session, id);
-    let extras = |txid: Txid| {
-        let x = engine.block_on(session.tx_detail_extras(id, txid)).unwrap();
-        (x.total_debit, x.inputs_unresolved)
-    };
-
-    // 1. Incoming payment signed by another party's key: plain incoming text.
-    let foreign_pk = [2u8; 33]; // valid-looking compressed pubkey not in this wallet
-    let foreign_sig = ScriptBuilder::new()
-        .push_slice(PushBytesBuf::try_from(vec![0x30u8; 71]).unwrap())
-        .push_slice(PushBytesBuf::try_from(foreign_pk.to_vec()).unwrap())
-        .into_script();
-    let from_other = Transaction {
-        input: vec![TxIn {
-            previous_output: OutPoint::new(Txid::from_byte_array([0xA1; 32]), 0),
-            script_sig: foreign_sig.clone(),
-            ..Default::default()
-        }],
-        output: vec![TxOut {
-            value: COIN,
-            script_pubkey: recv_addr.script_pubkey(),
-        }],
-        version: 2,
-        lock_time: 0,
-        special_transaction_payload: None,
-    };
-    mempool(&engine, &session, id, &from_other);
-    assert_eq!(
-        extras(from_other.txid()),
-        (Some(0), false),
-        "incoming payment from another party must not flag inputs_unresolved"
-    );
-
-    // 2. Payment signed by this wallet's recovery phrase on another device,
-    // change to a receiving address, no sent mark here: inputs_unresolved = true.
-    let other_device = super::signed_by_wallet(
-        &engine,
-        &session,
-        id,
-        &own_addr,
-        Transaction {
-            input: vec![TxIn {
-                previous_output: OutPoint::new(Txid::from_byte_array([0xA2; 32]), 0),
-                ..Default::default()
-            }],
-            output: vec![TxOut {
-                value: COIN / 2,
-                script_pubkey: recv_addr.script_pubkey(),
-            }],
-            version: 2,
-            lock_time: 0,
-            special_transaction_payload: None,
-        },
-    );
-    mempool(&engine, &session, id, &other_device);
-    assert_eq!(
-        extras(other_device.txid()),
-        (Some(0), true),
-        "unrecorded own input signed by this wallet's key must flag inputs_unresolved"
-    );
-
-    // 3. Transaction mixing another party's input with an unrecorded own input.
-    let mixed_unsigned = Transaction {
-        input: vec![
-            TxIn {
-                previous_output: OutPoint::new(Txid::from_byte_array([0xA3; 32]), 0),
-                script_sig: foreign_sig,
-                ..Default::default()
-            },
-            TxIn {
-                previous_output: OutPoint::new(Txid::from_byte_array([0xA4; 32]), 0),
-                ..Default::default()
-            },
-        ],
-        output: vec![TxOut {
-            value: COIN / 2,
-            script_pubkey: recv_addr.script_pubkey(),
-        }],
-        version: 2,
-        lock_time: 0,
-        special_transaction_payload: None,
-    };
-    let mut mixed = mixed_unsigned;
-    mixed.input[1].script_sig = other_device.input[0].script_sig.clone();
-    mempool(&engine, &session, id, &mixed);
-    assert_eq!(
-        extras(mixed.txid()),
-        (Some(0), true),
-        "mixed foreign + unrecorded own input must flag inputs_unresolved"
-    );
-
-    // 4. (#387) Sent payment spending two wallet inputs: one resolved (`paid`)
-    // and one unresolved own input -> total_debit must be None (not partial).
-    // Output to `recv_addr` (external, not change) keeps `f.debit_unknown` false
-    // so only the `(f.debit > 0 && f.inputs_unresolved)` rule suppresses the
-    // misleading partial subtotal.
-    let paid_owner =
-        Address::from_script(&paid.output[0].script_pubkey, dashcore::Network::Regtest).unwrap();
-    let partial = super::signed_by_wallet_each(
-        &engine,
-        &session,
-        id,
-        &[paid_owner, own_addr],
-        Transaction {
-            input: vec![
-                TxIn {
-                    previous_output: OutPoint::new(paid.txid(), 0),
-                    ..Default::default()
-                },
-                TxIn {
-                    previous_output: OutPoint::new(Txid::from_byte_array([0xA5; 32]), 0),
-                    ..Default::default()
-                },
-            ],
-            output: vec![
-                TxOut {
-                    value: COIN / 2,
-                    script_pubkey: elsewhere(),
-                },
-                TxOut {
-                    value: COIN / 4,
-                    script_pubkey: recv_addr.script_pubkey(),
-                },
-            ],
-            version: 2,
-            lock_time: 0,
-            special_transaction_payload: None,
-        },
-    );
-    mempool(&engine, &session, id, &partial);
-    assert_eq!(
-        extras(partial.txid()),
-        (None, true),
-        "sent payment with one resolved and one unresolved own input must report None total_debit (#387)"
     );
 }
 
@@ -9919,107 +9773,4 @@ fn a_detected_record_whose_lock_names_another_transaction_changes_nothing() {
     assert!(!stored_lock(&session, id, txid), "no lock is stored");
     mined(&engine, &session, id, TIP, vec![paid]);
     assert!(held(&engine, &session, id).contains(&a), "A is credited");
-}
-
-/// #654: a permanently unreadable transaction record or a stale/orphaned
-/// `core_instant_locks` row with no record blocks Abandon until Reset chain
-/// data drops the damaged/orphaned row, after which Abandon succeeds.
-#[test]
-fn reset_chain_data_drops_unreadable_record_and_stale_lock_unblocking_abandon() {
-    // 1. Permanently unreadable record kept via `force_unreadable` across loads.
-    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
-    let payment = send(
-        &engine,
-        &session,
-        id,
-        CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 0)]),
-        COIN / 2,
-        false,
-    );
-    mempool(&engine, &session, id, &payment);
-    let unrelated = funding(99, &[fresh_address(&engine, &session, id)], COIN / 4);
-    mempool(&engine, &session, id, &unrelated);
-    wait_stored(&session, id, &[payment.txid(), unrelated.txid()]);
-
-    let try_abandon = |e: &Engine, s: &Arc<NetworkSession>, w: WalletId, txid: Txid| {
-        let s2 = Arc::clone(s);
-        e.block_on(s.on_runtime(async move {
-            let manager = s2.manager()?;
-            s2.abandon_inner(&manager, w, txid).await
-        }))
-    };
-
-    let db_path = session.data_dir().join(crate::session::WALLET_DB_FILE);
-    {
-        let mut forced = crate::history_ops::FORCE_UNREADABLE.lock().unwrap();
-        let _ = forced.insert((db_path.clone(), unrelated.txid()));
-    }
-    let session = reopen(&engine, session);
-    let refused = try_abandon(&engine, &session, id, payment.txid());
-    assert!(
-        matches!(
-            refused,
-            Err(crate::EngineError::TxActionRefused(
-                crate::tx_actions::TxActionRefusal::RecordUnreadable(w)
-            )) if w == id
-        ),
-        "permanently unreadable record blocks Abandon: {refused:?}"
-    );
-
-    // Reset chain data drops the damaged row from `core_transactions` and
-    // reloads history cleanly even while `FORCE_UNREADABLE` is still armed.
-    engine.block_on(session.reset_chain_data()).unwrap();
-    try_abandon(&engine, &session, id, payment.txid())
-        .expect("Abandon must succeed after Reset chain data drops the unreadable row (#654)");
-    {
-        let mut forced = crate::history_ops::FORCE_UNREADABLE.lock().unwrap();
-        *forced = None;
-    }
-
-    // 2. Stale/orphaned verified `core_instant_locks` row with no record.
-    let (_dir2, engine2, session2, id2, paid2) = wallet_funded_unmined();
-    let payment2 = send(
-        &engine2,
-        &session2,
-        id2,
-        CoinSource::Outpoints(vec![OutPoint::new(paid2.txid(), 0)]),
-        COIN / 2,
-        false,
-    );
-    mempool(&engine2, &session2, id2, &payment2);
-    wait_stored(&session2, id2, &[payment2.txid()]);
-    let orphan_txid = Txid::from_byte_array([0x77; 32]);
-    let lock = InstantLock {
-        txid: orphan_txid,
-        inputs: vec![OutPoint::new(payment2.txid(), 0)],
-        ..InstantLock::default()
-    };
-    let blob = bincode::serde::encode_to_vec(
-        &lock,
-        bincode::config::standard().with_limit::<{ platform_wallet_storage::SIZE_LIMIT_BYTES }>(),
-    )
-    .unwrap();
-    let db_path2 = session2.data_dir().join(crate::session::WALLET_DB_FILE);
-    {
-        let conn = rusqlite::Connection::open(&db_path2).unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO core_instant_locks (wallet_id, txid, islock_blob, verified) \
-             VALUES (?1, ?2, ?3, 1)",
-            rusqlite::params![
-                id2.0.as_slice(),
-                orphan_txid.as_byte_array().as_slice(),
-                blob
-            ],
-        )
-        .unwrap();
-    }
-    let session2 = reopen(&engine2, session2);
-    let refused2 = try_abandon(&engine2, &session2, id2, payment2.txid());
-    assert!(
-        refused2.is_err(),
-        "orphaned verified lock row must block Abandon before Reset: {refused2:?}"
-    );
-    engine2.block_on(session2.reset_chain_data()).unwrap();
-    try_abandon(&engine2, &session2, id2, payment2.txid())
-        .expect("Abandon must succeed after Reset chain data drops stale lock row (#654)");
 }

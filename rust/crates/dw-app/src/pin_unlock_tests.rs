@@ -978,9 +978,7 @@ fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet(&store, &clock);
     let pools = json!({ "walletId": wallet, "pools": { "shielded": 1, "platform": 2 } });
-    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
     demo.ok("set_home_pools", pools);
-    demo.ok("lock", json!({}));
     for _ in 0..3 {
         assert_eq!(
             code(&unlock_pin(&demo, OTHER).unwrap_err()),

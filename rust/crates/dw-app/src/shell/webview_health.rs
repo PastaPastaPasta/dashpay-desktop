@@ -62,12 +62,6 @@ pub(crate) fn recovery(
     }
 }
 
-/// Whether webview crash recovery should auto-lock the vault before reloading
-/// so a crash cannot extend an active Auto-Lock countdown (#2072).
-pub(crate) fn should_lock_on_recovery(auto_lock_secs: Option<u32>) -> bool {
-    auto_lock_secs.is_some()
-}
-
 /// The dialog that ends the launch: the graphics driver is suspected only
 /// when the window never drew in this launch.
 pub(crate) fn give_up_dialog(ever_drew: bool) -> RefusalDialog {
@@ -140,47 +134,10 @@ pub fn install<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
                         return;
                     }
                 }
-                // If Auto-Lock is enabled, auto-lock before reloading so a
-                // web-process crash cannot reset an idle countdown (#2072).
-                let lock_first = app
-                    .try_state::<crate::state::AppState>()
-                    .is_some_and(|state| {
-                        should_lock_on_recovery(
-                            crate::settings::read(&state.data_root).auto_lock_secs,
-                        ) && state
-                            .session_for_lock()
-                            .is_some_and(|s| s.vault().lock_state() == dw_vault::LockState::Unlocked)
-                    });
-                let uri = view.uri().filter(|uri| !uri.is_empty()).map(|u| u.to_string());
-                if lock_first {
-                    let app_for_lock = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        if let Some(state) = app_for_lock.try_state::<crate::state::AppState>() {
-                            let _ = tokio::time::timeout(
-                                Duration::from_secs(5),
-                                crate::api::vault::auto_lock_now(&state),
-                            )
-                            .await;
-                        }
-                        let app_reload = app_for_lock.clone();
-                        let _ = app_for_lock.run_on_main_thread(move || {
-                            if let Some(win) = app_reload.get_webview_window("main") {
-                                let _ = win.with_webview(move |wv| {
-                                    // Before the first commit the history is empty and reload() loads nothing.
-                                    match uri.as_deref() {
-                                        Some(u) => wv.inner().load_uri(u),
-                                        None => wv.inner().reload(),
-                                    }
-                                });
-                            }
-                        });
-                    });
-                } else {
-                    // Before the first commit the history is empty and reload() loads nothing.
-                    match uri.as_deref() {
-                        Some(u) => view.load_uri(u),
-                        None => view.reload(),
-                    }
+                // Before the first commit the history is empty and reload() loads nothing.
+                match view.uri().filter(|uri| !uri.is_empty()) {
+                    Some(uri) => view.load_uri(&uri),
+                    None => view.reload(),
                 }
             });
     });
@@ -224,12 +181,5 @@ mod tests {
         assert!(!drew.body.contains("before it could show anything"));
         assert!(!drew.body.contains("driver"));
         assert_eq!(drew.button, "Quit");
-    }
-
-    #[test]
-    fn recovery_locks_only_when_auto_lock_is_enabled() {
-        assert!(!should_lock_on_recovery(None));
-        assert!(should_lock_on_recovery(Some(60)));
-        assert!(should_lock_on_recovery(Some(300)));
     }
 }
