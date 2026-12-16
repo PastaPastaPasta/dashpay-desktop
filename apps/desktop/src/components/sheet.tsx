@@ -25,6 +25,7 @@ import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
+import { giveWay, leaveBehind } from "./sheetExit";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -402,10 +403,15 @@ export function Sheet({
   // A step inside the sheet that shows a result moves focus to its marked action.
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
   // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
+  const slides = useRef(false);
+  slides.current = compact && !inert;
   useLayoutEffect(() => {
     const el = panel.current;
+    giveWay();
     return () => {
       if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
+      // On a phone a copy slides it back down (sheetExit.ts).
+      if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };
   }, []);
 

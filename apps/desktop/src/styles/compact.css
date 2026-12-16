@@ -608,6 +608,38 @@
   }
 }
 
+/* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
+   What is inside it stays as it was: nothing in it starts its own animation again. */
+[data-layout="compact"] .sheet-leaving {
+  animation: compact-scrim-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet {
+  animation: compact-sheet-out 200ms ease-in forwards;
+}
+
+[data-layout="compact"] .sheet-leaving > .sheet *,
+[data-layout="compact"] .sheet-leaving > .sheet ::before,
+[data-layout="compact"] .sheet-leaving > .sheet ::after {
+  animation: none !important;
+}
+
+[data-layout="compact"] :is(.sheet-leaving, .sheet-leaving *) {
+  pointer-events: none !important;
+}
+
+@keyframes compact-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes compact-scrim-out {
+  to {
+    background-color: transparent;
+  }
+}
+
 /* A sheet with another opened over it keeps its edge in view under the dimming but loses its
    grabber: only the sheet on top offers one. (No scale-back: a sheet opened from inside another is
    drawn inside it, and would shrink and move with it.) */
@@ -1135,16 +1167,34 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-[data-layout="compact"][data-nav="push"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="push"] .app-page > main {
   animation: compact-push 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="pop"] .app-page > main {
   animation: compact-pop 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="tab"] .app-page > main:not(:has(.action-bar)) {
+[data-layout="compact"][data-nav="tab"] .app-page > main {
   animation: compact-fade 140ms ease-out;
+}
+
+/* A page with a pinned action bar moves by its offset, not a transform: a transform would make the page
+   the bar's containing block and lift the bar out of place for the slide. The bar slides beside it. */
+[data-layout="compact"][data-nav="push"] .app-page > main:has(.action-bar) {
+  animation-name: compact-push-offset;
+}
+
+[data-layout="compact"][data-nav="pop"] .app-page > main:has(.action-bar) {
+  animation-name: compact-pop-offset;
+}
+
+[data-layout="compact"][data-nav="push"] .app-page > main .action-bar {
+  animation: compact-push-bar 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="pop"] .app-page > main .action-bar {
+  animation: compact-pop-bar 220ms var(--compact-ease);
 }
 
 @keyframes compact-push {
@@ -1161,12 +1211,43 @@
   }
 }
 
+@keyframes compact-push-offset {
+  from {
+    opacity: 0.6;
+    left: 24%;
+  }
+}
+
+@keyframes compact-pop-offset {
+  from {
+    opacity: 0.6;
+    left: -16%;
+  }
+}
+
+@keyframes compact-push-bar {
+  from {
+    transform: translateX(24%);
+  }
+}
+
+@keyframes compact-pop-bar {
+  from {
+    transform: translateX(-16%);
+  }
+}
+
 [data-layout="compact"][dir="rtl"][data-nav] .app-page > main {
   animation-name: compact-fade;
 }
 
+[data-layout="compact"][dir="rtl"][data-nav] .app-page > main .action-bar {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"][data-nav] .app-page > main {
+  [data-layout="compact"][data-nav] .app-page > main,
+  [data-layout="compact"][data-nav] .app-page > main .action-bar {
     animation: none;
   }
 }
