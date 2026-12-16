@@ -22,7 +22,7 @@ async function shot(page: Page, name: string, theme: Theme) {
 
 test.describe("A withheld coin", () => {
   for (const theme of FUNCTIONAL_THEMES) {
-    test(`Home shows it pending, Coin Selection says why, and the payment's details explain it (${theme})`, async ({ page }) => {
+    test(`Home shows it pending, Coin Selection says why, and the payment's details say no more than pending (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("pending-unproven", theme));
       // The fixture's unconfirmed 0.20 is included in Home's balance; the withheld 0.74999774 is held out.
@@ -45,8 +45,10 @@ test.describe("A withheld coin", () => {
       await page.getByTestId("sidebar-activity").click();
       await page.getByTestId("tx-list").waitFor();
       await page.locator(`button.tx-row[data-txid="${TXID}"]`).click();
-      await expect(page.getByTestId("tx-detail-pending-unproven")).toHaveText(PENDING);
       await expect(page.getByTestId("tx-abandon-unproven-hint")).toHaveText(HINT);
+      await expect(page.getByTestId("tx-detail-pending-unproven")).toHaveCount(0);
+      await expect(page.getByTestId("tx-detail-summary")).not.toContainText("can't yet tell");
+      await expect(page.getByTestId("tx-detail-status")).toBeVisible();
       await expect(page.getByTestId("tx-abandon")).toBeVisible();
       expect(await seriousAxeViolations(page)).toEqual([]);
       await shot(page, "tx-detail", theme);

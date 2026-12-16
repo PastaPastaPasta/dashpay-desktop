@@ -104,4 +104,5 @@ export const de: Record<string, Message> = {
   "pay.route.refused.changed": "Die Gebühren haben sich geändert. Prüfe die Beträge und starte erneut.",
   "pay.route.refused.cancelled": "Diese Zahlung wurde abgebrochen.",
   "pay.recipient.myself": "An mich",
+  "lock.device.unsupported": "Dieses Telefon kann diese Wallet derzeit nicht entsperren. Stelle sie mit deiner Wiederherstellungsphrase wieder her.",
 };
