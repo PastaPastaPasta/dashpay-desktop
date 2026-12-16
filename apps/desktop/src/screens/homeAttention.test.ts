@@ -11,7 +11,9 @@ import { resetTransfers } from "../transfer/model";
 import * as PlatformMoveSheet from "./PlatformMoveSheet";
 import * as ShieldedSheet from "./ShieldedSheet";
 import { TransferAttention } from "./UnfinishedTransfersCard";
+import { ShieldedMoveNotices } from "./ShieldedMoveNotice";
 import { pendingFinisherFor, resetPendingFinishers } from "../transfer/pendingFinish";
+import type { MoveFinisher, MoveLine } from "../transfer/moveFinish";
 
 const reads = vi.hoisted(() => ({
   shielded: null as ShieldedStatus | null,
@@ -206,5 +208,40 @@ describe("a two-step payment asks on Home only when in trouble", () => {
     expect(html).toContain("Payment of 0.25000000 tDASH didn&#x27;t go through");
     expect(html).toContain('data-testid="route-notMoved-action"');
     expect(html).not.toMatch(/two-step|unfinished/i);
+  });
+
+  it("describes window Home transfer and move buttons by their line text and disabled reason (#2458)", () => {
+    reads.shielded!.ready = false;
+    reads.shielded!.pendingShields = [
+      { txid: "a", duffs: 50_000_000, proved: true, consumptionUnknown: true },
+      { txid: "b", duffs: 75_000_000, proved: true, consumptionUnknown: true },
+    ];
+    const transferHtml = home();
+    const textIds = [...transferHtml.matchAll(/<span id="([^"]+)" class="transfer-attention-text">/g)].map((m) => m[1]);
+    const actionDescribed = [...transferHtml.matchAll(/data-testid="pending-checking-action"[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]);
+    expect(textIds).toHaveLength(2);
+    expect(actionDescribed).toHaveLength(2);
+    expect(textIds[0]).not.toBe(textIds[1]);
+    // Each disabled button is described by its own line id first, then its disabled reason id.
+    for (let i = 0; i < 2; i++) {
+      const parts = actionDescribed[i].split(" ");
+      expect(parts[0]).toBe(textIds[i]);
+      expect(parts.length).toBe(2);
+      expect(transferHtml).toContain(`id="${parts[1]}" class="dash-button-why"`);
+    }
+
+    const moveLines: MoveLine[] = [
+      { id: "m1", kind: "needsUser", moved: "0", left: "10000000000", remaining: "10000000000", address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", syncing: false },
+      { id: "m2", kind: "needsUser", moved: "5000000000", left: "20000000000", remaining: "20000000000", address: "yTsGq4wV8wf5gkP5o2W4g5S8V9jX6Y7Z8A", syncing: false },
+    ];
+    const mover = { lines: moveLines, busy: false, subscribe: () => () => undefined, byUser: vi.fn(), dismiss: vi.fn() } as unknown as MoveFinisher;
+    const moveHtml = renderToStaticMarkup(createElement(ShieldedMoveNotices, { mover, flow: shieldedFor({} as never, "fixture"), network }));
+    const moveIds = [...moveHtml.matchAll(/<span id="([^"]+)" class="transfer-attention-text">/g)].map((m) => m[1]);
+    const finishDescribed = [...moveHtml.matchAll(/data-testid="shielded-move-needsUser-action"[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]);
+    const dismissDescribed = [...moveHtml.matchAll(/data-testid="shielded-move-needsUser-dismiss"[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]);
+    expect(moveIds).toHaveLength(2);
+    expect(moveIds[0]).not.toBe(moveIds[1]);
+    expect(finishDescribed).toEqual(moveIds);
+    expect(dismissDescribed).toEqual(moveIds);
   });
 });

@@ -29,9 +29,13 @@ import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheet
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
 let lastBlurred: HTMLElement | null = null;
+let lastFocusAt = 0;
 if (typeof document !== "undefined") {
   document.addEventListener("focusout", (e) => {
     if (e.target instanceof HTMLElement) lastBlurred = e.target;
+  }, true);
+  document.addEventListener("focusin", () => {
+    lastFocusAt = performance.now();
   }, true);
 }
 
@@ -367,8 +371,15 @@ export function Sheet({
   useEffect(() => {
     // The opener first: the effect below moves focus away from it. A sheet whose code arrived late
     // finds the page already inert and focus on the body: its opener is what lost focus to that.
+    // On WebKit, clicking a button does not focus it, so `document.activeElement` can still be an
+    // earlier button (e.g. Create when Show was clicked): prefer a recent press when nothing took
+    // focus after it (#2444).
+    const pressed =
+      lastPress && lastPress.at >= lastFocusAt && performance.now() - lastPress.at < 1000 && !panel.current?.contains(lastPress.el)
+        ? lastPress.el.closest<HTMLElement>(FOCUSABLE)
+        : null;
     const active = document.activeElement as HTMLElement | null;
-    const opener = active && active !== document.body ? active : lastBlurred;
+    const opener = pressed?.isConnected ? pressed : active && active !== document.body ? active : lastBlurred;
     // A list read again while the sheet was open may have drawn the opener anew: found by its name.
     const name = openerName(opener);
     return () => {

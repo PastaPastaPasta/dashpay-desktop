@@ -3,7 +3,7 @@
 // move stops; what is left stays in Shielded). A phone shows each as a notice row; a window as a line of
 // the transfers card. Figures brief: short on a phone, exact in a window.
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { useCompact } from "../app/layout";
@@ -46,6 +46,7 @@ const NAMES_TO = new Set<MoveLine["kind"]>(["needsUser", "stalled"]);
 
 export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinisher; flow: ShieldedFlow; network: NetworkInfo }) {
   const tr = useT();
+  const baseId = useId();
   useModel(mover);
   useModel(flow);
   const compact = useCompact();
@@ -97,17 +98,18 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
     );
   return (
     <section className="platform-card card-l1 transfer-attention" data-testid="shielded-move-notices">
-      {lines.map((m) => {
+      {lines.map((m, i) => {
         const run = finish(m);
+        const lineId = `${baseId}-move-${i}`;
         return (
           <p key={m.id} className="platform-card-text transfer-attention-line" data-testid={`shielded-move-${m.kind}`} role="status">
-            <span className="transfer-attention-text">
+            <span id={lineId} className="transfer-attention-text">
               {lineText(m)}
               {m.kind === "waiting" && ` ${S.unrecorded.title}.`}
               {to(m)}
             </span>
             {run && (
-              <DashButton variant="tintedBlue" size="small" data-testid={`shielded-move-${m.kind}-action`} disabled={busy} onClick={run}>
+              <DashButton variant="tintedBlue" size="small" data-testid={`shielded-move-${m.kind}-action`} aria-describedby={lineId} disabled={busy} onClick={run}>
                 {S.card.finish}
               </DashButton>
             )}
@@ -116,6 +118,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               className="transfer-attention-dismiss"
               data-testid={`shielded-move-${m.kind}-dismiss`}
               aria-label={t("components.toast.dismiss")}
+              aria-describedby={lineId}
               aria-disabled={xOff(m) || undefined}
               onClick={xOff(m) ? undefined : dismiss(m)}
             >
