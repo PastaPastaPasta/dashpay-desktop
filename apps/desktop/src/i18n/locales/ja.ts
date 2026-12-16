@@ -12,6 +12,7 @@ export const ja: Record<string, Message> = {
   "onboarding.error.walletOpening": "ウォレットを開いています。開いてからもう一度お試しください。",
   "onboarding.restore.advanced": "詳細設定：BIP39 パスフレーズ",
   "onboarding.restore.advanced@mobile": "詳細設定：追加の復元用単語",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "このウォレットの復元を完了してください。ロック画面から復元を開始し、リカバリーフレーズをもう一度入力してください。",
   "onboarding.phrase.wordCount": "リカバリーフレーズは 12、15、18、21、24 個の単語です。", "onboarding.forgot.title": "パスフレーズをリセット", "onboarding.unfinished.title": "未完了の転送",
   "pay.coins.fee": "取引手数料", "pay.coins.recommended": "推奨", "pay.coins.custom": "カスタム", "pay.coins.targetLabel": "確認時間の目標",
   "transfer.outcome.sentToWallet": "Dash ウォレットに送金しました",

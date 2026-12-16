@@ -138,10 +138,16 @@ describe("Transfer endpoints", () => {
   it("To's second line is its own balance until an amount is available, then what arrives", () => {
     const transfer = model();
     const empty = render(transfer);
-    expect(empty).toContain('aria-label="To: Shielded, 1.25000000 DASH. Transfer to"');
-    expect(empty).toContain('<span class="transfer-end-balance"><bdi dir="ltr">1.25000000 DASH</bdi></span>');
+    expect(empty).toContain('<span class="transfer-end-label">To</span><span class="transfer-end-pool">Shielded</span><span class="transfer-end-balance"><bdi dir="ltr">1.25000000 DASH</bdi></span>');
+    expect(empty).not.toMatch(/data-testid="transfer-to"[^>]*aria-label=/);
     expect(empty).not.toContain("+0.00000000 DASH");
     expect(render(transfer, 50_000_000)).toContain('<span class="transfer-end-balance"><bdi dir="ltr">+0.50000000 DASH</bdi></span>');
+  });
+
+  it("names an unknown To balance in words, its dash hidden", () => {
+    const unknown = renderToStaticMarkup(createElement(TransferEndpoints, { t: model(), pools: { ...pools, shielded: null }, fmt, receive: null }));
+    expect(unknown).toContain('<span class="transfer-end-pool">Shielded</span><span class="transfer-end-balance"><span aria-hidden="true">—</span><span class="sr-only">balance not known</span></span>');
+    expect(unknown).not.toMatch(/data-testid="transfer-to"[^>]*aria-label=/);
   });
 
   it("excludes the current source from To and uses the existing fallback when From changes", () => {

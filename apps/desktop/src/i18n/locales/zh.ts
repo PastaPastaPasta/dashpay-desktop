@@ -11,6 +11,7 @@ export const zh: Record<string, Message> = {
   "onboarding.error.walletOpening": "钱包正在打开。请在打开后重试。",
   "onboarding.restore.advanced": "高级选项：BIP39 密码短语",
   "onboarding.restore.advanced@mobile": "高级选项：额外的恢复词",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "请完成此钱包的恢复。请从锁定屏幕开始恢复，并再次输入您的恢复短语。",
   "onboarding.phrase.wordCount": "恢复短语包含 12、15、18、21 或 24 个单词。", "onboarding.forgot.title": "重置密码", "onboarding.unfinished.title": "未完成的转账",
   "pay.coins.fee": "交易手续费", "pay.coins.recommended": "推荐", "pay.coins.custom": "自定义", "pay.coins.targetLabel": "确认时间目标",
   "transfer.outcome.sentToWallet": "已发送至 Dash 钱包",

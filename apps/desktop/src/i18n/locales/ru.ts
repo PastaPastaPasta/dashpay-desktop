@@ -12,6 +12,7 @@ export const ru: Record<string, Message> = {
   "onboarding.error.walletOpening": "Кошелёк ещё открывается. Повторите попытку, когда он откроется.",
   "onboarding.restore.advanced": "Дополнительные настройки: парольная фраза BIP39",
   "onboarding.restore.advanced@mobile": "Дополнительные настройки: дополнительное слово для восстановления",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Завершите восстановление этого кошелька. Начните восстановление с экрана блокировки и снова введите фразу восстановления.",
   "onboarding.phrase.wordCount": "Фразы восстановления содержат 12, 15, 18, 21 или 24 слова.", "onboarding.forgot.title": "Сбросить пароль", "onboarding.unfinished.title": "Незавершённые переводы",
   "pay.coins.fee": "Комиссия транзакции", "pay.coins.recommended": "Рекомендуемая", "pay.coins.custom": "Своя", "pay.coins.targetLabel": "Целевое время подтверждения",
   "transfer.outcome.sentToWallet": "Отправлено в кошелёк Dash",

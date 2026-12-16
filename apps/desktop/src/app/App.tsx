@@ -17,6 +17,7 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { focusIsLost, placeFocus, SheetLayer, useLayeredSheet } from "../components/sheet";
+import { giveWay } from "../components/sheetExit";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
@@ -500,6 +501,10 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
+  // A sheet leaving as the wallet locks goes at once, not under the lock screen (components/sheetExit.ts).
+  useLayoutEffect(() => {
+    if (locked) giveWay();
+  }, [locked]);
   // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
   // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
   // one and then the other (components/passphrase.tsx).

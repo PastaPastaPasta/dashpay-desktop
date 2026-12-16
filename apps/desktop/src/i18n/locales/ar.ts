@@ -12,6 +12,7 @@ export const ar: Record<string, Message> = {
   "onboarding.error.walletOpening": "لا يزال فتح إحدى المحافظ جاريًا. حاول مرة أخرى بعد فتحها.",
   "onboarding.restore.advanced": "الخيارات المتقدمة: عبارة مرور BIP39",
   "onboarding.restore.advanced@mobile": "الخيارات المتقدمة: كلمة استرداد إضافية",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "أكمل استعادة هذه المحفظة. ابدأ الاستعادة من شاشة القفل وأدخل عبارة الاسترداد مرة أخرى.",
   "onboarding.phrase.wordCount": "تتكون عبارات الاسترداد من 12 أو 15 أو 18 أو 21 أو 24 كلمة.", "onboarding.forgot.title": "إعادة تعيين عبارة المرور", "onboarding.unfinished.title": "التحويلات غير المكتملة",
   "pay.coins.fee": "رسوم المعاملة", "pay.coins.recommended": "موصى به", "pay.coins.custom": "مخصص", "pay.coins.targetLabel": "الوقت المستهدف للتأكيد",
   "transfer.outcome.sentToWallet": "تم الإرسال إلى محفظة Dash",

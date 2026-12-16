@@ -12,6 +12,7 @@ export const pt: Record<string, Message> = {
   "onboarding.error.walletOpening": "Uma carteira ainda está sendo aberta. Tente novamente quando ela abrir.",
   "onboarding.restore.advanced": "Opções avançadas: frase secreta BIP39",
   "onboarding.restore.advanced@mobile": "Opções avançadas: palavra de recuperação extra",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Conclua a restauração desta carteira. Inicie a restauração pela tela de bloqueio e digite novamente sua frase de recuperação.",
   "onboarding.phrase.wordCount": "As frases de recuperação têm 12, 15, 18, 21 ou 24 palavras.", "onboarding.forgot.title": "Repor palavra-passe", "onboarding.unfinished.title": "Transferências inacabadas",
   "pay.coins.fee": "Taxa de transação", "pay.coins.recommended": "Recomendada", "pay.coins.custom": "Personalizada", "pay.coins.targetLabel": "Objetivo de tempo de confirmação",
   "transfer.outcome.sentToWallet": "Enviado para a carteira Dash",

@@ -12,6 +12,7 @@ export const de: Record<string, Message> = {
   "onboarding.error.walletOpening": "Eine Wallet wird noch geöffnet. Versuche es danach erneut.",
   "onboarding.restore.advanced": "Erweiterte Optionen: BIP39-Passphrase",
   "onboarding.restore.advanced@mobile": "Erweiterte Optionen: zusätzliches Wiederherstellungswort",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Schließe die Wiederherstellung dieser Wallet ab. Starte sie auf dem Sperrbildschirm und gib deine Wiederherstellungsphrase erneut ein.",
   "onboarding.phrase.wordCount": "Wiederherstellungsphrasen haben 12, 15, 18, 21 oder 24 Wörter.", "onboarding.forgot.title": "Passwort zurücksetzen", "onboarding.unfinished.title": "Unfertige Übertragungen",
   "pay.coins.fee": "Transaktionsgebühr", "pay.coins.recommended": "Empfohlen", "pay.coins.custom": "Benutzerdefiniert", "pay.coins.targetLabel": "Bestätigungszeit-Ziel",
   "transfer.outcome.sentToWallet": "An Dash-Wallet gesendet",

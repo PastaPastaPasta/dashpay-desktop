@@ -142,14 +142,16 @@ export function CompactTopBar({
             )}
             {/* More and Activity carry no bell: Home has it, and More's search finds Notifications. */}
             {top !== "more" && top !== "activity" && (
-              <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-                <VectorIcon name="bell" size={24} />
+              <span className="toolbar-bell">
+                <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
+                  <VectorIcon name="bell" size={24} />
+                </button>
                 {!!unread && (
                   <span className="toolbar-badge" aria-hidden="true">
                     {badgeText(unread)}
                   </span>
                 )}
-              </button>
+              </span>
             )}
           </span>
         </>

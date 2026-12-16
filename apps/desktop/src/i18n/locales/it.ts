@@ -12,6 +12,7 @@ export const it: Record<string, Message> = {
   "onboarding.error.walletOpening": "Un portafoglio si sta ancora aprendo. Riprova quando è aperto.",
   "onboarding.restore.advanced": "Opzioni avanzate: passphrase BIP39",
   "onboarding.restore.advanced@mobile": "Opzioni avanzate: parola di recupero in più",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Completa il ripristino di questo portafoglio. Avvia il ripristino dalla schermata di blocco e inserisci di nuovo la frase di recupero.",
   "onboarding.phrase.wordCount": "Le frasi di recupero contengono 12, 15, 18, 21 o 24 parole.", "onboarding.forgot.title": "Reimposta passphrase", "onboarding.unfinished.title": "Trasferimenti incompleti",
   "pay.coins.fee": "Commissione di transazione", "pay.coins.recommended": "Consigliata", "pay.coins.custom": "Personalizzata", "pay.coins.targetLabel": "Obiettivo del tempo di conferma",
   "transfer.outcome.sentToWallet": "Inviato al portafoglio Dash",

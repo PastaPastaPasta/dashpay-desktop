@@ -12,6 +12,7 @@ export const tr: Record<string, Message> = {
   "onboarding.error.walletOpening": "Bir cüzdan hâlâ açılıyor. Açıldıktan sonra tekrar deneyin.",
   "onboarding.restore.advanced": "Gelişmiş seçenekler: BIP39 parolası",
   "onboarding.restore.advanced@mobile": "Gelişmiş seçenekler: ek kurtarma kelimesi",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Bu cüzdanı geri yüklemeyi tamamlayın. Kilit ekranından geri yüklemeyi başlatın ve kurtarma ifadenizi tekrar girin.",
   "onboarding.phrase.wordCount": "Kurtarma ifadeleri 12, 15, 18, 21 veya 24 kelimeden oluşur.", "onboarding.forgot.title": "Parolayı sıfırla", "onboarding.unfinished.title": "Tamamlanmamış aktarımlar",
   "pay.coins.fee": "İşlem ücreti", "pay.coins.recommended": "Önerilen", "pay.coins.custom": "Özel", "pay.coins.targetLabel": "Onay süresi hedefi",
   "transfer.outcome.sentToWallet": "Dash cüzdanına gönderildi",

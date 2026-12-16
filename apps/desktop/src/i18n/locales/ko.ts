@@ -12,6 +12,7 @@ export const ko: Record<string, Message> = {
   "onboarding.error.walletOpening": "지갑을 여는 중입니다. 지갑이 열리면 다시 시도하세요.",
   "onboarding.restore.advanced": "고급 옵션: BIP39 암호 문구",
   "onboarding.restore.advanced@mobile": "고급 옵션: 추가 복구 단어",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "이 지갑의 복원을 완료하세요. 잠금 화면에서 복원을 시작하고 복구 구문을 다시 입력하세요.",
   "onboarding.phrase.wordCount": "복구 문구는 12, 15, 18, 21 또는 24개의 단어입니다.", "onboarding.forgot.title": "암호 재설정", "onboarding.unfinished.title": "완료되지 않은 전송",
   "pay.coins.fee": "거래 수수료", "pay.coins.recommended": "권장", "pay.coins.custom": "사용자 지정", "pay.coins.targetLabel": "확인 시간 목표",
   "transfer.outcome.sentToWallet": "Dash 지갑으로 보냄",

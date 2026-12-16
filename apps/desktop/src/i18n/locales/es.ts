@@ -12,6 +12,7 @@ export const es: Record<string, Message> = {
   "onboarding.error.walletOpening": "Todavía se está abriendo una billetera. Vuelve a intentarlo cuando se abra.",
   "onboarding.restore.advanced": "Opciones avanzadas: frase de contraseña BIP39",
   "onboarding.restore.advanced@mobile": "Opciones avanzadas: palabra de recuperación adicional",
+  "onboarding.failure.app.device_unlock_recovery_unfinished": "Termina de restaurar esta billetera. Inicia la restauración desde la pantalla de bloqueo e introduce de nuevo tu frase de recuperación.",
   "onboarding.phrase.wordCount": "Las frases de recuperación tienen 12, 15, 18, 21 o 24 palabras.", "onboarding.forgot.title": "Restablecer contraseña", "onboarding.unfinished.title": "Transferencias sin terminar",
   "pay.coins.fee": "Comisión de transacción", "pay.coins.recommended": "Recomendada", "pay.coins.custom": "Personalizada", "pay.coins.targetLabel": "Objetivo de tiempo de confirmación",
   "transfer.outcome.sentToWallet": "Enviado a la billetera Dash",
