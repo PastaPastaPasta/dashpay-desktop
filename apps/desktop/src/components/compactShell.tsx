@@ -3,7 +3,8 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
@@ -54,6 +55,28 @@ function ProfileButton({ wallet, chip, walletDashPay }: { wallet: WalletSummary 
   );
 }
 
+// A pushed page's own action in the top bar's trailing slot (iOS's Edit), drawn there by the page.
+let endSlot: HTMLElement | null = null;
+const endWatchers = new Set<() => void>();
+const setEndSlot = (el: HTMLElement | null) => {
+  if (endSlot === el) return;
+  endSlot = el;
+  for (const w of endWatchers) w();
+};
+
+/** Draws `children` at the end of the top bar while a pushed page shows it. */
+export function TopBarEnd({ children }: { children: ReactNode }) {
+  const slot = useSyncExternalStore(
+    (w) => {
+      endWatchers.add(w);
+      return () => void endWatchers.delete(w);
+    },
+    () => endSlot,
+    () => null,
+  );
+  return slot ? createPortal(children, slot) : null;
+}
+
 export function CompactTopBar({
   wallets,
   wallet,
@@ -89,7 +112,7 @@ export function CompactTopBar({
           <span className="compact-topbar-title" data-testid="compact-title">
             {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
           </span>
-          <span className="compact-topbar-end" />
+          <span className="compact-topbar-end" ref={setEndSlot} />
         </>
       ) : (
         <>
@@ -111,6 +134,7 @@ export function CompactTopBar({
             )}
           </span>
           <span className="compact-topbar-end">
+            <span className="compact-topbar-page-actions" data-testid="compact-page-actions" ref={setEndSlot} />
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />

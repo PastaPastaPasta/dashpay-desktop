@@ -138,7 +138,7 @@ describe("where the steps lead", () => {
     expect(ui.get()).toMatchObject({ route: "contacts", contact: null, contactPrefill: null, addContact: { walletId: "w", query: "", hit: null } });
   });
 
-  it("Add a photo and name opens My Profile with Edit Profile for the main identity", () => {
+  it("Add a photo and name opens My profile with Edit profile for the main identity", () => {
     const main = { identity: "ID-1", profile: { displayName: "Alice" } } as unknown as IdentitySummary;
     openEditProfile(api, "w-edit", main);
     expect(ui.get().route).toBe("profile");
@@ -146,7 +146,7 @@ describe("where the steps lead", () => {
     expect(editor).toMatchObject({ open: true, identity: "ID-1", displayName: "Alice" });
   });
 
-  it("with the identity unread, Add a photo and name opens My Profile alone", () => {
+  it("with the identity unread, Add a photo and name opens My profile alone", () => {
     openEditProfile(api, "w-unread", undefined);
     expect(ui.get().route).toBe("profile");
     expect(editProfileFor(api, "w-unread").open).toBe(false);

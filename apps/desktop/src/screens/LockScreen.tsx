@@ -15,6 +15,7 @@ import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus, useQuickUnlockProvider } from "../api/queries";
 import { device } from "../app/device";
+import type { Route } from "../app/ui";
 import { useShellCovered } from "../app/returnCover";
 import { useStatusBarOver } from "../app/statusBar";
 import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
@@ -171,6 +172,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
   const [scan, setScan] = useState<ScanToPayState>("idle");
+  const scanBefore = useRef<Route | null>(null);
   const scanned = scanPrompt(scan);
   const compact = useCompact();
   // Main's one-action form (#2227) is a desktop window's; a tablet's regular layout keeps the phone's controls.
@@ -368,7 +370,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
   // this screen cannot open.
-  const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} tile={compact} /> : null;
+  const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} before={scanBefore} tile={compact} /> : null;
 
   // A cancelled prompt says nothing: the lock screen still showing is the answer.
   const message = model.code === CANCELLED ? null : model.message;
@@ -486,7 +488,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             {!gone && !newPin && walletId && (
               <div className="pin-lock-quick" data-testid="lock-quick">
                 <QuickReceiveButton walletId={walletId} tile />
-                {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} tile /> : null}
+                {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} before={scanBefore} tile /> : null}
               </div>
             )}
           </div>

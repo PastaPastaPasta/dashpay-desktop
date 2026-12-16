@@ -465,6 +465,13 @@ test.describe("onboarding", () => {
     await openPhone(page, "empty-activity", "light", "&backup=pending");
     const row = page.getByTestId("home-phrase-backup");
     await expect(row).toBeVisible();
+    // Its badge is the key, as onboarding's backup offer draws it, in the accent tint at 32.
+    const badge = row.locator(".vbadge");
+    await expect(badge).toHaveClass(/is-tint/);
+    await expect(badge).toHaveClass(/is-accent/);
+    expect(await badge.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(32);
+    await expect(badge.locator("svg path")).toHaveAttribute("d", "M11.5 12h9m-3 0v3m3-3v2.5");
+    await expect(badge.locator("svg circle")).toHaveCount(1);
     await page.getByTestId("home-phrase-backup-action").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     const words = await page.getByTestId("recovery-words").locator(".phrase-word").allTextContents();
@@ -1225,6 +1232,27 @@ test.describe("a second refusal in a row is said again", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await toReview(page);
     await eachRefusalIsSaid(page, "pay-confirm-pin", "pay-confirm-pin-status", "000000", "Wrong PIN");
+  });
+
+  test("a vote", async ({ page }) => {
+    await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-sheet").waitFor();
+    await page.getByTestId("vote-outcome-yes").tap();
+    const line = page.getByTestId("vote-pin-status");
+    const said = () => line.evaluate((el) => (el as HTMLElement & { __said?: boolean }).__said === true);
+    await enterPin(page, "vote-pin", "000000");
+    await page.getByTestId("vote-send").tap();
+    await expect(line).toHaveText("Wrong PIN");
+    await line.evaluate((el) => void ((el as HTMLElement & { __said?: boolean }).__said = true));
+    await enterPin(page, "vote-pin", "000000");
+    await page.getByTestId("vote-send").tap();
+    await expect.poll(said).toBe(false);
+    await expect(line).toHaveText("Wrong PIN");
+    await expect(line).toHaveAttribute("role", "alert");
   });
 
   test("Confirm PIN, doesn't match", async ({ page }) => {

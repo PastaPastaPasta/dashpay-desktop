@@ -58,6 +58,7 @@
   --ph-toast-text: var(--dw-role-card);
   --ph-tab-idle: var(--dw-role-text-tertiary);
   --ph-tab-active: var(--dw-role-accent);
+  --ph-choice-check: var(--dw-role-accent);
   --ph-money-shadow: 0 2px 8px color-mix(in srgb, var(--dw-role-accent) 35%, transparent);
 
   /* iOS by default: a 52 pt tab bar, a tinted glyph for the selected tab, a capsule label size of
@@ -123,6 +124,7 @@
   --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
   --ph-toast-text: var(--dw-role-text-primary);
   --ph-tab-active: var(--dw-role-text-link);
+  --ph-choice-check: var(--dw-role-text-link);
   --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
 }
 
@@ -142,6 +144,7 @@
     --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
     --ph-toast-text: var(--dw-role-text-primary);
     --ph-tab-active: var(--dw-role-text-link);
+    --ph-choice-check: var(--dw-role-text-link);
     --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
   }
 }
@@ -356,8 +359,10 @@
   border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
 }
 
+/* 52 tall; a title of two lines grows it rather than reach up into the grabber's band. */
 [data-layout="compact"] .sheet-header {
-  height: 52px;
+  height: auto;
+  min-height: 52px;
 }
 
 [data-layout="compact"] .sheet-header::before {
@@ -374,6 +379,12 @@
   font-weight: var(--ph-weight-semibold);
   line-height: var(--ph-headline-line);
   text-wrap: balance;
+}
+
+/* iOS: room above and below the title, inside the × column's 44 while it is one line (so it sits where
+   it always has), keeping two lines 2 under the grabber. Android's title has the header's own padding. */
+[data-layout="compact"]:not([data-os="android"]) .sheet-title {
+  padding-block: 5px;
 }
 
 /* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
@@ -755,20 +766,39 @@
   color: var(--dw-role-warning);
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) {
+/* A list being loaded is the same card as one still arriving, on Home and in Activity: one look for
+   every wait, never a blank card or a spinner with words. */
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"], [data-testid="history-loading"], [data-testid="tx-loading"]) {
   display: grid;
+  justify-content: stretch;
   gap: var(--dw-space-xxs);
   padding: var(--dw-space-l);
   text-align: start;
 }
 
+[data-layout="compact"] :is([data-testid="tx-loading"], [data-testid="tx-error"]) {
+  box-sizing: border-box;
+  min-height: 200px;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* Activity's failed history is its loading card, the same height, as Home's is: nothing under it jumps. */
+[data-layout="compact"] [data-testid="tx-error"] {
+  justify-content: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: var(--dw-space-l) var(--dw-space-m);
+}
+
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon),
-[data-layout="compact"] .page-overview [data-testid="history-loading"] > .spinner {
+[data-layout="compact"] :is([data-testid="history-loading"], [data-testid="tx-loading"]) > .spinner {
   display: none;
 }
 
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message),
-[data-layout="compact"] .page-overview [data-testid="history-loading"] > :not(.spinner) {
+[data-layout="compact"] :is([data-testid="history-loading"], [data-testid="tx-loading"]) > :not(.spinner) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -778,8 +808,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after,
-[data-layout="compact"] .page-overview [data-testid="history-loading"]::after {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"], [data-testid="history-loading"], [data-testid="tx-loading"])::after {
   --sk: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
   content: "";
   display: block;
@@ -1071,6 +1100,16 @@
   opacity: 1;
 }
 
+/* A total with its unit written out has the most characters: it keeps the bar's text size at its
+   smallest and its unit small (11 px at the least), so the bar's buttons keep their size beside it. */
+[data-layout="compact"] .compact-topbar-total:has(.amount-unit) {
+  font-size: min(var(--ph-headline-size), 17px);
+}
+
+[data-layout="compact"] .compact-topbar-total .amount-unit {
+  font-size: max(0.55em, 11px);
+}
+
 [data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-logo {
   opacity: 0;
 }
@@ -1145,6 +1184,12 @@
   font-weight: var(--ph-weight-semibold);
   letter-spacing: -0.5px;
   transition: transform 120ms var(--compact-ease);
+}
+
+/* A total with its unit written out has the most characters: it tracks a little tighter to keep
+   within a 360 px screen. */
+[data-layout="compact"] .page-overview .hero-amount:has(.amount-unit) {
+  letter-spacing: -1px;
 }
 
 [data-layout="compact"] .page-overview .hero-amount[data-pressed] {
@@ -1262,6 +1307,20 @@
   text-align: end;
 }
 
+/* With a unit written out a caption's figure and unit are wider than the label's column: the caption
+   takes the row's width on its own line, under the label and the figure. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-amounts {
+  grid-row: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-title {
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:not([data-syncing]):has(> .breakdown-amounts .amount-unit):has(> .breakdown-subtitle:not(:empty)) > .breakdown-subtitle {
+  grid-column: 2 / -1;
+}
+
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
   font-size: var(--ph-subhead-size);
   font-weight: var(--ph-weight-semibold);
@@ -1376,15 +1435,15 @@
 }
 
 /* At a large text size a history row grows rather than breaking: its title takes the room and wraps
-   to a second line before it is cut short, the time stays one line (a chip beside it moves under
-   it), and the amount never wraps. */
+   at a word to a second line before it is cut short (inside a word only for one longer than the line,
+   an address), the time stays one line (a chip beside it moves under it), and the amount never wraps. */
 [data-layout="compact"] .tx-row-text > .tx-row-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 [data-layout="compact"] .tx-row-text > .tx-row-subtitle {
@@ -1396,6 +1455,37 @@
 [data-layout="compact"] .tx-row-trailing > :is(.tx-row-amount, .tx-row-fiat) {
   flex: none;
   white-space: nowrap;
+}
+
+/* Where a unit is written out beside a row's figure (mDASH, μDASH, duffs), one rule holds for the
+   whole list, by its own width (text size counted): a list narrower than 22.5em puts every such unit
+   under its figure, tight and right-aligned, so its titles keep their words whole and its rows one
+   height; narrower than 17em the figure steps down and the row's gaps close up too. A figure in
+   Dash, the glyph beside it, is drawn as ever. */
+[data-layout="compact"] .tx-group-rows {
+  container: tx-rows / inline-size;
+}
+
+@container tx-rows (max-width: 22.5em) {
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount > .amount-unit {
+    line-height: 1.15;
+  }
+}
+
+@container tx-rows (max-width: 17em) {
+  [data-layout="compact"] .tx-row:has(> .tx-row-trailing > .tx-row-amount > .amount-unit) {
+    column-gap: var(--dw-space-xs);
+  }
+
+  [data-layout="compact"] .tx-row-trailing > .tx-row-amount:has(> .amount-unit) > .amount-number {
+    font-size: 0.85em;
+  }
 }
 
 [data-layout="compact"] .tx-row-amount {
@@ -1600,6 +1690,26 @@
   position: relative;
 }
 
+/* In dark the canvas is the page's own colour: the sheet takes every sheet's fill, and its card one
+   step above it, so the sheet reads as raised over the page. */
+[data-layout="compact"][data-theme="dark"] [data-testid="money-sheet"] {
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"][data-theme="dark"] [data-testid="money-sheet"] .money-actions {
+  background: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) [data-testid="money-sheet"] {
+    background: var(--dw-role-card);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) [data-testid="money-sheet"] .money-actions {
+    background: var(--ph-surface-raised);
+  }
+}
+
 [data-layout="compact"] [data-testid="money-sheet"] .money-actions > li + li::before {
   content: "";
   position: absolute;
@@ -1709,11 +1819,6 @@
   color: var(--ph-chevron);
 }
 
-/* Off while something runs: hidden, its room kept. */
-[data-layout="compact"] .home-join-chevron.is-off {
-  visibility: hidden;
-}
-
 [data-layout="compact"] .home-join-dismiss {
   display: grid;
   flex: none;
@@ -1743,11 +1848,14 @@
   flex-wrap: wrap;
 }
 
+/* Its own room above and below: with the row's, 12 from the card's edge once the title wraps, while
+   one line still fits the 48 pt row. */
 [data-layout="compact"] .home-notice-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  padding-block: var(--dw-space-s);
 }
 
 /* A title is one line at the usual text size; a larger one wraps it to a second rather than cut it. */
@@ -1769,6 +1877,97 @@
   color: var(--dw-role-text-secondary);
   font-size: var(--ph-footnote-size);
   line-height: var(--ph-footnote-line);
+}
+
+/* An action that may sign or send: its own button beside the title, its label on one line. Its caption
+   (where the rest goes, or why the action is off) runs on under the title and the button both, so an
+   address keeps its room. What the row holds has 12 above and below; on a row of one line the disc and
+   the button take no more height than the line, so it fits the 48 pt row. The row opens no sheet, so its title is
+   never cut. */
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--dw-space-m);
+  padding-block: var(--dw-space-m);
+}
+
+[data-layout="compact"] .home-notice > .home-join-open:has(> .home-notice-action):has(~ .home-join-dismiss) {
+  padding-inline-end: var(--dw-space-s);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > .home-notice-text {
+  display: contents;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) > :first-child {
+  grid-row: 1 / span 2;
+  /* The 32 pt disc counts as 24, so one line with its 12 above and below is 48. */
+  margin-block: calc((48px - 2 * var(--dw-space-m) - 32px) / 2);
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-join-title {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* A row that opens nothing (its action is its own button, or it has none) has no sheet to say the rest:
+   its title is never cut. */
+[data-layout="compact"] .home-notice > div.home-join-open .home-join-title {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+
+[data-layout="compact"] .home-join-open:has(> .home-notice-action) .home-notice-caption {
+  grid-column: 2 / 4;
+  grid-row: 2;
+}
+
+[data-layout="compact"] .home-notice-action {
+  grid-column: 3;
+  grid-row: 1;
+  /* As tall as the title's line, so the title row is the text's, not the button's. */
+  margin-block: calc((var(--ph-subhead-line) - var(--ph-button-small)) / 2);
+}
+
+/* With a caption under them, the title and the button share a line as tall as the button, the title
+   centred on it; the caption starts 4 under it, clear of the button's focus ring. */
+[data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) {
+  row-gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .home-join-open:not([data-stacked]):has(.home-notice-caption) > .home-notice-action {
+  margin-block: 0;
+}
+
+/* A title that would take more than two lines beside its button has the row's width; the button goes
+   under it, from the title's leading edge, 8 below it. */
+[data-layout="compact"] .home-join-open[data-stacked] > :first-child {
+  grid-row: 1 / span 3;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] .home-join-title {
+  grid-column: 2 / 4;
+}
+
+[data-layout="compact"] .home-join-open[data-stacked] > .home-notice-action {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  margin-block: var(--dw-space-s) 0;
+}
+
+/* 4 under the button, clear of its press. */
+[data-layout="compact"] .home-join-open[data-stacked] .home-notice-caption {
+  grid-row: 3;
+  margin-top: var(--dw-space-xxs);
+}
+
+/* Why an action is off: in the caption's place, wrapping rather than cut, inside the card. */
+[data-layout="compact"] .home-notice .home-notice-why {
+  white-space: normal;
 }
 
 [data-layout="compact"] .home-notice-problem {
@@ -2083,14 +2282,38 @@
   visibility: hidden;
 }
 
-/* A balance's first read still out: its row, with a skeleton where its figure will be. */
-[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pending] .breakdown-amount > [aria-hidden="true"] {
-  display: inline-block;
-  inline-size: 4.5em;
+/* A balance still awaiting its first figure holds its own slot: the card keeps its height, and the
+   slot shows no label and no figure. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room > * {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room:not([data-loading])::before {
+  content: none;
+}
+
+/* A held slot whose balance is still read: its divider, and two still bars where its label and figure
+   will be, in the tone a figure being read has always had. No icon, no words, no motion. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-title {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-subtitle {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-bar {
+  display: block;
+  visibility: visible;
+  inline-size: calc(4.5 * var(--ph-subhead-size));
+  block-size: calc(0.9 * var(--ph-subhead-size));
   border-radius: var(--dw-radius-standard);
-  block-size: 0.9em;
-  vertical-align: middle;
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-bar.breakdown-bar-centred {
+  display: none;
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
@@ -2263,6 +2486,39 @@
     border-start-start-radius: var(--ph-radius-card);
     border-end-start-radius: var(--ph-radius-card);
   }
+
+  /* A held chip keeps the box a figure's bar on its line and the caption line under it give it; the
+     bar shows on the chip's centre line, where its label and figure would meet. */
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-title {
+    grid-row: 1;
+    align-self: auto;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-title .breakdown-bar {
+    display: none;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] > .breakdown-subtitle {
+    display: block;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-amount .breakdown-bar:not(.breakdown-bar-centred) {
+    display: inline-block;
+    inline-size: 4.5em;
+    block-size: 0.9em;
+    vertical-align: middle;
+    visibility: hidden;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room[data-loading] .breakdown-amount .breakdown-bar.breakdown-bar-centred {
+    display: block;
+    position: absolute;
+    inset-block-start: 50%;
+    inline-size: 4.5em;
+    max-inline-size: 100%;
+    block-size: 0.9em;
+    translate: 0 -50%;
+  }
 }
 
 /* ------------------------------------------------------------------ the scrim under iOS's capsule */
@@ -2400,7 +2656,7 @@
 /* ------------------------------------------------------------------ a balance's sheet */
 
 /* Every balance whole: its name on the left; its figure, its value in the currency and what it holds
-   stacked on the right. The one the sheet opened from reads in bold. */
+   stacked on the right. The total reads in bold; the one the sheet opened from, in the accent. */
 [data-layout="compact"] .exact-balances {
   padding: 0;
 }
@@ -2427,6 +2683,37 @@
   color: var(--dw-role-text-secondary);
 }
 
-[data-layout="compact"] .exact-balances > .detail-row:is([aria-current="true"], [data-testid="exact-total"]) :is(.detail-label, .exact-amount) {
+[data-layout="compact"] .exact-balances > .detail-row[data-testid="exact-total"] :is(.detail-label, .exact-amount) {
   font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .exact-balances > .detail-row[aria-current="true"] .detail-label {
+  color: var(--dw-role-accent);
+}
+
+/* A unit smaller than a Dash is written out beside its figure, smaller, as the glyph is drawn: so a
+   figure with its unit still fits Home's balance, a transaction's heading, the Send review, a request,
+   a row and a caption. */
+[data-layout="compact"] :is(.hero-amount, .tx-detail-amount, .confirm-amount, .request-ask) .amount-unit {
+  font-size: 0.55em;
+}
+
+/* A heading too wide even with its type at the floor (useHeadingFits) puts the unit under its figure. */
+[data-layout="compact"] .tx-detail-amount[data-unit-under] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Never so small that the "m" of "mDASH" is missed: 11 px at the least. */
+[data-layout="compact"] :is(.breakdown-amount, .tx-row-amount) .amount-unit {
+  font-size: max(0.55em, 11px);
+}
+
+[data-layout="compact"] .exact-amount .amount-unit {
+  font-size: max(0.7em, 11px);
+}
+
+[data-layout="compact"] :is(.breakdown-subtitle, .hero-held-text, .hero-pending, .exact-fact) .amount-unit {
+  font-size: max(0.85em, 11px);
 }
