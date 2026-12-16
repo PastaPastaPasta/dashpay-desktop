@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyed } from "./AmountInput";
+import { fittedSize, keyed, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -24,5 +24,30 @@ describe("the amount keypad", () => {
   it("replaces a whole selection with the key", () => {
     expect(keyed("1.25", "7", true)).toBe("7");
     expect(keyed("1.25", ".", true)).toBe("0.");
+  });
+});
+
+describe("an amount that runs past its room after the unit", () => {
+  const fits = { scrollWidth: 80, clientWidth: 100 };
+  const over = { scrollWidth: 120, clientWidth: 100 };
+  it("takes the next size, and the one after, never past the smallest", () => {
+    expect(stepDown("l", over, fits)).toBe("s");
+    expect(stepDown("s", over, fits)).toBe("xs");
+    expect(stepDown("xs", over, over)).toBeNull();
+    expect(stepDown("l", fits, fits)).toBeNull();
+  });
+
+  it("takes a step for a cut placeholder, which only the sizer's copy reports", () => {
+    expect(stepDown("s", fits, { scrollWidth: 101, clientWidth: 100 })).toBe("xs");
+    expect(stepDown("s", fits, { scrollWidth: 100.5, clientWidth: 100 })).toBeNull();
+  });
+
+  it("keeps a step for its own text and unit only: a new text or unit starts from its count's size", () => {
+    const fit = { text: "3019698287", unit: "tduffs", size: "xs" } as const;
+    expect(fittedSize("s", fit, "3019698287", "tduffs")).toBe("xs");
+    expect(fittedSize("s", fit, "301969828", "tduffs")).toBe("s");
+    expect(fittedSize("s", fit, "3019698287", "mtDASH")).toBe("s");
+    expect(fittedSize("xs", { ...fit, size: "s" }, "3019698287", "tduffs")).toBe("xs");
+    expect(fittedSize("l", null, "12", null)).toBe("l");
   });
 });
