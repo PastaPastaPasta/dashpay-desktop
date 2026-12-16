@@ -329,6 +329,22 @@ test("C8 / D7: discreet mode masks the credit figure and the estimate", async ({
   await expect(page.getByTestId("profile-credits-estimate")).not.toContainText("1,961");
 });
 
+test("a custom amount is checked again against the source picked after it was typed", async ({ page }) => {
+  await openProfile(page, "dashpay-registered");
+  await page.getByTestId("profile-top-up").click();
+  await page.getByTestId("topup-other").click();
+  await page.getByTestId("topup-other-field").fill("1");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
+  // Platform holds 0.40: the same 1 is more than it has.
+  await page.getByTestId("topup-source-platform").click();
+  await expect(page.getByTestId("topup-amount-problem")).toHaveText(/^Not enough here: .+ available\.$/);
+  await expect(page.getByTestId("topup-next")).toBeDisabled();
+  await page.getByTestId("topup-source-core").click();
+  await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+});
+
 test("IOS-069 D5: a custom amount below the floor is refused before Continue; a preset tops up and the balance moves", async ({ page }) => {
   await openProfile(page, "dashpay-registered");
   await page.getByTestId("profile-top-up").click();

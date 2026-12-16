@@ -315,7 +315,6 @@ test.describe("DashPay design audit", () => {
     await field.fill("0.5");
     await expect(page.getByTestId("topup-next")).toBeEnabled();
     await expect(page.getByTestId("topup-other-buys")).toHaveText(/^≈ .+ contact requests · .+ profile updates$/);
-    await expect(page.getByTestId("topup-other")).toHaveText("Other amount");
     await expectReachable(page, page.getByTestId("topup-next"));
 
     await page.getByTestId("topup-next").tap();

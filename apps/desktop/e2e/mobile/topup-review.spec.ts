@@ -66,54 +66,121 @@ test("from Platform: the Total is an estimate, unmarked", async ({ page }) => {
   await expect(page.getByTestId("topup-body").locator(".review-summary-sum .detail-label")).toHaveText("Total, about");
 });
 
-// B-14 on Top-up's amount step: choosing a preset or Other, typing an amount too small for it and one that
-// buys something move none of the step's parts (±0.5 px). Other's amount is on the app's keypad, which the
-// sheet sits on as on the system keyboard: while it is up the sheet and Continue keep the places they took
-// on it, and once a preset closes it, the ones they had before.
-const PARTS = {
+// B-14 on Top-up's amount step: choosing a preset moves none of the step's parts (±0.5 px), and the custom amount is
+// a step of its own whose keypad is docked from its first frame. The presets never move: after a visit to Other the
+// step is its first frame exactly, on the screen and in its scroll. On the Other step the sheet stands on the keypad
+// with Continue above it, and nothing moves on the first key, on a refused amount or on one that buys something.
+const PRESET_PARTS = {
   sheet: '[data-testid="topup-sheet"]',
   source: '[data-testid="topup-pay-with"]',
+  first: '[data-testid="topup-preset-5000000"]',
   other: '[data-testid="topup-other"]',
-  field: ".topup-other-slot",
   problem: '[data-testid="topup-amount-problem"]',
   next: '[data-testid="topup-next"]',
 };
+const OTHER_PARTS = {
+  sheet: '[data-testid="topup-sheet"]',
+  row: '[data-testid="topup-other-step"] .ph-amount-row',
+  problem: '[data-testid="topup-amount-problem"]',
+  next: '[data-testid="topup-next"]',
+  back: '[data-testid="topup-other-back"]',
+};
+const scrolled = (page: Page) => page.locator('[data-testid="topup-sheet"] .sheet-body').evaluate((el) => el.scrollTop);
 
-for (const scale of ["1", "1.3"])
-  test(`the amount step stands still from a preset to Other and while typing (text size ${scale})`, async ({ page }) => {
+for (const scale of ["1", "1.3"]) {
+  test(`the presets stand still, and are their first frame again after a visit to Other (text size ${scale})`, async ({ page }) => {
     await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`, os(test.info().project.name));
     await fromMore(page, "profile");
     await page.getByTestId("profile-balance-row").tap();
     await page.getByTestId("profile-top-up").tap();
     await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
     await settle(page);
-    // Where each part lies in the sheet's content: revealing the focused field scrolls the body, which moves
-    // nothing in it.
-    const parts = async () => {
-      const boxes = await partBoxes(page.locator("body"), PARTS);
-      const at = await page.locator('[data-testid="topup-sheet"] .sheet-body').evaluate((el) => el.getBoundingClientRect().y - el.scrollTop);
-      // The sheet and its pinned Continue stand on the screen; the rest in the content.
-      return Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b && (k === "sheet" || k === "next" ? b : { ...b, y: b.y - at })]));
-    };
-    const first = await parts();
-    const content = (p: Awaited<ReturnType<typeof parts>>) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== "sheet" && k !== "next"));
+    const first = { parts: await partBoxes(page.locator("body"), PRESET_PARTS), scroll: await scrolled(page) };
+    await page.getByTestId("topup-preset-10000000").tap();
+    await settle(page);
+    expectSameParts(first.parts, await partBoxes(page.locator("body"), PRESET_PARTS));
+    await page.getByTestId("topup-preset-5000000").tap();
     await page.getByTestId("topup-other").tap();
-    await expect(page.getByTestId("topup-other-field")).toBeFocused();
-    await settle(page);
-    const up = await parts();
-    expectSameParts(content(first), content(up));
-    await page.getByTestId("topup-other-field").fill("0.001");
-    await expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up");
-    await settle(page);
-    expectSameParts(up, await parts());
+    await page.getByTestId("topup-other-step").waitFor();
     await page.getByTestId("topup-other-field").fill("0.5");
     await expect(page.getByTestId("topup-next")).toBeEnabled();
+    await page.getByTestId("topup-other-back").tap();
+    await expect(page.getByTestId("topup-other-step")).toHaveCount(0);
     await settle(page);
-    expectSameParts(up, await parts());
-    await page.locator('[data-testid^="topup-preset-"]').first().tap();
-    await settle(page);
-    expectSameParts(first, await parts());
+    expectSameParts(first.parts, await partBoxes(page.locator("body"), PRESET_PARTS));
+    expect(await scrolled(page), "the presets' scroll").toBe(first.scroll);
+    await expect(page.getByTestId("topup-preset-5000000").locator("input")).toBeChecked();
   });
+
+  test(`the Other step stands on its keypad from its first frame and moves nothing while typing (text size ${scale})`, async ({ page }) => {
+    await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`, os(test.info().project.name));
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-balance-row").tap();
+    await page.getByTestId("profile-top-up").tap();
+    await page.getByTestId("topup-other").tap();
+    await page.getByTestId("topup-other-step").waitFor();
+    await expect(page.locator(".amount-keypad")).toBeVisible();
+    await settle(page);
+    const keypad = (await page.locator(".amount-keypad").boundingBox())!;
+    const sheet = (await page.getByTestId("topup-sheet").boundingBox())!;
+    expect(Math.abs(sheet.y + sheet.height - keypad.y), "the sheet's foot on the keypad").toBeLessThanOrEqual(1);
+    const next = (await page.getByTestId("topup-next").boundingBox())!;
+    expect(next.y + next.height, "Continue above the keypad").toBeLessThanOrEqual(keypad.y + 0.5);
+    const empty = await partBoxes(page.locator("body"), OTHER_PARTS);
+    for (const [typed, wait] of [
+      ["5", () => expect(page.getByTestId("topup-next")).toBeEnabled()],
+      ["0.001", () => expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up")],
+      ["0.5", () => expect(page.getByTestId("topup-other-buys")).toContainText("contact requests")],
+    ] as const) {
+      await page.getByTestId("topup-other-field").fill(typed);
+      await wait();
+      await settle(page);
+      expectSameParts(empty, await partBoxes(page.locator("body"), OTHER_PARTS));
+    }
+  });
+}
+
+/** The review's Amount, fee and Total, as shown. */
+const reviewFigures = (page: Page) => page.getByTestId("topup-quote").locator('.detail-row:not([data-testid="topup-from"]) .detail-value').allTextContents();
+
+test("a custom amount reviews as the preset of that amount does; Continue waits for its parse", async ({ page }) => {
+  await openTopUp(page);
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+  const preset = await reviewFigures(page);
+  await page.getByTestId("topup-back").tap();
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-step").waitFor();
+  await expect(page.getByTestId("topup-next"), "empty").toBeDisabled();
+  await page.getByTestId("topup-other-field").fill("0.05");
+  // Typed, but its parse (after a 300 ms pause in typing) has not arrived: Continue waits.
+  expect(await page.getByTestId("topup-next").isDisabled(), "its parse has not arrived").toBe(true);
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+  expect(await reviewFigures(page), "the same figures as the 0.05 preset").toEqual(preset);
+});
+
+test("Back from Other leaves no typed amount behind: the preset picked, or the one before, is what reviews", async ({ page }) => {
+  await openTopUp(page);
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-field").fill("0.5");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await page.getByTestId("topup-other-back").tap();
+  await page.getByTestId("topup-preset-10000000").tap();
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+  expect((await reviewFigures(page))[0]).toBe("0.10 tDASH");
+  await page.getByTestId("topup-back").tap();
+  await page.getByTestId("topup-other").tap();
+  await page.getByTestId("topup-other-field").fill("0.5");
+  await expect(page.getByTestId("topup-next")).toBeEnabled();
+  await page.getByTestId("topup-other-back").tap();
+  await expect(page.getByTestId("topup-preset-10000000").locator("input")).toBeChecked();
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+  expect((await reviewFigures(page))[0]).toBe("0.10 tDASH");
+});
 
 // The inline top-up (a DashPay action short of credits) pays and arms: its Cancel stays beside "Confirm & pay"
 // on a phone, in its own slot, as a question sheet keeps Cancel beside a confirm that arms.
