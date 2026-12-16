@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMOUNT_FIT_FLOOR, fittedPx, fittedSize, keyed, scalable, scaleDown, stepDown } from "./AmountInput";
+import { AMOUNT_FIT_FLOOR, AMOUNT_SCALE_PASSES, fittedPx, fittedSize, keyed, overflowOf, scalable, scaleDown, stepDown } from "./AmountInput";
 
 describe("the amount keypad", () => {
   it("types digits and one decimal point", () => {
@@ -43,12 +43,25 @@ describe("an amount that runs past its room after the unit", () => {
   });
 
   it("keeps a step for its own text and unit only: a new text or unit starts from its count's size", () => {
-    const fit = { text: "3019698287", unit: "tduffs", size: "xs" } as const;
-    expect(fittedSize("s", fit, "3019698287", "tduffs")).toBe("xs");
-    expect(fittedSize("s", fit, "301969828", "tduffs")).toBe("s");
-    expect(fittedSize("s", fit, "3019698287", "mtDASH")).toBe("s");
-    expect(fittedSize("xs", { ...fit, size: "s" }, "3019698287", "tduffs")).toBe("xs");
-    expect(fittedSize("l", null, "12", null)).toBe("l");
+    const fit = { text: "3019698287", unit: "tduffs", size: "xs", room: 200, over: 8 } as const;
+    expect(fittedSize("s", fit, "3019698287", "tduffs", 200)).toBe("xs");
+    expect(fittedSize("s", fit, "301969828", "tduffs", 200)).toBe("s");
+    expect(fittedSize("s", fit, "3019698287", "mtDASH", 200)).toBe("s");
+    expect(fittedSize("xs", { ...fit, size: "s" }, "3019698287", "tduffs", 200)).toBe("xs");
+    expect(fittedSize("l", null, "12", null, 200)).toBe("l");
+  });
+
+  it("keeps a step while its box is narrower than it was by the text's overflow; past that, the count's size again", () => {
+    const fit = { text: "123456", unit: null, size: "s", room: 208, over: 7.75 } as const;
+    // Narrower, the same, or wider by less than the overflow: the step holds (no flapping at the edge).
+    for (const room of [180, 208, 215.5]) expect(fittedSize("l", fit, "123456", null, room), `${room}`).toBe("s");
+    // Wider by the overflow or more: the text fits at its count's size again.
+    for (const room of [215.75, 216]) expect(fittedSize("l", fit, "123456", null, room), `${room}`).toBe("l");
+  });
+
+  it("measures the overflow from the field's text or the sizer's copy, whichever runs further", () => {
+    expect(overflowOf({ scrollWidth: 182, clientWidth: 182 }, { scrollWidth: 182, clientWidth: 174 })).toBe(8);
+    expect(overflowOf({ scrollWidth: 120, clientWidth: 100 }, { scrollWidth: 100, clientWidth: 100 })).toBe(20);
   });
 });
 
@@ -64,18 +77,25 @@ describe("an amount that runs past its room at the smallest size", () => {
     expect(scaleDown(19, { scrollWidth: 100, clientWidth: 100 }, { scrollWidth: 100, clientWidth: 100 })).toBeNull();
   });
 
-  it("keeps the scaled type for its own text and unit only", () => {
-    const fit = { text: "2099999999999999", unit: "tduffs", size: "xs", px: 16.5 } as const;
-    expect(fittedPx(fit, "2099999999999999", "tduffs")).toBe(16.5);
-    expect(fittedPx(fit, "209999999999999", "tduffs")).toBeNull();
-    expect(fittedPx(fit, "2099999999999999", "mtDASH")).toBeNull();
-    expect(fittedPx(null, "1", null)).toBeNull();
+  it("after its passes goes to the floor at once, never stopping midway", () => {
+    expect(scaleDown(18.75, { scrollWidth: 168, clientWidth: 167 }, { scrollWidth: 168, clientWidth: 167 }, AMOUNT_SCALE_PASSES)).toBe(AMOUNT_FIT_FLOOR);
+    expect(scaleDown(18.75, { scrollWidth: 168, clientWidth: 167 }, { scrollWidth: 168, clientWidth: 167 }, AMOUNT_SCALE_PASSES - 1)).toBe(18.5);
+  });
+
+  it("keeps the scaled type for its own text and unit, in its box only", () => {
+    const fit = { text: "2099999999999999", unit: "tduffs", size: "xs", px: 16.5, room: 208, over: 24 } as const;
+    expect(fittedPx(fit, "2099999999999999", "tduffs", 208)).toBe(16.5);
+    expect(fittedPx(fit, "209999999999999", "tduffs", 208)).toBeNull();
+    expect(fittedPx(fit, "2099999999999999", "mtDASH", 208)).toBeNull();
+    expect(fittedPx(fit, "2099999999999999", "tduffs", 232)).toBeNull();
+    expect(fittedPx(null, "1", null, 208)).toBeNull();
   });
 });
 
 describe("which texts scale past the smallest size", () => {
-  it("every valid amount, group separators aside; never a longer text", () => {
-    for (const text of ["20999999.99999999", "20999999999.99999", "20999999999999.99", "2099999999999999", "20 999 999 999.99999"]) expect(scalable(text), text).toBe(true);
+  it("every valid amount (16 digits), whatever its locale's separators; never a text with more digits", () => {
+    for (const text of ["20999999.99999999", "20999999999.99999", "20999999999999.99", "2099999999999999", "20 999 999 999.99999", "20.999.999.999,99999", "20,999,999.99999999", "20'999'999.99999999"])
+      expect(scalable(text), text).toBe(true);
     expect(scalable("123456789012345678901234")).toBe(false);
     expect(scalable("209999999.99999999")).toBe(false);
   });
