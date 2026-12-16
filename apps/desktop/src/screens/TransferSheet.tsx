@@ -526,18 +526,12 @@ function contentHeight(body: HTMLElement): number {
   return bottom + (parseFloat(getComputedStyle(body).paddingBottom) || 0);
 }
 
-/** Calls `resized` when one of `boxes` changes size (as a ResizeObserver sees it: the laid-out box, not a transform),
- * before the frame that shows the change is painted. Not from a ResizeObserver callback that was given only the sheet's
- * own boxes: a fit run there resizes the sheet, a box another observer of that frame was already given, and its notice
- * is left undelivered ("ResizeObserver loop"). It looks after every change inside the sheet's scrim and to <html>'s
- * attributes (the sheet's renders, the keypad's inset, a style the fit sets), on a window or visual viewport resize, as
- * fonts load, and on each frame while sizes are still changing (a slide). The window's size can change with no event
- * before the frame is painted (WebKit sends `resize` a frame late): <html>, the window's size (nothing else resizes it,
- * the keypad's inset included), then resizes in that frame, and a callback given <html> may fit: it is the shallowest
- * box, so every box resized after it (by a fit, or by the keypad's inset as its keys change size with the window) is
- * delivered again in the same frame. Any other callback only starts the frame-by-frame look. A change another observer's callback makes to
- * the page is looked at as it is made; it fits only if it resized one of `boxes`, which the field's own re-fit and the
- * sheet's "more below" mark do not (the amount row's height is held). Returns its teardown. */
+/** Calls `resized` when one of `boxes` changes size (the laid-out box, as a ResizeObserver sees it), before the frame
+ * that shows it is painted, and never from a ResizeObserver callback: a fit there resizes the sheet, a box another
+ * observer of that frame was already given, and its notice is left undelivered ("ResizeObserver loop"). It looks after
+ * every change inside the sheet's scrim and to <html>'s attributes, on a window or visual viewport resize, as fonts load,
+ * and on each frame while sizes still change; a ResizeObserver callback only starts that frame-by-frame look. Only in
+ * the phone layout: leaving it, the sheet's fits are about to be torn down. Returns its teardown. */
 function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
   const sizes = () =>
     boxes
@@ -547,8 +541,9 @@ function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
       })
       .join(",");
   let last = sizes();
+  const phone = () => document.documentElement.dataset.layout === "compact";
   const changed = () => {
-    if (sizes() === last) return false;
+    if (!phone() || sizes() === last) return false;
     resized();
     last = sizes();
     return true;
@@ -571,9 +566,10 @@ function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
   const page = new MutationObserver(look);
   page.observe(scrim ?? document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   if (scrim) page.observe(document.documentElement, { attributes: true });
-  const viewport = document.documentElement;
-  const boxesSeen = new ResizeObserver((entries) => (entries.some((entry) => entry.target === viewport) ? look() : watch()));
-  for (const el of [viewport, ...boxes]) boxesSeen.observe(el);
+  // <html> only for its depth: delivered as the window resizes, it lets what the keypad's own observer resizes in that
+  // frame (its keys shrink below 700 tall) be delivered again in the same frame, not left undelivered.
+  const boxesSeen = new ResizeObserver(watch);
+  for (const el of [document.documentElement, ...boxes]) boxesSeen.observe(el);
   addEventListener("resize", look);
   visualViewport?.addEventListener("resize", look);
   document.fonts?.addEventListener("loadingdone", look);
@@ -584,6 +580,16 @@ function watchSizes(boxes: HTMLElement[], resized: () => void): () => void {
     removeEventListener("resize", look);
     visualViewport?.removeEventListener("resize", look);
     document.fonts?.removeEventListener("loadingdone", look);
+  };
+}
+
+/** Marks the From/To card `data-swap-covered` while the sheet's header covers the swap: it sits on the line between From
+ * and To, so scrolled to or past that line, the header covers half of it. */
+function swapCover(body: HTMLElement, ends: HTMLElement): () => void {
+  const swap = ends.querySelector<HTMLElement>(".transfer-swap");
+  return () => {
+    const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
+    if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
   };
 }
 
@@ -631,12 +637,7 @@ function useWholeRows(form: RefObject<HTMLFormElement | null>, row: RefObject<HT
       if (stop !== null && body.scrollTop < stop - 0.5) body.scrollTop = stop;
       formHeights.set(body, contentHeight(body) - room);
     };
-    // The swap sits on the line between From and To: scrolled to or past it, the header covers half of it.
-    const swap = ends.querySelector<HTMLElement>(".transfer-swap");
-    const cover = () => {
-      const covered = !!swap && swap.getBoundingClientRect().top < body.getBoundingClientRect().top - 0.5;
-      if (covered !== ends.hasAttribute("data-swap-covered")) ends.toggleAttribute("data-swap-covered", covered);
-    };
+    const cover = swapCover(body, ends);
     fit();
     cover();
     const unwatch = watchSizes([body, ends], () => (fit(), cover()));
@@ -1097,8 +1098,9 @@ function MixingStep({ children }: { children: ReactNode }) {
       if (Math.abs(room - slack) > 0.5) root.style.setProperty("--transfer-slack-above", `${room}px`);
       if (Math.abs(body.scrollTop - stop) > 0.5) {
         body.scrollTop = stop;
-        // Not laid out that far yet (a refusal's words still arriving): again on the next frame.
-        if (Math.abs(body.scrollTop - stop) > 0.5) {
+        // Not laid out that far yet (a refusal's words still arriving): again on the next frame. Not for a stop between
+        // two whole pixels, which WebKit cannot scroll to: asked again each frame, it never would.
+        if (stop > body.scrollHeight - body.clientHeight + 0.5) {
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(fit);
         }
@@ -1125,16 +1127,21 @@ function MixingStep({ children }: { children: ReactNode }) {
       frame = requestAnimationFrame(fit);
     };
     const inputs = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
+    const cover = swapCover(body, ends);
     fit();
+    cover();
     // The form is held by CSS, and the scroll listener below fits again if the body is pulled back.
-    const unwatch = watchSizes([line, actions, row, body, ends], resized);
+    const unwatch = watchSizes([line, actions, row, body, ends], () => (resized(), cover()));
     for (const type of inputs) body.addEventListener(type, touched, { passive: true });
     body.addEventListener("scroll", scrolled, { passive: true });
+    body.addEventListener("scroll", cover, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       unwatch();
       for (const type of inputs) body.removeEventListener(type, touched);
       body.removeEventListener("scroll", scrolled);
+      body.removeEventListener("scroll", cover);
+      ends.removeAttribute("data-swap-covered");
       root.style.removeProperty("--transfer-slack-above");
       root.style.removeProperty("--transfer-mix-form");
     };
