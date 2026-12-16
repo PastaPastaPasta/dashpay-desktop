@@ -6,10 +6,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { ActionOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
+import { AddressLine } from "../../components/AddressLine";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
-import { DetailRow } from "../../components/detail";
+import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import {
   ConnectedAppsModel,
@@ -45,11 +47,18 @@ function KeyItem({ item, detailed }: { item: ConnectedAppKey; detailed: boolean 
         <span>{connectedKeyText(item)}</span>
       </div>
       {detailed && contract !== null && (
-        <span className="connected-app-key-detail mono">
-          <bdi dir="ltr">{contract}</bdi>
-        </span>
+        <FoldOnPhone title={t("common.details")} testId="connected-app-key-details">
+          <span className="connected-app-key-detail">
+            <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr describe />
+          </span>
+        </FoldOnPhone>
       )}
-      {detailed && scope.kind === "group" && <GroupDetails group={scope.group} />}
+      {/* A phone keeps the ids behind Details; a window shows them here. */}
+      {detailed && scope.kind === "group" && (
+        <FoldOnPhone title={t("common.details")} testId="connected-app-key-details">
+          <GroupDetails group={scope.group} />
+        </FoldOnPhone>
+      )}
       {critical !== null && (
         <p className="sheet-warning connected-app-critical" role="note" data-testid="connected-app-critical">
           {critical}
@@ -75,6 +84,8 @@ function AppRow({
   onDisconnect: () => void;
 }) {
   const t = useT();
+  // A phone keeps the id to one line, its middle elided.
+  const compact = useCompact();
   const expiryDate = app.expiresAtMs !== null ? formatConnectDate(app.expiresAtMs, locale) : null;
   const expired = app.expiresAtMs !== null && blockTimeMs > 0 && app.expiresAtMs <= blockTimeMs;
   const approvedDate = formatConnectDate(app.approvedAtMs, locale);
@@ -90,7 +101,7 @@ function AppRow({
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
             <span className="connect-app-id-value">
               <bdi dir="ltr" className="mono" data-testid="connected-app-id">
-                {app.appId}
+                {compact ? <AddressLine address={app.appId} mono /> : app.appId}
               </bdi>
               <CopyIconButton text={app.appId} label={t("dashpay.connect.app.copyId")} size={16} />
             </span>

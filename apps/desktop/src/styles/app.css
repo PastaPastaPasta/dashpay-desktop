@@ -1595,6 +1595,11 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
+/* A row's name and what trails it: one stack on a phone, the row's own columns in a window. */
+.contact-row-body {
+  display: contents;
+}
+
 .contact-row-trailing {
   display: flex;
   flex-wrap: wrap;
@@ -6974,26 +6979,26 @@ select.verbatim,
     grid-row: 1 / span 2;
   }
 
-  .contact-row > .contact-row-text,
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-text,
+  .contact-row > .contact-row-body > .contact-row-trailing {
     grid-column: 2 / -1;
   }
 
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-trailing {
     justify-content: flex-start;
   }
 
   /* With no chip and no note there is no second line: the row stays one line, the name level
      with the avatar. */
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-avatar {
     grid-row: auto;
   }
 
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-row-body > .contact-row-text {
     grid-column: auto;
   }
 
-  .contact-row > .contact-row-trailing:empty {
+  .contact-row > .contact-row-body > .contact-row-trailing:empty {
     display: none;
   }
 }
@@ -11823,6 +11828,10 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.connect-group-name {
+  display: block;
+}
+
 .connect-loading,
 .connect-step {
   display: flex;
@@ -12683,4 +12692,9 @@ html:not([data-layout="compact"]) .compact-only {
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
 :root [data-authorizing] [data-gives-way] {
   display: none;
+}
+
+/* Top-up's review footnote: what the credits buy goes to a line of its own rather than split after a "·". */
+.topup-adds-estimate {
+  display: inline-block;
 }

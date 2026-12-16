@@ -197,7 +197,7 @@ describe("the withdraw sheet (DP6-02)", () => {
     expect(withdrawErrorText(appError("identity.keys_missing", { kind: "keysMissing", purpose: "transfer" }), credits)).toBe(
       "This wallet can't withdraw from this account.",
     );
-    expect(withdrawErrorText(appError("platform.broadcast_unknown"), credits)).toBe("It may have been sent. Check your withdrawals in My Profile before trying again.");
+    expect(withdrawErrorText(appError("platform.broadcast_unknown"), credits)).toBe("It may have been sent. Check your withdrawals in My profile before trying again.");
     expect(withdrawErrorText(appError("credits.withdrawal_landed"), credits)).toBe(
       "Your last withdrawal went through after all, so this one didn't. Withdraw again only if you want a second one.",
     );
@@ -213,7 +213,7 @@ describe("the withdraw sheet (DP6-02)", () => {
   });
 });
 
-describe("My Profile's recent withdrawals (D11)", () => {
+describe("My profile's recent withdrawals (D11)", () => {
   it("§3: Platform's statuses; an expired payout is re-signed, so it stays pending", () => {
     expect((["queued", "pooled", "broadcasted", "expired"] as const).map((s) => statusText(s))).toEqual(Array(4).fill({ text: "Pending", pending: true }));
     expect(statusText("complete")).toEqual({ text: "Sent", pending: false });
