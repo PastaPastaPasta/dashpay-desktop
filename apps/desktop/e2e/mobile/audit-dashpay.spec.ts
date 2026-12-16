@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { armed } from "../helpers";
-import { expectReachable, fromMore, openPhone, settle, tab, tapPin } from "./phone";
+import { expectReachable, expectTargetsApart, fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { targetMisses, targetSize } from "./sheetGeometry";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
@@ -187,6 +187,27 @@ test.describe("DashPay design audit", () => {
         }),
       ).toBe(1);
   });
+
+  for (const scale of ["1", "1.3"])
+    test(`C2-09 a key's Details: no two copy buttons' presses meet (text ${scale})`, async ({ page }, info) => {
+      await openPhone(page, "dashpay-connected-apps", "light", `&textScale=${scale}`, os(info.project.name));
+      await page.evaluate(() => {
+        for (const app of window.__dwFixture!.world.connectedApps ?? [])
+          for (const key of app.keys)
+            if (key.scope.kind === "group") key.scope = { kind: "group", group: { ...key.scope.group, documentTypes: [{ contract: key.scope.group.contracts[1], documentType: "like" }], tokens: [{ contract: key.scope.group.contracts[0], position: 0 }] } };
+      });
+      await fromMore(page, "settings-advanced");
+      const details = page.getByTestId("connected-apps-card").getByTestId("connected-app-key-details");
+      for (let i = 0; i < (await details.count()); i++) {
+        await details.nth(i).tap();
+        const sheet = page.getByTestId("connected-app-key-details-sheet");
+        await sheet.waitFor();
+        await settle(page);
+        await expectTargetsApart(sheet);
+        await sheet.locator(".sheet-close").tap();
+        await expect(sheet).toHaveCount(0);
+      }
+    });
 
   test("C2-09 Connected apps: every id is one line, the ids of a key sit behind its Details, and no row says None", async ({ page }, info) => {
     await openPhone(page, "dashpay-connected-apps", "light", "", os(info.project.name));

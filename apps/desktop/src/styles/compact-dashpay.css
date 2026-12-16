@@ -2394,6 +2394,15 @@
   padding-inline-start: 0;
 }
 
+/* Each id's line is at least the platform's target tall: its copy button's press is a whole target, so the presses
+   of two ids one above the other, or of an id and the sheet's close, never meet. */
+[data-layout="compact"] :is(.connect-group-id, .connected-app-key-detail):has(> .copy-value) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--ph-target);
+}
+
 /* An app's id: one line beside its copy, its middle elided. */
 [data-layout="compact"] .connect-app-id-value {
   align-items: center;

@@ -234,6 +234,31 @@ export async function expectReachable(page: Page, control: import("@playwright/t
   expect(hit, "nothing covers it").toBe(true);
 }
 
+/** No two of the controls a finger can press under `scope` (buttons, links, fields, anything with a button's
+ * role) overlap: each press lands on one control. Boxes are as laid out, a press area larger than the glyph
+ * included; `tolerance` in CSS px. */
+export async function expectTargetsApart(scope: import("@playwright/test").Locator, tolerance = 0.5) {
+  const overlaps = await scope.evaluate((root, tol) => {
+    const els = [...root.querySelectorAll<HTMLElement>("button, a[href], input:not([type=hidden]), select, textarea, [role=button]")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden";
+    });
+    const out: string[] = [];
+    const name = (e: HTMLElement) => e.dataset.testid ?? e.getAttribute("aria-label") ?? e.textContent?.trim().slice(0, 30) ?? e.tagName;
+    for (let i = 0; i < els.length; i++)
+      for (let j = i + 1; j < els.length; j++) {
+        if (els[i].contains(els[j]) || els[j].contains(els[i])) continue;
+        const a = els[i].getBoundingClientRect();
+        const b = els[j].getBoundingClientRect();
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (x > tol && y > tol) out.push(`${name(els[i])} × ${name(els[j])}: ${x.toFixed(1)} × ${y.toFixed(1)}`);
+      }
+    return out;
+  }, tolerance);
+  expect(overlaps, "overlapping targets").toEqual([]);
+}
+
 /** An element's box with the screen's size and its safe-area insets (the app's `--safe-*`). */
 export async function overlayBox(overlay: import("@playwright/test").Locator, timeout?: number) {
   return overlay.evaluate((el) => {
