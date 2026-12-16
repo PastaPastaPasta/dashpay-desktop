@@ -319,10 +319,6 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [guard] = useState(pasteGuard);
-  useEffect(() => {
-    guard.open();
-    return () => guard.close();
-  }, [guard]);
   if (!useCompact()) {
     return (
       <label className="form-field">
@@ -350,8 +346,7 @@ export function TokenField({ label, shown, paste, pasteTestId, children }: { lab
               data-testid={pasteTestId}
               label={t("components.scanner.paste")}
               onMouseDown={(e) => e.preventDefault()}
-              onPointerDown={guard.start}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && guard.start()}
+              onPress={guard.start}
               onText={(text) => guard.accept() && paste(text)}
             />
           </span>
