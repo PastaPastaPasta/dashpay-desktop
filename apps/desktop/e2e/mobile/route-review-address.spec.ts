@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openPhone } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // A payment routed from the Shielded balance: its review names who is paid on one line at a phone's text
 // size, as Send's review does, shrinking the address a little to fit rather than leaving its last character
 // on a line of its own.

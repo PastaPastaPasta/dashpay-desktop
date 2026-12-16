@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
 import { fromMore, openPhone, settle } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // In a unit smaller than a whole Dash the amount fields write the unit out: the Dash mark stands for
 // DASH alone, and a figure in mDASH or duffs beside it would read a thousand or a hundred million times
 // too large. The written unit takes its room from the digits, never a digit from the amount.

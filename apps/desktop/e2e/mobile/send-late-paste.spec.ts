@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { openPhone } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // Send's Paste on a phone answers only for its own press while its field still takes it: a clipboard read
 // answered after the address was typed by hand and Paste went away, or after Review opened, changes nothing,
 // and Review and the form keep the recipient and amount typed.

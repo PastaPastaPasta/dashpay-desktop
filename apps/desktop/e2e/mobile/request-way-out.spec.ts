@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // A merchant's payment request on a phone has its Back in the header while it can be paid (B2-10). Whatever the
 // estimate is doing (still reading, failed, refused), the header's back and the system's back leave the request for
 // Send's form, as the request's own Back does in a window and did on main: never a screen whose only button is a

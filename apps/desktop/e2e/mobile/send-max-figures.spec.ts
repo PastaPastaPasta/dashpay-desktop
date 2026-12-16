@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fromMore, openPhone, settle } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // Send's Max on a phone, followed into every place its figure is shown or used: the amount it fills, the
 // amount in the field, the review's Total (Max subtracts the fee from the amount, so the amount is the
 // Total) and what the payment's draft pays and its spend binds. One number, in every unit, after the

@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { failOnResizeLoops } from "../resizeLoops";
 import { openPhone, settle } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 failOnResizeLoops();
 
 // A review's figures keep their figure and unit on one line at every phone size and text size: the type

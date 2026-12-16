@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // Send's one-line refusal is the refusal of the amount now in the field, never of one typed before it, and
 // typing past the balance moves nothing: a valid amount, then one past the balance, then a third while the
 // parse and estimate of it are still held. The form's blocks keep their places through all three, and while the third

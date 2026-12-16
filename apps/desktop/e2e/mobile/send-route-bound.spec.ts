@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import { authorize } from "../helpers";
 import { openPhone } from "./phone";
 
+// Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.
+test.slow();
+
 // A two-step payment whose step 2 is still to send: the finish review's "Total, up to" is the bound the
 // passphrase or PIN then binds, read from the grant Finish asks for, not worked out again here.
 
