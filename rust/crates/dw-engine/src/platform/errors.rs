@@ -626,6 +626,97 @@ impl ConnectError {
     }
 }
 
+/// App Connect transition signing (`dashpay://sign`, DIP pasta-app-connect).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignError {
+    #[error("the signing request is for another network")]
+    Network,
+    #[error("the signing request asks for a transition this wallet does not support")]
+    Unsupported,
+    #[error("the signing request is malformed or already signed")]
+    Invalid,
+    #[error("the signing request has expired or its nonce/revision is out of date")]
+    Stale,
+    #[error("this wallet does not hold the requested identity")]
+    UnknownIdentity { identity: String },
+    #[error("the requested identity belongs to another wallet in this app")]
+    WrongWallet {
+        wallet_id: String,
+        wallet_name: String,
+        identity: String,
+        username: Option<String>,
+    },
+    #[error("the identity has no eligible unbound key to sign this transition")]
+    NoEligibleKey,
+    #[error("the signing request was already answered")]
+    Answered,
+    #[error("insufficient credits: {needed} needed, {available} available")]
+    Credits { needed: u64, available: u64 },
+    #[error("the signed transition could not be broadcast; retry sends the identical bytes")]
+    BroadcastFailed,
+    #[error("nothing to retry broadcasting")]
+    NothingToRetry,
+    #[error("Platform rejected the transition")]
+    Rejected,
+    #[error(transparent)]
+    Platform(#[from] PlatformError),
+}
+
+impl SignError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Network => "sign.network",
+            Self::Unsupported => "sign.unsupported",
+            Self::Invalid => "sign.invalid",
+            Self::Stale => "sign.stale",
+            Self::UnknownIdentity { .. } => "sign.unknown_identity",
+            Self::WrongWallet { .. } => "sign.wrong_wallet",
+            Self::NoEligibleKey => "sign.no_eligible_key",
+            Self::Answered => "sign.answered",
+            Self::Credits { .. } => "sign.credits",
+            Self::BroadcastFailed => "sign.broadcast_failed",
+            Self::NothingToRetry => "sign.nothing_to_retry",
+            Self::Rejected => "sign.rejected",
+            Self::Platform(e) => e.code(),
+        }
+    }
+
+    pub fn platform(&self) -> Option<&PlatformError> {
+        match self {
+            Self::Platform(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Whether the inbox reopens a started request (not answered, nothing
+    /// parked for broadcast retry).
+    pub fn keeps_open(&self) -> bool {
+        self.status().is_none() && !matches!(self, Self::BroadcastFailed | Self::Credits { .. })
+    }
+
+    /// The `ac=<status>` answer for a return link (DIP "Status Codes").
+    /// `None` when the user can still act (switch wallet, retry broadcast,
+    /// top up credits, or retry after a transient Platform error).
+    pub fn status(&self) -> Option<dw_uri::connect::Status> {
+        use dw_uri::connect::Status;
+        Some(match self {
+            Self::Unsupported => Status::Unsupported,
+            Self::Invalid => Status::Invalid,
+            Self::Stale => Status::Stale,
+            Self::Network
+            | Self::UnknownIdentity { .. }
+            | Self::NoEligibleKey
+            | Self::Rejected => Status::Failed,
+            Self::WrongWallet { .. }
+            | Self::Credits { .. }
+            | Self::BroadcastFailed
+            | Self::NothingToRetry
+            | Self::Answered
+            | Self::Platform(_) => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AvatarError {
     #[error("avatar too large")]

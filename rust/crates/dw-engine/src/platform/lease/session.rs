@@ -48,6 +48,7 @@ fn kinds_for(flow: FlowKind) -> &'static [GrantKind] {
         FlowKind::MasternodeWithdraw => &[GrantKind::MasternodeWithdraw],
         FlowKind::AppConnect => &[GrantKind::AppConnect],
         FlowKind::AppDisconnect => &[GrantKind::AppDisconnect],
+        FlowKind::AppSign => &[GrantKind::AppSign],
         FlowKind::Registration
         | FlowKind::TopUp
         | FlowKind::Withdraw
@@ -146,11 +147,20 @@ pub(crate) fn issue(
     order.sort_by_key(|(_, k)| {
         !matches!(
             **k,
-            GrantKind::PlatformOp | GrantKind::AppConnect | GrantKind::AppDisconnect
+            GrantKind::PlatformOp
+                | GrantKind::AppConnect
+                | GrantKind::AppDisconnect
+                | GrantKind::AppSign
         )
     });
     let redeem = |g: &String, kind: GrantKind| match (kind, keys) {
-        (GrantKind::PlatformOp | GrantKind::AppConnect | GrantKind::AppDisconnect, Some(keys)) => {
+        (
+            GrantKind::PlatformOp
+            | GrantKind::AppConnect
+            | GrantKind::AppDisconnect
+            | GrantKind::AppSign,
+            Some(keys),
+        ) => {
             vault
                 .redeem_grant_holding_key(g, kind, &wallet.0, keys)?
                 .ok_or(VaultError::NoSecret)
@@ -348,6 +358,15 @@ pub(crate) fn issue(
                 // (MASTER) alone; no AppConnect signer, no funding signer,
                 // no contact crypto.
                 out.credits = max_credits;
+                out.signers.identity =
+                    Some(scoped(SignerScope::PlatformIdentity).map_err(issuing)?);
+            }
+            GrantPurpose::AppSign { .. } if flow == FlowKind::AppSign => {
+                // Signing one external state transition (`dashpay://sign`):
+                // `PlatformIdentity` signer alone, narrowed to the approved key.
+                // A nominal credit budget of 1 satisfies the lease table's
+                // identity-signer gate (`e.credits.granted()`).
+                out.credits = 1;
                 out.signers.identity =
                     Some(scoped(SignerScope::PlatformIdentity).map_err(issuing)?);
             }

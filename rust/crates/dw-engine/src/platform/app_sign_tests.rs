@@ -1,0 +1,625 @@
+//! Unit and scripted-Platform integration tests for `dashpay://sign`
+//! (DIP pasta-app-connect "Transition Signing").
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use dpp::data_contract::DataContract;
+use dpp::identity::accessors::IdentityGettersV0;
+use dpp::identity::contract_bounds::ContractBounds;
+use dpp::identity::identity_public_key::accessors::v0::{
+    IdentityPublicKeyGettersV0, IdentityPublicKeySettersV0,
+};
+use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+use dpp::identity::{Identity, IdentityPublicKey, KeyType, Purpose, SecurityLevel};
+use dpp::platform_value::BinaryData;
+use dpp::prelude::Identifier;
+use dpp::serialization::{PlatformDeserializableTrusted, PlatformSerializable, Signable};
+use dpp::state_transition::StateTransition;
+use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
+use dpp::state_transition::identity_credit_transfer_transition::v0::IdentityCreditTransferTransitionV0;
+use dpp::state_transition::identity_topup_transition::IdentityTopUpTransition;
+use dpp::state_transition::identity_update_transition::IdentityUpdateTransition;
+use dpp::state_transition::identity_update_transition::v0::IdentityUpdateTransitionV0;
+use dpp::state_transition::public_key_in_creation::IdentityPublicKeyInCreation;
+use dpp::state_transition::public_key_in_creation::v0::IdentityPublicKeyInCreationV0;
+use dw_uri::connect::{NetworkSel, Status};
+use dw_uri::sign::SignUri;
+use dw_vault::{Credential, GrantKind, GrantPurpose};
+use platform_wallet::DpnsNameInfo;
+
+use super::super::app_sign_describe::SignWarning;
+use super::super::app_sign_net::{SignBroadcastError, SignNet};
+use super::super::errors::{PlatformError, SignError};
+use super::super::journal_tests::{engine, id, session};
+use super::super::requests::tests::{identity, keys, vault_keys};
+use super::*;
+use crate::{Engine, EventSink, NetworkSession, WalletId};
+
+const ME: u8 = 1;
+const RECIPIENT: u8 = 2;
+const NOW_SECS: u64 = 1_800_000_000;
+const BALANCE: u64 = 20_000_000_000;
+
+struct FakeSignNet {
+    protocol: AtomicU32,
+    now_secs: Mutex<u64>,
+    block_time_ms: Mutex<u64>,
+    identities: Mutex<HashMap<Identifier, Identity>>,
+    contracts: Mutex<HashMap<Identifier, DataContract>>,
+    reads: Mutex<Vec<&'static str>>,
+    broadcasts: Mutex<Vec<Vec<u8>>>,
+    next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
+}
+
+impl FakeSignNet {
+    fn new(me: Identity) -> Self {
+        let mut identities = HashMap::new();
+        identities.insert(me.id(), me);
+        Self {
+            protocol: AtomicU32::new(14),
+            now_secs: Mutex::new(NOW_SECS),
+            block_time_ms: Mutex::new(NOW_SECS * 1000),
+            identities: Mutex::new(identities),
+            contracts: Mutex::new(HashMap::new()),
+            reads: Mutex::new(Vec::new()),
+            broadcasts: Mutex::new(Vec::new()),
+            next_broadcast: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn queue_broadcast(&self, result: Result<(), SignBroadcastError>) {
+        self.next_broadcast.lock().unwrap().push(result);
+    }
+
+    fn broadcasts(&self) -> Vec<Vec<u8>> {
+        self.broadcasts.lock().unwrap().clone()
+    }
+
+    fn reads(&self) -> Vec<&'static str> {
+        self.reads.lock().unwrap().clone()
+    }
+}
+
+impl SignNet for FakeSignNet {
+    async fn protocol_version(&self) -> Result<u32, PlatformError> {
+        self.reads.lock().unwrap().push("protocol_version");
+        Ok(self.protocol.load(Ordering::SeqCst))
+    }
+
+    async fn identity(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<Identity>, u64, u64), PlatformError> {
+        self.reads.lock().unwrap().push("identity");
+        let found = self.identities.lock().unwrap().get(&id).cloned();
+        let time = *self.block_time_ms.lock().unwrap();
+        Ok((found, time, 100))
+    }
+
+    async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
+        self.reads.lock().unwrap().push("data_contract");
+        Ok(self.contracts.lock().unwrap().get(&id).cloned())
+    }
+
+    fn wallet_now_secs(&self) -> Option<u64> {
+        Some(*self.now_secs.lock().unwrap())
+    }
+
+    async fn broadcast_signed(
+        &self,
+        _owner: Identifier,
+        signed_bytes: &[u8],
+    ) -> Result<(), SignBroadcastError> {
+        self.broadcasts.lock().unwrap().push(signed_bytes.to_vec());
+        let mut queue = self.next_broadcast.lock().unwrap();
+        if queue.is_empty() {
+            Ok(())
+        } else {
+            queue.remove(0)
+        }
+    }
+}
+
+struct SignFixture {
+    engine: Engine,
+    s: Arc<NetworkSession>,
+    wallet: WalletId,
+    net: Arc<FakeSignNet>,
+    _dir: tempfile::TempDir,
+}
+
+impl SignFixture {
+    fn new() -> Self {
+        let dir = dw_testutil::private_tempdir();
+        let rec = Arc::new(super::super::journal_tests::Recorder::default());
+        let engine = engine(dir.path(), Arc::clone(&rec) as Arc<dyn EventSink>);
+        let (s, wallet) = session(&engine, true);
+        let mine = vault_keys(&engine, &s, wallet, keys(true));
+        let me = identity(ME, mine, BALANCE);
+        let manager = s.manager().unwrap();
+        let added = me.clone();
+        engine.block_on(async move {
+            let wallet = manager.get_wallet(&wallet.0).await.unwrap();
+            let mut state = wallet.state_mut().await;
+            let persister = wallet.persister();
+            state
+                .identity_manager
+                .add_identity(added, 0, wallet.wallet_id(), persister)
+                .unwrap();
+            let names = vec![DpnsNameInfo {
+                label: "alice".into(),
+                acquired_at: Some(1),
+            }];
+            state
+                .identity_manager
+                .managed_identity_mut(&id(ME))
+                .unwrap()
+                .set_dpns_names(names, persister);
+        });
+        let net = Arc::new(FakeSignNet::new(me));
+        Self {
+            engine,
+            s,
+            wallet,
+            net,
+            _dir: dir,
+        }
+    }
+
+    fn sign_uri(&self, st: &StateTransition, exp: u64, network: NetworkSel) -> SignUri {
+        SignUri {
+            network,
+            expires_at_secs: exp,
+            transition_bytes: st.serialize_to_bytes().unwrap(),
+            app_id: Some(id(40).to_buffer()),
+            callback: None,
+        }
+    }
+
+    fn sheet(&self, link: &SignUri) -> Result<SignSheet, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { sheet_with_net(&*net, &s, w, &link).await })
+    }
+
+    fn grant_for(&self, sheet: &SignSheet) -> String {
+        self.grant(
+            sheet.identity_id,
+            sheet.transition_hash_bytes,
+            sheet.signing_key.key_id,
+        )
+    }
+
+    fn grant(&self, identity_id: [u8; 32], transition_hash: [u8; 32], key_id: u32) -> String {
+        let purpose = GrantPurpose::AppSign {
+            identity: identity_id,
+            transition_hash,
+            key_id,
+        };
+        self.s
+            .vault
+            .authorize(purpose, Some(&self.wallet.0), Credential::None)
+            .unwrap()
+            .id
+    }
+
+    fn approve(&self, link: &SignUri, grant: String) -> Result<SignDone, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { approve_with_net(&*net, &s, w, &link, grant).await })
+    }
+
+    fn retry(&self, link: &SignUri) -> Result<SignDone, SignError> {
+        let (net, s, w, link) = (
+            Arc::clone(&self.net),
+            Arc::clone(&self.s),
+            self.wallet,
+            link.clone(),
+        );
+        self.engine
+            .block_on(async move { retry_broadcast_with_net(&*net, &s, w, &link).await })
+    }
+}
+
+fn credit_transfer_st(owner: Identifier, amount: u64, user_fee_increase: u16) -> StateTransition {
+    StateTransition::IdentityCreditTransfer(IdentityCreditTransferTransition::V0(
+        IdentityCreditTransferTransitionV0 {
+            identity_id: owner,
+            recipient_id: id(RECIPIENT),
+            amount,
+            nonce: 7,
+            user_fee_increase,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        },
+    ))
+}
+
+fn identity_update_st(owner: Identifier) -> StateTransition {
+    let added = IdentityPublicKeyInCreation::V0(IdentityPublicKeyInCreationV0 {
+        id: 10,
+        key_type: KeyType::ECDSA_SECP256K1,
+        purpose: Purpose::AUTHENTICATION,
+        security_level: SecurityLevel::HIGH,
+        contract_bounds: Some(ContractBounds::SingleContract { id: id(40) }),
+        read_only: false,
+        data: BinaryData::new(vec![0x02; 33]),
+        // Proof-of-possession signature for an added key is NOT the transition's
+        // own signature and MUST be allowed.
+        signature: BinaryData::new(vec![0xab; 65]),
+    });
+    StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(IdentityUpdateTransitionV0 {
+        identity_id: owner,
+        revision: 2,
+        nonce: 8,
+        add_public_keys: vec![added],
+        disable_public_keys: vec![2],
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+#[test]
+fn credit_transfer_sheet_signs_with_transfer_key_and_verifies_signature() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 500_000_000, 10);
+    let unsigned_signable = st.signable_bytes().unwrap();
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.username.as_deref(), Some("alice"));
+    assert_eq!(sheet.signing_key.key_id, 3);
+    assert_eq!(sheet.signing_key.purpose, "TRANSFER");
+    assert_eq!(sheet.signing_key.security_level, "CRITICAL");
+    assert_eq!(sheet.kind, "identity_credit_transfer");
+    assert!(sheet.warnings.contains(&SignWarning::MovesFunds));
+    assert!(sheet.warnings.contains(&SignWarning::FeeIncrease));
+    assert!(!sheet.warnings.contains(&SignWarning::MasterKey));
+    assert!(sheet.description_complete);
+    assert!(sheet.raw_fields_json.contains("500000000"));
+
+    let grant = f.grant_for(&sheet);
+    let done = f.approve(&link, grant).unwrap();
+    assert_eq!(done.key_id, 3);
+    assert_eq!(done.identity, b58(&id(ME)));
+
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 1);
+    let signed = StateTransition::deserialize_from_bytes_trusted(&sent[0]).unwrap();
+    // Sign as given: signable bytes are byte-identical, only signature and key id set.
+    assert_eq!(signed.signable_bytes().unwrap(), unsigned_signable);
+    assert_eq!(signed.signature_public_key_id(), Some(3));
+    assert!(!signed.signature().unwrap().is_empty());
+
+    // Cryptographically verify the signature against the on-chain key #3.
+    let me = f.net.identities.lock().unwrap().get(&id(ME)).unwrap().clone();
+    let key3 = me.public_keys().get(&3).unwrap();
+    let sig_bytes = signed.signature().unwrap().as_slice();
+    dashcore::signer::verify_data_signature(
+        &unsigned_signable,
+        sig_bytes,
+        key3.data().as_slice(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn identity_update_selects_master_warns_and_allows_key_in_creation_signatures() {
+    let f = SignFixture::new();
+    let st = identity_update_st(id(ME));
+    let link = f.sign_uri(&st, NOW_SECS + 300, NetworkSel::Devnet);
+
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.signing_key.key_id, 0);
+    assert_eq!(sheet.signing_key.security_level, "MASTER");
+    assert!(sheet.warnings.contains(&SignWarning::MasterKey));
+    assert_eq!(sheet.items.len(), 2);
+    assert!(sheet.items[0].heading.contains("Add key #10"));
+    assert!(sheet.items[1].heading.contains("Disable key #2"));
+
+    let grant = f.grant_for(&sheet);
+    let done = f.approve(&link, grant).unwrap();
+    assert_eq!(done.key_id, 0);
+}
+
+#[test]
+fn refuses_already_signed_and_non_identity_signed_transitions() {
+    let f = SignFixture::new();
+
+    // Already signed -> Invalid (`ac=invalid`)
+    let mut signed_st = credit_transfer_st(id(ME), 1_000, 0);
+    signed_st.set_signature(BinaryData::new(vec![0x11; 65]));
+    let link_signed = f.sign_uri(&signed_st, NOW_SECS + 300, NetworkSel::Devnet);
+    let err = f.sheet(&link_signed).unwrap_err();
+    assert_eq!(err, SignError::Invalid);
+    assert_eq!(err.status(), Some(Status::Invalid));
+
+    // Non-identity-signed (IdentityTopUp) -> Unsupported (`ac=unsupported`)
+    let topup = StateTransition::IdentityTopUp(
+        IdentityTopUpTransition::default_versioned(dpp::version::PlatformVersion::latest())
+            .unwrap(),
+    );
+    let link_topup = f.sign_uri(&topup, NOW_SECS + 300, NetworkSel::Devnet);
+    let err = f.sheet(&link_topup).unwrap_err();
+    assert_eq!(err, SignError::Unsupported);
+    assert_eq!(err.status(), Some(Status::Unsupported));
+
+    // Garbage bytes -> Invalid
+    let garbage = SignUri {
+        network: NetworkSel::Devnet,
+        expires_at_secs: NOW_SECS + 300,
+        transition_bytes: vec![0xff, 0x00, 0xde, 0xad],
+        app_id: None,
+        callback: None,
+    };
+    assert_eq!(f.sheet(&garbage).unwrap_err(), SignError::Invalid);
+}
+
+#[test]
+fn wrong_network_refuses_before_any_network_read() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+    // Session is Regtest (matches Devnet), request asks for Mainnet.
+    let link = f.sign_uri(&st, NOW_SECS + 300, NetworkSel::Mainnet);
+    let err = f.sheet(&link).unwrap_err();
+    assert_eq!(err, SignError::Network);
+    assert_eq!(err.status(), Some(Status::Failed));
+    assert!(f.net.reads().is_empty(), "must not hit network on wrong network");
+}
+
+#[test]
+fn stale_exp_is_refused_at_sheet_and_again_right_before_signing() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+
+    // Already expired
+    let expired = f.sign_uri(&st, NOW_SECS, NetworkSel::Devnet);
+    assert_eq!(f.sheet(&expired).unwrap_err(), SignError::Stale);
+    assert_eq!(SignError::Stale.status(), Some(Status::Stale));
+
+    // Too far ahead (> 1h + 2m)
+    let too_far = f.sign_uri(&st, NOW_SECS + 3721, NetworkSel::Devnet);
+    assert_eq!(f.sheet(&too_far).unwrap_err(), SignError::Stale);
+
+    // Fresh at sheet time, then clock advances past exp right before signing!
+    let fresh = f.sign_uri(&st, NOW_SECS + 60, NetworkSel::Devnet);
+    let sheet = f.sheet(&fresh).unwrap();
+    let grant = f.grant_for(&sheet);
+    *f.net.now_secs.lock().unwrap() = NOW_SECS + 61;
+    assert_eq!(f.approve(&fresh, grant.clone()).unwrap_err(), SignError::Stale);
+    assert!(f.net.broadcasts().is_empty());
+    // Grant remains unused because expiry failed before redemption.
+    assert!(
+        f.s.vault
+            .check_grant(&grant, GrantKind::AppSign, Some(&f.wallet.0))
+            .is_ok()
+    );
+}
+
+#[test]
+fn key_selection_skips_disabled_bounded_and_limited_keys_and_prefers_lowest_level() {
+    let f = SignFixture::new();
+    let pv = dpp::version::PlatformVersion::latest();
+    let dpns = dpp::system_data_contracts::load_system_data_contract(
+        dpp::system_data_contracts::SystemDataContract::DPNS,
+        pv,
+    )
+    .unwrap();
+    let st = StateTransition::DataContractCreate(
+        dpp::state_transition::data_contract_create_transition::DataContractCreateTransition::V0(
+            dpp::state_transition::data_contract_create_transition::DataContractCreateTransitionV0 {
+                data_contract: dpp::version::TryIntoPlatformVersioned::try_into_platform_versioned(
+                    dpns, pv,
+                )
+                .unwrap(),
+                identity_nonce: 1,
+                user_fee_increase: 0,
+                signature_public_key_id: 0,
+                signature: BinaryData::default(),
+            },
+        ),
+    );
+    // DataContractCreate accepts AUTHENTICATION at [CRITICAL, HIGH].
+    // Construct an identity with:
+    // - key 1: AUTH/CRITICAL (unbound)
+    // - key 2: AUTH/HIGH (contract-bounded -> MUST be skipped!)
+    // - key 4: AUTH/HIGH (V1 with budget -> MUST be skipped!)
+    // - key 5: AUTH/HIGH (disabled -> MUST be skipped!)
+    // - key 6: AUTH/HIGH (unbound, unlimited -> MUST win over CRITICAL key 1!)
+    // - key 7: AUTH/HIGH (unbound, unlimited -> higher id than 6, loses tie)
+    let mut base = f.net.identities.lock().unwrap().get(&id(ME)).unwrap().clone();
+    let pub_bytes = base.public_keys().get(&1).unwrap().data().clone();
+    let keys_map = base.public_keys_mut();
+    keys_map.clear();
+
+    let make_v0 = |kid: u32, level: SecurityLevel, bounds: Option<ContractBounds>, disabled: bool| {
+        let mut k = IdentityPublicKey::V0(
+            dpp::identity::identity_public_key::v0::IdentityPublicKeyV0 {
+                id: kid,
+                purpose: Purpose::AUTHENTICATION,
+                security_level: level,
+                contract_bounds: bounds,
+                key_type: KeyType::ECDSA_SECP256K1,
+                read_only: false,
+                data: pub_bytes.clone(),
+                disabled_at: disabled.then_some(100),
+            },
+        );
+        if disabled {
+            k.set_disabled_at(100);
+        }
+        k
+    };
+    keys_map.insert(1, make_v0(1, SecurityLevel::CRITICAL, None, false));
+    keys_map.insert(
+        2,
+        make_v0(
+            2,
+            SecurityLevel::HIGH,
+            Some(ContractBounds::SingleContract { id: id(40) }),
+            false,
+        ),
+    );
+    keys_map.insert(
+        4,
+        IdentityPublicKey::V1(IdentityPublicKeyV1 {
+            id: 4,
+            purpose: Purpose::AUTHENTICATION,
+            security_level: SecurityLevel::HIGH,
+            contract_bounds: None,
+            key_type: KeyType::ECDSA_SECP256K1,
+            read_only: false,
+            data: pub_bytes.clone(),
+            disabled_at: None,
+            total_budget: Some(100_000),
+            expires_at: None,
+        }),
+    );
+    keys_map.insert(5, make_v0(5, SecurityLevel::HIGH, None, true));
+    keys_map.insert(6, make_v0(6, SecurityLevel::HIGH, None, false));
+    keys_map.insert(7, make_v0(7, SecurityLevel::HIGH, None, false));
+
+    let chosen = select_signing_key(&st, &base, &BTreeMap::new()).unwrap();
+    assert_eq!(chosen.id(), 6, "must skip bounded/limited/disabled and prefer HIGH over CRITICAL, then lowest id");
+
+    // If only bounded/limited/disabled keys remain -> NoEligibleKey.
+    let keys_map = base.public_keys_mut();
+    keys_map.remove(&1);
+    keys_map.remove(&6);
+    keys_map.remove(&7);
+    assert_eq!(
+        select_signing_key(&st, &base, &BTreeMap::new()).unwrap_err(),
+        SignError::NoEligibleKey
+    );
+}
+
+#[test]
+fn grant_binding_refuses_mismatched_hash_or_identity() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 500_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+
+    // Grant bound to a different transition hash is refused and left unredeemed.
+    let bad_hash = f.grant(sheet.identity_id, [0x99; 32], sheet.signing_key.key_id);
+    assert_eq!(
+        f.approve(&link, bad_hash.clone()).unwrap_err(),
+        SignError::Platform(PlatformError::GrantInvalid)
+    );
+    assert!(
+        f.s.vault
+            .check_grant(&bad_hash, GrantKind::AppSign, Some(&f.wallet.0))
+            .is_ok()
+    );
+
+    // Grant bound to a wrong key_id (not eligible for TRANSFER) is refused.
+    let wrong_key = f.grant(sheet.identity_id, sheet.transition_hash_bytes, 2);
+    assert_eq!(
+        f.approve(&link, wrong_key).unwrap_err(),
+        SignError::NoEligibleKey
+    );
+}
+
+#[test]
+fn retry_broadcast_resends_byte_identical_signed_transition_and_maps_stale_nonce() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(ME), 250_000_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet = f.sheet(&link).unwrap();
+    let grant = f.grant_for(&sheet);
+
+    // First broadcast fails with a transient network error; second succeeds.
+    f.net
+        .queue_broadcast(Err(SignBroadcastError::Retryable(PlatformError::Timeout)));
+    f.net.queue_broadcast(Ok(()));
+
+    assert_eq!(f.approve(&link, grant).unwrap_err(), SignError::BroadcastFailed);
+    let done = f.retry(&link).unwrap();
+    assert_eq!(done.key_id, 3);
+
+    let sent = f.net.broadcasts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0], sent[1],
+        "retry MUST re-broadcast the exact identical signed bytes"
+    );
+
+    // A stale nonce error from Platform maps to SignError::Stale (`ac=stale`).
+    let st2 = credit_transfer_st(id(ME), 300_000_000, 0);
+    let link2 = f.sign_uri(&st2, NOW_SECS + 600, NetworkSel::Devnet);
+    let sheet2 = f.sheet(&link2).unwrap();
+    let grant2 = f.grant_for(&sheet2);
+    f.net.queue_broadcast(Err(SignBroadcastError::Stale));
+    let err = f.approve(&link2, grant2).unwrap_err();
+    assert_eq!(err, SignError::Stale);
+    assert_eq!(err.status(), Some(Status::Stale));
+}
+
+#[test]
+fn unknown_identity_is_refused_with_failed_status() {
+    let f = SignFixture::new();
+    let st = credit_transfer_st(id(99), 1_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+    let err = f.sheet(&link).unwrap_err();
+    assert!(matches!(err, SignError::UnknownIdentity { .. }));
+    assert_eq!(err.status(), Some(Status::Failed));
+}
+
+#[test]
+fn wrong_wallet_names_holding_wallet_and_never_signs_silently() {
+    let f = SignFixture::new();
+    // Add a second wallet in the same network session; ME lives in `f.wallet`,
+    // not in `other_wallet`.
+    let other_phrase = b"zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong";
+    let other_wallet = f
+        .engine
+        .block_on(f.s.import_wallet(
+            zeroize::Zeroizing::new(other_phrase.to_vec()),
+            zeroize::Zeroizing::new(Vec::new()),
+            crate::ImportOptions {
+                name: Some("Savings".into()),
+                ..crate::ImportOptions::default()
+            },
+        ))
+        .unwrap();
+
+    let st = credit_transfer_st(id(ME), 1_000, 0);
+    let link = f.sign_uri(&st, NOW_SECS + 600, NetworkSel::Devnet);
+
+    let err = f
+        .engine
+        .block_on(sheet_with_net(&*f.net, &f.s, other_wallet, &link))
+        .unwrap_err();
+    assert_eq!(err.status(), None, "wrong wallet must keep the request open");
+    assert!(err.keeps_open());
+    match err {
+        SignError::WrongWallet {
+            wallet_id,
+            identity,
+            username,
+            ..
+        } => {
+            assert_eq!(wallet_id, hex::encode(f.wallet.0));
+            assert_eq!(identity, b58(&id(ME)));
+            assert_eq!(username.as_deref(), Some("alice"));
+        }
+        other => panic!("expected WrongWallet, got {other:?}"),
+    }
+
+    // Switching to `f.wallet` succeeds cleanly on the exact same link.
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.identity, b58(&id(ME)));
+}

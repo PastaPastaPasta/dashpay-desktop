@@ -208,6 +208,7 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
+    pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
@@ -681,6 +682,7 @@ impl PlatformRuntime {
             shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
+            app_sign: Default::default(),
             auto_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
@@ -1246,6 +1248,7 @@ impl PlatformRuntime {
         self.incoming.forget(id);
         self.payments.forget(id);
         self.absence_expiries.forget(id);
+        self.app_sign.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's
