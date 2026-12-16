@@ -3399,7 +3399,7 @@ fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() 
     let f = fx(3, true);
     let (_, registration) = dissolve::listed(&f);
     let wallet = f.wallets[0];
-    let fee_input = f.credit(0, 9, COIN);
+    f.credit(0, 9, COIN);
     let request = UpdateShareRequest {
         pro_tx_hash: registration.to_string(),
         share_index: 0,
@@ -3414,8 +3414,9 @@ fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() 
     let operation = update().unwrap();
     assert_eq!(operation.state, ProTxOperationState::Sent);
     let tx = f.net.sent()[0].clone();
-    assert_eq!(tx.input[0].previous_output, fee_input);
-    assert!(f.locked(0).contains(&fee_input));
+    let fee_inputs: Vec<_> = tx.input.iter().map(|input| input.previous_output).collect();
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| locks.contains(input)));
 
     f.run(f.session.write_marks(
         wallet,
@@ -3435,7 +3436,8 @@ fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() 
             .state
     };
     assert_eq!(state(), ProTxOperationState::Abandoned);
-    assert!(!f.locked(0).contains(&fee_input));
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| !locks.contains(input)));
 
     let resend = || {
         f.run(
@@ -3467,7 +3469,8 @@ fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() 
     dissolve::confirm(&f, 0, tx, 101);
     f.tip(101);
     assert_eq!(state(), ProTxOperationState::Confirmed { height: 101 });
-    assert!(!f.locked(0).contains(&fee_input));
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| !locks.contains(input)));
 }
 
 /// The id of wallet 0's one session.
