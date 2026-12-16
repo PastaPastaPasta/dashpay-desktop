@@ -147,7 +147,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
         >
           <Field label={t("tools.signVerify.address")}>
             {(id) => (
-              <span className="sign-address-row">
+              <span className="sign-address-row verify-address-row">
                 <input
                   id={id}
                   className="tool-field mono"
@@ -161,7 +161,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
                     model.clearVerify();
                   }}
                 />
-                <DashButton variant="tintedGray" size="small" data-testid="verify-choose" onClick={() => setPicking("send")}>
+                <DashButton variant="tintedGray" size={compact ? "large" : "small"} data-testid="verify-choose" onClick={() => setPicking("send")}>
                   {t("tools.signVerify.choose")}
                 </DashButton>
               </span>
@@ -219,7 +219,16 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
           <Outcome ok={!verified || model.verified} text={verified?.text ?? null} testId="verify-result" polite reserved />
         </form>
       </ToolCard>
-      {picking && <AddressBookPicker walletId={walletId} network={network} purpose={picking} onChoose={chosen} onClose={() => setPicking(null)} />}
+      {picking && (
+        <AddressBookPicker
+          walletId={walletId}
+          network={network}
+          purpose={picking}
+          title={picking === "send" ? t("tools.addressBook.sending") : undefined}
+          onChoose={chosen}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </div>
   );
 }

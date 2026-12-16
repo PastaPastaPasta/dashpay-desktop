@@ -371,7 +371,7 @@ test.describe("Sign/Verify", () => {
     const verifyChoose = page.getByTestId("verify-choose");
     await expect(verifyChoose).toBeFocused();
     await verifyChoose.press("Enter");
-    const picker = page.getByTestId("address-book-picker");
+    const picker = page.getByRole("dialog", { name: "Sending addresses" });
     await expect(picker.getByRole("button", { name: "Choose Alice" })).toBeVisible();
     await expect(picker.getByText("Payroll")).toHaveCount(0);
     await picker.getByTestId("address-book-search").fill("Bob");
