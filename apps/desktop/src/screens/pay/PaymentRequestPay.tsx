@@ -5,7 +5,7 @@
 // writes exactly the request's outputs into it before it signs, sends it at most once per order
 // (`bip70Broadcast`), then tells the merchant and reads the answer.
 
-import { leaveFinishedFlow } from "../../app/navigation";
+import { leaveFinishedFlow, useBackHandler } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
@@ -402,6 +402,8 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || settled || !live || watchOnly, shown, `bip70:${request?.id ?? ""}`);
   const problem = general ?? (estimate.isError ? sendFailureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  // A phone's Back is its header (and the system's back): it does what the request's Back does, back to Send's form.
+  useBackHandler(useCompact(), () => openPayForm(), { page: true });
 
   const view: RequestView = opened.isPending
     ? { kind: "loading", host: link.host }
