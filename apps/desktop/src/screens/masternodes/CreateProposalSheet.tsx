@@ -327,7 +327,8 @@ export function CreateProposalSheet({
     }
     return !busy;
   };
-  const close = () => leaveReread() && onClose();
+  // The PIN step can be left by closing while no PIN is checked: the press waiting on it ends with it.
+  const close = () => ((credential.stepOpen && !credential.answering) || leaveReread()) && onClose();
 
 
   const fieldProps = (f: ProposalFieldName) => ({

@@ -259,6 +259,98 @@ test.describe("the PIN step", () => {
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c.startsWith("mn_update")).length)).toBe(0);
   });
 
+  // Every sheet that opens a PIN step offers its close while the step waits, and holds it while a PIN
+  // is checked. A sheet with its own close guard (Create a proposal, Register, a shared masternode's
+  // Sign) is each tested; the others close through the sheet's own close, as the vote does.
+  const calls = (page: Page, name: (c: string) => boolean) => page.evaluate((src) => window.__dwFixture!.calls.filter(new Function("c", `return (${src})(c)`) as (c: string) => boolean).length, name.toString());
+
+  test("Create a proposal: its close works from the waiting PIN step and pays nothing", async ({ page }) => {
+    await createReview(page);
+    await page.getByTestId("create-pay").tap();
+    await pinStep(page, "create");
+    await page.getByTestId("create-sheet").locator(".sheet-close").tap();
+    await expect(page.getByTestId("create-sheet")).toHaveCount(0);
+    expect(await calls(page, (c) => c === "authorize" || c.startsWith("governance_create") || c.startsWith("governance_submit"))).toBe(0);
+  });
+
+  test("Create a proposal: the sheet does not close while the PIN is checked", async ({ page }) => {
+    await createReview(page);
+    await page.getByTestId("create-pay").tap();
+    await pinStep(page, "create");
+    const sheet = page.getByTestId("create-sheet");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, "create-pin", PIN);
+    await expect.poll(() => calls(page, (c) => c === "authorize")).toBe(1);
+    const close = sheet.locator(".sheet-close");
+    if (await close.isVisible()) await close.tap({ force: true });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("create-pin-back")).toBeDisabled();
+    await settle(page);
+    await expect(sheet).toBeVisible();
+    await expect(page.getByTestId("create-pin-step")).toBeVisible();
+    await release.evaluate((f) => f());
+    await expect(page.getByTestId("create-pin-step")).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test("Register: its close from the waiting PIN step asks to discard, and Discard sends nothing", async ({ page }) => {
+    await registerReview(page);
+    await page.getByTestId("reg-register").tap();
+    await pinStep(page, "reg");
+    await page.getByTestId("reg-sheet").locator(".sheet-close").tap();
+    await expect(page.getByTestId("reg-discard")).toBeVisible();
+    await expect(page.getByTestId("reg-pin-step")).toHaveCount(0);
+    await page.getByTestId("reg-discard-confirm").tap();
+    await expect(page.getByTestId("reg-sheet")).toHaveCount(0);
+    expect(await calls(page, (c) => c === "authorize" || c === "mn_register")).toBe(0);
+  });
+
+  test("a shared masternode's Sign: its close works from the waiting PIN step and signs nothing", async ({ page }) => {
+    await openPhone(page, "sh-participant-combined", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("mn-page-more").tap();
+    await page.getByTestId("mn-page-more-shared").tap();
+    await page.getByTestId("sh-in-progress").getByRole("button").first().tap();
+    await page.getByTestId("sh-sign").tap();
+    const sheet = page.getByTestId("sh-sign-confirm");
+    await page.getByTestId("sh-sign-go").tap();
+    await pinStep(page, "sh-sign-credential");
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    expect(await calls(page, (c) => c === "authorize" || c === "mn_shared_sign")).toBe(0);
+  });
+
+  test("a vote: the sheet does not close while the PIN is checked", async ({ page }) => {
+    await voteSheet(page, "");
+    await page.getByTestId("vote-outcome-yes").tap();
+    await page.getByTestId("vote-send").tap();
+    await pinStep(page, "vote");
+    const sheet = page.getByTestId("vote-sheet");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, "vote-pin", PIN);
+    await expect.poll(() => calls(page, (c) => c === "authorize")).toBe(1);
+    const close = sheet.locator(".sheet-close");
+    if (await close.isVisible()) await close.tap({ force: true });
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await expect(page.getByTestId("vote-pin-step")).toBeVisible();
+    await release.evaluate((f) => f());
+    await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("a username vote: its close works from the waiting PIN step and votes nothing", async ({ page }) => {
+    await openPhone(page, "names-vote-mixed", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-names").tap();
+    await page.getByTestId("name-row-a11ce").tap();
+    await page.getByTestId("name-vote").tap();
+    await page.getByTestId("name-choice-abstain").tap();
+    await page.getByTestId("name-vote-send").tap();
+    await pinStep(page, "name-vote");
+    await page.getByTestId("name-vote-sheet").locator(".sheet-close").tap();
+    await expect(page.getByTestId("name-vote-sheet")).toHaveCount(0);
+    expect(await calls(page, (c) => c === "authorize" || c.includes("vote"))).toBe(0);
+  });
+
   test("a wrong PIN says so in the step's reserved line; nothing moves", async ({ page }) => {
     await voteSheet(page, "");
     await page.getByTestId("vote-outcome-yes").tap();
