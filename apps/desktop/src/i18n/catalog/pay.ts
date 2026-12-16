@@ -588,6 +588,7 @@ export const pay = {
     waiting: "A payment or move from Platform isn't confirmed yet. Send again once Activity shows it went through.",
     held: "An earlier payment from Platform may still go through. Wait for it, or retry that same payment.",
     heldMove: "A move to your Dash wallet may still go through. Wait for it, or move again from Transfer.",
+    heldTopUp: "An earlier top-up from Platform may still go through. Wait for it, or move your Platform balance to your Dash wallet.",
     heldOther: "An earlier payment or move from Platform may still go through. Wait for it to finish.",
     expired: "This payment's details expired. Review it again.",
     quoteChanged: "Balances changed since you reviewed this payment; review it again.",

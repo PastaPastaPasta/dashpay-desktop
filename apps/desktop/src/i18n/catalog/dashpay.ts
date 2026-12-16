@@ -818,6 +818,7 @@ export const dashpay = {
       you: "your DashPay balance",
       confirm: "Top up {identity} with {amount} from Platform? About {total} leaves it, including a fee of about {fee} from {address}.",
       fee: "Estimated Platform fee",
+      feeSource: "The fee is taken from {address}. It's usually about {fee}, but can be up to what that address holds ({keeps} after this top-up, plus anything sent to it later).",
       pending: {
         title: "Top-up sent",
         text: "This top-up may still go through. Don't top up from Platform again until it's done.",
@@ -832,6 +833,10 @@ export const dashpay = {
         quoteChanged: "What you can pay from Platform changed. Review it again.",
         /** `min` is an amount. */
         below: "The smallest top-up from Platform is {min}.",
+        heldMove: "An earlier move from Platform hasn't finished yet. Wait for it, then try again.",
+        heldPayment: "An earlier payment from Platform hasn't finished yet. Wait for it, then try again.",
+        heldTopUp: "An earlier top-up from Platform hasn't finished yet. Wait for it, then try again.",
+        heldOther: "An earlier Platform operation hasn't finished yet. Wait for it, then try again.",
       },
     },
     /** Why a top-up was refused. `needed` and `available` are amounts; `code` is the engine's. */

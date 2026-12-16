@@ -168,6 +168,9 @@ export const MOVE_COPY = {
     get heldSend() {
       return t("transfer.move.waiting.heldSend");
     },
+    get heldTopUp() {
+      return t("transfer.move.waiting.heldTopUp");
+    },
     get action() {
       return t("transfer.move.waiting.action");
     },
@@ -316,7 +319,9 @@ export function moveErrorText(e: unknown, credits: (c: string) => string, activi
     case "credits.move_pending": {
       const id = e.data?.kind === "artifact" ? e.data.artifact : null;
       const held = activity?.find((a) => a.id === id);
-      return held?.kind === "send" && !held.cancels ? MOVE_COPY.waiting.heldSend : MOVE_COPY.waiting.held;
+      if (held?.kind === "send" && !held.cancels) return MOVE_COPY.waiting.heldSend;
+      if (held?.kind === "toIdentity") return MOVE_COPY.waiting.heldTopUp;
+      return MOVE_COPY.waiting.held;
     }
     case "platform.broadcast_unknown":
       return t("transfer.move.error.broadcastUnknown");

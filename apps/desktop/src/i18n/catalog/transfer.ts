@@ -258,6 +258,7 @@ export const transfer = {
       held: "An earlier payment or move from Platform may still go through. Wait for it, then move again.",
       sendHeld: "A payment from Platform may still go through. Moving waits until it settles.",
       heldSend: "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead; then that payment isn't made.",
+      heldTopUp: "An earlier top-up from Platform may still go through. Wait for it, then move again.",
       action: "View in Activity",
     },
     check: { loading: "Checking for a pending move…", failed: "Couldn't check for a pending move.", again: "Check again" },

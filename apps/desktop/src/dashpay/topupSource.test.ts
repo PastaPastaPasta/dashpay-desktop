@@ -7,8 +7,9 @@ import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome
 import { platformActivityRefetchMs, PENDING_MOVE_REFETCH_MS } from "../api/queries";
 import { isMayLandRow, platformRow, sourceRowTitle, SourceRowText } from "../history/sourceRows";
 import { appError } from "../onboarding/testWorld";
-import { hasPendingMove, hasUnansweredOp } from "../platform/move";
-import { canPay, FROM_PLATFORM_COPY, fromPlatformErrorText, liveOutcome, maxMasked, offersMove, platformHold, platformOutcomeText, SOURCE_COPY, topUpSources, type SourceInputs } from "./topupSource";
+import { hasPendingMove, hasUnansweredOp, MOVE_COPY, moveErrorText } from "../platform/move";
+import { SEND_COPY, sendErrorText } from "../platform/send";
+import { canPay, feeAddressKeeps, FROM_PLATFORM_COPY, fromPlatformErrorText, liveOutcome, maxMasked, offersMove, platformHold, platformOutcomeText, SOURCE_COPY, topUpSources, type SourceInputs } from "./topupSource";
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
 
@@ -151,11 +152,28 @@ describe("a top-up from Platform's outcome", () => {
     expect(platformOutcomeText(never, balance)).toEqual({ ...FROM_PLATFORM_COPY.failed, move: false });
   });
 
-  it("refusals: a hold, the range, the balance and address funds off", () => {
-    expect(fromPlatformErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "ti-1" }), amount)).toBe(FROM_PLATFORM_COPY.pending.text);
+  it("refusals: names the earlier pending operation instead of saying this unsent top-up may still go through (#647)", () => {
+    const movePending = (id: string) => appError("credits.move_pending", { kind: "artifact", artifact: id });
+    expect(fromPlatformErrorText(movePending("ti-1"), amount)).toBe(FROM_PLATFORM_COPY.error.heldOther);
+    expect(fromPlatformErrorText(movePending("ti-1"), amount)).not.toBe(FROM_PLATFORM_COPY.pending.text);
+    expect(fromPlatformErrorText(movePending("ti-1"), amount, false, [row({ id: "ti-1", kind: "toIdentity" })])).toBe(FROM_PLATFORM_COPY.error.heldTopUp);
+    expect(fromPlatformErrorText(movePending("mv-1"), amount, false, [row({ id: "mv-1", kind: "moveToCore" })])).toBe(FROM_PLATFORM_COPY.error.heldMove);
+    expect(fromPlatformErrorText(movePending("sd-1"), amount, false, [row({ id: "sd-1", kind: "send" })])).toBe(FROM_PLATFORM_COPY.error.heldPayment);
+    expect(fromPlatformErrorText(movePending("cp-1"), amount, false, [row({ id: "cp-1", kind: "contactPayment" })])).toBe(FROM_PLATFORM_COPY.error.heldPayment);
+
+    // Pay from Platform and Move to Dash wallet also recognize an earlier toIdentity hold.
+    const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
+    expect(sendErrorText(movePending("ti-1"), credits, [row({ id: "ti-1", kind: "toIdentity" })])).toBe(SEND_COPY.heldTopUp);
+    expect(moveErrorText(movePending("ti-1"), credits, [row({ id: "ti-1", kind: "toIdentity" })])).toBe(MOVE_COPY.waiting.heldTopUp);
+
     expect(fromPlatformErrorText(appError("credits.send_out_of_range", { kind: "creditMinimum", min: "200000000" }), amount)).toBe(FROM_PLATFORM_COPY.error.below("0.002 tDASH"));
     expect(fromPlatformErrorText(appError("platform.insufficient_credits", { kind: "credits", needed: "1", available: "0" }), amount)).toBe(FROM_PLATFORM_COPY.error.short);
     expect(fromPlatformErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_addresses" }), amount)).toBe(SOURCE_COPY.notOffered);
+  });
+
+  it("computes the fee address remainder put at risk on Platform top-up Confirm (#646)", () => {
+    expect(feeAddressKeeps({ credits: "100000000000", debitCredits: "200000000000" })).toBe("100000000000");
+    expect(feeAddressKeeps({ credits: "100000000000", debitCredits: "100000000000" })).toBe("0");
   });
 });
 
