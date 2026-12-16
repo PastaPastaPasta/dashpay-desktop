@@ -104,6 +104,8 @@ describe("the catalogs", () => {
     "settings.backups.showFolderFailed": "Show Folder needs capabilities.fileManager",
     "settings.backups.showFolder": "Show Folder needs capabilities.fileManager",
     "settings.backups.noFolderYet": "Show Folder needs capabilities.fileManager",
+    "settings.backups.folder": "Folder row needs capabilities.fileManager",
+    "settings.backups.copyFolder": "Folder copy button needs capabilities.fileManager",
     "settings.about.backups": "About lists the folders only with capabilities.fileManager",
     "settings.about.copyBackups": "About lists the folders only with capabilities.fileManager",
     "lock.biometric.touchId": "named only on an iPhone whose biometrics are Touch ID (LockScreen picks by os and kind)",

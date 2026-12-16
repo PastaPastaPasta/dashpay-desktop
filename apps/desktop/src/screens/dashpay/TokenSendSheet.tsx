@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ShieldedSpendQuote, TokenBalance, TokenInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
+import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { ChoiceOnPhone } from "../../components/adaptive";
 import { AddressLine } from "../../components/AddressLine";
@@ -44,7 +45,7 @@ const PROBLEM_COPY = {
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
 
-export function TokenSendSheet({ walletId, identity, row, token, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; onClose: () => void }) {
+export function TokenSendSheet({ walletId, identity, row, token, show, stale = false, onSendActive, onClose }: { walletId: string; identity: string | null; row: TokenBalance; token: TokenInfo; show: TokenShow; stale?: boolean; onSendActive?: (active: boolean) => void; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const compact = useCompact();
@@ -100,7 +101,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
 
   const submit = async () => {
     const transfer = review;
-    if (inFlight.current || transfer === null) return;
+    if (inFlight.current || transfer === null || stale) return;
     // What Review shows is checked again as it is sent, and a Shielded send goes only under the quote
     // taken for exactly it.
     const sender = transfer.source === "identity" ? identity : null;
@@ -113,16 +114,20 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    onSendActive?.(true);
+    let keepMounted = false;
     try {
       const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
       const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
         b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
       );
       if (result) {
+        keepMounted = true;
         setOutcome(result.value.state);
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
       }
     } catch (e) {
+      keepMounted = true;
       if (sendMayHaveGone(e)) {
         setOutcome("pending");
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
@@ -133,6 +138,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
     } finally {
       inFlight.current = false;
       setBusy(false);
+      if (!keepMounted) onSendActive?.(false);
     }
   };
 
@@ -164,12 +170,15 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             quote={quoted}
             error={error}
             busy={busy}
+            stale={stale}
+            locked={grants.lock.working}
             show={show}
             onBack={() => {
               quoteRun.current++;
               setQuote(null);
               setError(null);
               setReview(null);
+              onSendActive?.(false);
             }}
             onConfirm={() => void submit()}
           />
@@ -265,7 +274,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   );
 }
 
-export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, show, onBack, onConfirm }: {
+export function TokenSendReview({ token, source, recipient, amount, note, quote, error, busy, stale = false, locked = false, show, onBack, onConfirm }: {
   token: TokenInfo;
   source: SendSource;
   recipient: string;
@@ -274,11 +283,18 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
   quote: ShieldedSpendQuote | null;
   error: string | null;
   busy: boolean;
+  stale?: boolean;
+  locked?: boolean;
   show: TokenShow;
   onBack: () => void;
   onConfirm: () => void;
 }) {
   const t = useT();
+  // On a phone, the header Back arrow and system Back return from Review to the filled form,
+  // matching the step's Back button instead of closing Send and discarding what was typed.
+  useBackHandler(true, () => {
+    if (!busy && !locked) onBack();
+  });
   const waiting = source === "shielded" && quote === null;
   return (
     <div className="token-review" data-testid="token-send-review-step">
@@ -307,7 +323,7 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
         <DashButton variant="tintedGray" type="button" disabled={busy} onClick={onBack}>
           {t("tokens.detail.sendSheet.back")}
         </DashButton>
-        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting} onClick={onConfirm}>
+        <DashButton variant="filledBlue" type="button" data-testid="token-send-confirm" disabled={busy || waiting || stale} onClick={onConfirm}>
           {busy ? t("tokens.detail.sendSheet.sending") : t("tokens.detail.sendSheet.confirm")}
         </DashButton>
       </div>

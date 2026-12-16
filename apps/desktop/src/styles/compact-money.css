@@ -787,7 +787,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 confirming"), one line as on Transfer. */
+/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 pending"), one line as on Transfer. */
 [data-layout="compact"] .pay-from-value-detail {
   max-width: 100%;
   overflow: hidden;
@@ -2042,11 +2042,6 @@
   inset-inline-end: 0;
 }
 
-/* To always says what arrives on its second line: held while nothing is typed. */
-[data-layout="compact"] .transfer-end-menu-to .transfer-end > .transfer-end-balance {
-  min-block-size: var(--dw-type-footnote-line);
-}
-
 /* The two ends are one height, held at three lines (name, balance, From's caption) from
    the first frame, so neither the caption nor an amount moves anything; each end's words are centred
    on its row (the owner: "the uncentered 'to'"), and the swap sits on the line between them (D-12). */
@@ -2055,15 +2050,15 @@
   min-height: calc(var(--dw-type-body-line) + 2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
+/* The swap is a row of no height between From and To: centred on the line between them whatever each row's height
+   (To takes two lines on a short phone, From grows with the text), half over each. */
 [data-layout="compact"] .transfer-swap {
-  position: absolute;
+  position: relative;
   z-index: var(--z-raised);
-  top: 50%;
-  left: 50%;
+  justify-self: center;
   width: 36px;
   height: 36px;
-  margin: 0;
-  transform: translate(-50%, -50%);
+  margin: -18px 0;
   border: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
   color: var(--dw-role-text-link);
@@ -2085,6 +2080,17 @@
   visibility: hidden;
 }
 
+/* A menu open over the sheet: Max, at the sheet's edge past the menu's, steps out of sight rather than show its
+   last letter beside the menu (B2-23). The check sits at each choice's end, after its words, on every phone, so the
+   icons keep one column. */
+[data-layout="compact"] [data-testid="transfer-body"]:has(.transfer-end-menu[data-open]) .ph-amount-max {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .transfer-end-menu .dropdown-check {
+  order: 1;
+}
+
 /* The swap's press reaches 44 pt around its 36 pt circle. */
 [data-layout="compact"] .transfer-swap::before {
   content: "";
@@ -2103,12 +2109,12 @@
   display: none;
 }
 
-/* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
+/* Under From's figure, what of Home's Dash it leaves out ("0.20 pending · 2.22 in CoinJoin"): seen, not
    only read out, so the two figures never disagree unexplained. It ends clear of the swap. */
 [data-layout="compact"] .transfer-end > .transfer-from-gap {
-  /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em of the row's type (subhead)
-     at the start and 24 px at the end; the swap is 36 px on the row's centre, with 4 px clear. */
-  max-inline-size: calc(50cqi + 3.25 * var(--dw-type-subhead-size) - 34px);
+  /* From the row's end to the swap's edge: the content box (cqi) is the row less 24 px at the end;
+     the swap is 36 px on the row's centre, with 4 px clear. */
+  max-inline-size: calc(50cqi - 34px);
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   line-height: var(--dw-type-footnote-line);
@@ -2130,7 +2136,7 @@
 
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-fee {
   scroll-margin-block-end: calc(
-    var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+    var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
 
@@ -2142,7 +2148,8 @@
   content: none;
 }
 
-[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-amount-actions {
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-amount-actions,
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
   position: sticky;
   bottom: 0;
   z-index: var(--z-raised);
@@ -2151,7 +2158,7 @@
   background: var(--ph-sheet-surface, var(--dw-role-canvas));
   /* Sticky stops at the scroller's padding: the sheet's surface carries on under it, over that whole padding,
      so nothing shows through. */
-  box-shadow: 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
+  box-shadow: 0 calc((var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom)) / 2) 0 calc((var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
 }
 
 /* Revealed, the amount row brings the fee line under it (the only drawn reason Continue waits) above the
@@ -2160,17 +2167,102 @@
    picker's choices) is scrolled for it. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form .ph-amount-row {
   scroll-margin-block-end: calc(
-    var(--dw-space-m) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) +
-      max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+    var(--transfer-form-gap, var(--dw-space-m)) + 2 * var(--dw-type-footnote-line) + var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) +
+      var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
 }
 
 /* A form holding Shielded's limit line under the amount brings that line and its gap up too. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form:has(> .transfer-limit) .ph-amount-row {
   scroll-margin-block-end: calc(
-    2 * var(--dw-space-m) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+    2 * var(--transfer-form-gap, var(--dw-space-m)) + 3 * var(--dw-type-footnote-line) + var(--transfer-foot, var(--dw-space-l)) + var(--safe-bottom) +
       var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
   );
+}
+
+/* A sheet that cannot show everything over the keypad (TransferSheet's `useWholeRows`, `data-tight`; an SE, a 360×740
+   Android, a 390×844 iPhone at text size 1.3) keeps From in view where it can (B2-06). Tight: To takes its own two lines'
+   height, not From's three, the swap still on the line between them, the sheet's gaps close to 8 px and Continue sits 8 px
+   over the keypad. No line is shared or cut: the limit, the fee and a refusal keep their own. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] {
+  --transfer-foot: var(--dw-space-s);
+}
+
+/* The body's scroll position is Transfer's own (`useWholeRows`, `MixingStep`): the browser does not shift it to keep a
+   row in place as the room over the amount changes. */
+[data-layout="compact"] [data-testid="transfer-sheet"] > .sheet-body {
+  overflow-anchor: none;
+}
+
+/* Continue 8 px over the keypad, not 16. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] > .sheet-body {
+  padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] [data-testid="transfer-body"] {
+  --transfer-form-gap: var(--dw-space-s);
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] [data-testid="transfer-body"] .topup-form {
+  gap: var(--transfer-form-gap);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] .transfer-ends > .transfer-end-menu-to .transfer-end {
+  min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
+}
+
+/* Scrolled so the header's edge is on the line between From and To, the swap would show half a button under it:
+   it steps out of sight until From is scrolled back (TransferSheet's `useWholeRows`). */
+[data-layout="compact"] .transfer-ends[data-swap-covered] > .transfer-swap {
+  visibility: hidden;
+}
+
+/* Where From still cannot stay in view with the keypad up, the room that keeps the body's scroll on a row's edge
+   (TransferSheet's `useWholeRows`), round the amount row: centred between the card and the fee line. */
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form > .ph-amount-row {
+  margin-block: var(--transfer-slack-above, 0px) var(--transfer-slack-below, 0px);
+}
+
+/* Tighter still (`data-tight="2"`), the amount's box gives up the room round its digits it does not need: 50 px for
+   48 px digits whose ink is some 35 px tall, the digits' size and Max's 44 px press unchanged. */
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .ph-amount-row {
+  --ph-amount-box: 50px;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
+  line-height: var(--ph-amount-box);
+}
+
+/* Tightest (`data-tight="3"`; an SE at text size 1 with its status bar), the form's gaps and the space over Continue close
+   to 6 px: the amount row, the limit's line, the fee's line and Continue's row, each whole. */
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] {
+  --transfer-form-gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) .topup-form > .transfer-amount-actions,
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
+  padding-top: var(--dw-space-xs);
+}
+
+/* The last step (`data-tight="4"`, TransferSheet's `lastStep`; a 360×740 at text size 1.3), taken only where it makes
+   everything fit: From gives up its caption, what of Home's Dash it leaves out (an amount it refuses still says so), and
+   takes To's two lines' height, and the amount gives up its value in money under the digits (the fee line and the review
+   still say money). From's figure stays. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] .transfer-end > .transfer-from-gap {
+  display: none;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] .transfer-ends .transfer-end {
+  min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] [data-testid="transfer-body"] .ph-amount-row {
+  grid-template-rows: var(--ph-amount-box);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] [data-testid="transfer-body"] .ph-amount-row > .ph-amount-sub {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */
@@ -2456,9 +2548,39 @@
   display: none;
 }
 
-/* Transfer: From and To say what moves where; the intro and "enter an amount" go. */
+/* Transfer: From and To say what moves where; the intro and "enter an amount" go, under Continue and under the
+   Mixing step's Start alike, so neither action row changes height when the first digit is typed (the Mix form says
+   any other reason in its own line). */
 [data-layout="compact"] .topup-form > .sheet-text:first-child,
-[data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why {
+[data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why,
+[data-layout="compact"] [data-testid="transfer-body"] .topup-form > .sheet-actions > .dash-button-why {
+  display: none;
+}
+
+/* The Mixing step's wrapper (TransferSheet's `MixingStep`, a phone's only) lays out nothing of its own. Where the line under the amount
+   would be under pinned Start and From cannot stay in view, the room that keeps the body's scroll on a row's edge goes
+   over the amount row. */
+[data-layout="compact"] .transfer-mixing-step {
+  display: contents;
+}
+
+/* The height of the amount route Mixing was picked from (TransferSheet's `MixingStep`): the form is held that tall, the
+   room over Start. */
+[data-layout="compact"] [data-testid="transfer-body"] .transfer-mixing-step .topup-form {
+  min-height: var(--transfer-mix-form, 0px);
+}
+
+[data-layout="compact"] [data-testid="transfer-body"] .transfer-mixing-step .topup-form > .sheet-actions {
+  margin-top: auto;
+}
+
+[data-layout="compact"] .transfer-mixing-step .mix-amount-fields > .transfer-amount-row {
+  margin-top: var(--transfer-slack-above, 0px);
+}
+
+/* The Mixing step's Cancel is the sheet's ×, as on every other Transfer step (the same handler closes it); and its
+   intro goes as every Transfer intro does on a phone: From and To say what moves where. */
+[data-layout="compact"] [data-testid="transfer-body"] :is([data-testid="mix-amount-cancel"], [data-testid="mix-amount-intro"]) {
   display: none;
 }
 
@@ -2591,28 +2713,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* A phone's fees line (ReviewSummary.tsx): the total short with a chevron, and the whole row opens the fees
-   in their own sheet. */
-[data-layout="compact"] .review-summary-fees[data-phone] {
-  position: relative;
-}
-
-[data-layout="compact"] .review-fee-open {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--dw-space-xs);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: end;
-}
-
-[data-layout="compact"] .review-fee-open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+/* A move's review Total on a phone (ReviewSummary): the hairline every other row has above it, not the window's
+   darker rule (B2-24). */
+[data-layout="compact"] .review-summary > .review-summary-rows > :is(.review-summary-total, .review-summary-sum) {
+  border-top-color: var(--dw-role-separator);
 }
 
 /* Every fee and their total, in the Fees sheet and a result's Details: label and figure on one row, as the
