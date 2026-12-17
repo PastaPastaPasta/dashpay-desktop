@@ -116,7 +116,7 @@ export const tr: Record<string, Message> = {
   "pay.confirm.acceptQuestion": "{name} isteği kabul edilip ödeme yapılsın mı?",
   "pay.request.expiresIn": "{time} içinde",
   "pay.route.pending.chip": "Beklemede",
-  "pay.route.pendingNote": "Yeniden göndermeden önce Ana sayfa’daki “Pending transfers” bölümünü kontrol edin.",
+  "pay.route.pendingNote": "Tekrar göndermeden Ana sayfa › “Pending transfers”a bakın.",
   "pay.route.pendingTitle": "Ödeme bekliyor",
   "pay.result.unknownText": "{text} Yeniden ödemeden önce Etkinlik’i kontrol edin.",
   "pay.error.broadcastUnknown": "Ödeme gönderilmiş olabilir: ağ zamanında yanıt vermedi.",

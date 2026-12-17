@@ -160,6 +160,21 @@ describe("shipped locales", () => {
       for (const name of names) expect(text(overrides[key]), `${key} names ${name}`).toContain(text(overrides[name]) ?? text(flatten(en).get(name)));
   });
 
+  // The review that accepts a contact request says it is a contact that is accepted: its question or its row label
+  // holds the word the Contacts tab draws (or its stem), and neither reads as a merchant's request for payment.
+  const contactStems = (tab: string) =>
+    tab.toLocaleLowerCase().split(/\s+/).flatMap((word) => [...word].map((_, i) => [...word].slice(0, i + 1).join("")).filter((p) => [...p].length >= Math.max(Math.min([...word].length, 3), [...word].length - 3)));
+  it.each(SHIPPED_LOCALES)("says contact, never a payment request, on the review that accepts a contact request in $tag", ({ overrides }) => {
+    const drawn = (key: string) => text(overrides[key]) ?? text(flatten(en).get(key))!;
+    const question = drawn("pay.confirm.acceptQuestion").toLocaleLowerCase();
+    const label = drawn("pay.confirm.contactRequest").toLocaleLowerCase();
+    const stems = contactStems(drawn("routes.contacts"));
+    expect(stems.length).toBeGreaterThan(0);
+    expect(stems.some((stem) => question.includes(stem) || label.includes(stem)), `${question} / ${label} / ${stems.join(",")}`).toBe(true);
+    const request = drawn("pay.request.title").toLocaleLowerCase();
+    for (const said of [question, label]) expect(said === request || said.includes(request), said).toBe(false);
+  });
+
   it.each(SHIPPED_LOCALES)("draws no two row labels of one payment screen's list alike in $tag", ({ overrides }) => {
     const said = (key: string) => {
       const m = overrides[key];

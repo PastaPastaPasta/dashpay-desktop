@@ -17,7 +17,11 @@ const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
 async function typeAmount(page: Page, amount: string) {
-  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  // The keypad opens on the amount's tap; WebKit can miss the first one after a recipient lands.
+  await expect(async () => {
+    if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").tap({ timeout: 2_000 }).catch(() => undefined);
+    await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
