@@ -305,6 +305,49 @@ test("PAY-FROM a lost reply keeps the contact held until a later read settles it
   expect(errors).toEqual([]);
 });
 
+test("PAY-FROM a new payment's confirm, after Check again settled a lost one, moves nothing on the form and says the line once", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  const errors = await openBob(page);
+  await reviewFromPlatform(page);
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  await page.evaluate(() => window.__dwFixture!.fail("platform_activity", "feature"));
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText(UNKNOWN.title);
+  await page.getByTestId("pay-balance-done").click();
+  await page.evaluate(() => window.__dwFixture!.fail("platform_activity", null));
+  await page.getByTestId("pay-banner-check").click();
+  const line = page.getByTestId("pay-lock-resolve");
+  await expect(line).toHaveText("The payment was sent. You can pay this contact again.");
+  // A second payment from the Platform balance, up to its confirm and back.
+  await page.getByTestId("pay-from-platform").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.05");
+  await page.getByTestId("pay-fee-line").waitFor();
+  const boxes = () => page.evaluate(() => ["pay-from", "pay-continue"].map((id) => {
+    const r = document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+    return [id, Math.round(r.top), Math.round(r.height)].join(" ");
+  }));
+  const before = await boxes();
+  await page.evaluate(() => {
+    const said: string[] = [];
+    (window as unknown as { __said: string[] }).__said = said;
+    const tick = () => {
+      said.push(document.querySelector('[data-testid="pay-lock-resolve"]')?.textContent ?? "");
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("pay-balance-confirm").waitFor();
+  expect(await boxes()).toEqual(before);
+  await page.getByTestId("pay-balance-cancel").click();
+  await expect(page.getByTestId("pay-balance-sheet")).toHaveCount(0);
+  expect(await boxes()).toEqual(before);
+  expect([...new Set(await page.evaluate(() => (window as unknown as { __said: string[] }).__said))]).toEqual(["The payment was sent. You can pay this contact again."]);
+  expect(errors).toEqual([]);
+});
+
 test("PAY-FROM a chosen balance that empties holds Review with its reason, never pays from the Dash wallet", async ({ page }) => {
   const errors = await openBob(page);
   await page.getByTestId("pay-from-platform").locator("input").check();

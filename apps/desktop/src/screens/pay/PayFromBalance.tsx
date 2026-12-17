@@ -338,8 +338,9 @@ export function BalancePaySheet({
     if (state === "sent") leaveFinishedFlow();
   };
   const text = state ? outcomeText(state, name) : null;
-  // A lost reply's result keeps the room its unknown words took, so settling changes only the words.
-  const kept = lost && settled !== null ? outcomeText("pending", name) : null;
+  // A lost reply's result holds the room of the longest words it can come to (unknown, sent, not sent) from its
+  // first frame, so settling changes only the words.
+  const kept = lost ? (["pending", "sent", "notSent"] as const).filter((s) => s !== state).map((s) => outcomeText(s, name)) : [];
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
@@ -400,12 +401,12 @@ export function BalancePaySheet({
                     {text.text}
                   </p>
                 </div>
-                {kept && (
-                  <div className="pay-balance-outcome-kept" aria-hidden="true">
-                    <p className="topup-title">{kept.title}</p>
-                    <p className="sheet-text">{kept.text}</p>
+                {kept.map((k, i) => (
+                  <div key={i} className="pay-balance-outcome-kept" aria-hidden="true">
+                    <p className="topup-title">{k.title}</p>
+                    <p className="sheet-text">{k.text}</p>
                   </div>
-                )}
+                ))}
               </div>
               {state === "sent" && !lost && (
                 <DetailsPanel testId="pay-balance-details" summary={t("transfer.outcome.details")}>
