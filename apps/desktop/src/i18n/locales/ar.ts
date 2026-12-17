@@ -112,7 +112,7 @@ export const ar: Record<string, Message> = {
   "pay.result.networkFee": "الرسم",
   "pay.result.txid": "معرّف المعاملة",
   "pay.confirm.recipients": { zero: "لا مستلمين", one: "مستلم واحد", two: "مستلمان", few: "{count} مستلمين", many: "{count} مستلمًا", other: "{count} مستلم" },
-  "pay.confirm.acceptedWith": "تُقبل مع هذه الدفعة",
+  "pay.confirm.acceptedWith": "يُقبل مع هذه الدفعة",
   "pay.confirm.acceptQuestion": "هل تريد قبول طلب الاتصال من {name} وإرسال هذه الدفعة؟",
   "pay.request.expiresIn": "خلال {time}",
   "pay.route.pending.chip": "قيد الانتظار",

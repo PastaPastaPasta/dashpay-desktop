@@ -112,7 +112,7 @@ export const ru: Record<string, Message> = {
   "pay.result.networkFee": "Комиссия",
   "pay.result.txid": "ID транзакции",
   "pay.confirm.recipients": { one: "{count} получатель", few: "{count} получателя", many: "{count} получателей", other: "{count} получателя" },
-  "pay.confirm.acceptedWith": "Принимается с этим платежом",
+  "pay.confirm.acceptedWith": "Принят с этим платежом",
   "pay.confirm.acceptQuestion": "Принять {name} в контакты и оплатить?",
   "pay.request.expiresIn": "через {time}",
   "pay.route.pending.chip": "В ожидании",
