@@ -4237,6 +4237,23 @@ select.verbatim,
   min-width: 0;
 }
 
+/* Max while it works out the most: a spinner over its label, in the same box. */
+.amount-entry > .amount-max {
+  position: relative;
+}
+
+.amount-entry > .amount-max[aria-busy="true"] > .amount-max-label {
+  opacity: 0;
+}
+
+.amount-entry > .amount-max > .spinner {
+  position: absolute;
+  inset: 0;
+  width: 1em;
+  height: 1em;
+  margin: auto;
+}
+
 /* MP-01: the fiat toggle keeps its width, and the other unit sits under the field. */
 .amount-toggle {
   flex: none;
