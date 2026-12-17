@@ -28,9 +28,10 @@ import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { focusIsLost, QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
-import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, SwitchRow } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
+import { WalletTokensSheet } from "../dashpay/TokensCard";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -45,7 +46,7 @@ import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
-import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
+import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
@@ -194,7 +195,7 @@ export function Pay({
   const [noteOpen, setNoteOpen] = useState<boolean | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
   // A phone's note or Advanced, each in its own sheet over Options.
-  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | null>(null);
+  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | "tokens" | null>(null);
   // A phone's Note sheet shows the address-book label too when one is set (a link's or a scan's), so it can be
   // seen and cleared; it stays while the sheet is open.
   const [phoneLabel, setPhoneLabel] = useState(false);
@@ -228,6 +229,7 @@ export function Pay({
   const retryButton = useRef<HTMLButtonElement>(null);
   const psbtButton = useRef<HTMLButtonElement>(null);
   const psbtSummary = useRef<HTMLElement>(null);
+  const optionsRow = useRef<HTMLElement>(null);
   const openedBy = useRef<"review" | "psbt">("review");
 
   const [acceptedContact, setAcceptedContact] = useState<string | null>(null);
@@ -399,7 +401,7 @@ export function Pay({
     if (sentInBackground) sheets.done(false);
   }, [sentInBackground, sheets]);
   const backToForm = () => {
-    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : psbtSummary.current;
+    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : (psbtSummary.current ?? optionsRow.current);
     return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : (contact || targetWallet) ? amountField.current : recipientField.current);
   };
   const address: AddressRecipient | null = targetWalletId !== null
@@ -648,7 +650,7 @@ export function Pay({
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
   const platformSubmitting = useModel(sendFor(b, walletId)).running;
   const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routed;
-  const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, payDraft, spec, advanced, hold, shown, revision);
+  const { estimate, general, notice: estimateNotice, fieldError, fieldLine, ready: estimated, offer } = useEstimate(walletId, payDraft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
@@ -665,11 +667,20 @@ export function Pay({
     setReopen({ spec: specKey, at: Date.now(), from: openedBy.current });
     void estimate.refetch();
   };
+  // What Max filled for: everything its fill depends on (the source, how the payment is built, the balance and
+  // the plain coins' cap then, Subtract fee, which Max turns on, and the other recipients). Max reads as on only
+  // while these are unchanged, so it is on only while the field holds the current maximum; the amount it filled
+  // is never changed when they are.
+  const others = multi ? more.map((r) => [r.id, r.amount, r.recipient !== null, r.subtractFee]) : [];
+  const maxFor = (fee: boolean) => JSON.stringify([source, advanced, available, plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? null, fee, others]);
+  const maxFilledFor = useRef<string | null>(null);
+  const maxOn = amountOrigin.current === "coreMax" && maxFilledFor.current === maxFor(subtractFee);
   const max = useMax(
     walletId,
     advanced,
     shown,
     (text) => {
+      maxFilledFor.current = maxFor(true);
       setAmountFrom("coreMax", text);
       setSubtractFee(true);
     },
@@ -679,6 +690,13 @@ export function Pay({
     () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
     (most) => plainOffer(most, advanced.coins, core?.core, coinjoin?.state) ?? most,
   );
+  // A phone's amount row says a refusal of the amount in one line; its hint goes under Options. From a balance
+  // (Shielded, Platform, a route) the same short lines; a refused Shielded Max says so, and why under Options.
+  const amountLine = !shown.phone
+    ? null
+    : coreForm
+      ? amountLineOf(shown, amount, fieldLine(), max)
+      : amountLineOf(shown, amount, null, { error: shieldedActive ? shielded.maxError : null, line: shieldedActive && shielded.maxError ? { line: t("pay.amountLine.maxRefused"), hint: shielded.maxError } : null });
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
     if (!spec || !multi || more.length === 0) return false;
@@ -815,7 +833,8 @@ export function Pay({
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
     subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
-    (simpleNote ? note.trim() : label.trim() || message.trim()) ? t("pay.options.note") : null,
+    // The note itself, not the word for it (B-90).
+    (simpleNote ? note.trim() : message.trim()) || null,
     more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
     advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
   ].filter(Boolean).join(" · ") || undefined;
@@ -844,9 +863,9 @@ export function Pay({
       ) : (
         <section className="pay-section pay-amount-main">
           {shieldedActive ? (
-            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} />
+            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
+          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
@@ -997,16 +1016,15 @@ export function Pay({
             )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
-                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold">
+                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold" rowRef={optionsRow}>
                   {(closeOptions) => compact ? (<>
                     {/* A phone's options are one group of rows; the note and Advanced open their own sheets,
                         so a field never sits under the keyboard and nothing grows in place. */}
-                    <InsetGroup testId="pay-options-rows">
+                    <InsetGroup className="ph-group" testId="pay-options-rows">
                       {!balance.active && (
-                        <label className="checkbox-row pay-options-subtract">
-                          <SwitchInput data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
+                        <SwitchRow data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)}>
                           {t("pay.form.subtractFee")}
-                        </label>
+                        </SwitchRow>
                       )}
                       <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(simpleNote ? note : message).trim() || (simpleNote ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
                         setPhoneLabel(!simpleNote && label !== "");
@@ -1021,6 +1039,9 @@ export function Pay({
                       {!balance.active && (
                         <ActionOnPhone variant="tintedGray" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
                       )}
+                      {!coins && (
+                        <ActionOnPhone variant="tintedGray" label={t("tokens.title")} aria-haspopup="dialog" data-testid="pay-options-tokens" onClick={() => setPhoneSheet("tokens")} />
+                      )}
                       {multi && more.length > 0 && (
                         <ActionOnPhone variant="plainRed" label={t("pay.more.clearAll")} data-testid="pay-clear-all" onClick={() => {
                           closeOptions();
@@ -1028,6 +1049,7 @@ export function Pay({
                         }} />
                       )}
                     </InsetGroup>
+                    {phoneSheet === "tokens" && <WalletTokensSheet walletId={walletId} network={network} onClose={() => setPhoneSheet(null)} />}
                     {phoneSheet === "note" && (
                       <Sheet title={t("pay.options.note")} width="small" testId="pay-add-note" onClose={() => setPhoneSheet(null)}>
                         <div className="form-stack">
@@ -1130,6 +1152,12 @@ export function Pay({
                   </>)}
                 </FoldOnPhone>
               </div>
+            )}
+            {/* A phone's refused amount: the row says it in one line; what else there is to say, here. */}
+            {compact && (
+              <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!amountLine?.hint}>
+                {amountLine?.hint}
+              </p>
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">

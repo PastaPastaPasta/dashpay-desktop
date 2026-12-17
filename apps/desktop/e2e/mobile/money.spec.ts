@@ -268,7 +268,8 @@ for (const theme of ["light", "dark"] as Theme[]) {
     test("pay a contact: picked from the suggestions, then the same amount entry", async ({ page }, info) => {
       await openSend(page, "dashpay-registered", theme);
       await page.getByTestId("pay-address").tap();
-      await page.getByTestId("pay-picker-row").filter({ hasText: "Bob Builder" }).first().tap();
+      // Bob is a recent contact: listed once, under Recent contacts.
+      await page.getByRole("option").filter({ hasText: "Bob Builder" }).first().tap();
       await expect(page.getByTestId("pay-payee-name")).toHaveText("Bob Builder");
       await page.getByTestId("pay-amount").tap();
       await key(page, "0.1");

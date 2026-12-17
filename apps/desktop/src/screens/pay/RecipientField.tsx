@@ -24,7 +24,9 @@ import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, userna
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
 import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
-import { walletChipSubtitle, walletMatches, walletRowReason, type WalletPayee } from "./wallet";
+import { walletMatches, walletRowReason, type WalletPayee } from "./wallet";
+import { WalletSubtitle } from "./WalletPayeeView";
+import { usePlaceholderFit } from "../../components/fitPlaceholder";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -94,6 +96,8 @@ export function RecipientField({
   const scanMode = useScreenScanMode();
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
   const phone = useCompact();
+  const placeholder = t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder");
+  usePlaceholderFit(inputRef, placeholder, phone && !selectedRecipient);
   const [scanning, setScanning] = useState(false);
   const [focused, setFocused] = useState(false);
   // A picked user or wallet replaces the input, which may unmount focused without a blur.
@@ -166,6 +170,11 @@ export function RecipientField({
 
   const listedWallets = browsingWallets ? wallets : browsingContacts ? (phone ? wallets : []) : matchedWallets;
   const recent = open && browsingContacts ? (frequent.data ?? []) : [];
+  // A phone lists a recent contact once, not again under My contacts (B-32); a window's picker keeps
+  // its full list under the recent ones.
+  const listedRecent = new Set(phone ? recent.map((c) => c.contact) : []);
+  // A reason the listed row would have said (a payment that cannot be sent now) goes with the one row.
+  const reasonOf = new Map(options.flatMap((o) => (o.kind === "contact" && o.payee.reason ? [[o.payee.contact, o.payee.reason] as const] : [])));
   const optionRows: { key: string; payee: Payee; wallet?: WalletPayee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
     ...listedWallets.map((w) => ({
       key: `wallet-${w.walletId}`,
@@ -175,8 +184,8 @@ export function RecipientField({
       group: "wallets",
       pick: () => onWallet?.(w),
     })),
-    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
-    ...options.map((o) => {
+    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: (phone && reasonOf.get(c.contact)) || null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
+    ...options.filter((o) => !(o.kind === "contact" && listedRecent.has(o.payee.contact))).map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;
         return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
@@ -293,6 +302,7 @@ export function RecipientField({
       if (!device.info.mobile) inputRef.current?.focus();
     }
   };
+  const popover = usePopoverMoreBelow(open);
   const title = t("pay.toAddress.payTo");
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const joinButton = (
@@ -362,14 +372,14 @@ export function RecipientField({
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
-              <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
+              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}>{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
             </span>
           ) : wallet ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-wallet-payee">
               <Avatar letters={wallet.letters} identity={wallet.identity} own walletId={wallet.walletId} />
-              <span className="pay-payee-name" data-testid="pay-wallet-payee-name"><WalletName name={wallet.name} /></span>
-              <span className="contact-row-username">{walletChipSubtitle(wallet)}</span>
+              <span className="pay-payee-name" data-testid="pay-wallet-payee-name" title={phone ? wallet.name : undefined}><WalletName name={wallet.name} /></span>
+              <WalletSubtitle wallet={wallet} />
             </span>
           ) : (
             <input
@@ -384,7 +394,7 @@ export function RecipientField({
               autoCorrect="off"
               enterKeyHint="next"
               spellCheck={false}
-              placeholder={t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder")}
+              placeholder={placeholder}
               aria-autocomplete="list"
               aria-controls={hasOptions ? `${id}-options` : undefined}
               aria-expanded={hasOptions}
@@ -453,7 +463,7 @@ export function RecipientField({
           ))}
         </div>
         {open && (
-          <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
+          <div ref={popover} className="pay-recipient-popover" data-testid="pay-recipient-popover">
             {browsingContacts && (
               <CompactOnly>
                 <div className="pay-recipient-shortcuts">
@@ -508,7 +518,7 @@ export function RecipientField({
                             <AddressLine address={row.address} />
                           </span>
                         ) : row.wallet ? (
-                          <span>
+                          <span className="pay-wallet-option-text" title={phone ? row.wallet.name : undefined}>
                             <span className="contact-row-name"><WalletName name={row.wallet.name} /></span>
                             {row.wallet.sub && <span className="contact-row-username"> {row.wallet.sub}</span>}
                           </span>
@@ -620,4 +630,28 @@ function ShortcutIcon({ kind }: { kind: "book" | "myself" }) {
       </svg>
     </span>
   );
+}
+
+/** Marks the suggestions popover itself (`data-more-below`) while its rows run past its foot, so it fades
+ * there rather than cutting a row. Not sheet.tsx's useMoreBelow, which marks a sheet's footers over its
+ * scrolled body. */
+function usePopoverMoreBelow(open: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mark = () => el.toggleAttribute("data-more-below", el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    sizes?.observe(el);
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    added?.observe(el, { childList: true, subtree: true });
+    el.addEventListener("scroll", mark, { passive: true });
+    mark();
+    return () => {
+      sizes?.disconnect();
+      added?.disconnect();
+      el.removeEventListener("scroll", mark);
+    };
+  }, [open]);
+  return ref;
 }

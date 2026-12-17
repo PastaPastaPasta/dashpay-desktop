@@ -17,6 +17,7 @@ import { placePageFocus } from "../app/currentPage";
 import { useCompact } from "../app/layout";
 import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
+import { useFitFigures } from "./fitFigures";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { notePressedAction, type GrantModel } from "../tools/grant";
@@ -612,6 +613,7 @@ export function Sheet({
   const slot = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useMoreBelow(panel, body, compact);
+  useFitFigures(body, compact);
   useCredentialHost(() => panel.current, slot, grants);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);

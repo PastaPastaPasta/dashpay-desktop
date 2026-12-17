@@ -29,6 +29,27 @@ export const pay = {
     stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
     stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
+  /** A phone's amount row says a refusal of the amount in one line, true by itself (the window and a
+   * screen reader keep the full sentence); what else there is to say goes under Options. */
+  amountLine: {
+    moreThanCanSend: "More than you can send",
+    tooSmall: "Too small to send",
+    tooSmallForFee: "Too small to cover the fee",
+    enterMoreThanZero: "Enter more than 0",
+    notValid: "Not a valid amount",
+    atMost: "At most {spendable}",
+    notEnoughForFee: "Not enough left for the fee",
+    /** The same, with the fee the engine gave: the figure and its unit are one, never split. */
+    notEnoughForFeeAmount: "Not enough left for the {fee} fee",
+    onlyMixed: "Only {available} mixed",
+    noDash: "No Dash to send",
+    /** Max from a balance the engine would not quote; why goes under Options. */
+    maxRefused: "Max can't be sent",
+    enterInCurrency: "Enter an amount in {currency}",
+    enterInUnit: "Enter an amount in {unit}",
+    tooLargeToConvert: "Too large to convert",
+    tryAgainSoon: "Try again in a few minutes.",
+  },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
     noRecipients: "Enter an address and an amount.",
@@ -79,7 +100,6 @@ export const pay = {
     leaseRevoked: "The wallet locked during the payment.",
     unlockAndRetry: "Unlock the wallet and try again.",
     storage: "The payment could not be recorded in this wallet.",
-    lockedBeforeSend: "The wallet locked before the payment was sent. Nothing was sent.",
     noRetryHere: "The payment may have been sent, and it can no longer be retried here.",
   },
   /** Notices on the Pay form: the payment waits on the wallet, nothing went wrong. */
@@ -179,7 +199,7 @@ export const pay = {
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
     /** The phone's suggestion rows, under the field on focus. */
-    myselfLong: "Myself: move between my balances",
+    myselfLong: "Move between my balances",
     addressBookRow: "Address book",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
@@ -194,7 +214,7 @@ export const pay = {
     linkUsername: "The link names the payee {username}. The name is not verified.",
     payTo: "Send to",
     placeholder: "Dash address",
-    addressBook: "Address Book…",
+    addressBook: "Address book…",
     label: "Label",
     labelHint: "Saved to your address book with the address.",
     message: "Message",
@@ -254,6 +274,8 @@ export const pay = {
     chosen: { one: "{count} coin · {amount}", other: "{count} coins · {amount}" },
     /** A phone's Advanced rows: the chosen coins, the fee and its value at a custom rate. */
     coinsRow: "Coins",
+    /** The Coins row while the wallet picks them (Send with: any available funds). */
+    coinsAutomatic: "Automatic",
     feeRow: "Fee",
     feeCustom: "{rate} {unit}/kB",
     /** A phone's Change address row value without a custom address. */
@@ -310,8 +332,8 @@ export const pay = {
     wait: "Too many attempts. Try again in {secs} s.",
     waitAfterError: "Try again in {secs} s.",
     walletUnknown: "This wallet could not be read, so it cannot send now.",
-    walletUnknownUnsigned: "This wallet couldn't be read, so it can't send now. Create Unsigned still works.",
-    createUnsigned: "Create Unsigned",
+    walletUnknownUnsigned: "This wallet couldn't be read, so it can't send now. Create unsigned still works.",
+    createUnsigned: "Create unsigned",
     waitMoment: "Wait a moment before trying again.",
     checkingNetwork: "Checking the network’s requirements…",
     sending: "Sending…",
@@ -420,6 +442,28 @@ export const pay = {
     reviewAgain: "Review again",
     sendingTitle: "Sending payment",
     sendingText: "The payment is being sent. Its result shows here.",
+    /** Under "Payment not sent", by the engine's reason (B-29): what happened and what to do. */
+    notSent: {
+      noPeers: "No connection to the Dash network. Try again once connected.",
+      rejected: "The Dash network refused this payment. You can change it and send again.",
+      preparedSpent: "Its coins were spent meanwhile. Review the payment again.",
+      cancelled: "The payment was cancelled. Review it and send it again.",
+      heldUntilRestart: "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.",
+      /** The payment's handle was closed before it was sent (a lock or a network switch). */
+      closed: "The wallet closed this payment. Send it again.",
+      storage: "This wallet could not record the payment. Try again.",
+      contactLocked: "Another payment to this contact may have been sent. Try again once it's settled.",
+      locked: "The wallet locked first. Unlock it and try again.",
+      requestExpired: "This payment request has expired.",
+      requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
+      requestChanged: "The payment request is no longer open. Open its link again.",
+      general: "Go back and try again.",
+      /** A contact payment's prepare step failed, with no sentence of its own (an Accept and pay's accept may have gone out). */
+      contactPrepare: "No money was sent. Try again.",
+    },
+    /** The engine's code for a payment that was not sent, under Details. */
+    errorCode: "Error code",
+    copyError: "Copy error code",
   },
   contact: {
     watchOnly: "A watch-only wallet cannot pay contacts.",

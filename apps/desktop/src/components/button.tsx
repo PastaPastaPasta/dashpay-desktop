@@ -15,6 +15,7 @@ export function DashButton({
   whyId,
   arm = false,
   armKey,
+  busy = false,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant: ButtonStyle;
@@ -32,6 +33,9 @@ export function DashButton({
   arm?: boolean;
   /** What else arms it again when it changes, such as the figures a review shows arriving. */
   armKey?: unknown;
+  /** Busy with what it started (Sending…): its box and place stay, a spinner before its label. Pass
+   * `disabled` too: a busy button takes no press. */
+  busy?: boolean;
 }) {
   const ownId = useId();
   const arming = !useArmed(arm, armKey ?? rest["data-testid" as keyof typeof rest]);
@@ -46,11 +50,14 @@ export function DashButton({
         title={reason || rest.title}
         aria-describedby={describedBy}
         aria-disabled={arming || rest["aria-disabled"]}
+        aria-busy={busy ? true : rest["aria-busy"]}
+        data-busy={busy ? "" : undefined}
         data-arming={arming ? "" : rest["data-arming" as keyof typeof rest]}
         // A press while it arms does nothing, a form's submit included.
         onClick={arming ? (e) => e.preventDefault() : rest.onClick}
         className={`dash-button dash-button-${variant} dash-button-${size} ${fill ? "dash-button-fill" : ""} ${className ?? ""}`}
       >
+        {busy && <span className="spinner dash-button-spinner" aria-hidden="true" />}
         {children}
       </button>
       {ownLine && (
