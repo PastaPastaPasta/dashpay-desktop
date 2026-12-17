@@ -168,3 +168,93 @@ test("Shielded with every record outside the date or minimum amount shows the fi
   await expect(page.locator("[data-txid]")).toHaveCount(0);
   await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
 });
+
+test("a payment the Dash wallet made to a Shielded address is its Core row under All, and not under Shielded", async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const at = w.rows.find((r) => r.timestamp !== null)!;
+    w.rows = [{ ...at, txid: "5e".repeat(32), txType: "assetLock", category: "platform", amount: -150_000_000, fee: 226, label: null, purpose: { kind: "shieldPayment", activityId: "sh-2" } }, ...w.rows];
+    f.relaunch();
+  });
+  await page.locator('[data-testid="compact-topbar"]').first().waitFor();
+  await openActivity(page);
+  await expect(page.locator('[data-txid="shielded:sent:sh-2"]')).toHaveCount(0);
+  await expect(page.locator(`[data-txid="${"5e".repeat(32)}"]`)).toContainText("Sent to Shielded");
+  await openSheet(page);
+  await page.getByTestId("tx-filter-type-shielded").check();
+  await closeSheet(page);
+  await expect(page.locator("[data-txid]")).toHaveCount(2);
+  await expect(page.locator('[data-txid="shielded:received:sh-3"]')).toBeVisible();
+  await expect(page.locator('[data-txid="shielded:shieldFromCore:sh-1"]')).toBeVisible();
+});
+
+const HIDDEN = "Shielded activity shows in List view, without search or category filters.";
+
+for (const [name, apply] of [
+  ["a search", (page: Page) => page.getByTestId("tx-search").fill("Rent")],
+  ["a tax category", async (page: Page) => {
+    await openSheet(page);
+    await page.getByTestId("tx-filter-tax-income").check();
+    await closeSheet(page);
+  }],
+] as const) {
+  test(`Shielded with ${name} says where Shielded shows, and its action shows it again`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "&textScale=1.3");
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openActivity(page);
+    await openSheet(page);
+    await page.getByTestId("tx-filter-type-shielded").check();
+    await closeSheet(page);
+    await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await apply(page);
+    const card = page.getByTestId("tx-shielded-hidden");
+    await expect(card).toContainText(HIDDEN);
+    await expect(page.getByTestId("tx-footer")).toHaveCount(0);
+    await expect(page.getByTestId("tx-loading")).toHaveCount(0);
+    const fit = await card.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, button: (() => { const b = el.querySelector<HTMLElement>('[data-testid="tx-show-shielded"]')!; return b.scrollWidth - b.clientWidth; })() }));
+    expect(fit).toEqual({ over: 0, page: 0, button: 0 });
+    await card.getByTestId("tx-show-shielded").tap();
+    await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await expect(page.getByTestId("tx-search")).toHaveValue("");
+    await expect(page.getByTestId("tx-active-type")).toHaveText("Shielded");
+    await expect(page.getByTestId("tx-active-tax")).toHaveCount(0);
+  });
+}
+
+test("Shielded with a tax category on a wallet of many pages ends its loading at once", async ({ page }) => {
+  await openPhone(page, "large");
+  await openActivity(page);
+  await openSheet(page);
+  await page.getByTestId("tx-filter-type-shielded").check();
+  await page.getByTestId("tx-filter-tax-income").check();
+  await closeSheet(page);
+  await expect(page.getByTestId("tx-shielded-hidden")).toBeVisible();
+  await expect(page.getByTestId("tx-loading")).toHaveCount(0);
+});
+
+test("at 360 × 640 and text ×1.3 the card keeps main's empty card's box", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&textScale=1.3");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openActivity(page);
+  const box = async (id: string) => page.getByTestId(id).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const title = el.querySelector(".empty-state-title")!;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), width: Math.round(r.width), height: Math.round(r.height), lines: new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size };
+  });
+  await openSheet(page);
+  await page.getByTestId("tx-filter-min").fill("100000");
+  await closeSheet(page);
+  const main = await box("tx-empty");
+  await page.getByTestId("tx-active-min").tap();
+  await openSheet(page);
+  await page.getByTestId("tx-filter-type-shielded").check();
+  await page.getByTestId("tx-filter-tax-income").check();
+  await closeSheet(page);
+  const card = await box("tx-shielded-hidden");
+  console.log(`${test.info().project.name}: empty ${JSON.stringify(main)} shielded ${JSON.stringify(card)}`);
+  expect({ x: card.x, y: card.y, width: card.width }).toEqual({ x: main.x, y: main.y, width: main.width });
+});

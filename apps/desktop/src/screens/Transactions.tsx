@@ -30,7 +30,7 @@ import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
-import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withoutShieldPayments, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
 import { useShieldLocks } from "../history/shieldLocks";
@@ -134,42 +134,56 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const showAll = listSources && category.id === "all";
   const showReceipts = listSources && category.id === "received";
   const showShielded = listSources && !!shieldedOnly;
+  // Shielded chosen where the view or a filter cannot show Shielded records: one card that says so.
+  const shieldedHidden = !!shieldedOnly && !listSources;
+  const loaded = history.data?.pages;
   // Every Platform and Shielded record, which gives an own lock its figure in every view; the list shows them only
   // under "All" (and Shielded receipts under "Received", every Shielded record under "Shielded").
-  const { sources, extra, pool } = useMemo(() => {
+  const { sources, extra, own: ownShielded } = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
     const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
+    // A payment the Dash wallet made to a Shielded address is its Core row, under "All" too: not Shielded's
+    // own. Only the loaded Core pages name such payments.
+    const ownPool = withoutShieldPayments(pool, loaded?.flatMap((p) => p.rows) ?? []);
     // A move out of Shielded of several transitions is its one row: not its transitions' receipts too.
     const receipts = moveLegRows(shielded.data).receipts;
     const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
     const all = withRoutes([...own.map((a, _, every) => platformRow(a, every)), ...pool], routes.list);
     if (showReceipts || showShielded) {
-      const picked = showShielded ? pool : pool.filter((row) => row.category === "received");
-      return { sources: picked, extra: picked, pool };
+      const picked = showShielded ? ownPool : pool.filter((row) => row.category === "received");
+      return { sources: picked, extra: picked, own: ownPool };
     }
-    return { sources: all, extra: showAll ? all : [], pool };
-  }, [showAll, showReceipts, showShielded, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+    return { sources: all, extra: showAll ? all : [], own: ownPool };
+  }, [showAll, showReceipts, showShielded, loaded, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   // A phone offers a type once this wallet is seen to have it (activityTypes.ts); the sheet's list is
   // taken as it opens, so nothing joins it while it is open.
   const coinjoin = useCoinJoinStatus(walletId, compact && history.data !== undefined);
-  const loaded = history.data?.pages;
-  const seen = useMemo(() => typesSeen(loaded?.flatMap((p) => p.rows) ?? [], pool, coinjoin.data), [loaded, pool, coinjoin.data]);
+  const seen = useMemo(() => typesSeen(loaded?.flatMap((p) => p.rows) ?? [], ownShielded, coinjoin.data), [loaded, ownShielded, coinjoin.data]);
   const offered = useOfferedTypes(seen);
   const shieldLocks = useShieldLocks(walletId);
   // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
   const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
+  // "Shielded" lists no Core row, so loads no Core page past the first.
+  const hasNextPage = !shieldedOnly && !!history.hasNextPage;
   const { rows, extraShown } = useMemo(
-    () => activityList(shownCore, !shieldedOnly && !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
-    [shownCore, shieldedOnly, history.hasNextPage, extra, sources, shieldLocks, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(shownCore, hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
+    [shownCore, hasNextPage, extra, sources, shieldLocks, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
-  const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
+  const routeLoading = localFilter && rows.length === 0 && hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);
   // The sheet's filters; the empty state's Clear filters also clears the search.
   const resetFilters = () => {
     setCategory(CATEGORIES[0]);
     setDate("all");
     setMinText("");
+    setTax("all");
+    ui.set({ activityFilter: null });
+  };
+  // Shielded's records where they show: List view, with no search, tax category or masternode filter.
+  const showShieldedRecords = () => {
+    setMode("list");
+    setSearch("");
     setTax("all");
     ui.set({ activityFilter: null });
   };
@@ -222,7 +236,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const empty = historyList.kind === "empty" && filtered ? EMPTY.activityFiltered : historyEmptyCopy({ arrival: historyList.kind === "arriving" && historyList.why !== "pending" ? historyList.why : "settled", home: false });
   const coreTotal = shieldedOnly ? 0 : (history.data?.pages[0]?.totalMatching ?? null);
   // Every extra row the filters keep counts, loaded or not; Export is the Core history only.
-  const total = localFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal - (coreRows.length - shownCore.length) + extraShown.length;
+  const total = localFilter ? (hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal - (coreRows.length - shownCore.length) + extraShown.length;
   const ctx = useRowContext(network);
 
   // Export (QT-093): the records the filters select, all pages, as Dash Core's CSV or a tax format.
@@ -250,7 +264,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // observer stays off until the user retries, so a persistent error cannot loop.
   const sentinel = useRef<HTMLDivElement>(null);
   const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history;
-  const hasNextPage = !shieldedOnly && history.hasNextPage;
   useLogHistoryFailure(isFetchNextPageError ? history.error : null);
   useEffect(() => {
     const el = sentinel.current;
@@ -438,7 +451,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               </span>
             </>
           }
-          count={historyList.kind === "rows" || historyList.kind === "empty" ? total : null}
+          count={!shieldedHidden && (historyList.kind === "rows" || historyList.kind === "empty") ? total : null}
           canClear={active.length > 0}
           onClear={resetFilters}
           onClose={() => setSheetTypes(null)}
@@ -463,7 +476,18 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           }
         />
       )}
-      {historyList.kind === "arriving" && historyList.why === "pending" ? (
+      {shieldedHidden ? (
+        <EmptyState
+          testId="tx-shielded-hidden"
+          art={EMPTY.activityFiltered.art}
+          title={t("activity.list.shieldedHidden")}
+          action={
+            <DashButton variant="filledBlue" data-testid="tx-show-shielded" onClick={showShieldedRecords}>
+              {t("activity.list.showShielded")}
+            </DashButton>
+          }
+        />
+      ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
         <LoadingState testId="tx-loading" text={t("activity.list.loading")} />
       ) : routeLoading ? (
         <LoadingState testId="tx-loading" text={t("activity.list.loading")} />
@@ -500,7 +524,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         )}
       </div>
       {/* A phone counts only what the list does not already say: not none (the empty card says so), not one row. */}
-      {total !== null && counted && !(compact && total < 2) && (
+      {total !== null && counted && !shieldedHidden && !(compact && total < 2) && (
         <footer className="tx-footer" data-testid="tx-footer">
           {t("activity.list.countFooter", { count: total })}
         </footer>

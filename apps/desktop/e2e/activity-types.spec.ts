@@ -64,8 +64,22 @@ for (const lang of ["en", "de", "ru", "fr"]) {
   });
 }
 
-test("Shielded lists every Shielded record alone in List mode; Table mode lists Core rows only, so it is empty", async ({ page }) => {
+/** A payment the Dash wallet made to someone else's Shielded address: its Core row names Shielded's record
+ * sh-2. Added before Activity's first read. */
+async function paidToShielded(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const at = w.rows.find((r) => r.timestamp !== null)!;
+    w.rows = [{ ...at, txid: "5e".repeat(32), txType: "assetLock", category: "platform", amount: -150_000_000, fee: 226, label: null, purpose: { kind: "shieldPayment", activityId: "sh-2" } }, ...w.rows];
+  });
+  await page.getByTestId("sidebar-activity").click();
+  await page.getByTestId("tx-list").waitFor();
+}
+
+test("Shielded lists every Shielded record alone; export is off and says why on one line", async ({ page }) => {
   const errors = trackPageErrors(page);
+  await page.setViewportSize({ width: minWidth, height: minHeight });
   await activity(page);
   await page.getByTestId("tx-category-shielded").click();
   await expect(page.getByTestId("tx-category-shielded")).toHaveAttribute("aria-pressed", "true");
@@ -74,17 +88,107 @@ test("Shielded lists every Shielded record alone in List mode; Table mode lists 
   await expect(page.locator('[data-txid="shielded:sent:sh-2"]')).toContainText("Sent from Shielded");
   await expect(page.locator('[data-txid="shielded:received:sh-3"]')).toContainText("Received in Shielded");
   await expect(page.getByTestId("tx-export-csv")).toBeDisabled();
-  await expect(page.getByTestId("tx-export-why")).toHaveText("Shielded activity is not exported. Choose another type to export.");
+  const why = page.getByTestId("tx-export-why");
+  await expect(why).toHaveText("Shielded activity is not exported.");
+  expect(await why.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; })).toBe(1);
+  expect(await why.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   await page.getByTestId("tx-min-amount").fill("1000");
   await expect(page.locator("[data-txid]")).toHaveCount(0);
   await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
   await page.getByTestId("tx-min-amount").fill("");
   await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
-
-  await page.getByTestId("tx-mode-table").click();
-  await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
-  await page.getByTestId("tx-category-all").click();
-  await expect(page.getByTestId("tx-table")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("a payment the Dash wallet made to a Shielded address is its Core row under All, and not under Shielded", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", ""));
+  await page.getByTestId("sidebar-activity").waitFor();
+  await paidToShielded(page);
+  await expect(page.locator('[data-txid="shielded:sent:sh-2"]')).toHaveCount(0);
+  await expect(page.locator(`[data-txid="${"5e".repeat(32)}"]`)).toContainText("Sent to Shielded");
+  await page.getByTestId("tx-category-shielded").click();
+  await expect(page.locator("[data-txid]")).toHaveCount(2);
+  await expect(page.locator('[data-txid="shielded:received:sh-3"]')).toBeVisible();
+  await expect(page.locator('[data-txid="shielded:shieldFromCore:sh-1"]')).toBeVisible();
+});
+
+const HIDDEN = "Shielded activity shows in List view, without search or category filters.";
+
+async function expectHidden(page: Page) {
+  const card = page.getByTestId("tx-shielded-hidden");
+  await expect(card).toContainText(HIDDEN);
+  await expect(card.getByTestId("tx-show-shielded")).toHaveText("Show Shielded activity");
+  await expect(page.getByTestId("tx-loading")).toHaveCount(0);
+  await expect(page.getByTestId("tx-footer")).toHaveCount(0);
+  await expect(page.getByTestId("tx-empty")).toHaveCount(0);
+  await expect(page.locator("[data-txid]")).toHaveCount(0);
+}
+
+for (const [name, apply] of [
+  ["Table view", (page: Page) => page.getByTestId("tx-mode-table").click()],
+  ["a search", (page: Page) => page.getByTestId("tx-search").locator("input").fill("Rent")],
+  ["a tax category", async (page: Page) => {
+    await page.getByTestId("tx-tax").click();
+    await page.getByTestId("tx-tax-income").click();
+  }],
+] as const) {
+  test(`Shielded with ${name} says where Shielded shows, and its action shows it, keeping the date and minimum amount`, async ({ page }) => {
+    await page.setViewportSize({ width: minWidth, height: minHeight });
+    await activity(page);
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-thisYear").click();
+    await page.getByTestId("tx-min-amount").fill("0.01");
+    await page.getByTestId("tx-category-shielded").click();
+    await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await apply(page);
+    await expectHidden(page);
+    await page.getByTestId("tx-show-shielded").click();
+    await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await expect(page.getByTestId("tx-mode-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("tx-search").locator("input")).toHaveValue("");
+    await expect(page.getByTestId("tx-category-shielded")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("tx-min-amount")).toHaveValue("0.01");
+    await expect(page.getByTestId("tx-date")).toContainText("This year");
+  });
+}
+
+test("Shielded with a masternode filter says where Shielded shows, and its action drops the filter", async ({ page }) => {
+  await page.goto(fixtureUrl("mn-v24-payouts", "light", ""));
+  await page.getByTestId("sidebar-masternodes").click();
+  await page.getByTestId("mn-summary-activity").click();
+  await expect(page.getByTestId("tx-route-filter")).toContainText("Coinbase income");
+  await page.getByTestId("tx-category-shielded").click();
+  await expectHidden(page);
+  await page.getByTestId("tx-show-shielded").click();
+  await expect(page.getByTestId("tx-route-filter")).toHaveCount(0);
+  await expect(page.getByTestId("tx-shielded-hidden")).toHaveCount(0);
+});
+
+test("Shielded with a tax category on a wallet of many pages ends its loading at once", async ({ page }) => {
+  await activity(page, "large");
+  await page.getByTestId("tx-category-shielded").click();
+  await page.getByTestId("tx-tax").click();
+  await page.getByTestId("tx-tax-income").click();
+  await expectHidden(page);
+  const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length)).toBe(calls);
+});
+
+test("the card keeps main's empty card's width and place at the smallest window", async ({ page }) => {
+  await page.setViewportSize({ width: minWidth, height: minHeight });
+  await activity(page);
+  await page.getByTestId("tx-min-amount").fill("100000");
+  const main = await page.getByTestId("tx-empty").boundingBox();
+  await page.getByTestId("tx-min-amount").fill("");
+  await page.getByTestId("tx-category-shielded").click();
+  await page.getByTestId("tx-mode-table").click();
+  const card = await page.getByTestId("tx-shielded-hidden").boundingBox();
+  console.log(`empty card ${JSON.stringify(main)} shielded card ${JSON.stringify(card)}`);
+  expect(card!.x).toBe(main!.x);
+  expect(card!.y).toBe(main!.y);
+  expect(card!.width).toBe(main!.width);
+  const lines = await page.getByTestId("tx-shielded-hidden").locator(".empty-state-title").evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
+  console.log(`shielded card title lines at ${minWidth}: ${lines}`);
 });

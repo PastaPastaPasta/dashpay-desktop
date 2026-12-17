@@ -16,7 +16,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { TxGroups, TxTable, type RowContext } from "../components/history";
 import { display } from "../format/display";
 import { DEFAULT_PREFS } from "../app/ui";
-import { activityList, activityRowTitle, decorateActivityRow, detailArrived, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformFundId, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, detailArrived, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformFundId, platformRow, rowFigure, rowSource, settledUnknownText, shieldArrived, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withoutShieldPayments, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { shieldLockSet } from "./shieldLocks";
 import { moveLegRows, withoutMovePayouts, withShieldedMoves } from "./shieldedMoves";
@@ -983,6 +983,20 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     shield("w1", { kind: "withdrawal", direction: "out", credits: "19609190000", feeCredits: "226670000", counterparty: "yUnshield", createdAt: 1200, coreTxid: "unlock1" }),
     shield("s1", { kind: "shieldFromCore", credits: "19835860000", createdAt: 900, coreTxid: "lock1" }),
   ];
+
+  it("Activity's Shielded type lists Shielded's own records: a payment the Dash wallet made is its Core row, while that row is loaded", () => {
+    const payment: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: "payment" } };
+    const own = shieldedRow(shield("own", { kind: "sent", direction: "out" }));
+    const received = shieldedRow(shield("in", { kind: "received", direction: "in" }));
+    const added = shieldedRow(shield("add", { kind: "shieldFromCore", direction: "selfTransfer" }));
+    const paid = shieldedRow(shield("payment", { kind: "sent", direction: "out" }));
+    const pool = [own, received, added, paid];
+    expect(withoutShieldPayments(pool, [payment, core("pay1", 100)])).toEqual([own, received, added]);
+    expect(mergeActivity([payment], false, pool).filter((r) => rowSource(r) === "shielded")).toEqual(withoutShieldPayments(pool, [payment]));
+    // Its Core row on a page not read yet names nothing: the record shows as Shielded's own.
+    expect(withoutShieldPayments(pool, [core("pay1", 100)])).toEqual(pool);
+    expect(withoutShieldPayments(pool, [{ ...payment, purpose: { kind: "shieldPayment", activityId: null } }])).toEqual(pool);
+  });
 
   it("reads the Core legs as the device that made them did", () => {
     const [shown, unlocked, other] = withShieldedLegs([lock, unlock, core("pay1", 100)], history);
