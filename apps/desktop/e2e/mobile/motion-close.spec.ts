@@ -552,7 +552,7 @@ test("a dropdown's whole box takes a tap from its first frame; only its paint is
     expect(shown.clip).toBe("none");
     // Hanging below its trigger, it is uncovered downward from its top edge.
     expect(shown.at).toBe("-56px -56px");
-    if (ms === 0) expect(shown.size).toMatch(/ 56px$/);
+    if (ms === 0) expect(shown.size).toMatch(/ (56px|calc\(0% \+ 56px\))$/);
     expect(await missed(page, PICKER), `taps at ${ms} ms`).toEqual([]);
     await endReveal(page, PICKER);
     await page.keyboard.press("Escape");
@@ -632,7 +632,9 @@ test("one list at a time: a list still closing goes as another opens; its rows a
   await openTransfer(page, info);
   await holdExit(page);
   await page.getByTestId("transfer-from").tap();
-  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-picker-shielded").waitFor();
+  await settle(page);
+  await page.keyboard.press("Escape");
   await expect(page.locator(`${PICKER}[data-closing]`)).toHaveCount(1);
   await expect(page.getByTestId("transfer-picker-shielded")).toHaveCount(0);
   await expect(page.getByRole("listbox")).toHaveCount(0);
@@ -641,26 +643,38 @@ test("one list at a time: a list still closing goes as another opens; its rows a
   await expect(page.locator(PICKER)).toHaveCount(1);
   expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
   await expect(page.getByRole("listbox")).toHaveCount(1);
-  await expect(page.getByTestId("transfer-picker-core")).toHaveCount(1);
+  await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await endExit(page);
+  await expect(page.locator(PICKER)).toHaveCount(0);
+  // Picked in one, then at once in the other, as main's specs do: one list, its rows found once.
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await page.getByTestId("transfer-to").tap();
+  await expect(page.getByRole("listbox")).toHaveCount(1);
   await page.getByTestId("transfer-picker-core").tap();
   await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "core");
 });
 
-test("Transfer's swap and Max stay out of sight until its list has closed", async ({ page }, info) => {
-  await openTransfer(page, info);
-  const shown = () => page.evaluate(() => [".transfer-swap", ".ph-amount-max"].map((sel) => getComputedStyle(document.querySelector(sel)!).visibility));
-  expect(await shown()).toEqual(["visible", "visible"]);
+test("Transfer's swap and Max stay out of sight until its list has closed", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const shown = () => page.evaluate(() => [".transfer-swap", ".ph-amount-max"].map((sel) => `${sel} ${getComputedStyle(document.querySelector(sel)!).visibility}`));
+  const rest = await shown();
+  expect(rest).toEqual([".transfer-swap visible", ".ph-amount-max visible"]);
   await page.getByTestId("transfer-from").tap();
   await page.locator(PICKER).waitFor();
   await settle(page);
-  expect(await shown()).toEqual(["hidden", "hidden"]);
+  expect(await shown()).toEqual([".transfer-swap hidden", ".ph-amount-max hidden"]);
   await holdExit(page);
   await page.keyboard.press("Escape");
   await expect(page.locator(`${PICKER}[data-closing]`)).toHaveCount(1);
-  expect(await shown()).toEqual(["hidden", "hidden"]);
+  expect(await shown()).toEqual([".transfer-swap hidden", ".ph-amount-max hidden"]);
   await endExit(page);
   await expect(page.locator(PICKER)).toHaveCount(0);
-  expect(await shown()).toEqual(["visible", "visible"]);
+  expect(await shown()).toEqual(rest);
 });
 
 test("a dropdown's pick applies at the tap; the list then closes in place, inert, and nothing under it moves", async ({ page }) => {
