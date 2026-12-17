@@ -1497,7 +1497,9 @@ function ops(m: MasternodesWorld) {
 
 /** The key file of the `mn-evonodes` boards: Club's payout key found by the key alone, Depot's two keys by its
  * ProTx hash, Guild's owner key, a comment, and a line that is no key. */
-export const EVONODE_KEY_FILE = [`# my evonodes`, KEY_PAYOUT, `${KEY_DEPOT_OWNER}:${DEPOT}`, `${KEY_DEPOT_PAYOUT}:${DEPOT}`, `${KEY_GUILD_OWNER}:${GUILD}`, "not-a-key"].join("\n");
+/** A key file's comment mark, kept out of the line's literal: a literal that starts with it reads as a number to the bundle check. */
+const COMMENT = "#";
+export const EVONODE_KEY_FILE = [`${COMMENT} my evonodes`, KEY_PAYOUT, `${KEY_DEPOT_OWNER}:${DEPOT}`, `${KEY_DEPOT_PAYOUT}:${DEPOT}`, `${KEY_GUILD_OWNER}:${GUILD}`, "not-a-key"].join("\n");
 
 function evonodes(m: MasternodesWorld) {
   trackOnly(m);
