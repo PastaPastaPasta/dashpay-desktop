@@ -6,7 +6,7 @@ import { fromMore, openPhone } from "./phone";
 
 test("Settings: the price lookups' privacy is one tap away, and the switch keeps its own name", async ({ page }) => {
   await openPhone(page);
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   const card = page.getByTestId("settings-currency");
   await expect(card).not.toContainText("rates.ctx.com");
   const on = page.getByTestId("settings-currency-on");
