@@ -323,6 +323,26 @@ const STATES: State[] = [
       return { result: await measure(page, "pay-balance-body") };
     },
   })),
+  // A sent payment to another of your wallets: "To {name}" names a wallet, not a person.
+  {
+    name: "result-wallet",
+    scenario: "two-wallets",
+    run: async (page) => {
+      await sendForm(page);
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-wallet-row").first().tap();
+      await page.getByTestId("pay-recipient-chip").waitFor();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await page.getByTestId("pay-result").waitFor();
+      await settle(page);
+      return { result: await measure(page, "pay-result") };
+    },
+  },
   // A sent payment to a contact with an ordinary long display name: "To {name}" keeps English's one line.
   {
     name: "result-long-name",

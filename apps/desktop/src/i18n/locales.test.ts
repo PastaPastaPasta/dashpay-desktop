@@ -175,6 +175,14 @@ describe("shipped locales", () => {
     for (const said of [question, label]) expect(said === request || said.includes(request), said).toBe(false);
   });
 
+  // A result's "To {name}" names a contact, one of your own wallets, an address or "{count} recipients": no form for
+  // a person alone (an honorific, or a particle only a person takes).
+  it.each(SHIPPED_LOCALES)("says who a result went to in words that fit an address, a wallet or a count as well as a person in $tag", ({ overrides }) => {
+    const to = text(overrides["pay.result.to"]) ?? "";
+    expect(to).toContain("{name}");
+    for (const personal of ["さん", "様", "殿", "님", "씨", "에게", "adlı kişi"]) expect(to, personal).not.toContain(personal);
+  });
+
   it.each(SHIPPED_LOCALES)("draws no two row labels of one payment screen's list alike in $tag", ({ overrides }) => {
     const said = (key: string) => {
       const m = overrides[key];
