@@ -82,8 +82,7 @@ made a small real CTX purchase with the switch on, and CTX credited the order: C
    - A post is claimed and counted before it is sent. A slow one still counts, and one still running
      is not sent again. One retry runs per wallet at a time: it claims the run before it waits for
      the CTX lock, so a second call returns at once even while the first waits on CTX.
-   - CTX off for the network (Settings) stops the posts. The mainnet request switch does not: a
-     `Payment` kept while it was on still goes.
+   - CTX off for the network (Settings) stops the posts.
    - It is posted only for the transaction the engine recorded for the order.
    - After the last post, an order CTX still shows unpaid (or rejected or expired) shows the order id
      and the txid, both copyable, and asks the user to contact CTX.

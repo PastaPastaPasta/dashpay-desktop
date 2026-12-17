@@ -140,9 +140,8 @@ pub(super) fn request_link(uri: &str, network: Network, transport: &Transport) -
 }
 
 /// What CTX's answer asks to be paid through a request: `Ok(None)` for no
-/// request, `Err` for one this wallet does not pay (paying requests off on
-/// this network, a host off CTX's domains, no DASH price, a link and price
-/// that disagree).
+/// request, `Err` for one this wallet does not pay (a host off CTX's
+/// domains, no DASH price, a link and price that disagree).
 pub(super) fn request_quote(
     data: &GiftCardResponse,
     r: &Requests,
