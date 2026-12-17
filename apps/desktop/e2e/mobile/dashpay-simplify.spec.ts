@@ -134,7 +134,7 @@ test("a notification opening another contact closes the ⋯'s menu for the one b
   }, IDENTITY.carol);
   await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
   await settle(page);
-  await expect(page.getByTestId("contact-more-tip")).toHaveCount(0);
+  await expect(page.locator(".contact-more .dropdown-menu")).toHaveCount(0);
   expect(await sends(), "nothing prepared or sent").toBe(before);
   const more = page.getByTestId("contact-more");
   await expect(more).toHaveAttribute("aria-expanded", "false");
@@ -424,3 +424,214 @@ for (const [width, height, scale, apps] of [
     // Less than one CSS pixel from first frame to last: the page's end rounds its scroll (sub-pixel only).
     expect(Math.max(...tops) - Math.min(...tops), `tops ${[...new Set(tops.map((t) => t.toFixed(2)))].join(", ")}`).toBeLessThan(1);
   });
+
+// The ⋯ menu is the shared dropdown, which on a phone reveals its rows from the ⋯ as it opens, closes at once on a
+// pick, and fades in place when dismissed, its closing list held (inert) in the bar. Every painted frame is read
+// after layout: the list, whether it is closing, its box; the bar's stacking; what a tap would reach at the ⋯'s
+// row and at points along the bar beside the list; the tip sheet; the contact shown.
+const MORE_LIST = ".contact-more .dropdown-menu";
+type MoreFrame = { list: number[] | null; closing: boolean; z: string; row: boolean | null; bar: string[]; sheet: boolean; name: string };
+
+function watchMore(page: Page, frames = 30, events = ["pointerdown", "keydown", "dw-act"]) {
+  return page.evaluate(
+    ([frames, events]) => {
+      const w = window as unknown as { __more: MoreFrame[]; __moreAt: number | null };
+      w.__more = [];
+      w.__moreAt = null;
+      const mark = () => void (w.__moreAt ??= w.__more.length);
+      for (const e of events) window.addEventListener(e, mark, { capture: true, once: true });
+      const what = (el: Element | null) => (el ? (el.closest("[data-testid]")?.getAttribute("data-testid") ?? el.tagName) : "nothing");
+      const snap = (): MoreFrame => {
+        const l = document.querySelector(".contact-more .dropdown-menu");
+        const cs = l && getComputedStyle(l);
+        const r = l?.getBoundingClientRect();
+        const shown = !!(l && cs && r && cs.visibility !== "hidden" && Number(cs.opacity) > 0);
+        const bar = document.querySelector('[data-testid="compact-topbar"]')!;
+        const b = bar.getBoundingClientRect();
+        const item = l?.querySelector('[role="menuitem"]');
+        let row: boolean | null = null;
+        if (item && !l!.hasAttribute("data-closing")) {
+          const ib = item.getBoundingClientRect();
+          row = item.contains(document.elementFromPoint(ib.left + ib.width / 2, ib.top + ib.height / 2));
+        }
+        const points = [0.3, 0.4, 0.5].map((f) => what(document.elementFromPoint(b.left + b.width * f, b.top + b.height / 2)));
+        return {
+          list: shown ? [Math.round(r!.left), Math.round(r!.top), Math.round(r!.width), Math.round(r!.height)] : null,
+          closing: !!l?.hasAttribute("data-closing"),
+          z: getComputedStyle(bar).zIndex,
+          row,
+          bar: points,
+          sheet: !!document.querySelector('[data-testid="tip-sheet"]'),
+          name: document.querySelector("#contact-detail-name")?.textContent ?? "",
+        };
+      };
+      const ro = new ResizeObserver((entries) => {
+        for (const e of entries) {
+          ro.unobserve(e.target);
+          e.target.remove();
+        }
+        w.__more.push(snap());
+      });
+      let n = 0;
+      const tick = () => {
+        const probe = document.createElement("i");
+        probe.style.cssText = "position:fixed;width:1px;height:1px;pointer-events:none";
+        document.body.append(probe);
+        ro.observe(probe);
+        if (++n < frames) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    },
+    [frames, events] as [number, string[]],
+  );
+}
+
+async function moreFrames(page: Page, frames = 30) {
+  await page.waitForFunction((n) => (window as unknown as { __more: unknown[] }).__more.length >= n, frames, { timeout: 30_000 });
+  return page.evaluate(() => {
+    const w = window as unknown as { __more: MoreFrame[]; __moreAt: number | null };
+    return { before: w.__more.slice(0, w.__moreAt ?? 0), after: w.__more.slice(w.__moreAt ?? 0) };
+  });
+}
+
+/** Bob's page at rest: the bar's stacking and what its points reach, with no list. */
+async function moreAtRest(page: Page) {
+  await openContact(page, "Bob Builder");
+  await expect(page.locator("html")).not.toHaveAttribute("data-nav");
+  await settle(page);
+  await watchMore(page, 3);
+  const { after } = await moreFrames(page, 3);
+  return after.at(-1)!;
+}
+
+async function openMore(page: Page) {
+  await page.getByTestId("contact-more").tap();
+  await page.getByTestId("contact-more-tip").waitFor();
+  await settle(page);
+}
+
+test("the ⋯ menu takes a tap on Send tip from its first frame, its bar raised over the page while it is drawn", async ({ page }) => {
+  const rest = await moreAtRest(page);
+  await watchMore(page);
+  await page.getByTestId("contact-more").tap();
+  const { after } = await moreFrames(page);
+  const drawn = after.filter((f) => f.list);
+  expect(drawn.length, "frames that drew the menu").toBeGreaterThan(0);
+  expect(drawn.map((f) => f.row), "a tap at Send tip reaches it, every frame from the first").toEqual(drawn.map(() => true));
+  expect(drawn.filter((f) => f.z === rest.z), "frames the bar was not raised").toEqual([]);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(MORE_LIST)).toHaveCount(0);
+  // Held at its first frame (nothing of its rows yet painted), a tap at Send tip still opens Send to them.
+  await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+  await settle(page);
+  await page.evaluate(() => {
+    new MutationObserver((_, o) => {
+      const l = document.querySelector(".contact-more .dropdown-menu");
+      if (!l) return;
+      for (const a of l.getAnimations({ subtree: true })) {
+        a.pause();
+        a.currentTime = 0;
+      }
+      o.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByTestId("contact-more").tap();
+  await page.getByTestId("contact-more-tip").tap();
+  await expect(page.getByTestId("pay-payee")).toContainText("bob");
+});
+
+test("a pick in the ⋯ menu removes it in that frame and opens Send to them", async ({ page }) => {
+  const rest = await moreAtRest(page);
+  await openMore(page);
+  await watchMore(page, 30, ["click"]);
+  await page.getByTestId("contact-more-tip").tap();
+  const { after } = await moreFrames(page);
+  expect(after.filter((f) => f.list), "frames that drew the menu after the pick").toEqual([]);
+  expect(after.filter((f) => f.z !== rest.z), "frames the bar stayed raised").toEqual([]);
+  await expect(page.getByTestId("pay-payee")).toContainText("bob");
+  await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+  await expect(page.locator(MORE_LIST)).toHaveCount(0);
+});
+
+for (const how of ["Escape", "a tap outside", "back"] as const)
+  test(`the ⋯ menu dismissed by ${how} fades where it was, the bar raised only while it is drawn`, async ({ page }) => {
+    const rest = await moreAtRest(page);
+    await openMore(page);
+    const open = await page.locator(MORE_LIST).evaluate((l) => {
+      const r = l.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+    });
+    await watchMore(page, 30, how === "back" ? ["popstate"] : ["pointerdown", "keydown"]);
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else if (how === "a tap outside") {
+      const at = (await page.locator("#contact-detail-name").boundingBox())!;
+      await page.touchscreen.tap(at.x + 4, at.y + at.height / 2);
+    } else await page.goBack();
+    const { after } = await moreFrames(page);
+    const drawn = after.filter((f) => f.list);
+    expect(drawn.length, "frames that drew it fading").toBeGreaterThan(0);
+    expect(drawn.filter((f) => !f.closing), "frames it was drawn open after the dismiss").toEqual([]);
+    expect(drawn.filter((f) => JSON.stringify(f.list) !== JSON.stringify(open)), "frames drawn away from its open box").toEqual([]);
+    const last = after.findLastIndex((f) => f.list);
+    expect(after.slice(0, last + 1).filter((f) => !f.list), "frames it was gone before it was drawn again").toEqual([]);
+    expect(after.filter((f) => f.list && f.z === rest.z), "frames it was drawn with the bar not raised").toEqual([]);
+    expect(after.filter((f) => !f.list && !f.closing && f.z !== rest.z), "frames the bar stayed raised with nothing drawn").toEqual([]);
+    expect(after.filter((f) => JSON.stringify(f.bar) !== JSON.stringify(rest.bar)), "frames a tap on the bar reached something else").toEqual([]);
+    await expect(page.locator(MORE_LIST)).toHaveCount(0);
+    expect(after.at(-1)!.z).toBe(rest.z);
+    // Escape and back put the focus back on the ⋯; a tap outside leaves it where the tap went, as the shared
+    // dropdown does on main (here the name's heading, which takes focus).
+    await expect(how === "a tap outside" ? page.locator("#contact-detail-name") : page.getByTestId("contact-more")).toBeFocused();
+    await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
+    await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+  });
+
+for (const when of ["open", "fading"] as const)
+  test(`a notification opening another contact while the ⋯ menu is ${when} takes the menu away with Bob's page`, async ({ page }) => {
+    const rest = await moreAtRest(page);
+    await openMore(page);
+    if (when === "fading") {
+      await page.evaluate(() => {
+        // Its exit held mid-fade: its animations paused, and the closing's own end timer never set.
+        const timeout = window.setTimeout;
+        window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
+        new MutationObserver((_, o) => {
+          const l = document.querySelector(".contact-more .dropdown-menu[data-closing]");
+          if (!l) return;
+          for (const a of l.getAnimations({ subtree: true })) {
+            a.pause();
+            a.currentTime = 60;
+          }
+          o.disconnect();
+        }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      });
+      await page.keyboard.press("Escape");
+      await expect(page.locator(`${MORE_LIST}[data-closing]`)).toHaveCount(1);
+    }
+    await watchMore(page);
+    await page.evaluate((carol) => {
+      const f = window.__dwFixture!;
+      document.dispatchEvent(new Event("dw-act"));
+      f.shellEvent({ kind: "open", target: { kind: "contact", walletId: f.world.wallets[0].summary.walletId, contact: carol } });
+    }, IDENTITY.carol);
+    const { after } = await moreFrames(page);
+    expect(after.filter((f) => f.name === "Carol" && (f.list || f.closing)), "frames showing Carol with Bob's menu").toEqual([]);
+    expect(after.filter((f) => f.sheet), "frames with a tip sheet").toEqual([]);
+    await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
+    await expect(page.locator(".dropdown-menu")).toHaveCount(0);
+    await expect(page.getByTestId("contact-more")).toHaveAttribute("aria-expanded", "false");
+    expect(after.at(-1)!.z).toBe(rest.z);
+  });
+
+test("Back with the ⋯ menu open closes the page, and the menu goes with it", async ({ page }) => {
+  const rest = await moreAtRest(page);
+  await openMore(page);
+  await watchMore(page, 30, ["click"]);
+  await page.getByTestId("compact-back").tap();
+  const { after } = await moreFrames(page);
+  expect(after.filter((f) => f.list), "frames that drew the menu after Back").toEqual([]);
+  await expect(page.getByTestId("contacts-groups")).toBeVisible();
+  await expect(page.locator(".dropdown-menu")).toHaveCount(0);
+  await expect(page.getByTestId("contact-more")).toHaveCount(0);
+  expect(after.at(-1)!.z).toBe(rest.z);
+});
