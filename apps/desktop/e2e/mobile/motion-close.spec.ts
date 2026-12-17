@@ -502,18 +502,24 @@ test("in a window a dropdown closes in one frame, as before", async ({ page }) =
 });
 
 test("a dropdown inside a sheet that holds a secret closes in one frame, as that sheet does", async ({ page }) => {
-  await openSort(page);
-  // No such sheet lists four values or fewer today: the Sort list's box is made one, with a passphrase field.
-  await page.locator(SORT).evaluate((trigger) => {
-    const box = trigger.closest(".filter-select") as HTMLElement;
-    box.classList.add("sheet");
+  // Transfer's To list, in its sheet; no sheet with a short list holds a secret today, so this one is given a
+  // passphrase field.
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-to").waitFor();
+  await settle(page);
+  await page.getByTestId("transfer-sheet").evaluate((sheet) => {
     const field = document.createElement("input");
     field.type = "password";
-    box.append(field);
+    sheet.append(field);
   });
-  await watchClosing(page, SORT_LIST);
-  await page.getByTestId("contacts-sort-username").tap();
-  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  await page.getByTestId("transfer-to").tap();
+  await page.getByTestId("transfer-picker-platform").waitFor();
+  await settle(page);
+  await watchClosing(page, '[data-testid="transfer-picker"]');
+  await page.getByTestId("transfer-picker-platform").tap();
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
   await page.waitForTimeout(300);
   expect(await closings(page)).toEqual([]);
 });
