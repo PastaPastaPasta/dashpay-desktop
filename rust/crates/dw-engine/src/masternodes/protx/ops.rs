@@ -753,6 +753,9 @@ pub(crate) struct Seam {
     /// Stands in for the SPV client's state as the shared recovery read
     /// sees it: running, and connected peers.
     pub spv: std::sync::Mutex<Option<(bool, u32)>>,
+    /// Overrides previous-output lookups when verifying co-participant
+    /// signatures before signing a shared registration (#1232).
+    pub prevouts: std::sync::Mutex<Option<HashMap<Txid, Transaction>>>,
 }
 
 #[cfg(test)]
