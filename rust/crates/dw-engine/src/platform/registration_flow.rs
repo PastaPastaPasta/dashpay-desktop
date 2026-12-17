@@ -3006,8 +3006,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         };
         let lease = self.lease();
         if identity.is_none() {
-            if let Err(error) = super::registration_shielded::require_enabled_lib(self.lib)
-            {
+            if let Err(error) = super::registration_shielded::require_enabled_lib(self.lib) {
                 return Ok(self.failed(&error));
             }
             if let Some(wait) = self.lib.claim_hold() {

@@ -913,7 +913,8 @@ impl NetworkSession {
         session: &SharedSession,
         chain: &ChainView,
     ) -> bool {
-        if require_shared_sending(self).is_err() || super::v24_context(self, wallet).await.is_err() {
+        if require_shared_sending(self).is_err() || super::v24_context(self, wallet).await.is_err()
+        {
             return false;
         }
         match session.kind {

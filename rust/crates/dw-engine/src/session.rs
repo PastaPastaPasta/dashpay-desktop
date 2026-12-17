@@ -1564,7 +1564,10 @@ impl NetworkSession {
     }
 
     /// Returns any explicit override for `feature` on this session.
-    pub(crate) fn experimental_override(&self, feature: crate::ExperimentalFeature) -> Option<bool> {
+    pub(crate) fn experimental_override(
+        &self,
+        feature: crate::ExperimentalFeature,
+    ) -> Option<bool> {
         self.experimental_overrides
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

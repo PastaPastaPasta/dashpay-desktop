@@ -470,7 +470,10 @@ mod tests {
             wallet_connect_networks: vec!["mainnet".into(), "testnet".into()],
             experimental_overrides: BTreeMap::from([(
                 "mainnet".into(),
-                BTreeMap::from([("protxSending".into(), true), ("shieldedSpends".into(), false)]),
+                BTreeMap::from([
+                    ("protxSending".into(), true),
+                    ("shieldedSpends".into(), false),
+                ]),
             )]),
             home_shortcuts: BTreeMap::from([(
                 "ab".repeat(32),
@@ -778,7 +781,10 @@ mod tests {
         let ok = UiSettings {
             experimental_overrides: BTreeMap::from([(
                 "mainnet".into(),
-                BTreeMap::from([("protxSending".into(), true), ("ctxRequestPay".into(), true)]),
+                BTreeMap::from([
+                    ("protxSending".into(), true),
+                    ("ctxRequestPay".into(), true),
+                ]),
             )]),
             ..Default::default()
         };
@@ -788,7 +794,10 @@ mod tests {
             engine.get(dw_engine::ExperimentalFeature::ProtxSending),
             Some(true)
         );
-        assert_eq!(ok.experimental_override("mainnet", "ctxRequestPay"), Some(true));
+        assert_eq!(
+            ok.experimental_override("mainnet", "ctxRequestPay"),
+            Some(true)
+        );
         assert_eq!(ok.experimental_override("testnet", "ctxRequestPay"), None);
 
         let bad_net = UiSettings {
@@ -815,7 +824,10 @@ mod tests {
         assert_eq!(cleaned.unit, DisplayUnit::MilliDash);
         assert_eq!(
             cleaned.experimental_overrides,
-            BTreeMap::from([("mainnet".into(), BTreeMap::from([("protxSending".into(), true)]))])
+            BTreeMap::from([(
+                "mainnet".into(),
+                BTreeMap::from([("protxSending".into(), true)])
+            )])
         );
 
         std::fs::write(

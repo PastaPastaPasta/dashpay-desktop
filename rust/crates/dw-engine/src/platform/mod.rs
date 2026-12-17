@@ -223,7 +223,6 @@ pub use platform_addresses::{
     PlatformShieldQuote, RecipientProblem,
 };
 pub(crate) use platform_moves::ADDRESS_SENDS_ON_MAINNET;
-pub(crate) use shielded_pool::release_keyset_spends;
 pub use profile::{
     AvatarCandidate, AvatarChange, AvatarImage, AvatarSize, AvatarSource, CropRect, Profile,
     ProfileBaseline, ProfileEdit, ProfileField, ProfileLimits,
@@ -247,6 +246,7 @@ pub use shielded_move::{
     MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
     ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
 };
+pub(crate) use shielded_pool::release_keyset_spends;
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,
     VaultScanKey,

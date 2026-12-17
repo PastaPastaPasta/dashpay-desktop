@@ -31,9 +31,7 @@ use crate::protocol::{
 use crate::relay::{RelayClient, RelaySubscriptionData};
 use crate::requests::{Reply, RequestKey, Requests, Route, Stage};
 use crate::uri::PairingUri;
-use crate::{
-    DEFAULT_RELAY_URL, Error, PROJECT_ID_ENV, WalletConnectNetwork, wallet_metadata_for,
-};
+use crate::{DEFAULT_RELAY_URL, Error, PROJECT_ID_ENV, WalletConnectNetwork, wallet_metadata_for};
 
 const MAX_PAIRINGS: usize = 32;
 const MAX_SESSIONS: usize = 32;

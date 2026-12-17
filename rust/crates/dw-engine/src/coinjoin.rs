@@ -2672,12 +2672,14 @@ impl NetworkSession {
         // Post-V24 conversions are looked for before the "nothing to do"
         // exits (client.cpp:1035-1062): they matter once everything is
         // mixed.
-        let allow_conversions = self.feature_enabled(crate::ExperimentalFeature::CoinJoinConversions);
+        let allow_conversions =
+            self.feature_enabled(crate::ExperimentalFeature::CoinJoinConversions);
         let wanted = allow_conversions
             && !rebalance::opportunities(&view.rebalance_counts(), settings.denoms_goal, true)
                 .is_empty();
         let v24_active = wanted && self.v24_known_active().await;
-        let rebalances = view.rebalance_plan_allowed(allow_conversions, settings.denoms_goal, v24_active);
+        let rebalances =
+            view.rebalance_plan_allowed(allow_conversions, settings.denoms_goal, v24_active);
         if needs < 0 && rebalances.is_empty() {
             self.set_mix_status(wallet_id, StatusCode::Idle);
             return Ok(());

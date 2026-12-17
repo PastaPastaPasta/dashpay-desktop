@@ -189,9 +189,10 @@ mod tests {
         assert!(ExperimentalFeature::ShieldedSpends.default_for(&DashNetwork::Mainnet));
         assert!(ExperimentalFeature::ShieldedSpends.default_for(&DashNetwork::Testnet));
         assert!(!ExperimentalFeature::ShieldedSpends.default_for(&DashNetwork::Regtest));
-        assert!(!ExperimentalFeature::ShieldedSpends.default_for(&DashNetwork::Devnet {
-            name: "dev".into(),
-        }));
+        assert!(
+            !ExperimentalFeature::ShieldedSpends
+                .default_for(&DashNetwork::Devnet { name: "dev".into() })
+        );
     }
 
     #[test]
@@ -215,7 +216,10 @@ mod tests {
         ]);
         let overrides = ExperimentalOverrides::from_key_map(&map);
         assert_eq!(overrides.get(ExperimentalFeature::ProtxSending), Some(true));
-        assert_eq!(overrides.get(ExperimentalFeature::CoinJoinConversions), None);
+        assert_eq!(
+            overrides.get(ExperimentalFeature::CoinJoinConversions),
+            None
+        );
     }
 
     #[test]

@@ -39,7 +39,9 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 pub(crate) const FEATURE: &str = "shielded_registration";
 
 /// `platform.feature_off{feature: FEATURE}` when disabled on `lib`.
-pub(crate) fn require_enabled_lib(lib: &impl super::registration_flow::RegistrationLib) -> Result<(), PlatformError> {
+pub(crate) fn require_enabled_lib(
+    lib: &impl super::registration_flow::RegistrationLib,
+) -> Result<(), PlatformError> {
     if !lib.feature_enabled(crate::ExperimentalFeature::ShieldedRegistration) {
         return Err(PlatformError::FeatureOff {
             feature: FEATURE.into(),

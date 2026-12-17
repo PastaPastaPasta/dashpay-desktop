@@ -522,8 +522,8 @@ pub fn validate_proposal_for(
 
     for (ns_key, opt) in &proposal.optional_namespaces {
         if ns_key == DASHEVO_NAMESPACE || ns_key == dashevo_chain {
-            let has_chain = ns_key == dashevo_chain
-                || opt.chains.iter().any(|c| c == dashevo_chain);
+            let has_chain =
+                ns_key == dashevo_chain || opt.chains.iter().any(|c| c == dashevo_chain);
             if has_chain {
                 let entry = dashevo_methods.get_or_insert_with(Vec::new);
                 for method in &opt.methods {
@@ -535,8 +535,7 @@ pub fn validate_proposal_for(
                 }
             }
         } else if ns_key == BIP122_NAMESPACE || ns_key == bip122_chain {
-            let has_chain = ns_key == bip122_chain
-                || opt.chains.iter().any(|c| c == bip122_chain);
+            let has_chain = ns_key == bip122_chain || opt.chains.iter().any(|c| c == bip122_chain);
             if has_chain {
                 include_bip122 = true;
             }
