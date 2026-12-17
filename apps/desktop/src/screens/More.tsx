@@ -124,11 +124,9 @@ const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-
 
 const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
 
-/** The Network card is a screen below the top of a phone's Advanced: its search result opens there. */
-function openNetwork() {
-  navigate("settings", { settingsTab: "advanced" });
-  requestAnimationFrame(() => document.querySelector('[data-testid="settings-network"]')?.scrollIntoView({ block: "start" }));
-}
+/** A card a screen or more below the top of a phone's Advanced (Network, Connected apps): its search
+ * result opens Advanced there, once the card is drawn (settings/settingsFocus.ts). */
+const openAdvancedAt = (testId: string) => () => navigate("settings", { settingsTab: "advanced", settingsFocus: testId });
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
@@ -358,7 +356,11 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         // CoinJoin's settings are found by their own name, below.
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
-        { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openNetwork },
+        { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("settings-network") },
+        // Connecting an app is Connected apps' own button, beside the apps it lists.
+        ...(hasProfile(chip, joined)
+          ? [{ id: "find-connect-app", title: t("dashpay.connect.entry.open"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openAdvancedAt("connected-apps-card") }]
+          : []),
       ],
     },
     { within: t("routes.tools"), rows: toolsRows },

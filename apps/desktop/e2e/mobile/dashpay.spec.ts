@@ -29,7 +29,7 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await noOverflow(page);
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await expect(page.locator(".pushed-pane")).toBeVisible();
-  // The page names the person once, in its header; the top bar keeps only back.
+  // The page names the person once, in its header; the top bar keeps back and the page's ⋯.
   await expect(page.getByTestId("compact-title")).toHaveText("");
   await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
   await expect(page.getByTestId("contact-pay")).toBeVisible();
@@ -37,7 +37,7 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await noOverflow(page);
   await page.getByTestId("compact-back").tap();
   await expect(page.locator(".pushed-pane")).toHaveCount(0);
-  await expect(page.getByTestId("compact-bell")).toBeVisible();
+  await expect(page.getByTestId("compact-profile")).toBeVisible();
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await expect(page.locator(".pushed-pane")).toBeVisible();
   await page.goBack();
@@ -237,8 +237,8 @@ test("My profile is one identity block (the code, Share, a quiet Edit) and one l
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
   await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
-  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(6);
-  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-connect-app", "profile-tips", "profile-tokens-row", "profile-details-more"]) {
+  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(5);
+  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-tips", "profile-tokens-row", "profile-details-more"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }

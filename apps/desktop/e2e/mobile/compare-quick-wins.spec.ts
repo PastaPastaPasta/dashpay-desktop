@@ -15,9 +15,13 @@ test("A04: a phrase wallet's Home asks for no backup file, its reminder long due
   await expect(page.getByTestId("shortcut-phrase-backup")).toHaveCount(0);
 });
 
-test("A13, A34: the bell and the profile button are on Home only, not on Activity or More; Notifications stays reachable", async ({ page }) => {
+test("A13, A34: the bell is on Home only and the profile button on Home and DashPay, not on Activity or More; Notifications stays reachable", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await expect(page.getByTestId("compact-bell")).toBeVisible();
+  await expect(page.getByTestId("compact-profile")).toBeVisible();
+  await tab(page, "contacts");
+  await page.getByTestId("page-contacts").waitFor();
+  await expect(page.getByTestId("compact-bell")).toHaveCount(0);
   await expect(page.getByTestId("compact-profile")).toBeVisible();
   await openActivity(page);
   await expect(page.getByTestId("compact-bell")).toHaveCount(0);

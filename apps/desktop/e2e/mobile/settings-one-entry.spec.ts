@@ -225,6 +225,60 @@ test("Edit profile's Open Settings, with pictures off, lands on the setting it n
   await expect(page.getByTestId("settings-contact-pictures")).toBeInViewport();
 });
 
+// Cold (Settings not yet opened), on a slow engine, and with the reads behind the Wallet and Dust cards above
+// it held until the card has landed, Open Settings lands with the privacy card on screen in every frame it is
+// drawn, and holds it there while those cards fill in above. Each frame is read as it was painted.
+const HELD = ["spend_unconfirmed_change", "dust_protection"];
+for (const [name, extra] of [
+  ["cold", ""],
+  ["slow engine", "&delay=400"],
+  ["the cards above it read late", HELD.map((c) => `&hold=${c}`).join("")],
+] as const)
+  test(`Edit profile's Open Settings lands on the privacy card and holds it (${name})`, async ({ page }) => {
+    await openPhone(page, "dashpay-pictures-off", "light", extra);
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-edit").tap();
+    const open = page.getByTestId("edit-profile-open-settings");
+    await open.waitFor();
+    await settle(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__land = [];
+      w.__landRun = true;
+      // Read in the task after each frame: what that frame painted, after its own frame work.
+      const loop = () =>
+        requestAnimationFrame(() =>
+          setTimeout(() => {
+            const el = document.querySelector('[data-testid="settings-privacy"]');
+            w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+            if (w.__landRun) loop();
+          }, 0),
+        );
+      loop();
+    });
+    await open.tap();
+    await expect(page.getByTestId("settings-contact-pictures")).toBeVisible({ timeout: 15_000 });
+    if (extra.includes("hold=")) {
+      // Five frames with the card drawn, then the cards above it arrive.
+      await page.waitForFunction(() => (window as unknown as { __land: (number | null)[] }).__land.filter((t) => t !== null).length >= 5);
+      await expect(page.getByTestId("settings-dust")).toHaveCount(0);
+      await page.evaluate((held) => held.forEach((c) => window.__dwFixture!.release(c as never)), HELD);
+      await page.getByTestId("settings-dust").waitFor();
+    }
+    await settle(page);
+    await page.waitForTimeout(1000);
+    const tops = (await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__landRun = false;
+      return w.__land;
+    })).filter((t): t is number => t !== null);
+    const view = page.viewportSize()!.height;
+    const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
+    expect(tops.length).toBeGreaterThan(10);
+    expect(tops.filter((t) => t < bar.y + bar.height - 1 || t > view - 40), `tops ${[...new Set(tops)].join(", ")}`).toEqual([]);
+    expect([...new Set(tops)], "the card never moves once drawn").toEqual([tops[0]]);
+  });
+
 test("a Local currency page open as the window widens out of the phone layout shows General, where a window keeps it", async ({ page }) => {
   await openPhone(page, "funded");
   await fromMore(page, "settings-currency");
