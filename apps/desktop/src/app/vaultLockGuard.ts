@@ -23,7 +23,7 @@ import { ui } from "./ui";
 import { device } from "./device";
 import { watchAppPresence } from "./appPresence";
 import { lockedBy, promptMayStart } from "./lockPromptWait";
-import { appLeft } from "../components/sheetExit";
+import { appBack, appLeft } from "../components/sheetExit";
 
 export interface VaultLockGuard {
   /** Locks the vault if encrypted and unlocked; returns whether the vault is confirmed locked (or no lock was needed). */
@@ -298,6 +298,7 @@ export function startVaultLockGuard(
       // every listener has heard the event, so the return cover has marked the app covered before it renders.
       queueMicrotask(appLeft);
     }
+    if (event.kind === "presence" && event.state === "front") appBack();
     if (event.kind === "command" && event.command.kind === "lock" && !ui.get().switching) {
       void lockNow("manual");
     }

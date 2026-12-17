@@ -133,7 +133,7 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
   const [leavingNow, setLeaving] = useState(false);
   if (was !== open) {
     setWas(open);
-    setLeaving(!open && animate && ui.get().secrets === 0 && document.documentElement.dataset.nav === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+    setLeaving(!open && animate && !away && document.visibilityState !== "hidden" && ui.get().secrets === 0 && document.documentElement.dataset.nav === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches);
   } else if (leavingNow && !animate) {
     // No longer one to animate (the window widened out of the phone layout): it goes now.
     setLeaving(false);
@@ -152,13 +152,28 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
   return { shown: open || shut, closing: shut, end: () => setLeaving(false) };
 }
 
+/** Whether the app is away (`appLeft`) and not yet back: nothing starts an exit then, as no frame may draw it
+ * until a return, which would show what had already gone. */
+let away = false;
+
 /** The app went to the background (hidden, the page going away, the shell's "away"): its timers may not run
  * until it is back, and nothing should wait there. What is leaving goes now, in this call. */
-export const appLeft = () => flushSync(giveWay);
+export const appLeft = () => {
+  away = true;
+  flushSync(giveWay);
+};
+
+/** The app is in front again (the page shown, the shell's "front", the user's hand on it). */
+export const appBack = () => {
+  away = false;
+};
 
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") appLeft();
+    else appBack();
   });
   window.addEventListener("pagehide", appLeft);
+  window.addEventListener("pageshow", appBack);
+  document.addEventListener("pointerdown", appBack, { capture: true, passive: true });
 }

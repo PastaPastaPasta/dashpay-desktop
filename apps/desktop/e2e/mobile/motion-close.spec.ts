@@ -364,3 +364,85 @@ test("with reduced motion a toast goes at once", async ({ page }) => {
   await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 5_000 });
   expect(await closings(page)).toEqual([]);
 });
+
+/** The toast texts the toast host's own state still holds (its hooks), whether drawn or not. */
+const keptToasts = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector(".toast-stack")!;
+    const key = Object.keys(host).find((k) => k.startsWith("__reactFiber$"))!;
+    let fiber = (host as unknown as Record<string, { type: unknown; return: unknown; memoizedState: unknown }>)[key];
+    while (fiber && typeof fiber.type !== "function") fiber = fiber.return as typeof fiber;
+    const kept: string[] = [];
+    for (let hook = fiber?.memoizedState as { memoizedState: unknown; next: unknown } | null; hook; hook = hook.next as typeof hook) {
+      const v = hook.memoizedState as { current?: { text?: string } } | null;
+      if (v && typeof v === "object" && v.current && typeof v.current === "object" && typeof v.current.text === "string") kept.push(v.current.text);
+    }
+    return kept;
+  });
+
+test("a toast's words are not kept once it has gone: after its fade, after the lock drops it", async ({ page }) => {
+  await copyAddress(page);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(100);
+  expect(await keptToasts(page)).toEqual([]);
+  await page.getByTestId("receive-copy-address").tap();
+  await page.locator(TOAST).waitFor();
+  expect((await keptToasts(page)).length).toBeGreaterThan(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await page.waitForTimeout(100);
+  expect(await keptToasts(page)).toEqual([]);
+});
+
+// A toast whose time runs out while it cannot be seen goes as main's did: no fade starts that a return would show.
+for (const [how, away, back] of [
+  [
+    "the page is hidden",
+    () => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    () => {
+      delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+  ],
+  ["the page is being left (pagehide)", () => window.dispatchEvent(new Event("pagehide")), () => window.dispatchEvent(new Event("pageshow"))],
+  [
+    "the shell says the app is away",
+    () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "away" }),
+    () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "front" }),
+  ],
+] as const)
+  test(`a toast whose time runs out while ${how} goes at once on the return`, async ({ page }) => {
+    await copyAddress(page);
+    await watchClosing(page, TOAST);
+    await page.evaluate((f) => new Function(`return (${f})()`)(), away.toString());
+    await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+    await page.evaluate((f) => new Function(`return (${f})()`)(), back.toString());
+    await page.waitForTimeout(300);
+    expect(await closings(page)).toEqual([]);
+  });
+
+test("a toast whose time runs out on the lock screen goes at once", async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  // A link the app cannot open: the shell's toast, which shows while locked.
+  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "rejected", reason: { kind: "notALink" } }]));
+  await page.locator(TOAST).waitFor();
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("a toast whose time runs out under a sheet opened since goes at once", async ({ page }) => {
+  await copyAddress(page);
+  await page.getByTestId("request-fold").tap();
+  await expect(page.locator(".sheet-scrim")).toHaveCount(1);
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
