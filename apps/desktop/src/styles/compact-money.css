@@ -2994,3 +2994,19 @@
   --ph-slot-lines: 2;
   text-align: center;
 }
+
+/* Send while a biometric wallet's policy is read (B-19): its spinner on the button's centre, the label laid out but
+   not drawn under it, so the button keeps its lines and its height; the label is still its name. */
+[data-layout="compact"] [data-testid="pay-confirm-send"][data-reading] {
+  position: relative;
+  -webkit-text-fill-color: transparent;
+}
+
+[data-layout="compact"] [data-testid="pay-confirm-send"][data-reading] > .dash-button-spinner {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  margin: 0;
+  translate: -50% -50%;
+}
+

@@ -75,7 +75,7 @@ for (const [width, height] of SIZES)
       await page.getByTestId("pay-fee-line").waitFor();
       await settle(page);
       await page.evaluate(() => {
-        const w = window as unknown as { __heights: { height: number; pad: boolean }[]; __release: () => void };
+        const w = window as unknown as { __heights: { height: number; pad: boolean; reading: boolean; pressable: boolean }[]; __release: () => void };
         w.__release = window.__dwFixture!.hold("payment_authentication" as never);
         w.__heights = [];
         const moving = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
@@ -83,8 +83,14 @@ for (const [width, height] of SIZES)
         const tick = () => {
           const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]');
           if (s && moving()) openingAnimationHasRegistered = true;
+          const send = document.querySelector<HTMLButtonElement>('[data-testid="pay-confirm-send"]');
           if (s && openingAnimationHasRegistered && !moving())
-            w.__heights.push({ height: Math.round(s.getBoundingClientRect().height * 2) / 2, pad: !!document.querySelector('[data-testid="pay-confirm-pin-key-1"]') });
+            w.__heights.push({
+              height: Math.round(s.getBoundingClientRect().height * 2) / 2,
+              pad: !!document.querySelector('[data-testid="pay-confirm-pin-key-1"]'),
+              reading: !!send?.disabled && !!send.querySelector(".dash-button-spinner"),
+              pressable: !!send && !send.disabled && !send.querySelector(".dash-button-spinner"),
+            });
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -93,10 +99,13 @@ for (const [width, height] of SIZES)
       // The policy still being read: Send in its place, not yet pressable.
       const send = page.getByTestId("pay-confirm-send");
       await expect(send).toBeDisabled({ timeout: 15_000 });
+      // A slow read shows progress: Send's own spinner, in its box.
+      await expect(send.locator(".dash-button-spinner")).toBeVisible();
       await settle(page);
       await page.waitForTimeout(600);
       await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
       await expect(send).toBeEnabled({ timeout: 15_000 });
+      await expect(send.locator(".dash-button-spinner"), "the spinner gone once Send can be pressed").toHaveCount(0);
       await settle(page);
       await send.tap();
       await page.getByTestId("fixture-system-prompt").waitFor();
@@ -105,7 +114,9 @@ for (const [width, height] of SIZES)
       await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeVisible({ timeout: 15_000 });
       await settle(page);
       await expect.poll(() => page.evaluate(() => (window as unknown as { __heights: { pad: boolean }[] }).__heights.filter((h) => h.pad).length), { timeout: 5_000 }).toBeGreaterThan(5);
-      const heights = await page.evaluate(() => (window as unknown as { __heights: { height: number; pad: boolean }[] }).__heights);
+      const heights = await page.evaluate(() => (window as unknown as { __heights: { height: number; pad: boolean; reading: boolean; pressable: boolean }[] }).__heights);
+      expect(heights.some((h) => h.reading), "frames with Send's spinner while the policy is read").toBe(true);
+      expect(heights.some((h) => h.pressable), "frames with Send pressable, no spinner").toBe(true);
       const before = [...new Set(heights.filter((h) => !h.pad).map((h) => h.height))];
       const after = [...new Set(heights.filter((h) => h.pad).map((h) => h.height))];
       expect(heights.filter((h) => !h.pad).length).toBeGreaterThan(10);

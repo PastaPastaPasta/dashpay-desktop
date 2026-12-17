@@ -306,8 +306,8 @@ export function ConfirmSheet({
   // once the policy says payments may go without asking (a signing window may cover this one).
   const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown && !(policy.isSuccess && policy.data === false);
   // A phone's PIN wallet with its biometric sends with that prompt: while the policy is read the review is already
-  // drawn as it then stays, Send in its place (not yet pressable) with no line under it, the reading said out of
-  // sight, so the sheet keeps one height from opening to the prompt (B-19).
+  // drawn as it then stays, Send in its place (not yet pressable, its spinner showing the reading) with no line under
+  // it, the reading also said out of sight, so the sheet keeps one height from opening to the prompt (B-19).
   const promptAhead = compact && pinWallet && !pinGone && pinBiometric && !!actions.send && (!policyKnown || !waitKnown);
   // A short phone at a large text size: the review is taller than its sheet (#2436). While the pad shows, the
   // review's facts stay on screen above it, the card stuck at the top of the sheet's body with what lies between
@@ -1073,7 +1073,7 @@ export function ConfirmSheet({
           )}
           {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
           {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" busy={busy && !creatingUnsigned} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy || promptAhead ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy || promptAhead ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
                 : contact?.acceptsToo
