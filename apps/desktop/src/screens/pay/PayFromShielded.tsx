@@ -87,7 +87,8 @@ export function useShieldedPay({
     flow,
     status,
     problem,
-    incomplete: active && credits === null && why === null,
+    // While Max quotes the form is being checked, not waiting on the user.
+    incomplete: active && credits === null && why === null && !line.maxing,
     ready: active && q !== null && !quote.isFetching && problem === null,
     // What leaves Shielded on top of the amount, so the amount and fee add up to the total.
     fee: q ? creditsToDuffs(q.feeCredits) : null,

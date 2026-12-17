@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
-import { callsOf, lastGrant } from "./transfer";
+import { callsOf, hold, lastGrant, release } from "./transfer";
 
 // Pay ▸ From Shielded: Max to another Shielded address in Pay's own form, and the status reads while a
 // pass runs. The fixture's last pass ended 20 s before FIXTURE_NOW, so the clock is pinned to it.
@@ -85,6 +85,21 @@ test.describe("Pay from Shielded: Max", () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test("a slow quote shows Max working and the form checking, then fills", async ({ page }) => {
+    const errors = await payTo(page, "funded");
+    await hold(page, "shielded_send_quote");
+    await page.getByTestId("pay-max").click();
+    const maxButton = page.getByTestId("pay-max");
+    await expect(maxButton).toHaveAttribute("aria-busy", "true");
+    await expect(maxButton.locator(".spinner")).toBeVisible();
+    await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
+    await release(page);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24837148");
+    await expect(maxButton.locator(".spinner")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
 
   for (const theme of FUNCTIONAL_THEMES) {
     test(`over three notes takes the fee of all three: one more quote, and the send spends the balance exactly (${theme})`, async ({ page }) => {
