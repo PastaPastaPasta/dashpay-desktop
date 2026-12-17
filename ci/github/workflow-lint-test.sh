@@ -248,4 +248,19 @@ expect fail "preempt with another action" "$rel" "${pre[@]}" "      - uses: acti
 expect fail "preempt in an environment" "$rel" "  preempt:" "    environment: release-signing" "    permissions:" "      actions: write"
 expect fail "a secret in preempt" "$rel" "${pre[@]}" "      - run: x" "        env:" "          K: \${{ secrets.K }}"
 
+# release.yml publish gate: script-tests-macos must gate publish when defined.
+macos_tests=("  script-tests-macos:" "    runs-on: macos-15" "    steps:" "      - uses: actions/checkout@$sha")
+expect pass "publish gated on script-tests-macos" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [script-tests-macos]" \
+  "    if: \${{ needs.script-tests-macos.result == 'success' }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+expect fail "publish missing script-tests-macos in needs" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [b]" \
+  "    if: \${{ needs.script-tests-macos.result == 'success' }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+expect fail "publish missing script-tests-macos success check in if" "$rel" "${macos_tests[@]}" \
+  "  publish:" "    needs: [script-tests-macos]" \
+  "    if: \${{ !cancelled() }}" \
+  "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
+
 exit "$fail"
