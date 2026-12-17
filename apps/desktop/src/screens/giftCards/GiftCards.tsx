@@ -8,6 +8,7 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { generalMoreTab } from "../settings/General";
 import { giftFavoritesKey } from "../../app/walletLocalState";
 import { useCompact } from "../../app/layout";
 import { ActionOnPhone } from "../../components/adaptive";
@@ -37,7 +38,7 @@ type ActiveOrder = {
 };
 
 function openGiftCardSettings() {
-  navigate("settings", { settingsTab: "general" });
+  navigate("settings", { settingsTab: generalMoreTab() });
   requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
 }
 
