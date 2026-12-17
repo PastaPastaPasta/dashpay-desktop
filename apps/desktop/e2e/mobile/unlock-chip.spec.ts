@@ -121,3 +121,63 @@ for (const k of KINDS) {
     expect(new Set(seen.map((f) => f.card)).size, "nothing under the chip moves").toBe(1);
   });
 }
+
+test("the wallet's own catch-up that ended while the wallet was locked, the network at the tip throughout, never shows the chip's syncing form", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel");
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/, { timeout: 10_000 });
+  const height = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const h = f.world.wallets[0].scanHeight;
+    f.world.wallets[0].scanHeight = 1;
+    f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
+    return h;
+  });
+  await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
+  await lockHere(page);
+  await page.evaluate((h) => {
+    const f = window.__dwFixture!;
+    f.world.wallets[0].scanHeight = h;
+    f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
+  }, height);
+  await recordFrames(page);
+  await unlock(page, "pin");
+  const seen = await homeFrames(page, 2_500);
+  for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toBeNull();
+  expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+});
+
+test("back on Home from another tab while the sync goes on, the chip's syncing form is there from the first frame and nothing moves", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&prompt=cancel");
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/, { timeout: 10_000 });
+  await networkSync(page, true);
+  await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
+  await page.getByTestId("tab-activity").tap();
+  await page.getByTestId("tx-list").waitFor();
+  await recordFrames(page);
+  await page.getByTestId("tab-home").tap();
+  const seen = await homeFrames(page, 1_500);
+  for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toMatch(/Syncing/);
+  expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+  expect(new Set(seen.map((f) => f.card)).size, "nothing under the chip moves").toBe(1);
+});
+
+test("another wallet that syncs too waits its own second before its chip says so", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/, { timeout: 10_000 });
+  await networkSync(page, true);
+  await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
+  const other = await page.evaluate(() => window.__dwFixture!.world.wallets[1].summary.walletId.slice(0, 8));
+  await page.getByTestId("toolbar-wallet-picker").tap();
+  await recordFrames(page);
+  const picked = await page.evaluate(() => performance.now());
+  await page.getByTestId(`toolbar-wallet-option-${other}`).tap();
+  await page.waitForTimeout(2_500);
+  const all = await page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+  // The first wallet's Home shows until the switch; the other's chip starts plain and says Syncing a second later.
+  const after = all.filter((f) => f.t > picked);
+  const plain = after.findIndex((f) => f.home && f.sync === null);
+  expect(plain, "the other wallet's chip starts plain").toBeGreaterThanOrEqual(0);
+  const shown = after.slice(plain).find((f) => f.sync !== null && /Syncing/.test(f.sync));
+  expect(shown, "the other wallet's chip says Syncing").toBeDefined();
+  expect(shown!.t - after[plain].t, "after its own second").toBeGreaterThan(900);
+});
