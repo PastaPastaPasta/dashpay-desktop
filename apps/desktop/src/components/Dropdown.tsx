@@ -147,18 +147,34 @@ export function Dropdown<T>({
     start.current = "chosen";
   }, [open]);
 
-  // Closing, the list is held where it is, out of the flow of what holds it: a sheet that fits itself to its
-  // content (Transfer) refits as the pick changes that content, and must see what main showed, no list.
+  // Closing, the list is held out of the flow of what holds it: a sheet that fits itself to its content
+  // (Transfer) refits as the pick changes that content, and must see what main showed, no list. It still
+  // goes with its trigger (a scroll, a keypad moving the sheet), and goes at once, as an open list does,
+  // when the window changes size or the trigger is cut off.
   useLayoutEffect(() => {
     const el = list.current;
-    if (!el) return;
-    const held = ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin"];
-    if (!exit.closing) return void held.forEach((p) => el.style.removeProperty(p));
+    if (!el || !exit.closing || !button.current || !root.current) return;
     const at = el.getBoundingClientRect();
+    const from = button.current.getBoundingClientRect();
     Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, minWidth: "0", maxWidth: "none", margin: "0" });
     const moved = el.getBoundingClientRect();
     el.style.top = `${2 * at.top - moved.top}px`;
     el.style.left = `${2 * at.left - moved.left}px`;
+    const gone = () => exit.end();
+    let frame = requestAnimationFrame(function follow() {
+      if (!button.current || !root.current) return;
+      const now = button.current.getBoundingClientRect();
+      const clip = clipOf(root.current);
+      if (now.top < clip.top || now.bottom > clip.bottom) return gone();
+      el.style.translate = `${now.left - from.left}px ${now.top - from.top}px`;
+      frame = requestAnimationFrame(follow);
+    });
+    window.addEventListener("resize", gone);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", gone);
+      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin", "translate"]) el.style.removeProperty(p);
+    };
   }, [exit.closing]);
 
   useBackHandler(open, close);

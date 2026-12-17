@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
+import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle, tab } from "./phone";
 
 // What closes in place on a phone (components/sheetExit.ts, `useClosing`): it stays, inert, for its exit,
 // then goes; lock and leaving the app take it at once.
@@ -637,7 +637,95 @@ for (const [how, leave] of Object.entries({
     await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
     await leave(page);
     expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
+    await expect(page.locator(SORT_LIST)).toHaveCount(0);
   });
+
+test("a sheet closed as its dropdown's list closes takes the list with it; a sliding copy shows none", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-to").waitFor();
+  await settle(page);
+  await page.getByTestId("transfer-to").tap();
+  await page.getByTestId("transfer-picker-mixing").waitFor();
+  await settle(page);
+  await holdExit(page);
+  await page.getByTestId("transfer-picker-mixing").tap();
+  await expect(page.locator('[data-testid="transfer-picker"][data-closing]')).toHaveCount(1);
+  await page.getByTestId("transfer-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  expect(await page.evaluate(() => document.querySelectorAll(".dropdown-menu, [data-closing]").length)).toBe(0);
+  await endExit(page);
+  // No sheet that slides out holds a dropdown today: the money sheet is given a list still closing.
+  await page.getByTestId("tab-money").tap();
+  await page.locator('.sheet-scrim > [data-testid="money-sheet"]').waitFor();
+  await settle(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __copies: boolean[] };
+    w.__copies = [];
+    const list = document.createElement("ul");
+    list.className = "dropdown-menu";
+    list.setAttribute("data-closing", "");
+    document.querySelector('[data-testid="money-sheet"] .sheet-body')!.append(list);
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains("sheet-leaving")) w.__copies.push(n.querySelector("[data-closing], .dropdown-menu") !== null);
+    }).observe(document.body, { childList: true });
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("money-sheet")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __copies: boolean[] }).__copies)).toEqual([false]);
+});
+
+test("a dropdown's list goes with its trigger as it closes, and at once when the trigger is cut off", async ({ page }) => {
+  // A transaction's tax category in a short window: its sheet scrolls, and the tap brings the trigger into view.
+  await page.setViewportSize({ width: 360, height: 420 });
+  await openPhone(page);
+  await openActivity(page);
+  await settle(page);
+  await page.locator("[data-txid]").first().tap();
+  await page.getByTestId("tx-detail-facts").waitFor();
+  await settle(page);
+  await page.getByTestId("tx-tax-select").tap();
+  const list = page.getByTestId("tx-tax-select-menu");
+  await list.waitFor();
+  await settle(page);
+  const gap = () => page.evaluate(() => {
+    const l = document.querySelector('[data-testid="tx-tax-select-menu"]')!.getBoundingClientRect();
+    const t = document.querySelector('[data-testid="tx-tax-select"]')!.getBoundingClientRect();
+    return [Math.round(l.top - t.top), Math.round(l.left - t.left)];
+  });
+  const open = await gap();
+  const body = page.locator('[data-testid="tx-tax-select"]').locator("xpath=ancestor::*[contains(@class,'sheet-body')][1]");
+  expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(40);
+  await holdExit(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="tx-tax-select-menu"][data-closing]')).toHaveCount(1);
+  await body.evaluate((b) => void (b.scrollTop -= 10));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await gap()).toEqual(open);
+  await body.evaluate((b) => void (b.scrollTop = 0));
+  await expect(list).toHaveCount(0);
+});
+
+test("a dropdown's list goes at once when the keyboard comes up or goes down as it closes", async ({ page }, info) => {
+  const os = info.project.name.startsWith("android") ? "android" : "ios";
+  await openSort(page);
+  const full = page.viewportSize()!;
+  const px = keyboardHeight(os, full.height);
+  await holdExit(page);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  await raiseKeyboard(page, os, px, full);
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  await endExit(page);
+  await page.locator(SORT).tap();
+  await page.locator(SORT_LIST).waitFor();
+  await settle(page);
+  await holdExit(page);
+  await page.getByTestId("contacts-sort-displayName").tap();
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  await raiseKeyboard(page, os, 0, full);
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+});
 
 test("a dropdown closing as a sheet opens gives way to it", async ({ page }) => {
   await openSort(page);
