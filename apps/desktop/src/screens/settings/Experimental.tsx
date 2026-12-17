@@ -91,6 +91,7 @@ export function ExperimentalCard({ network }: { network: NetworkInfo }) {
   const [confirming, setConfirming] = useState<ExperimentalFeatureId | null>(null);
   const overrides = networkOverrideCount(prefs, network);
   const isMainnet = network.kind === "mainnet";
+  const hasEnabledMainnetOverride = isMainnet && EXPERIMENTAL_FEATURES.some((f) => !featureDefault(f.id, network.kind) && isExperimentalEnabled(prefs, network, f.id));
 
   useEffect(() => {
     setConfirming(null);
@@ -132,7 +133,7 @@ export function ExperimentalCard({ network }: { network: NetworkInfo }) {
             {t("settings.experimental.mainnetWarning")}
           </p>
         )}
-        {isMainnet && overrides > 0 && (
+        {hasEnabledMainnetOverride && (
           <p className="settings-experimental-warning" role="status" data-testid="settings-experimental-active-warning">
             {t("settings.experimental.mainnetActiveWarning")}
           </p>

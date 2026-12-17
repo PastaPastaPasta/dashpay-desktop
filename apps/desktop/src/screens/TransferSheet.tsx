@@ -35,7 +35,7 @@ import { isSyncing } from "../format/sync";
 import { useModel } from "../onboarding/model";
 import { FROM_PLATFORM_COPY } from "../dashpay/topupSource";
 import { FUND_COPY, fundErrorText, fundRowView } from "../platform/fund";
-import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
+import { addressSendsOff, MAINNET_OFF_COPY, platformAddressSendsDisabledInSettings } from "../platform/mainnetOff";
 import { heldExitOps, MOVE_COPY, moveErrorText, moveFeeEstimate, moveReviewRows, type MoveBlock } from "../platform/move";
 import { PLATFORM_SHIELD_COPY, platformShieldErrorText } from "../platform/shield";
 import { SHIELDED_COPY, shieldedErrorText } from "../shielded/flow";
@@ -93,6 +93,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const status = statusRead.isError ? null : statusRead.data;
   const pools = usePoolBalances(walletId);
   const addresses = usePlatformAddresses(walletId).data;
+  const prefs = useUi((s) => s.prefs);
   const fmt = useAmount(network);
   const sync = useSyncStatus().data;
   const coinRows = coins.isError ? undefined : coins.data;
@@ -138,7 +139,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
             dustText: MOVE_COPY.card.dust(fmt(creditsToDuffs(pools.platformDust))),
             block: hold.block,
             waitingText: hold.waitingText,
-            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt, network.kind === "mainnet") : undefined,
+            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt, !platformAddressSendsDisabledInSettings(prefs, network)) : undefined,
           },
     coreSyncing: sync !== undefined && isSyncing(sync),
     rescanHold,
@@ -234,7 +235,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           <span className="transfer-end-pool">{T.pools[p]}</span>
           {p === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
             <span data-testid="transfer-picker-platform-chip">
-              <Chip>{t.mainnet ? MAINNET_OFF_COPY.chip : tr("settings.experimental.disabledShort")}</Chip>
+              <Chip>{pools.platform?.mainnet?.mainnet === false ? tr("settings.experimental.disabledShort") : MAINNET_OFF_COPY.chip}</Chip>
             </span>
           )}
           <span className="transfer-end-balance">
@@ -377,7 +378,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
               <span className="transfer-end-pool">{T.pools[pool]}</span>
               {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
-                  <Chip>{t.mainnet ? MAINNET_OFF_COPY.chip : tr("settings.experimental.disabledShort")}</Chip>
+                  <Chip>{pools.platform?.mainnet?.mainnet === false ? tr("settings.experimental.disabledShort") : MAINNET_OFF_COPY.chip}</Chip>
                 </span>
               )}
               <span className="transfer-end-balance">

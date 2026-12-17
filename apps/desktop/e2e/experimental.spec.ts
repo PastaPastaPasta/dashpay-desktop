@@ -12,7 +12,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("settings-experimental-mainnet-warning")).toBeVisible();
     await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
     await expect(page.getByTestId("settings-experimental-note-coinjoinConversions")).toContainText("link");
-    await expect(page.getByTestId("settings-experimental-note-identityToPlatformAddresses")).toContainText("#1068");
+    await expect(page.getByTestId("settings-experimental-note-identityToPlatformAddresses")).toContainText("issue 1068");
 
     const protx = page.getByTestId("settings-experimental-protxSending");
     const shared = page.getByTestId("settings-experimental-sharedMasternodeSends");
@@ -48,7 +48,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     // Confirming enables the mainnet override and displays the persistent active-override warning.
     await protx.click();
     await expect(confirmSheet).toBeVisible();
-    await expect(confirmSheet).toContainText("#438");
+    await expect(confirmSheet).toContainText("issue 438");
     await page.getByTestId("settings-experimental-confirm-confirm").click();
     await expect(confirmSheet).toHaveCount(0);
     await expect(protx).toBeChecked();
@@ -129,4 +129,16 @@ test("Overriding shared masternode sends on mainnet enables shared setup in Mast
   await page.getByTestId("mn-shared").click();
   await expect(page.getByTestId("sh-start-off")).toHaveCount(0);
   await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeEnabled();
+});
+
+test("Disabling Platform address transfers on mainnet shows Settings-disabled copy on Receive", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-tabs-advanced").click();
+  await page.getByTestId("settings-experimental-platformAddressSends").uncheck();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
+
+  await page.getByTestId("sidebar-receive").click();
+  await page.getByTestId("platform-receive-toggle").click();
+  await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveText("Disabled in Settings for this network.");
 });
