@@ -218,11 +218,17 @@ export function Pay({
   const recipientField = useRef<HTMLInputElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const restoreAmountFocus = useRef(false);
+  // Opened with its recipient already chosen (a contact's or a wallet's Pay): the amount is next, as after a pick here.
+  const focusAmountFirst = useRef(selection !== null || targetWalletId !== null);
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
       if (restoreAmountFocus.current && focusIsLost(input)) input.focus({ preventScroll: true });
       restoreAmountFocus.current = false;
+      if (focusAmountFirst.current) {
+        focusAmountFirst.current = false;
+        requestAnimationFrame(() => input.isConnected && focusIsLost(input) && input.focus());
+      }
     }
     amountField.current = input;
   }, []);
