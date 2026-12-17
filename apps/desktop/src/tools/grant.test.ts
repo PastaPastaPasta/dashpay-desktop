@@ -134,6 +134,27 @@ describe("GrantModel", () => {
     await again;
   });
 
+  it("takes a caller that passes what it took at the press at its word, even nothing: no fallback to the press in its task", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    notePressedAction();
+    grants.name({ ...namedElsewhere({ head: "Send 0.25 tDASH", tail: "to yAddr" }), own: true });
+    const asked = grants.obtain(SPEND, WALLET_A, grants.epoch, undefined, undefined);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named).toBeUndefined();
+    expect(grants.pending?.held).toBeUndefined();
+    grants.cancel();
+    await asked;
+    // Through withGrant too.
+    notePressedAction();
+    grants.name({ ...namedElsewhere({ head: "Send 0.25 tDASH", tail: "to yAddr" }), own: true });
+    const run = grants.withGrant(SPEND, WALLET_A, async () => "sent", undefined, undefined, undefined);
+    await until(() => grants.pending !== null);
+    expect(grants.pending?.named).toBeUndefined();
+    grants.cancel();
+    expect(await run).toBeNull();
+  });
+
   it("holds a review to what it said only where the request is named by it, not by its caller's own words", async () => {
     const { api } = fakeVault();
     const grants = new GrantModel(api);

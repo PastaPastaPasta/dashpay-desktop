@@ -127,11 +127,12 @@ export class GrantModel extends Model {
   /** A grant for `purpose`: at once when the vault's credential will do, else once the user
    * entered the passphrase; `null` when they cancelled, or when a cancel came after `since`
    * (the action's `epoch`). Other refusals throw. */
-  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string, named?: NamedRequest): Promise<IssuedGrant | null> {
+  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string, ...said: [named?: NamedRequest]): Promise<IssuedGrant | null> {
     // What this request approves: said by its caller, else by the action that started it (in a
     // review that hosts this model, else outside any), never by an action pressed before that one.
     // A request asked in the press's own task carries what that press named; one asked later
-    // carries only what its caller took at the press (`pressed`), never a later press's words.
+    // carries only what its caller took at the press (`pressed`), never a later press's words. A
+    // caller that passes what it took (even nothing) is taken at its word.
     const own = this.pressed();
     this.#naming = null;
     if (since !== this.#epoch) return null;
@@ -139,7 +140,7 @@ export class GrantModel extends Model {
     this.#asking = true;
     grantActivity.asked++;
     const epoch = since;
-    const naming = named ?? own;
+    const naming = said.length > 0 ? said[0] : own;
     // The review the step takes the place of is held to what it said, when it named the request.
     const held = naming?.own ? naming : null;
     try {
@@ -230,9 +231,9 @@ export class GrantModel extends Model {
     run: (grant: IssuedGrant) => Promise<T>,
     since = this.#epoch,
     to?: string,
-    named?: NamedRequest,
+    ...said: [named?: NamedRequest]
   ): Promise<{ value: T } | null> {
-    const grant = await this.obtain(purpose, walletId, since, to, named);
+    const grant = await this.obtain(purpose, walletId, since, to, ...said);
     if (grant === null) return null;
     try {
       return { value: await run(grant) };
