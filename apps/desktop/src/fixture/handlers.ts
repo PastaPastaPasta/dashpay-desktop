@@ -24,6 +24,7 @@ import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
 import { PIN_ONLY } from "../tools/grant";
+import { EXP, isExperimentalEnabled } from "../settings/experimental";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
@@ -1495,14 +1496,14 @@ export const HANDLERS: Handlers = {
     }
     if (funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (funding.kind === "shielded") {
-      // Shielded-funded username registration remains separately gated on mainnet.
-      if (world.launch.network.kind === "mainnet") throw shieldedOff();
-      const spendsOff = shieldedSpendsOff(world.pending.shielded);
+      // Shielded-funded username registration remains separately gated on mainnet unless overridden.
+      if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
+      const spendsOff = shieldedSpendsOff(world);
       if (spendsOff) throw spendsOff;
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
-    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, world.launch.network.kind === "mainnet", dashpay(world, walletId));
+    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId));
     const { contested, lockDuffs, feeDuffs, totalDuffs, credits: names } = costs(label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;
     return {

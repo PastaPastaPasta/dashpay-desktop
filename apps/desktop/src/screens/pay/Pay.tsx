@@ -495,7 +495,8 @@ export function Pay({
   const corePool = coinjoin?.state === "idle" && coinjoin.sessions.length === 0 && plainSpendable !== undefined ? plainSpendable : core?.core;
   const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const mixedAvailable = mixedAvailableRead.duffs;
-  const live = liveSources(network.kind);
+  const prefs = useUi((s) => s.prefs);
+  const live = liveSources(network, prefs);
   // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
   const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
   // While the mixer is idle a normal payment also spends CoinJoin's denominations (its `maxSpendable` holds them):

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { NetworkInfo, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { openActivity } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -82,7 +82,8 @@ export function InProgressGroup({
 }) {
   const t = useT();
   const { act, error } = actions;
-  const sends = proTxSends(network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = proTxSends(network, prefs);
   const rows = inProgress(ops);
   const replaced = conflicted(ops);
   if (rows.length === 0 && replaced.length === 0) return null;
@@ -222,8 +223,9 @@ function ResendSheet({
       mounted.current = false;
     };
   }, []);
+  const prefs = useUi((s) => s.prefs);
   const send = async () => {
-    if (busy || !credential.ready || !actsOn(op, proTxSends(network))) return;
+    if (busy || !credential.ready || !actsOn(op, proTxSends(network, prefs))) return;
     const gen = lockGeneration();
     setBusy(true);
     let granted: string | null = null;

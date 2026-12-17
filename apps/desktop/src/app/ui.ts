@@ -194,6 +194,7 @@ export const DEFAULT_PREFS: UiSettings = {
   bitrefillGiftCardsNetworks: [],
   cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
+  experimentalOverrides: {},
   homeShortcuts: {},
 };
 

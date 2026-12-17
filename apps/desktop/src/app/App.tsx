@@ -30,7 +30,7 @@ import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
 import { PreReleaseNotice } from "../screens/PreReleaseNotice";
 import { StorageInUseScreen, StoreNotPrivateScreen, StoreRefusalScreen, StoreRestoreScreen, StoreRetryScreen } from "../screens/StoreRefusal";
-import { walletConnectPlatformSupported } from "../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../walletconnect/model";
 import { ReceivedToaster } from "../screens/notifications/Received";
 import { unreadReceived, useReceived } from "../payments/received";
 import { AboutSheet, OpenUriSheet } from "../screens/ShellDialogs";
@@ -200,7 +200,7 @@ function WalletChrome({
   // merchant directory's download and turns on the gift-card providers that need no account, with no
   // question asked, on every platform (owner ruling).
   const explore = true;
-  const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
+  const walletConnect = useUi((s) => walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && s.prefs.walletConnectNetworks.includes(network.dirName));
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
   const sync = useSyncStatus();

@@ -13,7 +13,7 @@ import type { NetworkInfo, ProTxOperation, SharedImport, SharedSession, Unreadab
 import { useBackend, useSyncStatus } from "../../api/queries";
 import { runWithSharedGrant } from "../../masternodes/sharedGrant";
 import { saveText } from "../../app/files";
-import { openActivity } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -107,9 +107,10 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const [notes, setNotes] = useState<string[]>([]);
   const [setup, setSetup] = useState(false);
   const id = useId();
+  const prefs = useUi((s) => s.prefs);
   const v24Unseen = !!capability.data && capability.data.v24 !== "active";
   const watchOnly = wallet.watchOnly ? t(`${P}.landing.watchOnly`) : null;
-  const off = watchOnly ? null : setupOff(network) ? "mainnet" : v24Unseen ? "v24" : null;
+  const off = watchOnly ? null : setupOff(network, prefs) ? "mainnet" : v24Unseen ? "v24" : null;
   const startOff = off && t(`${P}.landing.startOff.${off}`, { network: networkName });
   const joinOff = off && t(`${P}.landing.joinOff.${off}`, { network: networkName });
   const choice = watchOnly ? null : startOff ? "join" : (picked ?? "start");
@@ -123,7 +124,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
     if (startOff && lost) group?.querySelector<HTMLInputElement>("input:checked:not(:disabled)")?.focus();
   }, [startOff]);
 
-  const slice = sliceFor(network);
+  const slice = sliceFor(network, prefs);
   /** Routes each import by slice (D14): a session opens its sheet; a standby reads "saved". */
   const route = (results: SharedImport[]) => {
     const lines: string[] = [];
@@ -599,6 +600,7 @@ function rowChip(s: SharedSession, r: SharedSession["rows"][number], t: Tr): str
 export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet: WalletSummary; network: NetworkInfo; open: OpenSession; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
+  const prefs = useUi((s) => s.prefs);
   const refresh = useMasternodesRefresh();
   const { dash, exact, networkName } = useSharedText(network);
   const capability = useSharedCapability(wallet.walletId);
@@ -667,18 +669,18 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         </div>
       </Sheet>
     );
-  const v = renderSession(s, sliceFor(network));
-  const offered = sendOffer(s, network, wallet.watchOnly);
+  const v = renderSession(s, sliceFor(network, prefs));
+  const offered = sendOffer(s, network, wallet.watchOnly, prefs);
   const handoffHeld = disconnected && (offered === "send" || offered === "resend" || v.primary === "sendMaintenance");
   const maintenance = s.kind !== "registration";
   /** The read holds a pending spend back's Send again while SPV is stopped. */
   const spendBackHeld = !!sync.data && !sync.data.running && v.row === "abandoning" && s.abandonSpend?.state === "uncertain" && s.resendAbandonCharge === null;
-  const mainnetOff = mainnetHoldsBack(s, network);
-  const offSetup = setupOff(network);
+  const mainnetOff = mainnetHoldsBack(s, network, prefs);
+  const offSetup = setupOff(network, prefs);
   const setupDescribed = offSetup ? setupOffId : undefined;
   // Join waits for v24, as the landing says (issue 1592): the engine would refuse it before then.
   const v24Waits = !!capability.data && capability.data.v24 !== "active" ? t(`${P}.landing.joinOff.v24`, { network: networkName }) : null;
-  const steps = setupSteps(s, sliceFor(network));
+  const steps = setupSteps(s, sliceFor(network, prefs));
   const showWayOut = wayOutShown(s, v.row);
   const wayOutOpen = wayOut ?? showWayOut === "expanded";
   const refusedSentence = (code: string) => sendErrorText({ code, message: "", data: null }, chainOf(network))?.text ?? null;
@@ -1037,7 +1039,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         {v.row === "join" && joinShare !== null && <p className="mg-muted">{joinEstimate(s, joinShare, dash)}</p>}
         {v.primary === "join" && (
           <p className="mg-muted mg-small" data-testid="sh-reservation-note">
-            {reservationNote(network)}
+            {reservationNote(network, prefs)}
           </p>
         )}
         {handoff && (

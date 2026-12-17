@@ -22,6 +22,7 @@
 import type { AppError, AppEvent } from "../api/generated/commands";
 import type { FlowKindName, IdentitySummary, InvitationInviter, InvitationStatus, Lease, NameAvailability, NetworkKind, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationQuote, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, UsernameCheck } from "../api/generated/types";
 import { isExistingNamePair, onlyLocalCompletionRemains } from "../dashpay/registration";
+import { EXP, experimentalOverride, isExperimentalEnabled } from "../settings/experimental";
 import type { UsernameRuleName } from "../api/generated/types";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
@@ -159,8 +160,13 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 export const shieldedOff = (): AppError =>
   fail("platform.feature_off", "shielded_registration", { kind: "feature", feature: "shielded_registration" });
 /** shielded_pool.rs `registration_facts`: while this build cannot spend from Shielded (m4 item 114). */
-export const shieldedSpendsOff = (s: ShieldedWorld | null | undefined): AppError | null =>
-  s?.spendsAvailable === false ? fail("platform.unavailable", "this build cannot spend from Shielded") : null;
+export const shieldedSpendsOff = (world: Pick<World, "pending" | "settings" | "launch">): AppError | null => {
+  const s = world.pending.shielded;
+  if (!s) return null;
+  const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.shieldedSpends);
+  const off = override !== undefined ? !override : s.spendsAvailable === false;
+  return off ? fail("platform.unavailable", "this build cannot spend from Shielded") : null;
+};
 const platformOff = () => fail("platform.feature_off", "platform_registration", { kind: "feature", feature: "platform_registration" });
 const invalid = (detail: string) => fail("invalid_argument", detail);
 
@@ -568,7 +574,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
-      plan = platformPlan(request.label, world.pending.platform, world.launch.network.kind === "mainnet", dp);
+      plan = platformPlan(request.label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
       // F4: the numbers the quote showed, or nothing is written.
       if (String(plan.funding) !== request.funding.fundingCredits || String(plan.reserve) !== request.funding.feeReserveCredits)
         throw fail("registration.quote_changed", "the quote changed");
@@ -632,8 +638,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
   function startFromShielded(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, denomination: string): string {
     const { world } = ctx;
     // Shielded-funded username registration remains separately gated on mainnet.
-    if (world.launch.network.kind === "mainnet") throw shieldedOff();
-    const spendsOff = shieldedSpendsOff(world.pending.shielded);
+    if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
+    const spendsOff = shieldedSpendsOff(world);
     if (spendsOff) throw spendsOff;
     const dp = d.dashpay(world, walletId);
     const quote = shieldedQuote(request.label, world.pending.shielded, request.temporaryLabel);
@@ -810,9 +816,9 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const row = dp.registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
       // F5: a Platform-funded row is off on mainnet before anything else, its grant unredeemed.
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
+      if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       // A Shielded-funded row whose create is not yet named too; a named one settles from its evidence.
-      if (row.fromShielded && !row.fundsCommitted && world.launch.network.kind === "mainnet") throw shieldedOff();
+      if (row.fromShielded && !row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
       if (row.phase === "failed" && !row.failure?.retryable) throw invalid(`registration ${draft} failed for good (${row.failure?.code})`);
       if (row.phase === "done" || active(world, walletId, dp, draft)) return null;
       // F12: a named Shielded payment's check runs again from its evidence alone, with no grant.
@@ -844,7 +850,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const row = d.dashpay(world, walletId).registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
       if (!row.invitation && !row.fromPlatform && !row.fromShielded && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity, Shielded or Platform registration");
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
+      if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
         : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
@@ -996,7 +1002,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       // change returns to the balance. Unknown waits; executed without the identity is refunded; its
       // notes spent with no identity (two or more notes) is consumed, with no refund claimed.
       const s = world.pending.shielded;
-      if (!row.fundsCommitted && shieldedSpendsOff(s)) {
+      if (!row.fundsCommitted && shieldedSpendsOff(world)) {
         row.waiting = "network";
         break;
       }

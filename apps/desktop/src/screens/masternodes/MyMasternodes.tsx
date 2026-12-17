@@ -8,7 +8,7 @@ import { Fragment, useEffect, useState } from "react";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useCompact } from "../../app/layout";
-import { openActivity, ui } from "../../app/ui";
+import { openActivity, ui, useUi } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { DetailPane } from "../../components/DetailPane";
 import { CopyIconButton } from "../../components/copy";
@@ -323,7 +323,8 @@ export function MasternodePane({
   const [renaming, setRenaming] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
-  const sends = registrationSends(network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = registrationSends(network, prefs);
   const holdsCollateral = row.mine && row.roles.collateral && row.status !== "removed" && !wallet.watchOnly;
   const lockAgain = async () => {
     setLockError(null);

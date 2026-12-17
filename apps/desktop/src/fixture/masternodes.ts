@@ -10,6 +10,7 @@ import type { AppError } from "../api/generated/commands";
 import type { MnWithdrawal, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
 import type { AttachedKey, AttachedKeyRoleName, CollateralCoin, KeyCheckName, ListFacts, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, KeyPick, MasternodePayout, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, ProTxOperation, ProTxTerms, MasternodeRow, NetworkKind, RegistrarCapabilityName, ThemeName, TxRow, UpdateRegistrarPreview, UpdateRegistrarRequest } from "../api/generated/types";
 import { DUP_KEY, DUP_NODE, DUP_SERVICE as DUP_SERVICE_REASON, PAYEE_REUSE } from "../masternodes/protxReasons";
+import { EXP, isExperimentalEnabled } from "../settings/experimental";
 import type { Ctx, Handlers } from "./handlers";
 import { FIXTURE_WALLET_ID, type FixtureWallet, type World } from "./scenarios";
 import { FIXTURE_NOW, secs } from "./wallet";
@@ -837,7 +838,7 @@ function protxHandlers(wallet: (w: World, walletId: string) => FixtureWallet, us
       wallet(world, walletId);
       const m = world.masternodes;
       const o = opOf(world, walletId, operation);
-      if ((o.kind === "dissolve" || o.kind === "update_share") && world.launch.network.kind === "mainnet") {
+      if ((o.kind === "dissolve" || o.kind === "update_share") && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.sharedMasternodeSends)) {
         throw fail("app.shared_send_off", "this version sends shared-masternode transactions on test networks only", {
           kind: "sharedSendNetwork",
           network: world.launch.network.dirName,

@@ -6347,6 +6347,18 @@ select.verbatim,
   margin: 0;
 }
 
+.settings-experimental-meta {
+  margin-inline-start: var(--dw-space-s);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.settings-experimental-meta.is-overridden {
+  color: var(--dw-role-accent);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
 .updates-feedback {
   display: flex;
   flex-direction: column;

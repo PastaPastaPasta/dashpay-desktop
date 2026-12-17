@@ -25,7 +25,8 @@ import { SettingsDashPayCard } from "../dashpay/MyProfile";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
-import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../../walletconnect/model";
+import { invalidateExperimentalQueries } from "./Experimental";
 import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
 import { layoutClass, useCompact } from "../../app/layout";
@@ -264,17 +265,17 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
       <RegularOnly>
         <WalletCard />
       </RegularOnly>
-      {walletConnectPlatformSupported() && network.kind === "testnet" && (
+      {walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && (
         <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
           <SwitchRow
             icon="walletConnect"
             tone="blue"
             data-testid="settings-walletconnect-toggle"
-            checked={prefs.walletConnectNetworks.includes("testnet")}
+            checked={prefs.walletConnectNetworks.includes(network.dirName)}
             onChange={(e) => void save({
               walletConnectNetworks: e.target.checked
-                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
+                ? [...prefs.walletConnectNetworks.filter((name) => name !== network.dirName), network.dirName]
+                : prefs.walletConnectNetworks.filter((name) => name !== network.dirName),
             })}
           >
             {t("walletconnect.enable")}
@@ -301,6 +302,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
   const compact = useCompact();
+  const client = useQueryClient();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
@@ -309,6 +311,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
   const reset = () =>
     void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
+      invalidateExperimentalQueries(client);
       setResetting(false);
       setResetDone(true);
     });
