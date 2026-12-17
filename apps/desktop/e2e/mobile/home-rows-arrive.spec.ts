@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // While a wallet syncs, a balance with no figure yet has no row: no label, no skeleton, no "…", only

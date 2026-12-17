@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Pay's review on a PIN wallet without biometrics (issue 2436): every key of its pad and its dots are whole,

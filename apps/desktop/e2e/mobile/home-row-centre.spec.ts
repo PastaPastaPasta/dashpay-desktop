@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // A balance row whose figures take two lines (amount and its currency) has its label on the row's

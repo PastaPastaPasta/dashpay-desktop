@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone, tab } from "./phone";
 
 // A Shielded row with no date of its own is under "Date unknown" at the end of Activity, as the phone wallets have

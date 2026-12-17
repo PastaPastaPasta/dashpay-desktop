@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "@playwright/test";
+import { test } from "./base";
 import { BEFORE, OUT, STATES } from "../pendingShotStates";
 import { openPhone, settle } from "./phone";
 

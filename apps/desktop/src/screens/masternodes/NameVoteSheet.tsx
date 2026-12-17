@@ -3,6 +3,7 @@
 // `governance_vote_name`; the result lists each masternode's vote, an `unconfirmed` one as not
 // confirmed until Check again re-reads Platform and finds its choice there (MG-07 D7).
 
+import { summaryMark } from "../../components/stepSummary";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { ContestedName, ContestedNames, NameChoice, NameVoteCast, NetworkInfo, WalletSummary } from "../../api/generated/types";
@@ -174,6 +175,7 @@ function NameVoteForm({
   return (
     <form
       className="mg-sheet-body form-stack"
+      {...summaryMark(choice === null ? "" : compactVoteButtonText(choice, contest), t("components.pinStep.tail.vote", { what: contest.label }))}
       onSubmit={(e) => {
         e.preventDefault();
         void vote();

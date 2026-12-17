@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { failOnResizeLoops } from "../resizeLoops";
 import { fromMore, openPhone, settle } from "./phone";
 

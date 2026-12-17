@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // The re-audit's Settings, More and Masternodes entries (C2-12, C2-14, C2-28, C2-32) on both phones.

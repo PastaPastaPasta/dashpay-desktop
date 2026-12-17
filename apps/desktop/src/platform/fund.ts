@@ -395,6 +395,8 @@ export class PlatformFundFlow extends Model {
 
   /** Confirm: the quote's grant, then the call (one at a time). */
   async run(grant: GrantRequest, coinSet?: string): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     // A quiet finish of the wallet's own runs first: the call waits for it, never beside it.
     while (this.quiet) await this.quiet.catch(() => undefined);
     const request = this.request;
@@ -412,7 +414,7 @@ export class PlatformFundFlow extends Model {
         if (request.kind === "add") this.preparing.start();
         this.changed();
         return request.kind === "add" ? this.api.platformFund(this.walletId, fundAmount(request, coinSet), g.id, progressId) : this.api.resumePlatformFund(this.walletId, request.txid, g.id, progressId);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";

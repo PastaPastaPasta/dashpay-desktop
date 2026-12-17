@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 
 // A tablet in landscape: the regular layout's PIN lock on a short screen, with no lock report, a

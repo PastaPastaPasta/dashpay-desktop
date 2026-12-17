@@ -1,5 +1,5 @@
 import jsQR from "jsqr";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle } from "./phone";
 

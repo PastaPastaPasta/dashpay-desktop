@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
 // Today's engine change on a phone: a coin someone else sent, not yet locked, reads "Not locked yet" in full in

@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { confirmSend, openPhone, settle } from "./phone";
 
 // The money flows' review shots (W4), with fiat on Testnet at Mainnet's price: DW_W4_SHOTS=<dir>

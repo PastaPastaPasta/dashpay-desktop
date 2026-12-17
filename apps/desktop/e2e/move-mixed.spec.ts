@@ -176,6 +176,16 @@ test("MIX-SHIELD above 50 coins, combine first, then wait for them to confirm", 
   expect(errors).toEqual([]);
 });
 
+// A phone, or a tablet with a PIN, has no Move to Shielded: no PIN pad draws this round's step. What
+// its step would say is marked on its review all the same, from the coins and the fee it shows.
+test("MIX-SHIELD combine first: its review names the coins and the fee it shows for a PIN step", async ({ page }) => {
+  const errors = await openSheet(page, "coinjoin-move-many", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "combine");
+  const fee = (await page.getByTestId("move-mixed-fee").innerText()).trim();
+  await expect(page.getByTestId("move-mixed-plan")).toHaveAttribute("data-step-summary", `Combine 60 coins, fee ${fee}`);
+  expect(errors).toEqual([]);
+});
+
 test("MIX-SHIELD no Move to Shielded where the network has no Shielded", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-move-no-shielded", "light"));
   await page.getByTestId("toolbar").waitFor();

@@ -160,6 +160,21 @@ test("sending from Shielded balance to another wallet uses RouteConfirmSheet wit
   await expect(routeLine).toHaveText(`${routeAddress.slice(0, 10)}…${routeAddress.slice(-9)}`);
 });
 
+test("a send to another wallet from Shielded: its review names the wallet for a PIN step as it shows it, with the address ends", async ({ page }) => {
+  await openPay(page, "dashpay-dpns-two-wallets");
+  await page.getByTestId("pay-wallets").click();
+  await page.getByTestId("pay-wallet-row").click();
+  await page.getByTestId("pay-from-shielded").click();
+  await page.getByTestId("pay-amount").fill("0.2");
+  await page.getByTestId("pay-continue").click();
+  const review = page.getByTestId("pay-route-confirm");
+  await expect(review).toBeVisible();
+  const ends = (await page.getByTestId("pay-route-confirm-wallet-address").textContent())!;
+  const sub = (await page.getByTestId("pay-route-confirm-to").locator(".contact-row-username").first().textContent())!;
+  await expect(review).toHaveAttribute("data-step-summary", /^Send 0\.20+ tDASH$/);
+  await expect(review).toHaveAttribute("data-step-summary-tail", `to Savings ${sub} · ${ends}`);
+});
+
 test("watch-only wallet can receive funds and a watch-only sender can review an unsigned PSBT to another wallet", async ({ page }) => {
   await openPay(page, "two-wallets");
   await page.evaluate(() => {

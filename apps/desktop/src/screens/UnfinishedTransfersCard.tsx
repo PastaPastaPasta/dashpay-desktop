@@ -12,7 +12,8 @@ import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShielded
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
-import { QuestionSheet, Sheet } from "../components/sheet";
+import { grantCapDuffs, QuestionSheet, Sheet } from "../components/sheet";
+import { summaryMark, type StepSummary } from "../components/stepSummary";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
@@ -20,6 +21,7 @@ import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
+import { namedElsewhere } from "../tools/grant";
 import { fundFor, FUND_COPY as F, type PlatformFundFlow } from "../platform/fund";
 import { moveFor, MOVE_COPY as M } from "../platform/move";
 import { platformShieldFor } from "../platform/shield";
@@ -165,10 +167,18 @@ function finishWhy(kind: PendingKind, shielded: ShieldedFlow, fund: PlatformFund
 }
 
 /** The visible flow's run of a finish, as the finisher records it: `null` when the user cancelled. */
-async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: PlatformFundFlow): Promise<UserFinish | null> {
+/** What a pending transfer's Finish approves: its amount, and its recipient where it pays one. */
+const pendingWords = (p: PendingTransfer, exact: (duffs: number) => string): StepSummary => ({
+  head: t("components.pinStep.finish", { amount: exact(p.duffs) }),
+  tail: p.recipient ? t("components.pinStep.tail.send", { who: p.recipient }) : "",
+});
+
+async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: PlatformFundFlow, said: StepSummary): Promise<UserFinish | null> {
   const { kind, txid } = p;
   const flow = kind === "shielded" ? shielded : fund;
   if (flow.running) return null;
+  // Pressed on a row of another sheet (a balance's, Home's): the request names that row's transfer.
+  flow.grants.name(namedElsewhere(said));
   if (kind === "shielded") await shielded.resume(txid, p.recipient ?? undefined, p.paymentPlan ?? undefined);
   else await fund.resume(txid);
   if (flow.step === "refused") return { kind: "refused", error: flow.error, ran: true };
@@ -184,7 +194,9 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const { shielded, fund, finisher, transfers, restored } = usePending(walletId);
   const model = recoveryFor(useBackend(), walletId);
   useModel(model);
+  useRecoveryWords(model, network);
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   const syncing = shieldedWaitText(status.data);
@@ -197,11 +209,14 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
   const reviewed = (locks: UnfinishedLock[], go: () => void) => (locks.some((l) => l.recoveryPlan) ? setReview(locks) : go());
   const finishOwn = (p: PendingTransfer) => {
     onFinishing();
-    void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund));
+    void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund, pendingWords(p, exact.duffs)));
   };
   const run: Partial<Record<CardAction, () => void>> = {
     finish: () => view?.lock && reviewed([view.lock], () => view.lock && void model.finish(view.lock).then(() => model.state.kind === "idle" && device.haptic("success"))),
-    finishAll: () => view && reviewed(view.locks.filter((l) => l.state === "ready"), () => void model.finishAll()),
+    finishAll: () => {
+      const ready = view?.locks.filter((l) => l.state === "ready") ?? [];
+      return view && reviewed(ready, () => void model.finishAll());
+    },
     checkAgain: () => view && reviewed(view.unanswered, () => void model.checkAgain(view.unanswered)),
     details: () => setDetails(true),
     retry: () => void model.retry(),
@@ -214,7 +229,13 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
       {own.map((p) => {
         const why = finishWhy(p.kind, shielded, fund, syncing);
         return (
-          <p key={p.txid} className="pending-transfer-row" data-testid="pending-row" data-state={p.state}>
+          <p
+            key={p.txid}
+            className="pending-transfer-row"
+            data-testid="pending-row"
+            data-state={p.state}
+            {...summaryMark(pendingWords(p, exact.duffs).head, pendingWords(p, exact.duffs).tail)}
+          >
             {p.recipientUnavailable ? (
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
@@ -295,6 +316,25 @@ function useLateTick(times: number[]) {
   }, [next]);
 }
 
+/** What a lock's Finish takes: what is left of it, else its whole value. */
+const lockDuffs = (l: UnfinishedLock) => (l.remainingCredits !== null ? creditsToDuffs(l.remainingCredits) : l.duffs);
+
+/** What each of the recovery's requests approves, in this screen's amounts: a lock with a recovery
+ * plan is recovered to the wallet's own Shielded balance; one without is finished; a recover moves the
+ * credits its question showed. One lock per request, so each PIN step names its own amount. */
+function useRecoveryWords(model: RecoveryModel, network: NetworkInfo) {
+  const tr = useT();
+  const exact = useFormats(network, "exact");
+  model.describe = (ask) =>
+    ask.kind === "all"
+      ? { head: tr("components.pinStep.finishTransfers", { amount: exact.duffs(Number(grantCapDuffs([{ kind: "platformOp", ...ask.cap }]))) }), tail: "" }
+      : ask.kind === "recover"
+      ? { head: tr("components.pinStep.recover", { amount: exact.duffs(creditsToDuffs(ask.credits)) }), tail: tr("components.pinStep.recoverToPlatform") }
+      : ask.lock.recoveryPlan
+        ? { head: tr("components.pinStep.recover", { amount: exact.duffs(ask.lock.duffs) }), tail: tr("components.pinStep.recoverTo") }
+        : { head: tr("components.pinStep.finish", { amount: exact.duffs(lockDuffs(ask.lock)) }), tail: "" };
+}
+
 /** Home's lines for what needs the user, and the sheets their actions open. */
 export function TransferAttention({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
@@ -304,7 +344,9 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const { shielded, fund, finisher, transfers, restored } = usePending(walletId);
   const model = recoveryFor(backend, walletId);
   useModel(model);
+  useRecoveryWords(model, network);
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const [details, setDetails] = useState(false);
   const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const reviewed = (locks: UnfinishedLock[], go: () => void) => (locks.some((l) => l.recoveryPlan) ? setReview(locks) : go());
@@ -341,7 +383,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       action: p.state === "failed" ? t("transfer.pending.tryAgain") : p.state === "checking" ? S.card.checkAgain : S.card.finish,
       disabled: why !== null || p.recipientUnavailable === true,
       why: p.recipientUnavailable ? t("pay.route.recipientUnavailable") : why,
-      run: () => void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund)),
+      run: () => void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund, pendingWords(p, exact.duffs))),
     });
   }
   const restoredLine = attentionView(restored, model.state, fmt.duffs, errorText, network.kind === "mainnet");
@@ -420,8 +462,10 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
   const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const tr = useT();
   useModel(model);
+  useRecoveryWords(model, network);
   const query = useUnfinishedTransfers(walletId);
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
   const mainnet = network.kind === "mainnet";
@@ -454,7 +498,14 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
           const action = finished ? null : lock.state === "ready" ? "finish" : lock.state === "checking" ? "checkAgain" : lock.state === "recoverable" && !mainnet ? "recover" : null;
           const left = note?.kind === "tooSmall" ? note.credits : lock.state === "tooSmall" ? lock.remainingCredits : null;
           return (
-            <div className="detail-row" key={key} data-testid="unfinished-row" data-state={finished ?? lock.state}>
+            <div
+              className="detail-row"
+              key={key}
+              data-testid="unfinished-row"
+              data-state={finished ?? lock.state}
+              // A Finish or Check again without a question first: its PIN step names this row's transfer.
+              {...(action === "finish" || action === "checkAgain" ? summaryMark(tr("components.pinStep.finish", { amount: exact.duffs(lockDuffs(lock)) })) : {})}
+            >
               <dt className="detail-label">{C.sheet.kind[lock.kind]}</dt>
               <dd className="detail-value unfinished-row-value">
                 <span>
@@ -536,6 +587,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
 function RestoreDestination({ locks, model, format, close }: { locks: UnfinishedLock[]; model: RecoveryModel; format: (duffs: number) => string; close: () => void }) {
   const tr = useT();
   const amount = format(locks.filter((lock) => lock.recoveryPlan).reduce((total, lock) => total + lock.duffs, 0));
+  // Each lock's request names its own recovery (`useRecoveryWords`), after the question has closed.
   return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" arm onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
 }
 

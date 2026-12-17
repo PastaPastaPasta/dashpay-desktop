@@ -16,7 +16,7 @@ import { Sheet } from "../../components/sheet";
 import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { GrantModel } from "../../tools/grant";
+import { GrantModel, namedElsewhere } from "../../tools/grant";
 import { GrantSheet } from "../tools/common";
 import type { TokenShow } from "./TokensCard";
 
@@ -118,8 +118,15 @@ export function TokenSendSheet({ walletId, identity, row, token, show, stale = f
     let keepMounted = false;
     try {
       const maxCredits = transfer.source === "shielded" ? quote!.quote.totalCredits : IDENTITY_FEE_CAP;
-      const result = await grants.withGrant({ kind: "platformOp", maxDuffs: 0, maxCredits }, walletId, (g) =>
-        b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
+      // Its review is not the grant's host: the request carries what Review showed, for its PIN step.
+      const said = { head: t("components.pinStep.action.send", { amount: `${transfer.amount} ${tokenName(token)}` }), tail: t("components.pinStep.tail.send", { who: transfer.recipient }) };
+      const result = await grants.withGrant(
+        { kind: "platformOp", maxDuffs: 0, maxCredits },
+        walletId,
+        (g) => b.tokenTransfer(walletId, transfer.identity, token.tokenId, transfer.raw, transfer.recipient, transfer.source, transfer.note, g.id),
+        grants.epoch,
+        undefined,
+        namedElsewhere(said),
       );
       if (result) {
         keepMounted = true;

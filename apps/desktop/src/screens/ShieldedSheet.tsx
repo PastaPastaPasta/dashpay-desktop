@@ -71,6 +71,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
     return (
       <ReviewSummary
         testId="shielded-quote"
+        action="shield"
         source="core"
         remember={remember}
         destination={t("transfer.pools.shielded")}
@@ -98,6 +99,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
   return (
     <ReviewSummary
       testId="shielded-quote"
+      action={send ? "send" : "unshield"}
       source="shielded"
       remember={remember}
       recipient={!!send}

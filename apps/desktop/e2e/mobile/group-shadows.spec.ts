@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // Send's Options and Receive's rows stand flat on the canvas; other screens' grouped lists keep their card shadow,

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { CHECKOUT_KINDS, expectCheckoutUnit, UNIT_NAMES, type CheckoutKind, type Unit } from "../giftCheckoutUnit";
 import { stubMapTiles } from "../helpers";
 import { groupedRows, expectGroupedRows } from "./listGeometry";

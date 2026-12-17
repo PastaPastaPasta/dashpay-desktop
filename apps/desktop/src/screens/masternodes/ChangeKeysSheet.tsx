@@ -27,7 +27,8 @@ import {
   unsentUpdate,
   type ChangeKeysForm,
 } from "../../masternodes/changeKeys";
-import { registrarLine } from "../../masternodes/model";
+import { registrarLine, rowName } from "../../masternodes/model";
+import { summaryMark } from "../../components/stepSummary";
 import { mnKeys, useMasternodeOperations, useMasternodesRefresh, usePendingAwareText } from "../../masternodes/queries";
 import { CredentialField, useCredential } from "./credential";
 
@@ -157,6 +158,7 @@ export function ChangeKeysSheet({
     return (
       <Sheet title={t(`${P}.title`)} width="medium" testId="mn-change-keys-sheet" closable={!busy} onClose={onClose}>
         <UnsentUpdate
+          upTo={shown.withUnit(stuck.debit)}
           wallet={wallet}
           op={stuck}
           busy={busy}
@@ -224,7 +226,7 @@ export function ChangeKeysSheet({
             <TextField disabled={busy} testId="mn-change-payout-input" label={t(`${P}.payout.address`)} help={t(`${P}.payout.addressHelp`)} value={form.payoutAddress} error={errors.payoutAddress} onChange={(v) => set({ payoutAddress: v })} />
           )}
         </div>
-        <section className="card-l1 mg-change-review" data-testid="mn-change-review" aria-live="polite">
+        <section className="card-l1 mg-change-review" data-testid="mn-change-review" aria-live="polite" {...summaryMark(t("components.pinStep.changeKeys"), rowName(row), current ? shown.withUnit(current.totalDebit) : undefined)}>
           <h3 className="mg-section-title">{t(`${P}.review.title`)}</h3>
           {preview.isError && request !== null && debounced === live ? (
             <p className="mg-field-error" role="alert" data-testid="mn-change-preview-error">
@@ -284,6 +286,7 @@ export function ChangeKeysSheet({
 /** A signed update that didn't go out: send it again under a grant for its debit, or discard it (MG-04 D7). */
 function UnsentUpdate({
   wallet,
+  upTo,
   op,
   sends,
   busy,
@@ -293,6 +296,8 @@ function UnsentUpdate({
   onClose,
 }: {
   wallet: WalletSummary;
+  /** The most its resend may take, as a PIN step for it says. */
+  upTo: string;
   op: ProTxOperation;
   sends: boolean;
   busy: boolean;
@@ -334,6 +339,7 @@ function UnsentUpdate({
     <form
       className="mg-sheet-body form-stack"
       data-testid="mn-change-unsent"
+      {...summaryMark(t("components.pinStep.resendUpdate", { amount: upTo }))}
       onSubmit={(e) => {
         e.preventDefault();
         if (sends) void act("resend");

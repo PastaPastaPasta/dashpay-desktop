@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, keyboardHeight, leaveAndReturn, openPhone, raiseKeyboard, settle } from "./phone";
 
 /** Locks, then leaves the app and comes back, so the lock screen asks by itself (after Lock wallet

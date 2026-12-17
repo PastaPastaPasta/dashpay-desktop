@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { keyboardHeight, openPhone, raiseKeyboard, settle, tab } from "./phone";
 
 // An amount whose significant digits come past the second decimal is drawn one size whole, never as a large

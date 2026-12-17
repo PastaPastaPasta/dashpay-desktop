@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { test } from "./base";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { fromMore, openPhone, settle, tab } from "./phone";
 

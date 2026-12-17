@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test, type Page } from "@playwright/test";
+import { test, type Page } from "./base";
 import { THEMES, type Theme } from "../helpers";
 import { backUpNow, fromMore, openActivity, openPhone, protectWallet, settle } from "./phone";
 

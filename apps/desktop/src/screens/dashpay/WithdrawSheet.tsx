@@ -150,6 +150,7 @@ export function WithdrawReview({ quote: q, destination, amount, remember, balanc
   return (
     <ReviewSummary
       testId="withdraw-quote"
+      action="withdraw"
       source="identity"
       remember={remember}
       address={destination ?? undefined}

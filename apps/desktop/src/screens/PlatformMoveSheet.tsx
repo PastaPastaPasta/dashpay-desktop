@@ -30,6 +30,7 @@ export function PlatformMoveReview({ quote: q, amount, remember, balance }: { qu
   return (
     <ReviewSummary
       testId="platform-move-quote"
+      action="withdraw"
       source="platform"
       remember={remember}
       destination={tr("transfer.pools.core")}

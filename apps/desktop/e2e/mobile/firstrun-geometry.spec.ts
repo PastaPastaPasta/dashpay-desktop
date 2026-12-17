@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { MAIN_PHRASE, PREFIX_END_PHRASE } from "../../src/fixture/vault";
 import { box, expectOnePad, expectSameCentre, expectStacked, expectTarget, firstLine } from "./geometry";
 import { fromMore, openPhone, settle } from "./phone";

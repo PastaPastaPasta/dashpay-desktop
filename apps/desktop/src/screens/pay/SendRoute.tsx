@@ -3,6 +3,7 @@
 // routed by destination. The confirm starts it and its sheet follows it to Sent; left before it
 // lands, a route lives in history (RoutePending.tsx).
 
+import { summaryMark } from "../../components/stepSummary";
 import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,7 +24,7 @@ import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 import { type WalletPayee } from "./wallet";
-import { ReviewedWalletPayee } from "./WalletPayeeView";
+import { ReviewedWalletPayee, walletPayeeSub } from "./WalletPayeeView";
 
 function Row({ label, testId, children, address, className }: { label: string; testId: string; children: ReactNode; address?: boolean; className?: string }) {
   return (
@@ -211,19 +212,22 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   // Resume's answer is the route as it stands: shown at once, so Resume can't be pressed again
   // before the list is read.
   const resume = async (v: SendRouteView) => {
-    const paid = await flow.finish(v);
+    // Its progress view is no review: its PIN step says what the payment does, as Home's row does.
+    const paid = await flow.finish(v, { head: t("components.pinStep.action.send", { amount: pay.duffs(v.amountDuffs) }), tail: t("components.pinStep.tail.send", { who: v.recipient }) });
     if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
     after();
   };
   const start = async () => {
     if (asking.current) return;
+    // What this press named, taken before the routes are read again.
+    const named = flow.grants.pressed();
     asking.current = true;
     authorized.current = false;
     known.current = null;
     setLaunching(true);
     const before = await routes.refetch();
     known.current = before.status === "success" ? new Set(before.data.map((r) => r.id)) : null;
-    const view = gone.current ? null : await flow.start(quote, warning, tip);
+    const view = gone.current ? null : await flow.start(quote, warning, tip, named);
     asking.current = false;
     // The sheet is gone (Done on a payment that had already landed, or the screen left): what
     // Start says now has no reader here, and the payment's card shows the rest.
@@ -269,7 +273,15 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
       {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
       <div className={compact ? "form-stack review-rows" : "form-stack"}>
-        <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
+        <dl
+          className="detail-list card-l1 topup-quote"
+          data-testid="pay-route-confirm"
+          {...summaryMark(
+            t("components.pinStep.action.send", { amount: pay.duffs(quote.amountDuffs) }),
+            // Another of this app's wallets: named as the review names it, with what tells two of one name apart.
+            wallet ? t("components.pinStep.tail.sendContact", { name: wallet.name, sub: walletPayeeSub(wallet, quote.recipient) }) : t("components.pinStep.tail.send", { who: quote.recipient }),
+          )}
+        >
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
             {wallet ? (
               <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />

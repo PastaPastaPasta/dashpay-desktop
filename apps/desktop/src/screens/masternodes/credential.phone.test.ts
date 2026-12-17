@@ -126,11 +126,67 @@ describe("masternode credential on a phone", () => {
     });
     expect(submitted).toEqual([]);
     const marker = answerStatus.pin ? pinCredential("123456") : DEVICE_CREDENTIAL;
-    if (answerStatus.pin) await act(async () => seen!.holdPin(marker));
-    await act(async () => {
-      await seen!.authorize({ kind: "governance" });
-    });
+    if (answerStatus.pin) {
+      // A PIN wallet takes its PIN in the step its press opens: a field that can draw it, the press, the PIN.
+      const nothing = { head: "", tail: "" };
+      await act(async () => void seen!.claimStep({ read: () => ({ place: { height: null, scroll: null }, line: { label: "", figure: "", text: "" }, title: "", summary: nothing, held: { summary: nothing, total: "" } }) }));
+      let pressed: Promise<unknown> = Promise.resolve();
+      await act(async () => void (pressed = seen!.authorize({ kind: "governance" })));
+      await act(async () => seen!.answerStep({ kind: "pin", marker, verdict: () => undefined }));
+      await act(async () => void (await pressed));
+    } else
+      await act(async () => {
+        await seen!.authorize({ kind: "governance" });
+      });
     expect(submitted).toEqual([{ kind: "passphrase", passphrase: marker }]);
+  });
+
+  it("returns no grant, and revokes it, once the sheet its step named changed while the PIN was checked", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    deviceAnswer = Promise.resolve({ ...status, protected: true, pin: true });
+    authorizeAnswer = Promise.resolve({ id: "grant-7" });
+    await show(true);
+    await tick();
+    await tick();
+    const nothing = { head: "", tail: "" };
+    await act(async () => void seen!.claimStep({ read: () => ({ place: { height: null, scroll: null }, line: { label: "", figure: "", text: "" }, title: "", summary: nothing, held: { summary: nothing, total: "" } }) }));
+    let holds = true;
+    await act(async () => seen!.holdStep(() => holds));
+    let pressed: Promise<unknown> = Promise.resolve();
+    await act(async () => void (pressed = seen!.authorize({ kind: "governance" })));
+    let result: unknown = "unsettled";
+    await act(async () => {
+      seen!.answerStep({ kind: "pin", marker: pinCredential("123456"), verdict: () => undefined });
+      // The sheet says something else while the PIN is checked.
+      holds = false;
+      result = await pressed;
+    });
+    expect(result).toBeNull();
+    expect(submitted).toHaveLength(1);
+    expect(calls).toContain("revokeGrant");
+  });
+
+  it("sends no PIN entered in the step once the cache says the wallet no longer takes one", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    deviceAnswer = Promise.resolve({ ...status, protected: true, pin: true });
+    await show(true);
+    await tick();
+    await tick();
+    expect(seen?.pin).toBe(true);
+    const nothing = { head: "", tail: "" };
+    await act(async () => void seen!.claimStep({ read: () => ({ place: { height: null, scroll: null }, line: { label: "", figure: "", text: "" }, title: "", summary: nothing, held: { summary: nothing, total: "" } }) }));
+    let pressed: Promise<unknown> = Promise.resolve();
+    await act(async () => void (pressed = seen!.authorize({ kind: "governance" })));
+    expect(seen?.stepOpen).toBe(true);
+    const unlockQuery = client.getQueryCache().findAll({ queryKey: keys.deviceUnlock }).find((query) => query.isActive());
+    let result: unknown = "unsettled";
+    await act(async () => {
+      client.setQueryData(unlockQuery!.queryKey, { ...status, protected: true, pin: false });
+      seen!.answerStep({ kind: "pin", marker: pinCredential("123456"), verdict: () => undefined });
+      result = await pressed;
+    });
+    expect(result).toBeNull();
+    expect(submitted).toEqual([]);
   });
 
   it("refuses a delayed passphrase submission once the cache switches to device authorization", async () => {

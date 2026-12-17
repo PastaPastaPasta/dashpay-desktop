@@ -1,25 +1,19 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { fromMore, openPhone, settle } from "./phone";
+import { expectTappable } from "./reach";
 
-// The vote sheet with its PIN pad under the form (a PIN wallet): at rest, with the phones' safe
-// areas, it shows at least as many whole rows of keys as main did. A key is whole where its centre
-// and its four inner points (a quarter in from each corner) are on screen inside the safe area and
-// hit the key; every key is also reachable whole by scrolling the sheet.
+// The vote sheet of a PIN wallet asks its choice first; Vote opens the PIN step, which takes the
+// sheet's place (masternodes/credential.tsx `PinStep`). Where the PIN is entered, every key is whole
+// at rest, with the phones' safe areas: a key is whole where its centre and its four inner points (a
+// quarter in from each corner) are on screen inside the safe area and hit the key. Before the step,
+// Cancel and Vote are whole and under nothing, and a name the title cuts is written in full.
 
 const SIZES = [
   { name: "iPhone 390×844", project: "iphone-webkit", w: 390, h: 844, safe: "&safeTop=47&safeBottom=34", os: "ios" as const },
   { name: "Android 360×740", project: "android-chromium", w: 360, h: 740, safe: "&safeTop=24&safeBottom=16", os: "android" as const },
 ];
 
-/** Whole rows at rest, measured the same way: main's at 26d428042 for the fixture's own name, which
- * fits the title (this branch shows as many: iPhone 2, Android 1 at ×1); and for a 40-character name
- * the title cuts, this branch's own count, one row fewer than main's 2 on the iPhone at ×1 (the whole
- * name is written above the ask: what a vote names is read in full before it is authorised). */
-const ROWS: Record<"short" | "long", Record<string, Record<number, number>>> = {
-  short: { "iPhone 390×844": { 1: 2, 1.3: 0 }, "Android 360×740": { 1: 0, 1.3: 0 } },
-  long: { "iPhone 390×844": { 1: 1, 1.3: 0 }, "Android 360×740": { 1: 1, 1.3: 0 } },
-};
 const LONG = "community-wallet-translation-round-alpha";
 
 /** Each key: "whole", "cut" or "hidden" (the sheet as it is drawn now). */
@@ -73,34 +67,22 @@ for (const size of SIZES)
       await page.getByTestId(`proposal-row-${name === "long" ? LONG : "dash-incubator-nov"}`).tap();
       await page.getByTestId("proposal-vote").tap();
       await page.getByTestId("vote-outcome-yes").tap();
-      await page.locator('[data-testid$="-pin-key-1"]').first().waitFor();
       await settle(page);
-      // At rest: the sheet's body no longer scrolls by itself (a field brought into view scrolls smoothly).
-      const body = page.getByTestId("vote-sheet").locator(":scope > .sheet-body");
-      await expect
-        .poll(async () => {
-          const before = await body.evaluate((b) => b.scrollTop);
-          await page.waitForTimeout(250);
-          return before === (await body.evaluate((b) => b.scrollTop));
-        })
-        .toBe(true);
+      // The choice, before the step: the whole name where the title cuts it, Cancel and Vote whole.
+      await expect(page.getByTestId("vote-name")).toHaveCount(name === "long" ? 1 : 0);
+      await expectTappable(page.getByTestId("vote-cancel"));
+      await expectTappable(page.getByTestId("vote-send"));
+      await page.getByTestId("vote-send").tap();
+      await page.getByTestId("vote-pin-step").waitFor();
+      await expect(page.getByTestId("vote-pin-key-1")).toBeEnabled();
+      await settle(page);
+      // At rest in the step: every key whole, four whole rows, and Back whole under them.
       const rest = await keys(page);
       const rows = wholeRows(rest);
       info.annotations.push({ type: "whole rows at rest", description: `${rows}: ${rest.map((k) => `${k.key}:${k.state}`).join(" ")}` });
       console.log(`VOTE-KEYS ${name} ${size.name} ×${scale} rows=${rows} ${rest.map((k) => `${k.key}:${k.state}`).join(" ")}`);
-      await expect(page.getByTestId("vote-name")).toHaveCount(name === "long" ? 1 : 0);
-      expect(rows, "whole rows of keys at rest").toBeGreaterThanOrEqual(ROWS[name][size.name][scale]);
-      // Cancel and Vote share one row, Vote at its end, as at main.
-      const cancel = (await page.getByTestId("vote-cancel").boundingBox())!;
-      const vote = (await page.getByTestId("vote-send").boundingBox())!;
-      expect(Math.abs(cancel.y - vote.y)).toBeLessThanOrEqual(1);
-      expect(cancel.x).toBeLessThan(vote.x);
-      // Every key can be brought whole into view by scrolling the sheet.
-      const reached = new Set<string>();
-      const max = await body.evaluate((b) => b.scrollHeight - b.clientHeight);
-      for (let y = 0; y <= max + 20; y += 20) {
-        await body.evaluate((b, y) => void (b.scrollTop = y), y);
-        for (const k of await keys(page)) if (k.state === "whole") reached.add(k.key);
-      }
-      expect([...reached].sort()).toEqual(rest.map((k) => k.key).sort());
+      expect(rest.length, "the pad's keys").toBe(11);
+      expect(rest.filter((k) => k.state !== "whole").map((k) => `${k.key}:${k.state}`), "keys not whole at rest").toEqual([]);
+      expect(rows, "whole rows of keys at rest").toBe(4);
+      await expectTappable(page.getByTestId("vote-pin-back"));
     });
