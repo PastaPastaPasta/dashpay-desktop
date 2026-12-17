@@ -20,6 +20,8 @@ import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { badgeText, type ChipState } from "../components/shell";
 import { copyWithToast } from "../components/toast";
 import { walletAvatarLetter } from "../format/walletName";
+import { pricesSettled } from "../fiat/consent";
+import { useRates } from "../fiat/rates";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
@@ -49,6 +51,9 @@ interface Row {
   /** Words search finds the row by, beyond its title. */
   about?: string;
   value?: string;
+  /** Every value the row may show: its value cell keeps the widest one's room from the first frame,
+   * so a value that arrives or changes moves nothing. */
+  valueRoom?: string[];
   badge?: number;
   icon: VectorName;
   tone?: "blue" | "green" | "orange" | "deep" | "gray";
@@ -60,8 +65,9 @@ interface Row {
   kind?: "page" | "action" | "external";
 }
 
-/** Every settings page, listed under Settings; Security and CoinJoin keep their shortcuts on the hub and on CoinJoin's page too. */
-const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
+/** The phone's Settings hub: Security is More's own row, not the hub's too; Local currency is a row
+ * of its own, one tap from the hub. */
+const SETTINGS_TABS: Exclude<SettingsTab, "security">[] = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
 const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
@@ -89,8 +95,12 @@ const ICONS = {
   info: "info",
 } satisfies Record<string, VectorName>;
 
+/** The widest currency codes (ISO 4217: the most W and M): Local currency's row keeps their room. */
+const WIDEST_CODES = ["MWK", "ZMW", "MMK", "KWD", "TWD", "AWG", "WST", "MXN"];
+
 const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] }> = {
   general: { icon: ICONS.settings, tone: "gray" },
+  currency: { icon: "currency", tone: "green" },
   security: { icon: ICONS.security, tone: "blue" },
   wallets: { icon: "wallet", tone: "green" },
   coinjoin: { icon: ICONS.coinJoin, tone: "deep" },
@@ -114,6 +124,12 @@ const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-
 
 const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
 
+/** The Network card is a screen below the top of a phone's Advanced: its search result opens there. */
+function openNetwork() {
+  navigate("settings", { settingsTab: "advanced" });
+  requestAnimationFrame(() => document.querySelector('[data-testid="settings-network"]')?.scrollIntoView({ block: "start" }));
+}
+
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
     <span className={`more-row-icon is-${row.tone ?? "blue"}`}>
@@ -131,10 +147,21 @@ function MoreRow({ row }: { row: Row }) {
           <span className="more-row-title">{row.title}</span>
           {row.hint && <span className="more-row-hint ph-item-note">{row.hint}</span>}
         </span>
-        {row.value && (
-          <span className="more-row-value ph-item-value">
+        {row.valueRoom ? (
+          <span className="more-row-value ph-item-value more-row-value-room">
+            {row.valueRoom.map((room) => (
+              <span key={room} className="more-row-value-sizer" aria-hidden="true">
+                {room}
+              </span>
+            ))}
             <bdi>{row.value}</bdi>
           </span>
+        ) : (
+          row.value && (
+            <span className="more-row-value ph-item-value">
+              <bdi>{row.value}</bdi>
+            </span>
+          )
         )}
         {!!row.badge && <span className="toolbar-badge more-row-badge">{badgeText(row.badge)}</span>}
         {row.kind === "external" ? <External /> : row.kind !== "action" && <Chevron />}
@@ -204,6 +231,11 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
+  // Local currency's row says the currency shown, or Off, once its setting is read and settled (a
+  // first run saves prices on a moment after it opens); its value cell keeps its room meanwhile.
+  const prices = useRates().data?.settings;
+  const currencyValue =
+    !prices || !pricesSettled(prices, launch.network) ? "" : prices.enabled && prices.disclosed && prices.currency ? prices.currency : t("settings.currency.off");
   // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced;
   // when Advanced would hold Tools alone, Tools is on the hub and Back from it is the hub.
   const toolsAlone = !(masternodes.shown && !masternodes.own) && !walletConnect;
@@ -225,7 +257,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const settingsRows: Row[] = SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab}`,
     title: t(`settings.tabs.${tab}`),
-    about: t(`shell.mobile.more.hints.${tab}`),
+    ...(tab === "currency" ? { value: currencyValue, valueRoom: [t("settings.currency.off"), ...WIDEST_CODES] } : { about: t(`shell.mobile.more.hints.${tab}`) }),
     ...SETTINGS_ICONS[tab],
     run: () => navigate("settings", { settingsTab: tab }),
   }));
@@ -323,9 +355,10 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     {
       within: t("routes.settings"),
       rows: [
-        // Security is found on the hub already.
-        ...settingsRows.filter((r) => r.id !== "settings-security" && r.id !== "settings-coinjoin"),
+        // CoinJoin's settings are found by their own name, below.
+        ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
+        { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openNetwork },
       ],
     },
     { within: t("routes.tools"), rows: toolsRows },

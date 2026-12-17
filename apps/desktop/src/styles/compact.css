@@ -929,6 +929,20 @@
   color: var(--dw-role-text-secondary);
 }
 
+/* A value whose room is kept (Local currency): its possible values stacked, the widest sizing it. */
+[data-layout="compact"] .more-row-value-room {
+  display: inline-grid;
+  justify-items: end;
+}
+
+[data-layout="compact"] .more-row-value-room > * {
+  grid-area: 1 / 1;
+}
+
+[data-layout="compact"] .more-row-value-sizer {
+  visibility: hidden;
+}
+
 [data-layout="compact"] .more-row-badge {
   position: static;
   flex: none;

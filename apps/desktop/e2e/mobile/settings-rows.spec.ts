@@ -97,15 +97,18 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await expect(country).toContainText("Germany");
 });
 
-test("General keeps how amounts look; the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
+test("General keeps how amounts look; Local currency is its own page; the wallet's behaviour, gift cards and the network are in Advanced", async ({ page }) => {
   await openPhone(page, "fiat");
   await fromMore(page, "settings-general");
   const general = page.getByTestId("page-settings");
-  for (const id of ["settings-theme-row", "settings-unit-row", "settings-decimals-row", "settings-language-row", "settings-currency-on"]) await expect(page.getByTestId(id)).toHaveCount(1);
-  for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
+  for (const id of ["settings-theme-row", "settings-unit-row", "settings-decimals-row", "settings-language-row"]) await expect(page.getByTestId(id)).toHaveCount(1);
+  for (const id of ["settings-currency-on", "settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
     await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(general).not.toContainText("Update now");
   await expect(page.getByTestId("settings-currency-status")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "settings-currency");
+  await expect(page.getByTestId("settings-currency-on")).toHaveCount(1);
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-advanced");
   for (const id of ["settings-subtract-fee", "settings-show-masternodes-row", "settings-spend-unconfirmed", "settings-dust-on", "settings-gift-cards-piggycards", "settings-network-choice", "settings-username-in-requests", "settings-reset"])
@@ -279,7 +282,7 @@ test("a date sheet opens on today when the latest day allowed is today; an arrow
 
 test("the currency sheet keeps its height while a search matches nothing", async ({ page }) => {
   await openPhone(page, "fiat");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   await sheet.waitFor();
@@ -293,7 +296,7 @@ test("the currency sheet keeps its height while a search matches nothing", async
 
 test("every currency in the picker has a name and a flag or its symbol, never its code twice or a stray letter", async ({ page }) => {
   await openPhone(page, "fiat-every-currency");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   await sheet.waitFor();
@@ -338,7 +341,7 @@ for (const [lang, edge] of [
 
 test("the currency list starts with the common ones, and a search finds a currency by any of its names", async ({ page }) => {
   await openPhone(page, "fiat-every-currency");
-  await fromMore(page, "settings-general");
+  await fromMore(page, "settings-currency");
   await page.getByTestId("settings-currency-fold").tap();
   const sheet = page.getByTestId("settings-currency-fold-sheet");
   const common = sheet.getByTestId("settings-currency-common").locator(".currency-choice-code");

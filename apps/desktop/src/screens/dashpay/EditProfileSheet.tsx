@@ -5,6 +5,7 @@
 import { summaryMark } from "../../components/stepSummary";
 import { useId, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { navigate } from "../../app/ui";
+import { generalMoreTab } from "../settings/General";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { RowIcon } from "../../components/adaptive";
@@ -231,7 +232,12 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
         ) : (
           <p className="field-hint" data-testid="edit-profile-pictures-off">
             {C.picture.off}{" "}
-            <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => navigate("settings", { settingsTab: "general" })}>
+            <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => {
+                const tab = generalMoreTab();
+                navigate("settings", { settingsTab: tab });
+                // A phone's Advanced is long: it opens at the setting asked for.
+                if (tab === "advanced") requestAnimationFrame(() => document.querySelector('[data-testid="settings-privacy"]')?.scrollIntoView({ block: "start" }));
+              }}>
               {C.picture.openSettings}
             </DashButton>
           </p>

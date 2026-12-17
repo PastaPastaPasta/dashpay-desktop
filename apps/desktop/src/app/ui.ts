@@ -10,7 +10,8 @@ export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
-export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** `currency`: a phone's Local currency page (its Settings hub row); a window shows it in General. */
+export type SettingsTab = "general" | "currency" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
 /** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
 export type ExploreTabId = "spend" | "atms" | "buy";
 
