@@ -357,6 +357,25 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });
 
+  test(`funds in the Platform balance alone start the payment on their Platform address · ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(`(() => {
+      const f = window.__dwFixture; const w = f.world; const wallet = w.wallets[0];
+      wallet.coins = [];
+      for (const k of Object.keys(wallet.summary.balances)) if (typeof wallet.summary.balances[k] === "number") wallet.summary.balances[k] = 0;
+      w.pending.shielded.balance = "0";
+      f.emit({ kind: "balances", network: w.launch.network.dirName, walletId: wallet.summary.walletId, balances: null });
+      f.emit({ kind: "platform", network: w.launch.network.dirName, walletId: wallet.summary.walletId, change: { domain: "shielded" } });
+    })()`);
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.platform);
+    await expect(page.getByTestId("pay-from-platform").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
   test(`your own username, and someone whose request waits, keep their card · ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();

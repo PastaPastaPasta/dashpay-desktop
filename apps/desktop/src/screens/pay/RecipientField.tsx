@@ -599,7 +599,7 @@ export function RecipientField({
             <span className="field-error">{error}</span>
             {problem?.join && !addressError && !open && !disabled && joinButton}
           </>
-        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : note ? <span className="field-hint" data-testid="pay-recipient-note">{note}</span> : (
+        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : note && scan.kind !== "reading" && scan.kind !== "capturing" && scan.kind !== "failed" ? <span className="field-hint" data-testid="pay-recipient-note">{note}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (

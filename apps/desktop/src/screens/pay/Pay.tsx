@@ -584,7 +584,7 @@ export function Pay({
   const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? r.duffs } : r));
   const suggestedBy = sourcesRead ? defaultSource(startRows, recipientPool, userPick, contact === null) : null;
   // To a username whose balance here is empty, the form starts on a balance that holds funds: its row says how to pay.
-  const fundedRow = tip && suggestedBy?.by === "recipient" && startRows.find((r) => r.source === suggestedBy.source)?.duffs === 0 ? startRows.find((r) => (r.duffs ?? 0) > 0) : undefined;
+  const fundedRow = tip && payable && suggestedBy?.by === "recipient" && startRows.find((r) => r.source === suggestedBy.source)?.duffs === 0 ? startRows.find((r) => (r.duffs ?? 0) > 0 && kindFrom(r.source, payable) === null) : undefined;
   const suggested: SourceChoice | null = fundedRow ? { source: fundedRow.source, by: "funded" } : suggestedBy;
   // Which published address a payment to the username starts on, once the balances that decide it are read.
   const shieldedRead = shieldedStatusRead.data !== undefined || shieldedStatusRead.isError;
@@ -593,10 +593,10 @@ export function Pay({
     if (!found || !payable || !shieldedRead || tip) return;
     const duffsOf = (r: PoolReading) => (typeof r === "number" ? r : r === "loading" ? undefined : 0);
     const kind = startKind(payable, {
-      core: coreRowFigure === undefined ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
+      core: coreRowFigure === undefined || !mixedRead ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
       // A Shielded balance still being scanned cannot pay yet: the start does not wait for it.
       shielded: spendsOff || typeof pools.shielded !== "number" ? 0 : pools.shielded,
-      platform: live.has("platform") ? duffsOf(pools.platform) : 0,
+      platform: duffsOf(pools.platform),
     });
     if (!kind) return;
     // The address the form paid is gone: what was filled for it does not carry to another kind of payment.

@@ -767,6 +767,7 @@ export function ConfirmSheet({
     let psbt: string;
     try {
       if (tip) await verifyTip(b, walletId, tip, isContact(spec.recipient) ? "" : spec.recipient.address).catch(() => Promise.reject(new TipChanged()));
+      if (!mounted.current) return;
       psbt = await draft.createUnsigned(spec);
     } catch (e) {
       if (!mounted.current) return;

@@ -90,6 +90,13 @@ function ContactMore({ identity, username }: { identity: string; username: strin
   const t = useT();
   const top = usePageStack().at(-1);
   const [open, setOpen] = useState(false);
+  // Send opens once the pick has closed the menu: a page left with its menu open would keep it.
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    if (!picked) return;
+    setPicked(false);
+    payByUsername(identity, username);
+  }, [picked, identity, username]);
   if (top !== "contacts") return null;
   const send = t("dashpay.tips.send");
   return (
@@ -100,7 +107,7 @@ function ContactMore({ identity, username }: { identity: string; username: strin
           onOpenChange={setOpen}
           value={null}
           options={[{ value: "tip", text: send, content: send, testId: "contact-more-tip" }]}
-          onPick={(v) => v === "tip" && payByUsername(identity, username)}
+          onPick={(v) => v === "tip" && setPicked(true)}
           label={t("contacts.pane.moreActions")}
           trigger={<VectorIcon name="more" size={24} />}
           triggerProps={{ className: "compact-icon-button", "data-testid": "contact-more", "aria-label": t("contacts.pane.moreActions") }}
