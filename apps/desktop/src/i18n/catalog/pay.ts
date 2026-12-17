@@ -714,6 +714,8 @@ export const pay = {
       amount: "Amount",
       from: "From",
       back: "Back",
+      /** What a payment from chosen coins uses: none but these, and not always all of them. */
+      onlyCoins: { one: "Only your selected coin", other: "Only your {count} selected coins" },
     },
     sheet: {
       sendingTo: "Sending to {recipient}",

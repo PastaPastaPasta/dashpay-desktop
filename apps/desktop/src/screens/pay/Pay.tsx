@@ -1238,7 +1238,10 @@ export function Pay({
             setRouteConfirm(null);
             if (started) {
               // The chosen coins are spent, or may be: the next payment starts without them, as after any send.
-              if (paidWithCoins) setAdvanced(DEFAULT_ADVANCED);
+              if (paidWithCoins) {
+                setAdvanced(DEFAULT_ADVANCED);
+                setRouteCoinsShown(false);
+              }
               if (routedWallet) {
                 setAmountFrom("none", "");
                 setNote("");

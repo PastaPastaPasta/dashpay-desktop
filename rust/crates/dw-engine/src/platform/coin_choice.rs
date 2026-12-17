@@ -7,8 +7,8 @@
 //! (`NetworkSession::exclude_unchosen_under_fence`), so the library's
 //! selection sees the chosen coins alone. And the lock's signer signs only
 //! chosen coins (`CountingFundingSigner::with_checked_inputs`): a build
-//! that takes any other, one credited since the read say, is refused before
-//! any signature, `CoinsChanged`.
+//! that takes any other (a coin credited since the read, for example) is
+//! refused before any signature, `CoinsChanged`.
 //!
 //! The lock is the library's pooled exact lock of the quoted amount: it
 //! spends as many of the chosen coins as the amount needs, not always all

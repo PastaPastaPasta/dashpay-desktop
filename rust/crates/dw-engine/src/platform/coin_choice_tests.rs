@@ -70,12 +70,13 @@ fn a_plan_needs_every_chosen_coin_usable_and_their_sum_to_cover_the_lock() {
         Err(ShieldedError::CoinsLocked)
     );
 
-    // More coins than one lock spends, all of them needed.
+    // The lock and its fee bound need more of the coins than one lock
+    // spends.
     let many = chosen(&[10_000; 60]);
     assert_eq!(
         coin_choice::plan(&many, 550_000),
         Err(ShieldedError::TooManyInputs {
-            inputs: 60,
+            inputs: (550_000 + fee(60)).div_ceil(10_000),
             max: 50,
         })
     );

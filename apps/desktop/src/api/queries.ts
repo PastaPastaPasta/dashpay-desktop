@@ -395,7 +395,7 @@ export function useSendRouteQuote(walletId: string, source: SendRouteSource | "c
   const b = useBackend();
   const chosen = source === "core" && coins ? [...coins] : null;
   return useQuery({
-    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0, chosen?.map((o) => `${o.txid}:${o.vout}`) ?? null),
+    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0, chosen?.map((o) => `${o.txid}:${o.vout}`).sort() ?? null),
     queryFn: async () => {
       if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
       const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!, chosen);

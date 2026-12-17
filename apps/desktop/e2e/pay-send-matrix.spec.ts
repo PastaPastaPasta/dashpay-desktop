@@ -415,7 +415,16 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.shielded);
     await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
-    await expect(page.getByTestId("pay-route-confirm-coins")).toHaveText("1 selected coin");
+    await expect(page.getByTestId("pay-route-confirm-coins")).toHaveText("Only your selected coin");
+    // Refused at Send: Back is the form as it was, the choice still made.
+    await page.evaluate(() => window.__dwFixture!.fail("shield_payment", "feature"));
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-refused")).toBeVisible();
+    await page.getByTestId("pay-route-back").click();
+    await expect(page.getByTestId("pay-route-coins").getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
+    await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESSES.shielded);
+    await page.evaluate(() => window.__dwFixture!.fail("shield_payment", null));
+    await page.getByTestId("pay-continue").click();
     await authorize(page, page.getByTestId("pay-route-go"));
     await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
     // The payment was authorized for the chosen coin's plan, and paid the recipient.
@@ -426,6 +435,13 @@ for (const theme of FUNCTIONAL_THEMES) {
     });
     expect(paid.plan).toMatch(/:coins:[0-9a-f]{64}:\d+$/);
     expect(paid.row).toMatchObject({ counterparty: ADDRESSES.shielded, credits: "10000000000", direction: "out" });
+    // Sent: the next payment starts without the spent choice.
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await page.getByTestId("sidebar-pay").click();
+    await expect(page.getByTestId("pay-route-coins")).toHaveCount(0);
+    await openPaySection(page, "pay-more-options");
+    await expect(page.getByTestId("coin-choice-any")).toBeChecked();
     expect(errors).toEqual([]);
   });
 

@@ -295,7 +295,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
           </Row>
           {quote.source === "core" && quote.coins && (
             <Row label={t("pay.confirm.usingLabel")} testId="pay-route-confirm-coins">
-              {t("pay.confirm.selectedCoins", { count: quote.coins.length })}
+              {t("pay.route.confirm.onlyCoins", { count: quote.coins.length })}
             </Row>
           )}
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
