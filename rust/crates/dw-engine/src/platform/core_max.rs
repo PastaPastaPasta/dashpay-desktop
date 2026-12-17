@@ -127,7 +127,12 @@ pub(crate) fn claim(
 }
 
 pub(super) fn coin_set(coins: &[DrainCoin]) -> [u8; 32] {
-    let mut outpoints: Vec<_> = coins.iter().map(|coin| coin.outpoint).collect();
+    outpoint_set(coins.iter().map(|coin| coin.outpoint))
+}
+
+/// One hash of `outpoints`, whatever their order.
+pub(super) fn outpoint_set(outpoints: impl Iterator<Item = OutPoint>) -> [u8; 32] {
+    let mut outpoints: Vec<_> = outpoints.collect();
     outpoints.sort_unstable();
     let mut hash = sha256::Hash::engine();
     for outpoint in outpoints {

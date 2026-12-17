@@ -696,7 +696,10 @@ export const pay = {
       actionPlatform: "Move to Platform",
     },
     memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
-    selectedCoins: "Clear your coin selection to pay a Shielded address.",
+    /** The Dash wallet pays a Shielded address from coins the user chose: they hold too little. */
+    coinsShort: "Your selected coins hold {available}. This payment takes {needed} with the fee.",
+    /** One of the chosen coins cannot pay a Shielded address. */
+    coinsUnusable: "A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.",
     unknown: "Check Activity before sending again.",
     pendingTitle: "Payment pending",
     pendingNote: "Check Pending transfers on Home before sending again.",
@@ -712,6 +715,8 @@ export const pay = {
       amount: "Amount",
       from: "From",
       back: "Back",
+      /** What a payment from chosen coins uses: none but these, and not always all of them. */
+      onlyCoins: { one: "Only your selected coin", other: "Only your {count} selected coins" },
     },
     sheet: {
       sendingTo: "Sending to {recipient}",
