@@ -10913,6 +10913,15 @@ details[open]:not(.row-menu) > summary::before,
   bottom: calc(100% + var(--dw-space-xxs));
 }
 
+/* The rows, in one box of their own (components/Dropdown.tsx): a phone reveals them, not the panel. */
+.dropdown-rows,
+.dropdown-rows > ul {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 @keyframes dropdown-in {
   from {
     opacity: 0;

@@ -263,4 +263,27 @@ expect fail "publish missing script-tests-macos success check in if" "$rel" "${m
   "    if: \${{ !cancelled() }}" \
   "    permissions:" "      contents: write" "    steps:" "      - uses: actions/checkout@$sha"
 
+# nightly.yml release-check: must run invite_create_gate --ignored when the test file exists.
+tree
+mkdir -p "$work/t/rust/bin/dwcli/tests"
+: > "$work/t/rust/bin/dwcli/tests/invite_create_gate.rs"
+printf '%s\n' "on: schedule" "jobs:" "  release-check:" "    steps:" \
+  "      - uses: actions/checkout@$sha" \
+  "      - run: cargo test -p dwcli --test invite_create_gate --locked -- --ignored" \
+  > "$work/t/.github/workflows/nightly.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "ok: nightly release-check runs invite_create_gate"
+else
+  echo "FAIL: nightly release-check runs invite_create_gate: expected pass"; cat "$work/err"; fail=1
+fi
+printf '%s\n' "on: schedule" "jobs:" "  release-check:" "    steps:" \
+  "      - uses: actions/checkout@$sha" \
+  "      - run: cargo test --release -p dw-engine --features test-support --test mg04b_release_check --locked" \
+  > "$work/t/.github/workflows/nightly.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: nightly release-check omits invite_create_gate: expected fail"; fail=1
+else
+  echo "ok: nightly release-check omits invite_create_gate"
+fi
+
 exit "$fail"
