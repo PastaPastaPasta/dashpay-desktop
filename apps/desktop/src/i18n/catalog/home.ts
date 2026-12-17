@@ -147,6 +147,10 @@ export const home = {
     walletConnect: "WalletConnect",
     activity: "Activity",
     lock: "Lock",
+    /** A phone's tile, over Send, while the wallet has a backup to make: its recovery phrase was never backed up
+     * (the tile opens the phrase and its check), or its funds need a backup file (it opens Settings ▸ Backups).
+     * The verb "back up", never a word for "copy" or "file"; one line, as short as the other titles. */
+    backupTile: "Back up",
     /** The bar's own button, and its long press, open the editor. */
     edit: "Edit shortcuts",
     /** What each destination does, in the editor's list. */
@@ -176,6 +180,8 @@ export const home = {
       /** The list under the slots; {position} is the chosen slot. */
       choose: "Use for shortcut {position}",
       onHome: "On Home",
+      /** Why the editor can't change the Back up tile's slot, or move or replace what it covers, until the backup is made. */
+      tileWhy: "Back up first",
       moveLeft: "Move left",
       moveRight: "Move right",
       reset: "Use the defaults",

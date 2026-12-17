@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
+import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext, backupTileSlot, keepsTile, selectedSlot, type ShortcutId } from "./shortcuts";
 
 const base: ShortcutContext = { compact: false, walletConnect: false, joined: false, canLock: false, shielded: false };
 const phone: ShortcutContext = { ...base, compact: true };
@@ -73,5 +73,77 @@ describe("moveShortcutTo", () => {
     expect(moveShortcutTo(bar, 3, 0)).toEqual(["transfer", "receive", "send", "scan"]);
     expect(moveShortcutTo(bar, 1, 1)).toEqual([...bar]);
     expect(moveShortcutTo(bar, 1, 9)).toEqual([...bar]);
+  });
+});
+
+describe("a phone's Back up tile", () => {
+  it("covers Send wherever the user put it, else the last slot, never Receive", () => {
+    expect(backupTileSlot(["receive", "send", "scan", "transfer"])).toBe(1);
+    expect(backupTileSlot(["send", "receive", "scan", "transfer"])).toBe(0);
+    expect(backupTileSlot(["receive", "scan", "transfer", "send"])).toBe(3);
+    expect(backupTileSlot(["receive", "scan", "transfer", "activity"])).toBe(3);
+    expect(backupTileSlot(["scan", "transfer", "activity", "receive"])).toBe(2);
+    expect(backupTileSlot(["receive"])).toBe(-1);
+    expect(backupTileSlot([])).toBe(-1);
+  });
+
+  it("always has a slot that is not Receive: a phone's bar holds four shortcuts, whatever was saved", () => {
+    for (const saved of [undefined, [], ["receive"], ["receive", "receive"], ["gone", "explore"], ["receive", "nope", "nope", "nope"], ["scan", "transfer", "activity", "receive", "swap"]]) {
+      const bar = shownShortcuts(saved, phone);
+      expect(bar, JSON.stringify(saved)).toHaveLength(4);
+      expect(new Set(bar).size).toBe(4);
+      expect(bar[backupTileSlot(bar)]).not.toBe("receive");
+    }
+  });
+
+  it("takes the user's own Back up shortcut's place first, so Home shows one Back up", () => {
+    expect(backupTileSlot(["scan", "backup", "receive", "send"])).toBe(1);
+    expect(backupTileSlot(["send", "receive", "scan", "backup"])).toBe(3);
+  });
+
+  it("lets the editor change only what leaves the tile's slot and the shortcut under it as saved", () => {
+    const bar: ShortcutId[] = ["receive", "scan", "transfer", "send"];
+    expect(keepsTile(bar, placeShortcut(bar, 1, "activity"))).toBe(true);
+    expect(keepsTile(bar, moveShortcut(bar, 0, 1))).toBe(true);
+    // The defaults would put Send, and so the tile, in slot 2; a drag past the tile takes Send along.
+    expect(keepsTile(bar, shownShortcuts(undefined, phone))).toBe(false);
+    expect(keepsTile(bar, moveShortcutTo(bar, 0, 3))).toBe(false);
+    // On a bar with no Send, Send or Back up placed anywhere would move the tile.
+    const noSend: ShortcutId[] = ["receive", "scan", "transfer", "activity"];
+    expect(keepsTile(noSend, placeShortcut(noSend, 1, "send"))).toBe(false);
+    expect(keepsTile(noSend, placeShortcut(noSend, 1, "backup"))).toBe(false);
+    expect(keepsTile(noSend, placeShortcut(noSend, 1, "swap"))).toBe(true);
+  });
+
+  it("never leaves the editor's selection on the tile's slot", () => {
+    expect(selectedSlot(1, 1)).toBe(0);
+    expect(selectedSlot(0, 0)).toBe(1);
+    expect(selectedSlot(2, 1)).toBe(2);
+    expect(selectedSlot(1, -1)).toBe(1);
+  });
+
+  it("keeps what the tile covers, and the selection off it, through any sequence of the editor's actions", () => {
+    const ids = available({ ...phone, joined: true, canLock: true, shielded: true, walletConnect: true });
+    let seed = 7;
+    const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    const starts: (string[] | undefined)[] = [undefined, ["receive", "scan", "transfer", "send"], ["send", "receive", "scan", "transfer"], ["receive", "scan", "transfer", "activity"], ["scan", "transfer", "activity", "receive"], ["scan", "backup", "receive", "send"]];
+    for (const start of starts)
+      for (let run = 0; run < 200; run++) {
+        let bar = shownShortcuts(start, phone);
+        const held = backupTileSlot(bar);
+        const under = bar[held];
+        let picked = rand(4);
+        for (let step = 0; step < 12; step++) {
+          const slot = selectedSlot(picked, held);
+          expect(slot).not.toBe(held);
+          const op = rand(5);
+          const next =
+            op === 0 ? placeShortcut(bar, slot, ids[rand(ids.length)]) : op === 1 ? moveShortcut(bar, slot, rand(2) ? 1 : -1) : op === 2 ? moveShortcutTo(bar, slot, rand(4)) : op === 3 ? shownShortcuts(undefined, phone) : bar;
+          if (keepsTile(bar, next)) bar = shownShortcuts(next, phone);
+          if (op === 4) picked = rand(4);
+          expect(backupTileSlot(bar)).toBe(held);
+          expect(bar[held]).toBe(under);
+        }
+      }
   });
 });

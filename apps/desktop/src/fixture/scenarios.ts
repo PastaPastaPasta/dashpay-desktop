@@ -137,6 +137,8 @@ export interface World {
   phrases: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
+  /** Each wallet's extra word (BIP39 passphrase), by wallet id; none when missing. */
+  bip39Passphrases?: Record<string, string>;
   /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
   phraseBackupsMigrated?: boolean;
   /** Phrases `generate_mnemonic` gave (true once their check was answered), and the checks handed out. */
