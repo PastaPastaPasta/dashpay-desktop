@@ -47,9 +47,17 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     lastTab = next;
     setTabState(next);
   };
+  useEffect(() => ui.set({ exploreShown: tab }), [tab]);
+  // On a phone Buy Dash's "Find ATMs" opens ATMs over it: Back returns to Buy Dash.
+  const [atmsFromBuy, setAtmsFromBuy] = useState(false);
+  useSubPage(compact && atmsFromBuy && tab === "atms", t("explore.tabs.atms"), () => {
+    setAtmsFromBuy(false);
+    setTab("buy");
+  });
   useEffect(() => {
     if (!requested) return;
     setMyCards(false);
+    setAtmsFromBuy(false);
     setTab(requested);
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,29 +83,46 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
         />
       </Page>
     );
+  const screen = (
+    <>
+      {tab === "spend" && (
+        <ExploreGate
+          net={net}
+          aside={
+            giftOn && (
+              <DashButton variant="tintedGray" size="small" data-testid="explore-gate-my-cards" onClick={() => setMyCards(true)}>
+                {t("giftCards.myCards")}
+              </DashButton>
+            )
+          }
+        >
+          <SpendTab key={reopen?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} everything={reopen?.everything} />
+        </ExploreGate>
+      )}
+      {tab === "atms" && (
+        <ExploreGate net={net}>
+          <AtmsTab net={net} />
+        </ExploreGate>
+      )}
+      {tab === "buy" && (
+        <BuyDashTab
+          wallet={wallet}
+          network={network}
+          onAtms={() => {
+            setAtmsFromBuy(compact);
+            setTab("atms");
+          }}
+        />
+      )}
+    </>
+  );
+  // A phone opens Stores, ATMs and Buy Dash one by one (the money sheet's tiles, More's Spend & buy
+  // list), each titled by its name; the window switches between them with tabs. The tabs stay in the
+  // tree on a phone, their strip hidden, so a change of layout keeps what is open.
   return (
-    <Page route="explore">
-      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs">
-        {tab === "spend" && (
-          <ExploreGate
-            net={net}
-            aside={
-              giftOn && (
-                <DashButton variant="tintedGray" size="small" data-testid="explore-gate-my-cards" onClick={() => setMyCards(true)}>
-                  {t("giftCards.myCards")}
-                </DashButton>
-              )
-            }
-          >
-            <SpendTab key={reopen?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} everything={reopen?.everything} />
-          </ExploreGate>
-        )}
-        {tab === "atms" && (
-          <ExploreGate net={net}>
-            <AtmsTab net={net} />
-          </ExploreGate>
-        )}
-        {tab === "buy" && <BuyDashTab wallet={wallet} network={network} onAtms={() => setTab("atms")} />}
+    <Page route="explore" title={compact ? t(`explore.tabs.${tab}`) : undefined}>
+      <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs" pushedOnPhone>
+        {screen}
       </Tabs>
     </Page>
   );
@@ -180,7 +205,7 @@ function ExploreGate({ net, aside, children }: { net: string; aside?: ReactNode;
         <h2 id="explore-setup-title" className="explore-setup-title">
           {t("explore.setup.title")}{" "}
           <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-setup-privacy">
-            <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+            <PrivacyLines />
           </InfoTip>
         </h2>
         <div className="explore-setup-actions">
@@ -234,9 +259,25 @@ function DirectoryFooter({ net }: { net: string }) {
       <span>
         {t("explore.footer.updated", { date, count })}{" "}
         <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-privacy">
-          <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+          <PrivacyLines />
         </InfoTip>
       </span>
     </footer>
+  );
+}
+
+const PRIVACY_LINES = ["list", "giftCards", "swap", "map", "searches"] as const;
+
+/** Who Spend & buy contacts and what each learns, a short line per service. */
+function PrivacyLines() {
+  const t = useT();
+  return (
+    <div className="explore-privacy-lines">
+      {PRIVACY_LINES.map((k) => (
+        <p key={k} className="sheet-text">
+          {t(`explore.privacy.${k}`)}
+        </p>
+      ))}
+    </div>
   );
 }

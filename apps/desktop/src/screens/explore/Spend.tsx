@@ -9,6 +9,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
+import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
@@ -153,6 +154,8 @@ export function SpendTab({
     setChosen(key);
   };
   useSubPage(!split && buying !== null, buying?.merchant.name ?? "", () => setBuying(null));
+  // The top bar names the merchant; where it cuts the name, the card under it names it whole.
+  const nameCut = useTopBarCuts(buying?.merchant.name ?? "", !split && buying !== null);
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
@@ -162,7 +165,8 @@ export function SpendTab({
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
     <MapBox points={points} center={at} selected={selected} onSelect={pinned} testId="explore-map" />
   );
-  const counted = needsPlace || list.isPending || namesPending ? null : t("explore.list.results", { count: total });
+  // A search that finds nothing says so in the list; the place's count would only repeat it.
+  const counted = needsPlace || list.isPending || namesPending || (query.trim() !== "" && total === 0) ? null : t("explore.list.results", { count: total });
 
   const header = (
     <div className="explore-controls">
@@ -197,9 +201,7 @@ export function SpendTab({
         <span className="explore-empty-icon" aria-hidden="true">
           <Glyph20>{EXPLORE_ICONS.pin}</Glyph20>
         </span>
-        <DashButton variant="filledBlue" data-testid="explore-set-place" onClick={() => setPlaceOpen(true)}>
-          {t("explore.location.choose")}
-        </DashButton>
+        <p className="explore-muted">{t("explore.location.needPlace")}</p>
       </div>
     );
   else if (list.isError)
@@ -215,7 +217,6 @@ export function SpendTab({
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">
-        <h3>{t("explore.list.emptyTitle")}</h3>
         <p className="explore-muted">
           {query.trim()
             ? t("explore.list.emptySearch", { text: query.trim() })
@@ -299,7 +300,7 @@ export function SpendTab({
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
-  if (!split && buyPane) return <div className="explore-buying">{buyPane}</div>;
+  if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">
@@ -354,12 +355,17 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
           <MerchantLogo walletId={wallet.walletId} networkDir={net} merchant={row.gift!} piggySignedIn={catalog.piggySignedIn} piggyCatalogReady={catalog.piggyCatalogReady} />
         )}
         <span className="explore-row-text">
-          <span className="explore-row-title">{row.name}</span>
-          <span className="explore-row-sub">{line}</span>
+          <span className="explore-row-title">
+            <bdi>{row.name}</bdi>
+          </span>
+          <span className="explore-row-sub">
+            <bdi>{line}</bdi>
+          </span>
           <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}
+          {row.gift && <span className="explore-star-slot" aria-hidden="true" />}
           <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
         </span>
       </button>

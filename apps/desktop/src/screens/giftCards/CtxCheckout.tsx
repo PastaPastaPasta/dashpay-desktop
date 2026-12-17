@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { duffsToMinor, formatMinor } from "../../format/fiat";
@@ -113,7 +113,7 @@ export function CtxCheckout({
         <div className="gift-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider={provider} context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(invoice.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t(`giftCards.${provider}.beforeFee`)}</p>
             {marketCents !== null && <p className={overFaceValue ? "fee-warning" : "field-hint"} role={overFaceValue ? "alert" : undefined}>

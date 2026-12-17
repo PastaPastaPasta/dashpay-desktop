@@ -299,7 +299,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null, extras: [] }
           : world.giftCardLongCode
             ? { name: order.name, code: "6006491234567890123456789012345678", pin: "84210975316420", claimHost: null, barcode: null, extras: [] }
-            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
+            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: world.giftCardExtras ?? [] }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
@@ -392,7 +392,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_merchants: (_args, { world }) => {
       ctxState(world);
-      return CTX_MERCHANTS;
+      return ctxMerchants(world);
     },
     ctx_gift_card_logo: ({ merchantId }, { world }) => {
       ctxState(world);
@@ -401,7 +401,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_merchant: ({ merchantId }, { world }) => {
       ctxSignedIn(world);
-      const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
+      const m = ctxMerchants(world).find((m) => m.id === merchantId);
       if (!m) throw fail("CTX merchant unavailable.");
       return m;
     },
@@ -860,6 +860,10 @@ function cardsrelaySignedIn(world: World): CardsRelayState {
   if (s.account.kind !== "signedIn") throw fail("Sign in to CardsRelay first.");
   return s;
 }
+
+/** CTX's merchants, each under the name a test gave it (`world.ctxMerchantNames`), if any. */
+const ctxMerchants = (world: World): CtxMerchant[] =>
+  CTX_MERCHANTS.map((m) => (world.ctxMerchantNames?.[m.id] ? { ...m, name: world.ctxMerchantNames[m.id] } : m));
 
 function ctxState(world: World): CtxState {
   if (!world.settings.ui.ctxGiftCardsNetworks.includes(world.launch.network.dirName)) {

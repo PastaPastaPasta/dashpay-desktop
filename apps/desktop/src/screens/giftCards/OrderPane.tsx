@@ -181,16 +181,11 @@ function OrderHeader({
         )}
         <div className="gift-detail-title-group">
           <h2>{title}</h2>
-          {cents !== null && (() => {
-            const formatted = formatMoney(cents, currency);
-            const code = formatted.toUpperCase().includes(currency.toUpperCase()) ? "" : ` ${currency}`;
-            return (
-              <span className="gift-voucher-price" data-testid="gift-order-amount">
-                {formatted}
-                {code}
-              </span>
-            );
-          })()}
+          {cents !== null && (
+            <span className="gift-voucher-price" data-testid="gift-order-amount">
+              {formatMoney(cents, currency)}
+            </span>
+          )}
           <ProviderIdentity provider={provider} context="soldBy" />
           {statusLabel && (
             <span className={`gift-status-badge is-${statusTone}`} role="status">

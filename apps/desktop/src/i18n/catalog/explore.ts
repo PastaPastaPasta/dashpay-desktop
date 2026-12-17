@@ -6,12 +6,19 @@ export const explore = {
   },
   setup: {
     title: "Find places that take Dash",
-    who: "The list comes from Google Firebase ({host}). Logos load from Google, CTX and PiggyCards, which see your IP address. The map loads from OpenFreeMap, which sees the area shown. Your searches stay on this device.",
     agree: "Download",
     downloading: "Getting places that take Dash…",
     failedTitle: "The directory could not be downloaded",
     unreadableTitle: "The directory could not be opened",
     retry: "Try again",
+  },
+  /** Who Spend & buy contacts and what each one learns, a line per service; the same on every platform. */
+  privacy: {
+    list: "Store list: Google Firebase. Logos: Google, CTX and PiggyCards. Each sees your IP address.",
+    giftCards: "Gift cards: the companies turned on (CTX, PiggyCards, Bitrefill, CardsRelay); Settings turns each off. Each one contacted sees your IP address; Bitrefill also sees your country.",
+    swap: "Swap prices: NEAR Intents and Maya Protocol see your IP address.",
+    map: "Map: OpenFreeMap sees your IP address and the area shown, which is near you if you use your location.",
+    searches: "Your searches stay on this device.",
   },
   errors: {
     offline: "Can't reach the directory. Check your internet connection.",
@@ -47,6 +54,8 @@ export const explore = {
   search: {
     merchants: "Search merchants",
     atms: "Search ATMs",
+    /** A phone's search field's placeholder: the screen says what it searches. */
+    short: "Search",
     clear: "Clear search",
   },
   location: {
@@ -64,6 +73,7 @@ export const explore = {
     manualPlaceholder: "e.g. Chicago or 60601",
     noPlaces: "No city or ZIP code in the directory matches “{text}”.",
     choose: "Choose a place",
+    needPlace: "Choose a place to see stores nearby.",
   },
   filters: {
     open: "Filters",
@@ -82,16 +92,15 @@ export const explore = {
     reset: "Reset",
     apply: "Show results",
     atmKind: "ATM type",
-    atmAny: "All ATMs",
-    atmBuy: "Buy Dash",
-    atmSell: "Sell Dash",
+    atmAny: "All",
+    atmBuy: "Buy",
+    atmSell: "Sell",
   },
   list: {
     results: { one: "{count} merchant", other: "{count} merchants" },
     atmResults: { one: "{count} ATM", other: "{count} ATMs" },
     loading: "Loading…",
     more: "Show more",
-    emptyTitle: "Nothing here yet",
     emptyNearby: "No merchants within {distance}.",
     emptySearch: "No merchants match “{text}”.",
     emptyFiltered: "No merchants match these filters.",
@@ -102,6 +111,7 @@ export const explore = {
     failed: "The directory could not be read.",
   },
   merchant: {
+    /** A window's chip on a store that takes Dash itself; a phone shows none. */
     dash: "Dash accepted",
     giftCard: "Gift card",
     discount: "Save {percent}",
