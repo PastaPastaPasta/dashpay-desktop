@@ -301,18 +301,19 @@ test("About's licenses slide out on back too", async ({ page }) => {
 
 const TOAST = '[data-testid="toast"]';
 
-/** Receive's Copy address: a wallet toast that runs out on its own. */
-async function copyAddress(page: Page) {
+/** A payment comes in, on Home: "Received …", a wallet toast that names an amount and runs out on its own.
+ * The fixture's, so it is the same on every engine (a copy's toast depends on the clipboard). */
+const receive = (page: Page, duffs = 150_000_000) => page.evaluate((d) => void window.__dwFixture!.receivePayment(d), duffs);
+
+async function paymentToast(page: Page) {
   await openPhone(page);
-  await page.getByTestId("shortcut-receive").tap();
-  await page.getByTestId("receive-copy-address").waitFor();
   await settle(page);
-  await page.getByTestId("receive-copy-address").tap();
+  await receive(page);
   await page.locator(TOAST).waitFor();
 }
 
 test("a toast whose time runs out fades away", async ({ page }) => {
-  await copyAddress(page);
+  await paymentToast(page);
   await watchClosing(page, TOAST);
   await expect.poll(async () => (await closings(page)).length, { timeout: 5_000 }).toBe(1);
   const [first] = await closings(page);
@@ -323,12 +324,12 @@ test("a toast whose time runs out fades away", async ({ page }) => {
 });
 
 test("a fading toast is hidden from assistive tech and gives way to the next one at once", async ({ page }) => {
-  await copyAddress(page);
+  await paymentToast(page);
   await holdExit(page);
   await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
   await expect(page.locator(TOAST)).toHaveAttribute("aria-hidden", "true");
   await page.evaluate(() => (window as unknown as { __restore: () => void }).__restore());
-  await page.getByTestId("receive-copy-address").tap();
+  await receive(page, 20_000_000);
   // The new one shows in its place, not beside it, and is not leaving.
   await expect(page.locator(TOAST)).toHaveCount(1);
   await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(0);
@@ -336,7 +337,7 @@ test("a fading toast is hidden from assistive tech and gives way to the next one
 });
 
 test("a toast the lock drops goes at once", async ({ page }) => {
-  await copyAddress(page);
+  await paymentToast(page);
   await watchClosing(page, TOAST);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
   await page.getByTestId("lock-screen").waitFor();
@@ -346,7 +347,7 @@ test("a toast the lock drops goes at once", async ({ page }) => {
 });
 
 test("a toast fading as the app goes to the background goes at once", async ({ page }) => {
-  await copyAddress(page);
+  await paymentToast(page);
   await holdExit(page);
   await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
   const left = await page.evaluate(() => {
@@ -359,7 +360,7 @@ test("a toast fading as the app goes to the background goes at once", async ({ p
 
 test("with reduced motion a toast goes at once", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await copyAddress(page);
+  await paymentToast(page);
   await watchClosing(page, TOAST);
   await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 5_000 });
   expect(await closings(page)).toEqual([]);
@@ -381,11 +382,11 @@ const keptToasts = (page: Page) =>
   });
 
 test("a toast's words are not kept once it has gone: after its fade, after the lock drops it", async ({ page }) => {
-  await copyAddress(page);
+  await paymentToast(page);
   await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
   await page.waitForTimeout(100);
   expect(await keptToasts(page)).toEqual([]);
-  await page.getByTestId("receive-copy-address").tap();
+  await receive(page, 20_000_000);
   await page.locator(TOAST).waitFor();
   expect((await keptToasts(page)).length).toBeGreaterThan(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
@@ -415,7 +416,7 @@ for (const [how, away, back] of [
   ],
 ] as const)
   test(`a toast whose time runs out while ${how} goes at once on the return`, async ({ page }) => {
-    await copyAddress(page);
+    await paymentToast(page);
     await watchClosing(page, TOAST);
     await page.evaluate((f) => new Function(`return (${f})()`)(), away.toString());
     await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
@@ -438,9 +439,9 @@ test("a toast whose time runs out on the lock screen goes at once", async ({ pag
 });
 
 test("a toast whose time runs out under a sheet opened since goes at once", async ({ page }) => {
-  await copyAddress(page);
-  await page.getByTestId("request-fold").tap();
-  await expect(page.locator(".sheet-scrim")).toHaveCount(1);
+  await paymentToast(page);
+  await page.getByTestId("tab-money").tap();
+  await expect(page.locator('.sheet-scrim > [data-testid="money-sheet"]')).toHaveCount(1);
   await watchClosing(page, TOAST);
   await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
   await page.waitForTimeout(300);
@@ -449,17 +450,15 @@ test("a toast whose time runs out under a sheet opened since goes at once", asyn
 
 test("after an away and a front in one go, a toast that runs out fades again, with no tap in between", async ({ page }) => {
   await openPhone(page);
-  await page.getByTestId("shortcut-receive").tap();
-  await page.getByTestId("receive-copy-address").waitFor();
   await settle(page);
   await watchClosing(page, TOAST);
-  // The shell's away and front in one task, then a copy by a click with no pointer down: nothing marks the
-  // return but the front itself.
+  // The shell's away and front in one task, then a payment with no pointer down: nothing marks the return
+  // but the front itself.
   await page.evaluate(() => {
     window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
     window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
   });
-  await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="receive-copy-address"]')!.click());
+  await receive(page);
   await page.locator(TOAST).waitFor();
   await expect.poll(async () => (await closings(page)).length, { timeout: 6_000 }).toBe(1);
 });
