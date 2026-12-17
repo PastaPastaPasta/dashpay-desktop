@@ -75,6 +75,7 @@ use crate::platform::withdrawal::{
 use crate::platform::{CreditsError, PlatformError, WithdrawAmount};
 
 mod facade;
+mod key_import;
 
 impl WithdrawalError {
     /// What the facade's code for it is (the facade maps the variants).
@@ -276,6 +277,8 @@ enum Read {
     Nonce,
     Balance,
     Document,
+    /// The identities holding a key (the key import's lookup).
+    Holders,
 }
 
 /// How the next reads of one kind deviate.
@@ -354,6 +357,19 @@ impl Platform {
 
     fn with<T>(&self, f: impl FnOnce(&mut World) -> T) -> T {
         f(&mut self.world.lock().unwrap())
+    }
+
+    /// The identities with a key on `key_hash` (the key import's lookup).
+    pub(super) fn holding(&self, key_hash: [u8; 20]) -> Result<Vec<Identity>, PlatformError> {
+        let read = self.read(Read::Holders, |w| {
+            (w.identity.iter().chain(&w.others))
+                .filter(|i| {
+                    (i.public_keys().values()).any(|k| k.data().as_slice() == key_hash.as_slice())
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })?;
+        Ok(read.value)
     }
 
     fn identity_mut<T>(&self, f: impl FnOnce(&mut Identity) -> T) -> T {

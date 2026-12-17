@@ -1875,7 +1875,8 @@ impl Vault {
                     // Fails when the OS store cannot produce the data key.
                     self.full_dek()?;
                 };
-                if inner.device_unlocked {
+                let scan_only = purposes.iter().all(|p| *p == GrantPurpose::IdentityScan);
+                if inner.device_unlocked && !scan_only {
                     return Err(VaultError::CredentialRequired);
                 }
                 match Self::state_of(&inner) {

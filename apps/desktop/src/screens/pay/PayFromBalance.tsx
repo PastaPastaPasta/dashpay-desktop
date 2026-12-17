@@ -192,8 +192,9 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null, line
           <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
-              {t("pay.form.max")}
+            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="amount-max" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+              <span className="amount-max-label">{t("pay.form.max")}</span>
+              {max.busy && <span className="spinner" aria-hidden="true" />}
             </DashButton>
           )}
         </span>
