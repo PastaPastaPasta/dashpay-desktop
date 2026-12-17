@@ -58,16 +58,25 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
     <Page route="coinJoin">
       {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => (markExplainerSeen(walletId), setExplainer(false))} />}
       <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
-        <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
+        {/* A change under way shows in the icon's place, so the title stays alone on the centre line. */}
+        {view.busy ? (
+          <span className="coinjoin-status-icon coinjoin-status-busy" aria-hidden="true">
+            <span className="spinner coinjoin-spinner" />
+          </span>
+        ) : (
+          <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
+        )}
         <div className="coinjoin-card-body">
           <div className="coinjoin-card-live">
             <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
               {view.state === "loading" ? t("coinjoin.loading") : off || view.title === CoinJoinText.notStarted ? t("coinjoin.page.off") : view.title}
-              {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
             </h2>
-            <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
-              {t("coinjoin.page.what")}
-            </p>
+            {/* What mixing is, while it is off; running, its progress says the rest. */}
+            {!running && (
+              <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
+                {t("coinjoin.page.what")}
+              </p>
+            )}
             {running && <ViewFacts view={view} testId="coinjoin-status" />}
             {!running && !off && view.line && (
               <p className="coinjoin-line" data-testid="coinjoin-status-line">
@@ -104,17 +113,20 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
               </>
             ) : undefined}
             keepIdleAction={stop !== null}
+            saysStarted={false}
             caveat={
-              <div className="coinjoin-caveats">
-                <p className="field-hint coinjoin-caveat" data-testid="coinjoin-stop-leaves">
-                  {t("coinjoin.page.stopLeaves")}
-                </p>
-                {lockNote && (
-                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
-                    {lockNote}
+              running && (
+                <div className="coinjoin-caveats">
+                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-stop-leaves">
+                    {t("coinjoin.page.stopLeaves")}
                   </p>
-                )}
-              </div>
+                  {lockNote && (
+                    <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+                      {lockNote}
+                    </p>
+                  )}
+                </div>
+              )
             }
           />
         </section>
@@ -124,15 +136,23 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
           {view.action.label}
         </DashButton>
       )}
-      <div className="settings-card coinjoin-more-rows" data-testid="coinjoin-more">
-        <ActionOnPhone ref={explainerOpener} variant="tintedGray" icon="info" tone="gray" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
-          {t("coinjoin.explainer.link")}
-        </ActionOnPhone>
-        {status && (running || view.progressed) && <SessionDetails status={status} network={network} />}
-        <ActionOnPhone variant="tintedGray" icon="sliders" tone="gray" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
-          {t("coinjoin.page.advanced")}
-        </ActionOnPhone>
-      </div>
+      <ul className="ph-group coinjoin-more-rows" role="list" data-testid="coinjoin-more">
+        <li>
+          <ActionOnPhone ref={explainerOpener} variant="tintedGray" icon="info" tone="blue" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
+            {t("coinjoin.explainer.link")}
+          </ActionOnPhone>
+        </li>
+        {status && (running || view.progressed) && (
+          <li>
+            <SessionDetails status={status} network={network} />
+          </li>
+        )}
+        <li>
+          <ActionOnPhone variant="tintedGray" icon="sliders" tone="gray" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+            {t("coinjoin.page.advanced")}
+          </ActionOnPhone>
+        </li>
+      </ul>
     </Page>
   );
 }
@@ -146,6 +166,11 @@ function InCoinJoinRow({ walletId, network, status, shown }: { walletId: string;
   useModel(move);
   useModel(back);
   const money = coinJoinMoney(status, true);
+  // The figure on a line of its own and the words around it under it, so neither wraps beside the button.
+  const figure = money ? shown(money.duffs) : "";
+  const sentence = inCoinJoinText(figure);
+  const at = sentence.indexOf(figure);
+  const label = at < 0 ? sentence : `${sentence.slice(0, at)}${sentence.slice(at + figure.length)}`.trim();
   if (!money) return (
     <>
       <MoveMixedSheet flow={move} network={network} />
@@ -155,7 +180,7 @@ function InCoinJoinRow({ walletId, network, status, shown }: { walletId: string;
   return (
     <section className="coinjoin-in card-l1" data-testid="coinjoin-in">
       <p className="coinjoin-in-amount" data-testid="coinjoin-in-amount">
-        {inCoinJoinText(shown(money.duffs))}
+        <span className="coinjoin-in-figure">{figure}</span> <span className="coinjoin-in-label">{label}</span>
       </p>
       <DashButton variant="tintedBlue" size="small" data-testid="coinjoin-return-open" onClick={() => (money.held > 0 ? back.begin() : move.begin("wallet"))}>
         {COINJOIN_FREE_ACTION.label}

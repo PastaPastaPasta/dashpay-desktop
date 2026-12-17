@@ -10,7 +10,7 @@ import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
 import { goBack, openKey, usePageStack, useSubPageTitle, type StackKey } from "../app/navigation";
 import { useBackend } from "../api/queries";
-import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
+import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type ExploreTabId, type SettingsTab, type ToolsTab } from "../app/ui";
 import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
@@ -24,8 +24,9 @@ import { Sheet } from "./sheet";
 
 /** The title a stacked page shows in the top bar: its route's, or the open Settings or Tools tab's
  * (More lists those tabs one by one). */
-function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, toolsTab: ToolsTab): string {
+function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, toolsTab: ToolsTab, exploreShown: ExploreTabId): string {
   if (key === "more") return t("shell.mobile.more.title");
+  if (key === "explore") return t(`explore.tabs.${exploreShown}`);
   if (key === "settings") return t(`settings.tabs.${settingsTab}`);
   if (key === "tools") return t(`tools.tabs.${toolsTab}`);
   return t(`routes.${key}`);
@@ -94,6 +95,7 @@ export function CompactTopBar({
   const stack = usePageStack();
   const settingsTab = useUi((s) => s.settingsTab);
   const toolsTab = useUi((s) => s.toolsTab);
+  const exploreShown = useUi((s) => s.exploreShown);
   const discreet = useUi((s) => s.discreet);
   const top = stack[stack.length - 1];
   const sub = useSubPageTitle();
@@ -110,7 +112,7 @@ export function CompactTopBar({
             <VectorIcon name={device.info.os === "android" ? "arrowBack" : "back"} size={24} className="compact-back-icon" stroke={2.1} />
           </button>
           <span className="compact-topbar-title" data-testid="compact-title">
-            {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
+            {sub ?? stackTitle(t, top, settingsTab, toolsTab, exploreShown)}
           </span>
           <span className="compact-topbar-end" ref={setEndSlot} />
         </>

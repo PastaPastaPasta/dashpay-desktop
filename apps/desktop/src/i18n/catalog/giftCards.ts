@@ -49,7 +49,7 @@ export const giftCards = {
   gettingQuote: "Getting quote…",
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",
-  noOrders: "Your orders will appear here.",
+  noCards: "No gift cards yet",
   order: "Order",
   orderNote: "PiggyCards order {id}",
   continue: "Continue to Pay",

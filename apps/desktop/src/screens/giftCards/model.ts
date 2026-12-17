@@ -757,13 +757,6 @@ export function formatMoney(cents: number, currency = "USD"): string {
   return formatMinor(centsToIsoMinor(cents, code), code);
 }
 
-/** Formats money with the ISO code suffix only when `formatMoney` does not already include it (e.g. avoids "CHF 25.00 CHF"). */
-export function formatMoneyWithCode(cents: number, currency = "USD"): string {
-  const code = currency.trim().toUpperCase() || "USD";
-  const formatted = formatMoney(cents, code);
-  return formatted.toUpperCase().includes(code) ? formatted : `${formatted} ${code}`;
-}
-
 export function formatPlainAmount(cents: number, currency = "USD"): string {
   const code = currency.trim().toUpperCase() || "USD";
   const decimals = minorUnits(code);

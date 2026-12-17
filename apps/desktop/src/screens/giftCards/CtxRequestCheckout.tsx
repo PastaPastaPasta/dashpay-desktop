@@ -4,7 +4,7 @@ import { errorMessage } from "../../api/backend";
 import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
@@ -141,7 +141,7 @@ export function CtxRequestCheckout({
         <div className="gift-checkout" data-testid="ctx-request-checkout">
           <div className="gift-quote">
             <p className="gift-quote-provider"><ProviderIdentity provider="ctx" context="paymentGoesTo" /></p>
-            <AmountText text={shown.full(quoted.duffs)} unitName={shown.name} />
+            <AmountText text={shown.exact(quoted.duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
             {openFailure && <p className="form-problem" role="alert" data-testid="ctx-request-failed">{openFailure}</p>}

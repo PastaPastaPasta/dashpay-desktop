@@ -4,7 +4,6 @@ import ctxLogo from "./assets/ctx.svg";
 import {
   formatDiscountBps,
   formatMoney,
-  formatMoneyWithCode,
   type ProviderCatalog,
   type ProviderId,
   type ProviderOffer,
@@ -127,7 +126,7 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
               <span className="gift-offer-values">{denominations(catalog, currency)}</span>
               {unavailable && <span className="gift-offer-values">{t("giftCards.offerNotThisAmount")}</span>}
               {offer && offer.paymentCents !== null && (
-                <span className="gift-offer-total">{t("giftCards.offerTotal", { total: formatMoneyWithCode(offer.paymentCents, currency) })}</span>
+                <span className="gift-offer-total">{t("giftCards.offerTotal", { total: formatMoney(offer.paymentCents, currency) })}</span>
               )}
             </span>
           </label>

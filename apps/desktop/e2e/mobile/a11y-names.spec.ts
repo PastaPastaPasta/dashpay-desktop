@@ -70,7 +70,7 @@ const SHEETS: Case[] = [
     open: async (p) => {
       await p.route(/tile|\.pbf|\.mvt/, (r) => r.fulfill({ status: 204 }));
       await ROUTES.find((r) => r.name === "explore")!.open(p);
-      await p.getByTestId("explore-set-place").tap();
+      await p.getByTestId("explore-location").tap();
       await p.getByTestId("explore-place-input").fill("New");
       await p.getByTestId("explore-place-results").getByRole("button").first().waitFor();
     },

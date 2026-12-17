@@ -5,6 +5,7 @@
 import qrcode from "qrcode-generator";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GiftBarcode, QrMatrix } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { QrCode } from "../../components/qr";
 import { code128Bars } from "../../explore/barcode";
 import { useT } from "../../i18n";
@@ -17,10 +18,9 @@ function moduleSize(room: number, modules: number): number {
   return Math.max(1, Math.floor((room * dpr) / modules)) / dpr;
 }
 
-function Bars({ content, height }: { content: string; height: number }) {
-  const t = useT();
-  const drawn = code128Bars(content);
-  const box = useRef<HTMLSpanElement>(null);
+/** The width in CSS pixels of the box `ref` is put on, followed as it changes; 0 before layout. */
+function useRoom<T extends HTMLElement>() {
+  const box = useRef<T>(null);
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const el = box.current;
@@ -31,6 +31,13 @@ function Bars({ content, height }: { content: string; height: number }) {
     observer?.observe(el);
     return () => observer?.disconnect();
   }, []);
+  return [box, room] as const;
+}
+
+function Bars({ content, height }: { content: string; height: number }) {
+  const t = useT();
+  const drawn = code128Bars(content);
+  const [box, room] = useRoom<HTMLSpanElement>();
   if (!drawn) return null;
   return (
     <span ref={box} className="gift-barcode-box">
@@ -74,11 +81,21 @@ export function giftQrMatrix(content: string): QrMatrix | null {
   return { size, modules };
 }
 
-function Qr({ content, size }: { content: string; size: number }) {
+/** The QR of `content`, `size` CSS pixels square (its 4-module quiet zone included); or, given `most`,
+ * as wide as its box allows up to that, each module whole device pixels. */
+function Qr({ content, size, most }: { content: string; size?: number; most?: number }) {
   const t = useT();
   const matrix = useMemo(() => giftQrMatrix(content), [content]);
+  const [box, room] = useRoom<HTMLSpanElement>();
   if (!matrix) return null;
-  return <QrCode matrix={matrix} size={size} label={t("explore.barcode.label")} testId="gift-barcode-qr" />;
+  const code = (side: number) => <QrCode matrix={matrix} size={side} label={t("explore.barcode.label")} testId="gift-barcode-qr" />;
+  if (most === undefined) return code(size!);
+  const modules = matrix.size + 8;
+  return (
+    <span ref={box} className="gift-barcode-box">
+      {room > 0 && code(modules * moduleSize(Math.min(room, most), modules))}
+    </span>
+  );
 }
 
 /** Whether this app can draw the barcode. */
@@ -87,5 +104,8 @@ export function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
 }
 
 export function Drawn({ barcode, large }: { barcode: GiftBarcode; large: boolean }) {
-  return barcode.format === "qr" ? <Qr content={barcode.content} size={large ? 260 : 168} /> : <Bars content={barcode.content} height={large ? 140 : 88} />;
+  const compact = useCompact();
+  if (barcode.format === "qr")
+    return compact ? <Qr key="phone" content={barcode.content} most={large ? 360 : 240} /> : <Qr key="window" content={barcode.content} size={large ? 260 : 168} />;
+  return <Bars content={barcode.content} height={large ? (compact ? 160 : 140) : 88} />;
 }

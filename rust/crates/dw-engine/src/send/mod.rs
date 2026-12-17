@@ -3647,24 +3647,48 @@ impl NetworkSession {
         };
         #[cfg(test)]
         crate::coins::pause_at(&self.hub.pause_metadata).await;
+        let parsed_addrs: Vec<Option<Address>> = records
+            .iter()
+            .map(|(a, _, _)| Address::from_str(a).ok().map(|a| a.assume_checked()))
+            .collect();
         let owned: Vec<bool> = {
             let Ok(state) = crate::wallet_read::info_of(&wallet).await else {
                 return skipped();
             };
-            records
+            parsed_addrs
                 .iter()
-                .map(|(a, _, _)| {
-                    Address::from_str(a)
-                        .ok()
-                        .map(|a| a.assume_checked())
-                        .is_some_and(|a| crate::coins::wallet_funds_address(&state.core_wallet, &a))
+                .map(|a| {
+                    a.as_ref()
+                        .is_some_and(|a| crate::coins::wallet_funds_address(&state.core_wallet, a))
                 })
                 .collect()
         };
-        let entries: Vec<(String, Option<String>, bool)> = records
+        // Sending directly to another open wallet rotates its receive address on every payment,
+        // so an unlabelled send to one of our own wallets adds no blank address-book entry.
+        let other_wallet_owned: Vec<bool> = if let Ok(manager) = self.manager() {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            parsed_addrs
+                .iter()
+                .map(|addr| {
+                    addr.as_ref().is_some_and(|a| {
+                        wm.list_wallets().iter().any(|other_id| {
+                            **other_id != wallet_id.0
+                                && wm.get_wallet_info(other_id).is_some_and(|info| {
+                                    crate::coins::wallet_funds_address(&info.core_wallet, a)
+                                })
+                        })
+                    })
+                })
+                .collect()
+        } else {
+            vec![false; records.len()]
+        };
+        let entries: Vec<(String, Option<String>, bool, bool)> = records
             .iter()
             .zip(owned)
-            .map(|((a, l, _), mine)| (a.clone(), l.clone(), mine))
+            .zip(other_wallet_owned)
+            .map(|(((a, l, _), mine), other)| (a.clone(), l.clone(), mine, other))
             .collect();
         let txid = prepared.summary.txid.clone();
         let coinjoin_send = prepared.coinjoin_send;
@@ -3677,7 +3701,7 @@ impl NetworkSession {
             if let Some(m) = &message {
                 db.set_tx_message(&id, &txid, Some(m), now)?;
             }
-            for (address, label, mine) in &entries {
+            for (address, label, mine, other_wallet) in &entries {
                 // The address's current label, whether or not it is listed.
                 let current = db
                     .label(&id, dw_appdb::LabelKind::Address, address)?
@@ -3689,6 +3713,9 @@ impl NetworkSession {
                         }
                     }
                     None => {
+                        if *other_wallet && label.is_none() && current.is_none() {
+                            continue;
+                        }
                         let purpose = if *mine {
                             dw_appdb::BookPurpose::Receive
                         } else {

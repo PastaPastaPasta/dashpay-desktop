@@ -5,9 +5,11 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import * as cmd from "../../api/generated/commands";
 import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
 import { device, type GeoPoint } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Dropdown, DropdownChevron } from "../../components/Dropdown";
 import { GEAR } from "../../components/icons/vector";
+import { SearchField } from "../../components/SearchField";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
@@ -54,6 +56,7 @@ export const EXPLORE_ICONS = {
   ),
   close: <path d="m5 5 10 10M15 5 5 15" />,
   chevron: <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />,
+  swap: <path d="M4 7h12l-3-3M16 13H4l3 3" />,
   store: <path d="M3.5 8 5 4h10l1.5 4M3.5 8h13M3.5 8v8a.8.8 0 0 0 .8.8h11.4a.8.8 0 0 0 .8-.8V8M8 16.8v-4.3h4v4.3" />,
   // The phone set's gear (24 grid), drawn on this 20 grid at the same stroke.
   settings: (
@@ -103,10 +106,15 @@ export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: str
 export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<MerchantSummary, "payment" | "discountBps"> | null; gift?: boolean; discountBps?: number }) {
   const t = useT();
   const saving = discountBps ?? m?.discountBps ?? 0;
+  const giftCard = gift || m?.payment === "giftCard";
+  // A phone's rows drop "Dash accepted": every row of a Dash directory would carry it; "Gift card" says the other kind.
+  const dash = !useCompact() && m?.payment === "dash";
+  // No badge, no line: an empty one would lift the row's text off its centre.
+  if (!dash && !giftCard && saving <= 0) return null;
   return (
     <span className="explore-badges">
-      {m?.payment === "dash" && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
-      {(gift || m?.payment === "giftCard") && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
+      {dash && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
+      {giftCard && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
       {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: formatDiscountBps(saving) })}</span>}
     </span>
   );
@@ -114,7 +122,7 @@ export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<Merch
 
 export function AtmBadge({ kind }: { kind: AtmKind }) {
   const t = useT();
-  return <span className={`explore-badge ${kind === "sell" ? "is-gift" : "is-dash"}`}>{t(`explore.atm.${kind}`)}</span>;
+  return <span className={`explore-badge ${kind === "sell" ? "is-sell" : "is-dash"}`}>{t(`explore.atm.${kind}`)}</span>;
 }
 
 // ------------------------------------------------------------------ distance
@@ -318,39 +326,44 @@ function useOpenRow() {
 }
 
 /** The round icon buttons under a place: Directions, Website, Call. */
-export function RowActions({ kind, id, coord, label, website, phone, testId }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string }) {
+/** `describedBy`: the place the actions act on, when several places each have their own. */
+export function RowActions({ kind, id, coord, label, website, phone, testId, describedBy }: { kind: RowKind; id: number; coord: { lat: number; lon: number } | null; label: string; website: boolean; phone: boolean; testId: string; describedBy?: string }) {
   const t = useT();
   const open = useOpenRow();
-  const actions: { key: ExploreAction; icon: ReactNode; text: string; shown: boolean }[] = [
+  const all: { key: ExploreAction; icon: ReactNode; text: string; shown: boolean }[] = [
     { key: "directions", icon: EXPLORE_ICONS.directions, text: t("explore.merchant.directions"), shown: coord !== null },
     { key: "website", icon: EXPLORE_ICONS.globe, text: t("explore.merchant.website"), shown: website },
     { key: "call", icon: EXPLORE_ICONS.phone, text: t("explore.merchant.call"), shown: phone },
   ];
+  const actions = all.filter((a) => a.shown);
+  if (actions.length === 0) return null;
   return (
     <div className="explore-row-actions" data-testid={testId}>
-      {actions
-        .filter((a) => a.shown)
-        .map((a) => (
-          <button
-            key={a.key}
-            type="button"
-            className="explore-round-action"
-            data-testid={`${testId}-${a.key}`}
-            onClick={() => void open(kind, id, a.key, coord ? { ...coord, label } : undefined)}
-          >
-            <span className="explore-round-icon">
-              <Glyph20>{a.icon}</Glyph20>
-            </span>
-            <span>{a.text}</span>
-          </button>
-        ))}
+      {actions.map((a) => (
+        <button
+          key={a.key}
+          type="button"
+          className="explore-round-action"
+          data-testid={`${testId}-${a.key}`}
+          aria-describedby={describedBy}
+          onClick={() => void open(kind, id, a.key, coord ? { ...coord, label } : undefined)}
+        >
+          <span className="explore-round-icon">
+            <Glyph20>{a.icon}</Glyph20>
+          </span>
+          <span>{a.text}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-/** A search field with a clear button that keeps the field's width (no layout shift). */
+/** A search field with a clear button that keeps the field's width (no layout shift); on a phone the
+ * app's one search field. */
 export function SearchBox({ value, onChange, label, testId }: { value: string; onChange: (v: string) => void; label: string; testId: string }) {
   const t = useT();
+  const compact = useCompact();
+  if (compact) return <SearchField className="explore-search-input" label={label} placeholder={t("explore.search.short")} testId={testId} value={value} onChange={onChange} />;
   return (
     <div className="search-field explore-search">
       <Glyph20>{EXPLORE_ICONS.search}</Glyph20>

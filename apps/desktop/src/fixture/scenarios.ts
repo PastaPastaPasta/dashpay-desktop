@@ -272,6 +272,16 @@ export interface World {
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
   giftCardLongCode?: boolean;
+  /** A paid PiggyCards card's own extra fields (giftCards.ts), as a provider names them. */
+  giftCardExtras?: { label: string; value: string }[];
+  /** CTX merchants listed under another name, by CTX's id (giftCards.ts): long names on a phone. */
+  ctxMerchantNames?: Record<string, string>;
+  /** Directory merchants read with no physical place, by id (explore.ts): a refresh that drops a
+   * merchant's last place. */
+  explorePlaceless?: string[];
+  /** The directory as an earlier run downloaded it, published at this time (ms): Stores opens on it
+   * while this run's check installs the newer one (explore.ts). */
+  exploreDownloadedAt?: number;
   /** CardsRelay's read of every unpaid order: refunded with this refund (giftCards.ts); unset: as bought. */
   cardsrelayRefund?: CardsRelayRefund;
 }
