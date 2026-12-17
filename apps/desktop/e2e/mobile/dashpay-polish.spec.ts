@@ -341,7 +341,7 @@ const OVERLAYS: { name: string; scenario: string; open: (page: Page) => Promise<
     overlay: `profile-${row}-row-sheet`,
   })),
   { name: "profile details sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-details-more").tap()), overlay: "profile-details-more-sheet" },
-  { name: "connect an app sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-connect-app").tap()), overlay: "connect-app-sheet" },
+  { name: "connect an app sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "settings-advanced"), await p.getByTestId("connected-apps-connect").tap()), overlay: "connect-app-sheet" },
   { name: "edit profile sheet", scenario: "dashpay-registered", open: async (p) => void (await fromMore(p, "profile"), await p.getByTestId("profile-edit").tap()), overlay: "edit-profile-sheet" },
   {
     name: "change picture sheet",

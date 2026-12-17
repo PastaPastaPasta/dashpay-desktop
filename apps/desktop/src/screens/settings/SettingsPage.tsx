@@ -14,6 +14,7 @@ import { GeneralAdvanced, GeneralTab, PhoneResetCard } from "./General";
 import { AdvancedTab } from "./Identities";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { SecurityTab } from "./Security";
+import { useSettingsFocus } from "./settingsFocus";
 import { WalletsTab } from "./Wallets";
 
 const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
@@ -26,6 +27,7 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
   const compact = useCompact();
   const asked = useUi((s) => s.settingsTab);
   const tab = !compact && asked === "currency" ? "general" : asked;
+  useSettingsFocus();
   const tabs: Tab<SettingsTab>[] = (compact ? PHONE_TABS : SETTINGS_TABS).map((id) => ({ id, title: t(`settings.tabs.${id}`) }));
   return (
     <Page route="settings">

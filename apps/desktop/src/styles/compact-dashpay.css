@@ -124,69 +124,6 @@
   }
 }
 
-/* The user's own profile over the contacts (iOS's): avatar, name, username and a chevron. */
-[data-layout="compact"] .contacts-own {
-  display: flex;
-  align-items: center;
-  gap: var(--dw-space-m);
-  width: 100%;
-  min-height: 64px;
-  margin-bottom: var(--dw-space-m);
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border: 0;
-  border-radius: var(--dw-radius-card);
-  background: var(--dw-role-card);
-  color: var(--dw-role-text-primary);
-  text-align: start;
-}
-
-[data-layout="compact"] .contacts-own::after {
-  content: "";
-  flex: none;
-  width: 16px;
-  height: 16px;
-  background: var(--dw-role-text-tertiary);
-  -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
-  mask: var(--rc-glyph-chevron) center / contain no-repeat;
-}
-
-[data-layout="compact"][dir="rtl"] .contacts-own::after {
-  transform: scaleX(-1);
-}
-
-[data-layout="compact"] .contacts-own > .contact-avatar {
-  flex: none;
-}
-
-[data-layout="compact"] .contacts-own-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-}
-
-[data-layout="compact"] .contacts-own-name {
-  overflow: hidden;
-  font-size: var(--dw-type-headline-size);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .contacts-own-sub {
-  display: flex;
-  gap: var(--dw-space-xs);
-  overflow: hidden;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .contacts-own-sub > bdi {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Others on DashPay is as tall as what it holds: its empty line does not reach the tab bar. */
 [data-layout="compact"] .page-contacts .contacts-list > .contacts-network {
   flex: 0 0 auto;
@@ -550,13 +487,46 @@
   order: -1;
 }
 
-[data-layout="compact"] .contact-detail [data-testid="contact-activity-filter"] {
+/* Activity's heading, the payments it names while the filter is on, and the filter's 44 pt button
+ * on one line: turning the filter on or off moves nothing. */
+[data-layout="compact"] .contact-activity-head {
   display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .contact-detail [data-testid="contact-activity-filter"] > .segment {
-  flex: 1 1 0;
+[data-layout="compact"] .contact-activity-head > .contact-pane-heading {
+  flex: none;
+}
+
+/* The filter's one button: the choice it shows (while on) and its disc, the rest of the row. */
+[data-layout="compact"] .contact-activity-filter-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dw-space-s);
+  min-width: 0;
   min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+[data-layout="compact"] .contact-activity-chosen {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 [data-layout="compact"] .contact-activity-rows .tx-row {
@@ -1529,10 +1499,6 @@
 
 [data-layout="compact"] [data-testid="profile-share"] {
   --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3.5M7.5 8 12 3.5 16.5 8M7 11H5.5v9.5h13V11H17'/%3E%3C/svg%3E");
-}
-
-[data-layout="compact"] [data-testid="profile-connect-app"] {
-  --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1'/%3E%3C/svg%3E");
 }
 
 /* Usernames and the identity: a grouped list. */

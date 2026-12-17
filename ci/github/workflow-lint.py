@@ -344,6 +344,34 @@ def release_publish_gate_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     return errors
 
 
+def nightly_release_check_breaks(root: pathlib.Path, rel: pathlib.PurePath, doc) -> list[str]:
+    """In nightly.yml, release-check must run invite_create_gate (--ignored) when that test exists."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    if not (root / "rust/bin/dwcli/tests/invite_create_gate.rs").is_file():
+        return errors
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return errors
+    rc = jobs.get("release-check")
+    if not isinstance(rc, dict):
+        return errors
+    runs = [
+        str(step["run"])
+        for step in (rc.get("steps") or [])
+        if isinstance(step, dict) and "run" in step
+    ]
+    if not any(
+        re.search(r"(?:^|\s)--test\s+invite_create_gate\b", r) and re.search(r"(?:^|\s)--ignored\b", r)
+        for r in runs
+    ):
+        errors.append(
+            f"{rel}: jobs.release-check: must run dwcli's invite_create_gate release check (--ignored)"
+        )
+    return errors
+
+
 def lint(root: pathlib.Path) -> list[str]:
     errors = []
     github = root / ".github"
@@ -394,6 +422,9 @@ def lint(root: pathlib.Path) -> list[str]:
                     errors.append(f"{path.relative_to(root)}: {where}: {ref} has Actions cache steps: "
                                   "call it with `cache: 'false'`")
                 todo.append(target)
+    nightly = github / "workflows" / "nightly.yml"
+    if nightly in docs:
+        errors += nightly_release_check_breaks(root, nightly.relative_to(root), docs[nightly])
     return errors
 
 
