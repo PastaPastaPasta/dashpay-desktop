@@ -283,7 +283,7 @@ restore_wallet() {
   fi
   "$ax" wait "$pid" '^Restore a wallet$' 60 || return 1
   "$ax" set "$pid" textarea:0 "$phrase" >/dev/null || return 1
-  "$ax" press "$pid" '^Advanced options$' 60 || return 1
+  "$ax" press "$pid" '^Advanced options(:| \(|$)' 60 || return 1
   "$ax" press "$pid" '^A block height$' 30 || return 1
   "$ax" set "$pid" 'field:Block height' "$height" || return 1
   "$ax" press "$pid" '^Restore wallet$' 30 AXButton || return 1
