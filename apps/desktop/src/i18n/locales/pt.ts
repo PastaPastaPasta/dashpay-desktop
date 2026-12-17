@@ -260,4 +260,5 @@ export const pt: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "Digite um valor em {unit}",
   "pay.amountLine.tooLargeToConvert": "Grande demais para converter",
   "pay.amountLine.tryAgainSoon": "Tente novamente em alguns minutos.",
+  "home.shortcuts.phraseBackup": "Backup", "home.shortcuts.fileBackup": "Arquivo",
 };

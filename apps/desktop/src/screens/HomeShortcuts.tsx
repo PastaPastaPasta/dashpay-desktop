@@ -2,12 +2,14 @@
 // destinations; its Edit button, a long press on a phone, or a right click on a computer opens the
 // editor, where a slot is picked and then what goes in it. Each change is saved at once.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { layoutClass, useCompact } from "../app/layout";
+import { fileBackedUp } from "../app/backupReminder";
+import { phraseNotBackedUp, usePhraseBackups } from "../app/phraseBackup";
 import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, moveShortcutTo, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
@@ -206,6 +208,41 @@ function EditGlyph() {
   );
 }
 
+/** A phone's first tile while the wallet has a backup to make. `phrase`: it holds a recovery phrase that
+ * was never backed up (a wallet restored from its phrase has none to back up). `file`: what restores its
+ * funds is not all in a phrase (a seed with no phrase, a Dash Core wallet's issued address ranges or a
+ * raised lookahead), so it needs a backup file, until one is made. Any other wallet's file backup stays in
+ * Settings ▸ Backups. The tile covers the user's own first shortcut until the backup is made. */
+type SystemTile = "phrase" | "file";
+
+const TILES: Record<SystemTile, { testId: string; title: "home.shortcuts.phraseBackup" | "home.shortcuts.fileBackup" }> = {
+  phrase: { testId: "shortcut-phrase-backup", title: "home.shortcuts.phraseBackup" },
+  file: { testId: "shortcut-file-backup", title: "home.shortcuts.fileBackup" },
+};
+
+function useSystemTile(walletId: string): SystemTile | null {
+  const compact = useCompact();
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const wallet = wallets.data?.find((w) => w.walletId === walletId);
+  if (!compact || !wallet || wallet.watchOnly) return null;
+  if (phraseNotBackedUp(facts, wallet)) return "phrase";
+  return (!wallet.hasMnemonic || wallet.legacyIssued || wallet.raisedLookahead) && !fileBackedUp(walletId) ? "file" : null;
+}
+
+/** The first slot once the tile has gone because its phrase was backed up while Home was shown: the
+ * user's own shortcut comes back with a fade, the one thing on Home that moves. */
+function useReturning(walletId: string, tile: SystemTile | null): [boolean, () => void] {
+  const [returning, setReturning] = useState(false);
+  const was = useRef({ walletId, tile });
+  useLayoutEffect(() => {
+    if (was.current.walletId === walletId && was.current.tile && !tile) setReturning(true);
+    else if (tile || was.current.walletId !== walletId) setReturning(false);
+    was.current = { walletId, tile };
+  }, [walletId, tile]);
+  return [returning, () => setReturning(false)];
+}
+
 /** Home's bar: the wallet's four shortcuts and the button that edits them. */
 export function ShortcutCard({ walletId, network, shieldedActive, actions }: { walletId: string; network: NetworkInfo; shieldedActive: boolean; actions: ShortcutActions }) {
   const compact = useCompact();
@@ -214,6 +251,8 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
   const saved = useUi((s) => s.prefs.homeShortcuts?.[walletId]);
   const bar = shownShortcuts(saved, ctx);
   const run = useRun(actions);
+  const tile = useSystemTile(walletId);
+  const [returning, returned] = useReturning(walletId, tile);
   const [editing, setEditing] = useState<number | null>(null);
   const press = useLongPress(setEditing);
   return (
@@ -229,26 +268,43 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
           setEditing(slot);
         }}
       >
-        {bar.map((id, slot) => (
-          <button
-            key={id}
-            type="button"
-            className={compact ? "shortcut-item" : `shortcut-item shortcut-${id}`}
-            data-testid={`shortcut-${id}`}
-            data-slot={slot}
-            {...press(slot)}
-            onClick={() => run(id)}
-          >
-            <ShortcutIcon id={id} />
-            <span className="shortcut-title">{shortcutTitle(t, id)}</span>
-          </button>
-        ))}
+        {bar.map((id, slot) =>
+          tile && slot === 0 ? (
+            <button
+              key={tile}
+              type="button"
+              className="shortcut-item is-backup-tile"
+              data-testid={TILES[tile].testId}
+              data-slot={slot}
+              {...press(slot)}
+              onClick={() => (tile === "phrase" ? ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true }) : navigate("settings", { settingsTab: "backups" }))}
+            >
+              <ShortcutIcon id="backup" />
+              <span className="shortcut-title">{t(TILES[tile].title)}</span>
+            </button>
+          ) : (
+            <button
+              key={id}
+              type="button"
+              className={compact ? "shortcut-item" : `shortcut-item shortcut-${id}`}
+              data-testid={`shortcut-${id}`}
+              data-slot={slot}
+              data-returning={(returning && slot === 0) || undefined}
+              onAnimationEnd={slot === 0 ? returned : undefined}
+              {...press(slot)}
+              onClick={() => run(id)}
+            >
+              <ShortcutIcon id={id} />
+              <span className="shortcut-title">{shortcutTitle(t, id)}</span>
+            </button>
+          ),
+        )}
         <button type="button" className="shortcut-edit" data-testid="shortcut-edit" aria-label={t("home.shortcuts.edit")} title={t("home.shortcuts.edit")} onClick={() => setEditing(0)}>
           <EditGlyph />
         </button>
       </nav>
       </div>
-      {editing !== null && <ShortcutEditor walletId={walletId} ctx={ctx} bar={bar} initialSlot={editing} onClose={() => setEditing(null)} />}
+      {editing !== null && <ShortcutEditor walletId={walletId} ctx={ctx} bar={bar} tile={tile} initialSlot={editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
@@ -305,11 +361,14 @@ function useSlotDrag(count: number, onDrop: (from: number, to: number) => void) 
   return { dragging, props };
 }
 
-function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId: string; ctx: ShortcutContext; bar: ShortcutId[]; initialSlot: number; onClose: () => void }) {
+/** `tile`: the Back up tile covers the first slot; the editor shows it there and changes only the slots
+ * after it, and the user's own first shortcut, under it, stays as saved. */
+function ShortcutEditor({ walletId, ctx, bar, tile, initialSlot, onClose }: { walletId: string; ctx: ShortcutContext; bar: ShortcutId[]; tile: SystemTile | null; initialSlot: number; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const launch = useLaunch();
-  const [slot, setSlot] = useState(Math.min(initialSlot, bar.length - 1));
+  const first = tile ? 1 : 0;
+  const [slot, setSlot] = useState(Math.max(first, Math.min(initialSlot, bar.length - 1)));
   const offered = available(ctx);
   const wallets = useWallets();
   const save = (next: ShortcutId[] | null) => {
@@ -319,7 +378,9 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
   };
   const isDefault = bar.join() === shownShortcuts(undefined, ctx).join();
   const compact = useCompact();
-  const { dragging, props: drag } = useSlotDrag(bar.length, (from, to) => {
+  const { dragging, props: drag } = useSlotDrag(bar.length, (from, over) => {
+    const to = Math.max(first, over);
+    if (to === from) return;
     device.haptic("light");
     save(moveShortcutTo(bar, from, to));
     setSlot(to);
@@ -327,7 +388,22 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
   return (
     <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
       <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from}>
-        {bar.map((id, i) => (
+        {bar.map((id, i) =>
+          tile && i === 0 ? (
+            <button
+              key={tile}
+              type="button"
+              role="radio"
+              aria-checked={false}
+              disabled
+              className="shortcut-slot is-backup-tile"
+              data-testid="shortcut-slot-0"
+              aria-label={t("home.shortcuts.editor.slot", { position: 1, name: t(TILES[tile].title) })}
+            >
+              <ShortcutIcon id="backup" />
+              <span className="shortcut-title">{t(TILES[tile].title)}</span>
+            </button>
+          ) : (
           <button
             key={`${i}-${id}`}
             type="button"
@@ -347,10 +423,11 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
             <ShortcutIcon id={id} />
             <span className="shortcut-title">{shortcutTitle(t, id)}</span>
           </button>
-        ))}
+          ),
+        )}
       </div>
       <div className="shortcut-move">
-        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0} onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot <= first} onClick={() => {
           save(moveShortcut(bar, slot, -1));
           setSlot(slot - 1);
         }}>
@@ -375,6 +452,7 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
                 type="button"
                 className="shortcut-choice"
                 data-testid={`shortcut-choice-${id}`}
+                disabled={at < first}
                 aria-current={at === slot || undefined}
                 onClick={() => {
                   device.haptic("selection");

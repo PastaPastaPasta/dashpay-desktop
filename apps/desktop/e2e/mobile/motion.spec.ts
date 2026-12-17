@@ -391,7 +391,7 @@ async function closesWithoutCopy(page: Page, sheet: string, close?: Locator) {
 test.describe("a sheet that holds a secret closes in one frame, with no copy left behind", () => {
   test("the recovery phrase", async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
-    await page.getByTestId("home-phrase-backup-action").tap();
+    await page.getByTestId("shortcut-phrase-backup").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await page.getByTestId("recovery-words").waitFor();
     await closesWithoutCopy(page, "recovery-phrase");
