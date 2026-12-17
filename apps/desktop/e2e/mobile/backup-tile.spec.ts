@@ -131,7 +131,11 @@ for (const b of BARS)
     // The shortcut that comes back fades in; nothing else on Home animates.
     await expect(items(page).nth(at)).toHaveAttribute("data-returning", "true");
     await settle(page);
-    expect(await homeBoxes(page)).toEqual(before);
+    const after = await homeBoxes(page);
+    // The tile's title and the returning shortcut's are the one change; every other box is where it was.
+    const shared = (boxes: Record<string, number[]>) => Object.fromEntries(Object.entries(boxes).filter(([k]) => k in before && k in after));
+    expect(Object.keys(after).length).toBe(Object.keys(before).length);
+    expect(shared(after)).toEqual(shared(before));
   });
 
 test("while the tile covers Send, Money ▸ Send opens the send form", async ({ page }) => {
