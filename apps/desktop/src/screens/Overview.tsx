@@ -858,8 +858,8 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
-/** A wallet whose phrase was never backed up (made with "Later"): one quiet row that opens the
- * phrase and its check. Put away, it comes back in a day while the wallet holds funds; on an empty
+/** A wallet whose phrase was never backed up (made with "Later"), on a tablet or a computer: one quiet
+ * row that opens the phrase and its check. Put away, it comes back in a day while the wallet holds funds; on an empty
  * wallet it stays away until the wallet holds funds. Security keeps the entry until the phrase is checked. */
 function PhraseBackupRow({ walletId }: { walletId: string }) {
   const tr = useT();
@@ -872,35 +872,24 @@ function PhraseBackupRow({ walletId }: { walletId: string }) {
   const funded = (balance.data?.total ?? 0) > 0;
   const now = b.now().getTime();
   const wallet = wallets.data?.find((w) => w.walletId === walletId);
-  if (!phraseNotBackedUp(facts, wallet) || !phraseBackupRowShown(row, funded, now)) return null;
+  // A phone's bar holds the Back up tile instead (HomeShortcuts).
+  if (compact || !phraseNotBackedUp(facts, wallet) || !phraseBackupRowShown(row, funded, now)) return null;
   const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
   const dismiss = (
     <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => putOffPhraseBackupRow(walletId, funded, now)}>
       <VectorIcon name="close" size={16} />
     </button>
   );
-  // A tablet (the regular layout) shows Home's attention line; a phone the join row's quiet look.
-  if (!compact)
-    return (
-      <section className="platform-card card-l1 transfer-attention phrase-backup" data-testid="home-phrase-backup">
-        <p className="platform-card-text transfer-attention-line">
-          <span className="transfer-attention-text">{tr("home.phraseBackup.title")}</span>
-          <DashButton variant="tintedBlue" size="small" data-testid="home-phrase-backup-action" onClick={open}>
-            {tr("home.backupReminder.backup")}
-          </DashButton>
-          {dismiss}
-        </p>
-      </section>
-    );
   return (
-    <div className="home-join-row card-l1 phrase-backup" data-testid="home-phrase-backup">
-      <button type="button" className="home-join-open" data-testid="home-phrase-backup-action" onClick={open}>
-        <VectorBadge name="key" look="tint" tone="accent" size={32} />
-        <span className="home-join-title">{tr("home.phraseBackup.title")}</span>
-        <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
-      </button>
-      {dismiss}
-    </div>
+    <section className="platform-card card-l1 transfer-attention phrase-backup" data-testid="home-phrase-backup">
+      <p className="platform-card-text transfer-attention-line">
+        <span className="transfer-attention-text">{tr("home.phraseBackup.title")}</span>
+        <DashButton variant="tintedBlue" size="small" data-testid="home-phrase-backup-action" onClick={open}>
+          {tr("home.backupReminder.backup")}
+        </DashButton>
+        {dismiss}
+      </p>
+    </section>
   );
 }
 
@@ -919,7 +908,10 @@ function BackupReminder({ walletId }: { walletId: string }) {
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
   // A phrase never backed up has its own row (PhraseBackupRow); this one is the backup file's.
   const phraseDue = phraseNotBackedUp(usePhraseBackups(), wallet);
-  const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  const compact = useCompact();
+  // A phone's bar has a Back up tile for a wallet that needs the file to restore its funds (HomeShortcuts);
+  // any other wallet's file backup is in Settings ▸ Backups.
+  const due = !compact && !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
     <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
