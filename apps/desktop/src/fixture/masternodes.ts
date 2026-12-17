@@ -9,6 +9,7 @@
 import type { AppError } from "../api/generated/commands";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
 import type { AttachedKey, AttachedKeyRoleName, CollateralCoin, KeyCheckName, ListFacts, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, KeyPick, MasternodePayout, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, ProTxOperation, ProTxTerms, MasternodeRow, NetworkKind, RegistrarCapabilityName, ThemeName, TxRow, UpdateRegistrarPreview, UpdateRegistrarRequest } from "../api/generated/types";
+import { MAX_KEYS } from "../masternodes/keyImport";
 import { DUP_KEY, DUP_NODE, DUP_SERVICE as DUP_SERVICE_REASON, PAYEE_REUSE } from "../masternodes/protxReasons";
 import type { Ctx, Handlers } from "./handlers";
 import { FIXTURE_WALLET_ID, type FixtureWallet, type World } from "./scenarios";
@@ -107,6 +108,9 @@ export interface MasternodesWorld {
   rewardAddress: string;
   /** What `mn_import_keys_file` reads; absent or `null`: the user cancelled the dialog. */
   keyFile?: string | null;
+  /** Masternodes whose owner or payout key Platform's key index holds (a payout changed after registration);
+   * absent: none, as for a key given at registration. */
+  indexed?: string[];
   platformDown: boolean;
   trackedAt: Record<string, number>;
   /** The keychain owner key index of each own masternode with the owner role; other held registrations get their own fake owner address. */
@@ -935,67 +939,86 @@ function rewardRecord(world: World, id: string) {
 }
 
 const IMPORT_ROLES: AttachedKeyRoleName[] = ["owner", "voting", "payout"];
-/** mn-engine's `MAX_KEY_IMPORT_LINES`. */
-const MAX_IMPORT_KEYS = 500;
 const isKey = (text: string) => HEX64.test(text) || TEST_WIF.test(text);
 
+type ImportReading = { key: string; hash: string | null };
+
 /** A line of an import as key_import.rs reads it: `key` or `key:proTxHash`, the two also parted by a comma, a
- * semicolon or blanks, a hash also first. Of two 64-hex values the hash is the one `isMasternode` knows; when it
- * knows neither they read as the key, then the hash, `unsettled`: only Platform's key index may confirm it. */
-function importLine(raw: string, isMasternode: (hash: string) => boolean): { key: string; hash: string | null; unsettled: boolean } | null {
+ * semicolon or blanks, a hash also first. Two 64-hex values read as the key, then the hash, with the other order
+ * beside it (`swapped`). */
+function importLine(raw: string): (ImportReading & { swapped: ImportReading | null }) | null {
   const [first, second, more] = raw.split(/[:,;\s]+/).filter(Boolean);
   if (!first || more !== undefined) return null;
-  if (second === undefined) return isKey(first) ? { key: first, hash: null, unsettled: false } : null;
+  if (second === undefined) return isKey(first) ? { key: first, hash: null, swapped: null } : null;
   if (HEX64.test(first) && HEX64.test(second)) {
     const [a, b] = [first.toLowerCase(), second.toLowerCase()];
-    if (isMasternode(b)) return { key: a, hash: b, unsettled: false };
-    if (isMasternode(a)) return { key: b, hash: a, unsettled: false };
-    return { key: a, hash: b, unsettled: true };
+    return { key: a, hash: b, swapped: { key: b, hash: a } };
   }
-  if (isKey(first) && HEX64.test(second)) return { key: first, hash: second.toLowerCase(), unsettled: false };
-  if (HEX64.test(first) && isKey(second)) return { key: second, hash: first.toLowerCase(), unsettled: false };
+  if (isKey(first) && HEX64.test(second)) return { key: first, hash: second.toLowerCase(), swapped: null };
+  if (HEX64.test(first) && isKey(second)) return { key: second, hash: first.toLowerCase(), swapped: null };
   return null;
 }
 
 /** `Masternodes::import_keys`: each key goes to the masternode its line names, or to every one that holds it, for
- * the roles it has there; the masternode is tracked first. Owner and payout keys are read from Platform. */
-function importKeys(ctx: Ctx, text: string): KeyImportLine[] {
+ * the roles it has there; the masternode is tracked first. Owner and payout keys are read from Platform. A hash
+ * the session doesn't know as a masternode is read by id only when `unlisted`; otherwise only the key index may
+ * confirm it, and no row names it. */
+function importKeys(ctx: Ctx, text: string, unlisted: boolean): KeyImportLine[] {
   const { world } = ctx;
   const m = world.masternodes;
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((raw, i) => ({ line: i + 1, raw: raw.trim() })).filter(({ raw }) => raw !== "" && !raw.startsWith("#"));
   if (lines.length === 0) throw fail("invalid_argument", "no key to import");
-  if (lines.length > MAX_IMPORT_KEYS) throw fail("invalid_argument", `one import takes at most ${MAX_IMPORT_KEYS} keys`);
+  if (lines.length > MAX_KEYS) throw fail("invalid_argument", `one import takes at most ${MAX_KEYS} keys`);
   if (locked(world)) throw fail("vault.locked", "vault locked");
   const platform = !(world.noPlatform || m.platformDown);
   const out: KeyImportLine[] = [];
   let any = false;
   const rowFor = (line: number, proTxHash: string | null, result: KeyImportLine["result"], roles: AttachedKeyRoleName[] = [], trackedNow = false) => out.push({ line, proTxHash, result, roles, tracked: trackedNow });
+  const idOf = (key: string) => keyId(HEX64.test(key) ? key.toLowerCase() : key);
   /** A masternode the session holds: listed, the wallet's or tracked. */
-  const local = (hash: string) => !!listedOf(m, hash) || m.rows.some((r) => r.proTxHash === hash);
-  /** The masternodes whose Platform identity holds the key `id` (the key index). */
-  const holders = (id: string) => Object.keys(m.expected).filter((hash) => m.credits[hash] !== undefined && (["owner", "payout"] as const).some((role) => m.expected[hash]?.[role] === id));
-  for (const { line, raw } of lines) {
-    const parsed = importLine(raw, local);
-    if (!parsed) {
+  const local = (hash: string | null) => hash !== null && (!!listedOf(m, hash) || m.rows.some((r) => r.proTxHash === hash));
+  /** Whether the evonode identity of `hash` carries the key `id` as its owner or payout key. */
+  const onIdentity = (id: string) => (hash: string) => m.credits[hash] !== undefined && (["owner", "payout"] as const).some((role) => m.expected[hash]?.[role] === id);
+  /** The masternodes Platform's key index names for the key `id`: only keys added after an identity's creation. */
+  const holders = (id: string) => (m.indexed ?? []).filter(onIdentity(id));
+  // Settle each line's hash as the engine does, before any read.
+  const settled = lines.map(({ line, raw }) => {
+    const parsed = importLine(raw);
+    if (!parsed) return { line, reading: null, unsettled: false, swapped: null };
+    const { swapped, ...reading } = parsed;
+    if (reading.hash === null || local(reading.hash)) return { line, reading, unsettled: false, swapped: null };
+    if (swapped && local(swapped.hash)) return { line, reading: swapped, unsettled: false, swapped: null };
+    return { line, reading, unsettled: !unlisted, swapped: unlisted ? null : swapped };
+  });
+  /** The identities read by id for this import: the settled lines' hashes and the masternodes the session holds. */
+  const read = new Set([...settled.flatMap((l) => (l.reading?.hash && !l.unsettled ? [l.reading.hash] : [])), ...m.rows.map((r) => r.proTxHash)]);
+  for (const { line, reading: given, unsettled, swapped } of settled) {
+    if (!given) {
       rowFor(line, null, "invalid");
       continue;
     }
-    const id = keyId(HEX64.test(parsed.key) ? parsed.key.toLowerCase() : parsed.key);
+    let reading = given;
     let hashes: string[];
-    if (parsed.hash === null) {
-      hashes = [...new Set([...Object.keys(m.expected).filter((hash) => local(hash) && IMPORT_ROLES.some((role) => m.expected[hash]?.[role] === id)), ...(platform ? holders(id) : [])])].sort();
+    if (reading.hash === null) {
+      const id = idOf(reading.key);
+      const byList = Object.keys(m.expected).filter((hash) => !!listedOf(m, hash) && m.expected[hash]?.voting === id);
+      const byIdentity = platform ? [...read].filter(onIdentity(id)) : [];
+      hashes = [...new Set([...byList, ...byIdentity, ...(platform ? holders(id) : [])])].sort();
       if (hashes.length === 0) rowFor(line, null, platform && m.listState.synced ? "not_found" : "unavailable");
-    } else if (parsed.unsettled) {
-      hashes = platform && holders(id).includes(parsed.hash) ? [parsed.hash] : [];
-      if (hashes.length === 0) rowFor(line, null, platform ? "unknown_masternode" : "unavailable");
-    } else hashes = [parsed.hash];
+    } else if (unsettled) {
+      const named = [reading, ...(swapped ? [swapped] : [])].find((r) => platform && holders(idOf(r.key)).includes(r.hash!));
+      if (named) reading = named;
+      hashes = named ? [named.hash!] : [];
+      if (!named) rowFor(line, null, platform && m.listState.synced ? "unknown_masternode" : "unavailable");
+    } else hashes = [reading.hash];
+    const id = idOf(reading.key);
     for (const hash of hashes) {
       const listed = listedOf(m, hash);
       const identity = platform && m.credits[hash] !== undefined;
       const roles = IMPORT_ROLES.filter((role) => m.expected[hash]?.[role] === id && (role === "voting" ? !!listed : identity || m.registrations.includes(hash)));
       const known = !!listed || identity || m.rows.some((r) => r.proTxHash === hash);
       if (roles.length === 0) {
-        const result = !platform || !m.listState.synced ? "unavailable" : known ? "no_role" : parsed.hash === null ? "not_found" : "unknown_masternode";
+        const result = !platform || !m.listState.synced ? "unavailable" : known ? "no_role" : reading.hash === null ? "not_found" : "unknown_masternode";
         rowFor(line, known ? hash : null, result);
         continue;
       }
@@ -1225,10 +1248,10 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
       changed(ctx);
       return check;
     },
-    mn_import_keys: ({ text }, ctx) => importKeys(ctx, text),
-    mn_import_keys_file: (_, ctx) => {
+    mn_import_keys: ({ text, unlisted }, ctx) => importKeys(ctx, text, unlisted),
+    mn_import_keys_file: ({ unlisted }, ctx) => {
       const text = ctx.world.masternodes.keyFile;
-      return text == null ? null : importKeys(ctx, text);
+      return text == null ? null : importKeys(ctx, text, unlisted);
     },
     mn_detach_key: ({ proTxHash, role }, ctx) => {
       const { world } = ctx;

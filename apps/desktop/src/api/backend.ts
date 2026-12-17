@@ -776,10 +776,12 @@ export interface Backend {
   /** Needs an unlocked vault; the key is never echoed. */
   mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName>;
   mnDetachKey(proTxHash: string, role: AttachedKeyRoleName): Promise<boolean>;
-  /** Many keys at once, one a line (`key` or `key:proTxHash`). Needs an unlocked vault; no key is echoed. */
-  mnImportKeys(text: string): Promise<KeyImportLine[]>;
+  /** Many keys at once, one a line (`key` or `key:proTxHash`). `unlisted`: the user says every second value
+   * is a ProTx hash, so one the wallet doesn't know as a masternode is looked up on Platform. Needs an
+   * unlocked vault; no key is echoed. */
+  mnImportKeys(text: string, unlisted: boolean): Promise<KeyImportLine[]>;
   /** The same from a file the app reads itself; `null` when the user cancelled. */
-  mnImportKeysFile(): Promise<KeyImportLine[] | null>;
+  mnImportKeysFile(unlisted: boolean): Promise<KeyImportLine[] | null>;
   mnKeys(walletId: string, role: MasternodeKeyRoleName, start: number, count: number): Promise<MasternodeKeyInfo[]>;
   /** Consumes a `revealSecret` grant; the result is secret and never cached. */
   mnRevealKey(walletId: string, role: MasternodeKeyRoleName, index: number, grant: string): Promise<RevealedMasternodeKey>;

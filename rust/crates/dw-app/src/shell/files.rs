@@ -146,7 +146,7 @@ impl FilePurpose {
                 open_title: "Open Masternode Key File",
                 save_title: "Save Masternode Key File",
                 filter: "Text files",
-                extensions: &["txt"],
+                extensions: &["txt", "csv"],
                 max_bytes: MAX_KEY_FILE_BYTES + 1,
             },
         }

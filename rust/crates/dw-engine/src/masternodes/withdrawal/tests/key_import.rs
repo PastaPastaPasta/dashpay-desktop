@@ -57,7 +57,16 @@ impl Im {
     }
 
     fn import(&self, text: &str) -> Result<Vec<KeyImportLine>, MasternodesError> {
-        (self.f.engine).block_on(self.mn.import_keys(Zeroizing::new(text.to_owned())))
+        self.import_as(text, false)
+    }
+
+    /// `unlisted`: the caller vouches that every second value is a hash.
+    fn import_as(
+        &self,
+        text: &str,
+        unlisted: bool,
+    ) -> Result<Vec<KeyImportLine>, MasternodesError> {
+        (self.f.engine).block_on((self.mn).import_keys(Zeroizing::new(text.to_owned()), unlisted))
     }
 
     fn tracked(&self) -> Vec<[u8; 32]> {
@@ -116,11 +125,11 @@ fn keys_go_to_the_masternode_a_line_names_or_platform_finds_and_then_withdraw() 
             line(2, Some(&PRO_TX), Imported::Added, &[Role::Owner], true),
             line(3, Some(&PRO_TX), Imported::Added, &[Role::Payout], false),
             line(5, None, Imported::Invalid, &[], false),
-            // Two hex values, and nothing here says yet which is the hash:
-            // Platform holds this key for no identity of that id.
-            line(6, None, Imported::UnknownMasternode, &[], false),
-            // The list isn't synced here: the key may still be a voting key
-            // it would name.
+            // Nothing here says that hash is a masternode's (the list isn't
+            // synced), and Platform holds this key for no identity of that
+            // id: it is not named, and the list may still name it.
+            line(6, None, Imported::Unavailable, &[], false),
+            // The key may still be a voting key the list would name.
             line(7, None, Imported::Unavailable, &[], false),
         ]
     );
@@ -318,28 +327,46 @@ fn one_key_on_two_evonodes_is_stored_for_both_and_both_withdraw_under_one_creden
     assert_eq!(im.plat.sent().len(), 2);
 }
 
-/// A hex key written where the hash goes (`proTxHash:key`) is a value the
-/// engine can't tell from a hash. Until the session knows which value is a
-/// masternode's, neither is sent to Platform as an identity id nor named in
-/// a row; Platform is asked only who holds a public key hash.
+/// A line's second value is a hash only by the user's word: two keys on one
+/// line, or a hex key in the hash's place, look the same. Until the session
+/// knows a value as a masternode it is neither sent to Platform as an
+/// identity id nor named in a row; Platform is asked only who holds a public
+/// key hash, which also tells a hash written before its key.
 #[test]
-fn a_hex_key_in_the_hash_place_is_never_sent_or_repeated() {
+fn a_value_that_may_be_a_key_is_never_sent_or_repeated() {
     let im = Im::new(false);
     let hash = display_hex(&PRO_TX);
-    let swapped = format!("{hash}:{}", hex::encode(OWNER_SECRET));
-    let rows = im.import(&swapped).unwrap();
+    let by_id = |im: &Im| im.plat.reads(Read::Identity);
+    // Two keys on one line, a WIF and a hex one, and the same with two hex
+    // keys: neither is a hash, and neither leaves.
+    let two_keys = format!(
+        "{} {}\n{},{}\n",
+        wif(&OWNER_SECRET),
+        hex::encode(PAYOUT_SECRET),
+        hex::encode(STRANGER),
+        hex::encode(PAYOUT_SECRET),
+    );
+    let rows = im.import(&two_keys).unwrap();
     assert_eq!(
         rows,
-        [line(1, None, Imported::UnknownMasternode, &[], false)]
+        [
+            line(1, None, Imported::Unavailable, &[], false),
+            line(2, None, Imported::Unavailable, &[], false),
+        ]
     );
-    assert_eq!(im.plat.reads(Read::Identity), 0, "no identity read by id");
-    assert_eq!(im.plat.reads(Read::Holders), 1);
+    assert_eq!(by_id(&im), 0, "no identity read by id");
     assert!(im.tracked().is_empty());
-    // As the tools write it, Platform's key index confirms the hash: the
-    // identity holding the key has that id.
-    let written = format!("{}:{hash}", hex::encode(OWNER_SECRET));
+    for secret in [&OWNER_SECRET, &PAYOUT_SECRET, &STRANGER] {
+        let mut reversed = *secret;
+        reversed.reverse();
+        let shown = format!("{rows:?}");
+        assert!(!shown.contains(&hex::encode(secret)) && !shown.contains(&hex::encode(reversed)));
+    }
+    // A hash before its hex key: the key index names the hash as the
+    // identity holding the key, so it is stored, still with no read by id.
+    let swapped = format!("{hash}:{}", hex::encode(OWNER_SECRET));
     assert_eq!(
-        im.import(&written).unwrap(),
+        im.import(&swapped).unwrap(),
         [line(
             1,
             Some(&PRO_TX),
@@ -348,9 +375,9 @@ fn a_hex_key_in_the_hash_place_is_never_sent_or_repeated() {
             true
         )]
     );
-    assert_eq!(im.plat.reads(Read::Identity), 0);
-    // Once the masternode is tracked the session knows which value is the
-    // hash, in either order.
+    assert_eq!(by_id(&im), 0);
+    // Once the masternode is tracked the session knows the hash, in either
+    // order, and reads its identity by id.
     let swapped = format!("{hash}:{}", hex::encode(PAYOUT_SECRET));
     assert_eq!(
         im.import(&swapped).unwrap(),
@@ -362,7 +389,45 @@ fn a_hex_key_in_the_hash_place_is_never_sent_or_repeated() {
             false
         )]
     );
+    assert_eq!(by_id(&im), 1);
     assert_eq!(im.held(&PRO_TX, "payout"), Some(hash_of(&PAYOUT_SECRET)));
+}
+
+/// A masternode that left the list is no masternode the session knows, and
+/// its keys were given at registration, which Platform's key index doesn't
+/// hold. On the caller's word that the second value is its ProTx hash, the
+/// owner identity is read by id and the key stored.
+#[test]
+fn an_unlisted_masternode_is_read_by_id_only_on_the_callers_word() {
+    let im = Im::new(false);
+    im.plat.deviate(Read::Holders, Dev::Fail, ALWAYS);
+    let text = format!("{}:{}", wif(&OWNER_SECRET), display_hex(&PRO_TX));
+    assert_eq!(
+        im.import(&text).unwrap(),
+        [line(1, None, Imported::Unavailable, &[], false)]
+    );
+    assert_eq!(im.plat.reads(Read::Identity), 0);
+    assert_eq!(
+        im.import_as(&text, true).unwrap(),
+        [line(
+            1,
+            Some(&PRO_TX),
+            Imported::Added,
+            &[Role::Owner],
+            true
+        )]
+    );
+    assert_eq!(im.plat.reads(Read::Identity), 1);
+    // A hash Platform keeps no owner identity for is not tracked or named.
+    let nobody = format!("{}:{}", wif(&PAYOUT_SECRET), "5b".repeat(32));
+    let rows = im.import_as(&nobody, true).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].pro_tx_hash.as_ref(), rows[0].tracked),
+        (None, false)
+    );
+    assert_ne!(rows[0].result, Imported::Added);
+    assert_eq!(im.tracked(), [PRO_TX]);
 }
 
 /// Withdraw all rewards sends a few evonodes at a time: withdrawals of

@@ -7,7 +7,7 @@ import type { MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, M
 import { withdrawalRequest } from "./withdraw";
 
 /** Why an evonode with a key here is left out. */
-export type SkipReason = "below_minimum" | "open" | "checking" | "p2sh" | "unverified" | "failed";
+export type SkipReason = "below_minimum" | "open" | "refused" | "checking" | "p2sh" | "unverified" | "failed";
 
 export type Entry =
   | { kind: "ready"; row: MasternodeRow; quote: MnWithdrawalQuote; key: MnWithdrawalKey; needsAck: boolean }
@@ -32,28 +32,33 @@ export const offersWithdrawAll = (rows: readonly MasternodeRow[]): boolean => ca
 
 const NOT_AN_EVONODE = ["masternodes.no_identity", "masternodes.withdrawal_shared", "masternodes.not_evonode", "masternodes.not_found"] as const;
 
+const destinationOf = (quote: MnWithdrawalQuote, key: MnWithdrawalKey) => (key === "owner" ? quote.ownerDestination : quote.payoutDestination);
+
 /** One evonode's part in the sheet from its quote, or from the error its quote ended with; `null`
  * for one this wallet holds no key for, or that Platform keeps no identity for. */
 export function entryOf(row: MasternodeRow, read: { quote: MnWithdrawalQuote } | { error: unknown }): Entry | null {
   if ("error" in read) return NOT_AN_EVONODE.some((code) => hasCode(read.error, code)) ? null : { kind: "skipped", row, reason: "failed" };
   const { quote } = read;
-  const key: MnWithdrawalKey | null = quote.payoutKey ? "payout" : quote.ownerKey ? "owner" : null;
-  if (!key) return null;
-  if (quote.open) return { kind: "skipped", row, reason: "open" };
+  // The payout key first: it may pay any address. The owner key when only it can sign now.
+  const held: MnWithdrawalKey[] = [...(quote.payoutKey ? ["payout" as const] : []), ...(quote.ownerKey ? ["owner" as const] : [])];
+  if (held.length === 0) return null;
+  // A refused attempt is tried again from that evonode's own Withdraw rewards, which signs it at the same nonce.
+  if (quote.open) return { kind: "skipped", row, reason: quote.open.state === "refused" ? "refused" : "open" };
   if (BigInt(quote.claimableCredits) < BigInt(quote.minCredits) || quote.claimableCredits === "0") return { kind: "skipped", row, reason: "below_minimum" };
-  const destination = key === "owner" ? quote.ownerDestination : quote.payoutDestination;
-  if (destination?.kind !== "fixed") {
+  const key = held.find((candidate) => destinationOf(quote, candidate)?.kind === "fixed");
+  if (!key) {
+    const destination = destinationOf(quote, held[0]);
     const reason = destination?.kind !== "checking" ? "checking" : destination.reason === "owner_payout_p2sh" ? "p2sh" : destination.reason === "unverified" ? "unverified" : "checking";
     return { kind: "skipped", row, reason };
   }
   return { kind: "ready", row, quote, key, needsAck: key === "owner" && quote.ownerPayoutUnknown };
 }
 
-type Ready = Extract<Entry, { kind: "ready" }>;
+export type Ready = Extract<Entry, { kind: "ready" }>;
 
 /** Where `entry`'s withdrawal pays under `to`. */
 export function paysTo(entry: Ready, to: Destination): string {
-  const fixed = entry.key === "owner" ? entry.quote.ownerDestination : entry.quote.payoutDestination;
+  const fixed = destinationOf(entry.quote, entry.key);
   const own = fixed?.kind === "fixed" ? fixed.address : "";
   return entry.key === "owner" || to.kind === "payout" ? own : to.address.trim();
 }
@@ -82,6 +87,13 @@ export function totals(entries: readonly Ready[]): Totals {
     { count: 0, credits: 0n, feeCredits: 0n, expectedDuffs: 0 },
   );
 }
+
+/** The evonodes whose unknown payout address one tick of the checkbox covers: a tick stands only while
+ * this is what it was given for, so an evonode that joins later is never confirmed unseen. */
+export const ackKey = (entries: readonly Ready[]): string => entries.filter((entry) => entry.needsAck).map((entry) => entry.row.proTxHash).sort().join(",");
+
+/** Whether a run's row ended with a withdrawal Platform took: sent, and not refused. */
+export const wasSent = (status: RunStatus | undefined): boolean => status?.kind === "record" && status.record.state !== "refused";
 
 /** What a quote says that a withdrawal was reviewed against: a change of any of it between the review
  * and the send leaves that evonode out (Withdraw rewards' own rule). */

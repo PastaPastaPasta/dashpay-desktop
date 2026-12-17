@@ -689,12 +689,16 @@ export const masternodes = {
       "inputHelp@mobile":
         "Compressed WIF or 64 hex characters. If a key isn't found, add its masternode's ProTx hash after it: key:ProTx hash. Lines that start with # are skipped. Every wallet on this device can use these keys. Backups don't include them: keep your own copy.",
       file: "Choose a file",
+      /** Off: a line's ProTx hash is looked up only when it is a masternode the wallet already knows. */
+      unlisted: "Include masternodes that left the masternode list",
+      unlistedHelp: "Looks up each line's ProTx hash on Platform. Tick this only if every line is key:ProTx hash, never two keys.",
       submit: "Import keys",
       busy: "Checking each key…",
       locked: "Unlock to import keys.",
       empty: "Paste at least one private key.",
       tooMany: "One import takes up to 500 keys. Import a longer list in parts.",
       refused: "Couldn’t read keys from this file. It must be a text file of up to 500 keys, one per line.",
+      pasteRefused: "Couldn’t read these lines. Paste up to 500 keys, one per line.",
       added: { one: "Keys added for {count} masternode.", other: "Keys added for {count} masternodes." },
       already: { one: "{count} key was already added.", other: "{count} keys were already added." },
       nothing: "No key was added.",
@@ -703,7 +707,7 @@ export const masternodes = {
       result: {
         invalid: "Line {line}: not a private key for this network.",
         not_found: "Line {line}: no masternode found for this key. Add its ProTx hash after the key.",
-        unknown_masternode: "Line {line}: couldn’t match this key to a masternode with that ProTx hash.",
+        unknown_masternode: "Line {line}: no masternode found with this ProTx hash. If it left the masternode list, tick “Include masternodes that left the masternode list” and import again.",
         no_role: "Line {line}: not an active owner, voting or payout key of this masternode.",
         unavailable: "Line {line}: couldn't check this key yet. Try again once the wallet has synced and Platform answers.",
         key_exists: "Line {line}: another key is already added for this masternode. Remove it first.",
@@ -1844,6 +1848,7 @@ export const masternodes = {
     skip: {
       below_minimum: "Not enough rewards yet",
       open: "An earlier withdrawal is still being checked",
+      refused: "Its last withdrawal was refused. Open its Withdraw rewards to try again.",
       checking: "Waiting for a verified payout address",
       p2sh: "The owner key can't withdraw to a P2SH payout address",
       unverified: "Can't check this evonode yet",
@@ -1864,7 +1869,7 @@ export const masternodes = {
     changed: "Some details changed. Review the withdrawals again.",
     sending: "Withdrawing… {done} of {total}",
     stop: "Stop",
-    stopping: "Stopping after this one…",
+    stopping: "Stopping…",
     /** One evonode's result once the run reached it. */
     row: {
       waiting: "Waiting",

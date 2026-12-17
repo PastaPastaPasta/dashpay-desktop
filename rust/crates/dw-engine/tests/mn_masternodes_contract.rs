@@ -1039,7 +1039,7 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
             mn.detach_key("zz".into(), AttachedKeyRole::Owner)
                 .await
                 .map(drop),
-            mn.import_keys(Zeroizing::new("# no key\n\n".into()))
+            mn.import_keys(Zeroizing::new("# no key\n\n".into()), false)
                 .await
                 .map(drop),
             mn.preview_registration(wallet, bad_request())

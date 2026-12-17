@@ -175,12 +175,16 @@ commands! {
     /// Stores many keys at once: `text` holds one a line, `key` or
     /// `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
     /// to the masternode it names or to every one that holds it, for the
-    /// roles it has there; the masternode is tracked first. Needs an
-    /// unlocked vault; no grant. No key is echoed: a row names its line.
+    /// roles it has there; the masternode is tracked first. `unlisted`: the
+    /// user says every second value is a ProTx hash, so one that is no
+    /// masternode the wallet knows is looked up on Platform (a masternode
+    /// that left the list); without it such a value is sent nowhere, as it
+    /// may be a key. Needs an unlocked vault; no grant. No key is echoed: a
+    /// row names its line.
     #[facade("Masternodes::import_keys")]
-    fn mn_import_keys(state, text: String) -> Vec<KeyImportLine> {
+    fn mn_import_keys(state, text: String, unlisted: bool) -> Vec<KeyImportLine> {
         let text = Zeroizing::new(text);
-        let rows = state.masternodes().await?.import_keys(text).await?;
+        let rows = state.masternodes().await?.import_keys(text, unlisted).await?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
@@ -188,7 +192,7 @@ commands! {
     /// `mn_import_keys` does; `null` when the user cancelled. The file's
     /// text never reaches the renderer.
     #[facade("Masternodes::import_keys")]
-    fn mn_import_keys_file(state) -> Option<Vec<KeyImportLine>> {
+    fn mn_import_keys_file(state, unlisted: bool) -> Option<Vec<KeyImportLine>> {
         let Some(file) = crate::api::files::open(&state, FilePurpose::MasternodeKeys).await? else {
             return Ok(None);
         };
@@ -197,7 +201,7 @@ commands! {
             .map(|text| Zeroizing::new(text.to_owned()))
             .map_err(|_| EngineError::InvalidArgument("the file is not a text file of keys".into()))?;
         drop(data);
-        let rows = state.masternodes().await?.import_keys(text).await?;
+        let rows = state.masternodes().await?.import_keys(text, unlisted).await?;
         Ok(Some(rows.into_iter().map(Into::into).collect()))
     }
 

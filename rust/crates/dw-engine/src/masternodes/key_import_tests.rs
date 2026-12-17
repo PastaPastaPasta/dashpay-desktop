@@ -6,7 +6,7 @@ use dashcore::ecdsa::EcdsaSecretKey;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeySettersV0;
 use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
 use dpp::identity::v0::IdentityV0;
-use dpp::identity::{IdentityPublicKey, SecurityLevel};
+use dpp::identity::{IdentityPublicKey, KeyType, SecurityLevel};
 use dpp::prelude::Identifier;
 use platform_wallet::masternode::MasternodeListSummary;
 
@@ -303,16 +303,18 @@ fn line_of(text: &str) -> Line {
     lines.remove(0)
 }
 
-/// A line of two 64-hex values: what the session holds says which is the
-/// hash; when nothing does, the line is left for Platform's key index.
+/// A line's hash is read from Platform by id only when the session knows it
+/// as a masternode. Of two 64-hex values the one it knows is the hash; a
+/// hash it doesn't know leaves the line unsettled, for Platform's key index,
+/// unless the caller vouches for it (`unlisted`).
 #[test]
-fn a_two_hex_line_takes_as_its_hash_the_value_the_session_knows_as_a_masternode() {
+fn a_hash_is_settled_only_by_what_the_session_knows_or_the_callers_word() {
     let (key, hash) = (hex_key(9), display_hex(&HASH));
     let known = synced(vec![listed(HASH, [7; 20])]);
     let none = BTreeSet::new();
     for text in [format!("{key}:{hash}"), format!("{hash}:{key}")] {
         let mut line = line_of(&text);
-        settle(&mut line, &known, &none);
+        settle(&mut line, &known, &none, false);
         assert_eq!(
             (line.read.secret[0], line.read.hash),
             (9, Some(HASH)),
@@ -323,18 +325,212 @@ fn a_two_hex_line_takes_as_its_hash_the_value_the_session_knows_as_a_masternode(
     // Tracked, with no list: the same.
     let unlisted = synced(Vec::new());
     let mut line = line_of(&format!("{hash}:{key}"));
-    settle(&mut line, &unlisted, &BTreeSet::from([HASH]));
+    settle(&mut line, &unlisted, &BTreeSet::from([HASH]), false);
     assert_eq!((line.read.secret[0], line.read.hash), (9, Some(HASH)));
-    // Neither value is a known masternode: as written, and unsettled.
+    // Neither value is a known masternode: as written, unsettled, and the
+    // other reading kept for the key index.
     for text in [format!("{key}:{hash}"), format!("{hash}:{key}")] {
         let mut line = line_of(&text);
         let written = line.read.secret[0];
-        settle(&mut line, &unlisted, &none);
-        assert!(line.unsettled, "{text}");
+        settle(&mut line, &unlisted, &none, false);
+        assert!(line.unsettled && line.swapped.is_some(), "{text}");
         assert_eq!(line.read.secret[0], written);
     }
-    // A WIF is the key whatever the session knows: nothing to settle.
-    let mut line = line_of(&format!("{}:{hash}", wif(2)));
-    settle(&mut line, &unlisted, &none);
+    // A WIF is the key, but what stands beside it may be another key: an
+    // unknown hash is unsettled all the same.
+    let beside_wif = format!("{}:{hash}", wif(2));
+    let mut line = line_of(&beside_wif);
+    settle(&mut line, &unlisted, &none, false);
+    assert!(line.unsettled && line.swapped.is_none());
+    let mut line = line_of(&beside_wif);
+    settle(&mut line, &known, &none, false);
     assert!(!line.unsettled);
+    // On the caller's word every second value is a hash: as written.
+    for text in [beside_wif, format!("{key}:{hash}")] {
+        let mut line = line_of(&text);
+        let written = line.read.secret[0];
+        settle(&mut line, &unlisted, &none, true);
+        assert!(!line.unsettled && line.swapped.is_none(), "{text}");
+        assert_eq!((line.read.secret[0], line.read.hash), (written, Some(HASH)));
+    }
+    // A key alone has nothing to settle.
+    let mut line = line_of(&key);
+    settle(&mut line, &unlisted, &none, false);
+    assert!(!line.unsettled);
+}
+
+fn answers(
+    by_id: Vec<([u8; 32], Option<Option<Identity>>)>,
+    holders: Vec<([u8; 20], Option<Vec<Identity>>)>,
+) -> Answers {
+    Answers {
+        by_id: by_id.into_iter().collect(),
+        holders: holders.into_iter().collect(),
+    }
+}
+
+fn hashes(found: &Found) -> Result<Vec<[u8; 32]>, KeyImportResult> {
+    match &found.candidates {
+        Ok(candidates) => Ok(candidates.iter().map(|c| c.hash).collect()),
+        Err(result) => Err(*result),
+    }
+}
+
+/// A key with no hash is found among the masternodes read for the import
+/// (a tracked evonode whose payout key is not its voting key), by its
+/// listed voting key, and by Platform's key index.
+#[test]
+fn a_key_alone_is_found_by_the_identities_read_the_list_and_the_key_index() {
+    let line = line_of(&hex_key(9));
+    let id = line.read.id;
+    let owner = key(1, Purpose::OWNER, KeyType::ECDSA_HASH160, &[8; 20]);
+    let payout = key(0, Purpose::TRANSFER, KeyType::ECDSA_HASH160, &id);
+    let tracked = identity(&HASH, vec![owner.clone(), payout.clone()]);
+    let known = synced(Vec::new());
+    let seen = answers(
+        vec![(HASH, Some(Some(tracked)))],
+        vec![(id, Some(Vec::new()))],
+    );
+    assert_eq!(hashes(&resolve(&known, &seen, &line)), Ok(vec![HASH]));
+
+    let other = [0x33; 32];
+    let listed_voter = synced(vec![listed(other, id)]);
+    let none = answers(vec![(other, Some(None))], vec![(id, Some(Vec::new()))]);
+    assert_eq!(
+        hashes(&resolve(&listed_voter, &none, &line)),
+        Ok(vec![other])
+    );
+
+    let indexed = identity(&other, vec![owner.clone(), payout]);
+    let by_key = answers(Vec::new(), vec![(id, Some(vec![indexed]))]);
+    assert_eq!(hashes(&resolve(&known, &by_key, &line)), Ok(vec![other]));
+
+    // Nothing has it: not found once everything answered, unavailable
+    // while a read is missing or the list isn't synced.
+    let nothing = answers(vec![(HASH, Some(None))], vec![(id, Some(Vec::new()))]);
+    assert_eq!(
+        hashes(&resolve(&known, &nothing, &line)),
+        Err(KeyImportResult::NotFound)
+    );
+    for missing in [
+        answers(vec![(HASH, None)], vec![(id, Some(Vec::new()))]),
+        answers(vec![(HASH, Some(None))], vec![(id, None)]),
+    ] {
+        assert_eq!(
+            hashes(&resolve(&known, &missing, &line)),
+            Err(KeyImportResult::Unavailable)
+        );
+    }
+    let unsynced = Known::of(ListView::default());
+    assert_eq!(
+        hashes(&resolve(&unsynced, &nothing, &line)),
+        Err(KeyImportResult::Unavailable)
+    );
+}
+
+/// Platform's key index also holds identities that are no masternode's
+/// owner identity (a voting identity has the same voting key): `read`
+/// keeps owner identities only, so such a holder makes no row.
+#[test]
+fn only_owner_identities_count_as_holders() {
+    let voting = key(0, Purpose::VOTING, KeyType::ECDSA_HASH160, &ID);
+    assert!(!is_owner_identity(&identity(&HASH, vec![voting])));
+    let owner = key(1, Purpose::OWNER, KeyType::ECDSA_HASH160, &ID);
+    assert!(is_owner_identity(&identity(&HASH, vec![owner])));
+}
+
+/// An unsettled hash counts once the key index names it as the identity
+/// holding the line's key, in either reading; nothing else confirms it.
+#[test]
+fn an_unsettled_hash_is_confirmed_only_by_the_key_index() {
+    let (key_hex, hash) = (hex_key(9), display_hex(&HASH));
+    let known = synced(Vec::new());
+    let none = BTreeSet::new();
+    let settled = |text: &str| {
+        let mut line = line_of(text);
+        settle(&mut line, &known, &none, false);
+        assert!(line.unsettled);
+        line
+    };
+    let written = settled(&format!("{key_hex}:{hash}"));
+    let owner = |id: &[u8; 20]| {
+        identity(
+            &HASH,
+            vec![key(1, Purpose::OWNER, KeyType::ECDSA_HASH160, id)],
+        )
+    };
+    let id = written.read.id;
+    let names_it = answers(Vec::new(), vec![(id, Some(vec![owner(&id)]))]);
+    let found = resolve(&known, &names_it, &written);
+    assert_eq!((hashes(&found), found.swapped), (Ok(vec![HASH]), false));
+
+    // Written the other way round, the swapped reading is the one named.
+    let reversed = settled(&format!("{hash}:{key_hex}"));
+    let swapped_id = reversed.swapped.as_ref().unwrap().id;
+    assert_eq!(swapped_id, id);
+    let both = answers(
+        Vec::new(),
+        vec![
+            (reversed.read.id, Some(Vec::new())),
+            (id, Some(vec![owner(&id)])),
+        ],
+    );
+    let found = resolve(&known, &both, &reversed);
+    assert_eq!((hashes(&found), found.swapped), (Ok(vec![HASH]), true));
+
+    // The key's holder is another masternode: the line's hash is not one.
+    let mut elsewhere = owner(&id);
+    let Identity::V0(v0) = &mut elsewhere;
+    v0.id = Identifier::from([0x77; 32]);
+    let other = answers(Vec::new(), vec![(id, Some(vec![elsewhere]))]);
+    assert_eq!(
+        hashes(&resolve(&known, &other, &written)),
+        Err(KeyImportResult::UnknownMasternode)
+    );
+    let unanswered = answers(Vec::new(), vec![(id, None)]);
+    assert_eq!(
+        hashes(&resolve(&known, &unanswered, &written)),
+        Err(KeyImportResult::Unavailable)
+    );
+}
+
+/// What goes to Platform: an identity is asked for by id only for a settled
+/// hash or a masternode the session knows; an unsettled line's values go
+/// nowhere but, hashed, to the key index.
+#[test]
+fn an_unsettled_lines_values_are_never_read_by_id() {
+    let hash = display_hex(&HASH);
+    let known = synced(vec![listed([0x33; 32], [7; 20])]);
+    let tracked = BTreeSet::from([[0x44; 32]]);
+    let text = format!(
+        "{}:{hash}\n{}:{hash}\n{}:{}\n",
+        hex_key(9),
+        wif(2),
+        hex_key(5),
+        display_hex(&[0x33; 32])
+    );
+    let (mut lines, _) = parse(&text, NET).ok().unwrap();
+    for line in &mut lines {
+        settle(line, &known, &tracked, false);
+    }
+    assert_eq!(
+        lines.iter().map(|l| l.unsettled).collect::<Vec<_>>(),
+        [true, true, false]
+    );
+    // Only the listed masternode's hash: no key-alone line, so the tracked
+    // one isn't read either.
+    assert_eq!(
+        hashes_by_id(&lines, &known, &tracked),
+        BTreeSet::from([[0x33; 32]])
+    );
+    let asked = ids_by_key(&lines);
+    assert!(asked.contains(&lines[0].read.id) && asked.contains(&lines[1].read.id));
+    assert!(asked.contains(&lines[0].swapped.as_ref().unwrap().id));
+    assert!(!asked.contains(&lines[2].read.id));
+    // A key alone reads every masternode the session knows it could be on.
+    let (alone, _) = parse(&hex_key(6), NET).ok().unwrap();
+    assert_eq!(
+        hashes_by_id(&alone, &known, &tracked),
+        BTreeSet::from([[0x44; 32]])
+    );
 }

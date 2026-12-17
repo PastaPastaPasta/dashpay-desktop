@@ -99,6 +99,10 @@ export function MyMasternodes(props: MyMasternodesProps) {
     setUnlockNext(false);
     ui.set({ dialog: "unlock" });
   }, [unlockNext]);
+  const unlockFromFlow = () => {
+    onFlow?.(null);
+    setUnlockNext(true);
+  };
   return (
     <>
       <MyMasternodesBody {...props} actions={actions} selected={selected} setSelected={setSelected} onAddKey={setAddingKey} />
@@ -127,10 +131,7 @@ export function MyMasternodes(props: MyMasternodesProps) {
       {flow === "import" && (
         <ImportKeysSheet
           onClose={() => onFlow?.(null)}
-          onUnlock={() => {
-            onFlow?.(null);
-            setUnlockNext(true);
-          }}
+          onUnlock={unlockFromFlow}
           onShow={setSelected}
           onWithdraw={() => onFlow?.("withdrawAll")}
         />
@@ -140,10 +141,7 @@ export function MyMasternodes(props: MyMasternodesProps) {
           wallet={wallet}
           network={props.network}
           onClose={() => onFlow?.(null)}
-          onUnlock={() => {
-            onFlow?.(null);
-            setUnlockNext(true);
-          }}
+          onUnlock={unlockFromFlow}
           onImport={() => onFlow?.("import")}
         />
       )}

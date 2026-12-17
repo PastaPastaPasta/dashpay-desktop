@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppError, MasternodeRow, MnWithdrawal, MnWithdrawalQuote } from "../api/generated/types";
 import { row as fixtureRow } from "../fixture/masternodes";
-import { candidates, entryOf, holdsRewards, offersWithdrawAll, paysTo, pooled, requestOf, type RunApi, type RunItem, type RunStatus, runWithdrawals, snapshotOf, totals, unfinished } from "./withdrawAll";
+import { ackKey, candidates, entryOf, holdsRewards, offersWithdrawAll, paysTo, pooled, requestOf, type RunApi, type RunItem, type RunStatus, runWithdrawals, snapshotOf, totals, unfinished, wasSent } from "./withdrawAll";
 
 const err = (code: AppError["code"]): AppError => ({ code, message: code, data: null });
 const PAYOUT = "yPay8vK2Lw2dCsWHrPJeS4tYGmEGQnWm4c";
@@ -68,13 +68,20 @@ describe("an evonode's part in Withdraw all rewards", () => {
       return entry?.kind === "skipped" ? entry.reason : entry?.kind;
     };
     expect(reason(quote("b1", { open: record("b1") }))).toBe("open");
-    expect(reason(quote("b1", { open: record("b1", "refused") }))).toBe("open");
+    // A refused attempt is tried again from that evonode's own sheet, at its nonce: never from here.
+    expect(reason(quote("b1", { open: record("b1", "refused") }))).toBe("refused");
     expect(reason(quote("b1", { claimableCredits: "0", expectedDuffs: null }))).toBe("below_minimum");
     expect(reason(quote("b1", { claimableCredits: "999999" }))).toBe("below_minimum");
     expect(reason(quote("b1", { payoutDestination: { kind: "checking", reason: "platform_behind" } }))).toBe("checking");
     expect(reason(quote("b1", { payoutDestination: { kind: "checking", reason: "unverified" } }))).toBe("unverified");
     expect(reason(ownerOnly("b1", { ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } }))).toBe("p2sh");
     expect(reason(ownerOnly("b1", { ownerDestination: null }))).toBe("checking");
+  });
+
+  it("signs with the owner key when the payout key's address can't be fixed yet", () => {
+    const both = quote("b1", { payoutDestination: { kind: "checking", reason: "unverified" }, ownerKey: { source: { kind: "attached_owner" }, identityKeyId: 0 }, ownerDestination: fixed, ownerPayoutUnknown: true });
+    expect(entryOf(row, { quote: both })).toMatchObject({ kind: "ready", key: "owner", needsAck: true });
+    expect(entryOf(row, { quote: { ...both, ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } } })).toMatchObject({ kind: "skipped", reason: "unverified" });
   });
 
   it("leaves out a masternode Platform keeps no identity for, and shows one whose read failed", () => {
@@ -103,6 +110,17 @@ describe("where each withdrawal pays and what it asks for", () => {
     expect(requestOf(unknown, { kind: "payout" }, false)).toBeNull();
     expect(requestOf(unknown, { kind: "payout" }, true)?.target).toEqual({ key: "owner", reviewedAddress: PAYOUT, confirmedNotP2sh: true });
     expect(requestOf(payout, { kind: "address", address: "  " }, false)).toBeNull();
+  });
+
+  it("ties the unknown-payout tick to the evonodes it was given for", () => {
+    const unknown = (c: string) => ready(c, ownerOnly(c, { ownerPayoutUnknown: true }));
+    expect(ackKey([ready("c1"), ready("c2", ownerOnly("c2"))])).toBe("");
+    const ticked = ackKey([ready("c1"), unknown("c4"), unknown("c3")]);
+    expect(ticked).toBe(`${hash("c3")},${hash("c4")}`);
+    // The same evonodes in another order are the same tick; one more, or one fewer, is not.
+    expect(ackKey([unknown("c3"), unknown("c4")])).toBe(ticked);
+    expect(ackKey([unknown("c3"), unknown("c4"), unknown("c5")])).not.toBe(ticked);
+    expect(ackKey([unknown("c3")])).not.toBe(ticked);
   });
 
   it("adds the amounts up without a float", () => {
@@ -164,6 +182,14 @@ describe("the run", () => {
     expect(unfinished({ kind: "failed", error: err("internal") })).toBe(true);
     expect(unfinished({ kind: "record", record: record("d1", "refused") })).toBe(false);
     expect((["waiting", "sending"] as const).map((kind) => unfinished({ kind }))).toEqual([false, false]);
+  });
+
+  it("counts as sent only what Platform did not refuse", () => {
+    expect(wasSent({ kind: "record", record: record("d1") })).toBe(true);
+    expect(wasSent({ kind: "record", record: record("d1", "done") })).toBe(true);
+    expect(wasSent({ kind: "record", record: record("d1", "refused") })).toBe(false);
+    expect(wasSent({ kind: "failed", error: err("internal") })).toBe(false);
+    expect(wasSent(undefined)).toBe(false);
   });
 
   it("sends a few evonodes at a time, never more than asked", async () => {

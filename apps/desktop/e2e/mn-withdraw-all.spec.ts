@@ -137,7 +137,7 @@ test("the same list again adds nothing, and what could not be placed is named by
   const problems = page.getByTestId("mn-import-problems");
   await expect(problems).toContainText("Line 6: not a private key for this network.");
   await expect(problems).toContainText("Line 7: not an active owner, voting or payout key of this masternode.");
-  await expect(problems).toContainText("Line 8: couldn’t match this key to a masternode with that ProTx hash.");
+  await expect(problems).toContainText("Line 8: no masternode found with this ProTx hash.");
   await expect(page.getByTestId("mn-import-withdraw")).toHaveCount(0);
 });
 
@@ -184,7 +184,15 @@ test("an address that is no Dash address sends nothing, and an unticked evonode 
 test("an evonode that left the list is imported by its key and its remaining rewards withdrawn", async ({ page }) => {
   const errors = await open(page, "light", "mn-evonode-exited");
   await menu(page, "import");
+  // Its hash is no masternode the wallet knows: it is looked up on Platform only once the user says it is a hash.
   await page.getByTestId("mn-import-keys-input").fill(`${KEY_EXITED_OWNER}:${EXITED}`);
+  await page.getByTestId("mn-import-keys-submit").click();
+  await expect(page.getByTestId("mn-import-result")).toHaveText("No key was added.");
+  await expect(page.getByTestId("mn-import-problems")).toContainText("Line 1: no masternode found with this ProTx hash. If it left the masternode list, tick");
+  await page.getByTestId("mn-import-done").click();
+  await menu(page, "import");
+  await page.getByTestId("mn-import-keys-input").fill(`${KEY_EXITED_OWNER}:${EXITED}`);
+  await page.getByTestId("mn-import-keys-unlisted").check();
   await page.getByTestId("mn-import-keys-submit").click();
   await expect(page.getByTestId("mn-import-result")).toHaveText("Keys added for 1 masternode.");
   await page.getByTestId("mn-import-done").click();
@@ -203,4 +211,31 @@ test("an evonode that left the list is imported by its key and its remaining rew
   await expect(all.getByTestId("mn-withdraw-all-progress")).toHaveText("1 of 1 withdrawal sent.");
   expect((await withdrawals(page)).map((record) => [record.proTxHash, record.key])).toEqual([[EXITED, "owner"]]);
   expect(errors).toEqual([]);
+});
+
+test("the unknown-payout tick covers only the evonodes it was given for", async ({ page }) => {
+  await open(page, "light", "mn-evonodes-keys");
+  await page.getByTestId("mn-summary-withdraw-all").click();
+  const all = page.getByTestId("mn-withdraw-all");
+  await expect(all.getByTestId("mn-withdraw-all-unknown")).toContainText("1 evonode");
+  await all.getByTestId("mn-withdraw-all-ack").check();
+  await all.getByTestId("mn-withdraw-all-next").click();
+  await all.getByTestId("mn-withdraw-all-review").waitFor();
+  // Depot's payout key goes: it now signs with its owner key, whose payout address can't be checked either.
+  await page.evaluate((hash) => {
+    const m = window.__dwFixture!.world.masternodes;
+    m.attached[hash] = m.attached[hash].filter((key) => key.role !== "payout");
+  }, DEPOT);
+  await all.getByTestId("mn-withdraw-all-edit").click();
+  await expect(all.getByTestId(`mn-withdraw-all-node-${DEPOT}`)).toContainText("address not checked");
+  await expect(all.getByTestId("mn-withdraw-all-unknown")).toContainText("2 evonodes");
+  // The tick was for Guild alone: it does not stand for Depot.
+  await expect(all.getByTestId("mn-withdraw-all-ack")).not.toBeChecked();
+  await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
+  await all.getByTestId("mn-withdraw-all-ack").check();
+  await expect(all.getByTestId("mn-withdraw-all-next")).toBeEnabled();
+  // Leaving Depot out makes the set what no tick was given for, and ticking again takes Guild alone.
+  await all.getByTestId(`mn-withdraw-all-node-${DEPOT}`).getByRole("checkbox").uncheck();
+  await expect(all.getByTestId("mn-withdraw-all-ack")).not.toBeChecked();
+  expect(await calls(page, "authorize_set")).toBe(0);
 });

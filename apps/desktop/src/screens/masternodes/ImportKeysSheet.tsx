@@ -35,6 +35,7 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
   const lock = useLockStatus();
   const writable = lock.isSuccess && canAttach(lock.data.state);
   const [text, setText] = useState("");
+  const [unlisted, setUnlisted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; unlock: boolean } | null>(null);
   const [rows, setRows] = useState<KeyImportLine[] | null>(null);
@@ -42,7 +43,7 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
     if (!writable) setText("");
   }, [writable]);
   const count = keyLines(text);
-  const run = async (read: () => Promise<KeyImportLine[] | null>) => {
+  const run = async (read: () => Promise<KeyImportLine[] | null>, refused: string) => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -52,7 +53,7 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
       await refresh();
       setRows(imported);
     } catch (e) {
-      setError({ text: hasCode(e, "invalid_argument") ? t(`${P}.refused`) : mnErrorText(e), unlock: isVaultLocked(e) });
+      setError({ text: hasCode(e, "invalid_argument") ? refused : mnErrorText(e), unlock: isVaultLocked(e) });
     } finally {
       setBusy(false);
     }
@@ -62,7 +63,7 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
     if (count > MAX_KEYS) return setError({ text: t(`${P}.tooMany`), unlock: false });
     const given = text;
     setText("");
-    void run(() => backend.mnImportKeys(given));
+    void run(() => backend.mnImportKeys(given, unlisted), t(`${P}.pasteRefused`));
   };
   if (rows) {
     const summary = importSummary(rows);
@@ -141,10 +142,19 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
             </span>
           </div>
           <span className="mg-actions">
-            <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-import-keys-file" disabled={busy} onClick={() => void run(() => backend.mnImportKeysFile())}>
+            <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-import-keys-file" disabled={busy} onClick={() => void run(() => backend.mnImportKeysFile(unlisted), t(`${P}.refused`))}>
               {t(`${P}.file`)}
             </DashButton>
           </span>
+          <label className="mg-check mg-small">
+            <input type="checkbox" data-testid="mn-import-keys-unlisted" checked={unlisted} disabled={busy} aria-describedby={`${id}-unlisted`} onChange={(e) => setUnlisted(e.target.checked)} />
+            <span>
+              {t(`${P}.unlisted`)}
+              <span className="mg-field-help" id={`${id}-unlisted`}>
+                {t(`${P}.unlistedHelp`)}
+              </span>
+            </span>
+          </label>
           <p className="mg-small mg-notice-row" id={`${id}-error`}>
             <span className="mg-field-error" role="alert" data-testid="mn-import-keys-error">
               {error?.text}

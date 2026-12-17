@@ -13,24 +13,29 @@
 //! again (MG-13 P4, P12).
 //!
 //! No refusal or result repeats a line, and a value that may be a key never
-//! leaves the engine: a result names a ProTx hash only once it is a
-//! masternode's, and a line of two 64-hex values, where either could be the
-//! key, sends neither to Platform as an identity id (`settle`).
+//! leaves the engine. A line's second value is a ProTx hash only by the
+//! user's word, and two keys on one line look the same, so:
+//! - a result names a ProTx hash only once it is a masternode's;
+//! - an identity is read by id only for a hash the session knows as a
+//!   masternode (listed, of a loaded wallet, tracked), or, with `unlisted`,
+//!   on the caller's word that every line's second value is a hash;
+//! - any other hash is confirmed only through Platform's key index, which
+//!   is asked who holds a public key hash (`resolve`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use dashcore::{PubkeyHash, ScriptBuf};
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
-use dpp::identity::{Identity, KeyType, Purpose};
+use dpp::identity::{Identity, Purpose};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::records::{AttachedKeyRole, KeyCheck};
 use super::tracking::{Known, parse_secret};
-use super::withdrawal::IdentityReads;
+use super::withdrawal::{IdentityReads, identity_key};
 use super::{Masternodes, MasternodesError, display_hex, parse_pro_tx_hash};
 use crate::EngineError;
 
@@ -63,8 +68,9 @@ pub enum KeyImportResult {
     Invalid,
     /// No masternode holds the key of a line with no ProTx hash.
     NotFound,
-    /// The line's ProTx hash names no masternode the list, a loaded wallet
-    /// or Platform knows. The row doesn't repeat it.
+    /// The line's ProTx hash is no masternode the session knows, and
+    /// Platform's key index doesn't name it for the key. The row doesn't
+    /// repeat it. With `unlisted`: Platform has no owner identity for it.
     UnknownMasternode,
     /// The masternode has no active owner, voting or payout key on it.
     NoRole,
@@ -104,7 +110,7 @@ struct Line {
     /// A line of two 64-hex values read the other way round: its second
     /// value the key, its first the hash.
     swapped: Option<Reading>,
-    /// Nothing the session holds says which of the two values is the hash:
+    /// Nothing the session holds says the line's hash is a masternode's:
     /// only Platform's key index may confirm it ([`settle`]).
     unsettled: bool,
 }
@@ -143,27 +149,28 @@ fn parse_line(raw: &str, network: dashcore::Network) -> Option<(Reading, Option<
     }
 }
 
-/// Which of a two-hex line's values is the hash, from what the session
-/// holds: a masternode of the list, of a loaded wallet or tracked. When
-/// neither is one the line stays as written and `unsettled`: its second
-/// value may be the key, so it is sent nowhere until Platform's key index
-/// names it as the identity of the first ([`candidates`]).
-fn settle(line: &mut Line, known: &Known, tracked: &BTreeSet<[u8; 32]>) {
-    let local = |hash: &Option<[u8; 32]>| {
-        hash.as_ref().is_some_and(|hash| {
-            tracked.contains(hash)
-                || known.list.entry(hash).is_some()
-                || known.owned(hash).is_some()
-        })
-    };
-    let Some(swapped) = line.swapped.take() else {
-        return;
-    };
-    if local(&line.read.hash) {
-        return;
-    }
-    if local(&swapped.hash) {
-        line.read = swapped;
+/// Whether the session knows `hash` as a masternode: of the synced list, of
+/// a loaded wallet, or tracked.
+fn local(known: &Known, tracked: &BTreeSet<[u8; 32]>, hash: &[u8; 32]) -> bool {
+    tracked.contains(hash) || known.list.entry(hash).is_some() || known.owned(hash).is_some()
+}
+
+/// Decides how a line's hash is read. A hash the session knows as a
+/// masternode is read by id; of a two-hex line, the value it knows is the
+/// hash. With `unlisted` any other hash is read by id as written, on the
+/// caller's word that it is one. Otherwise the line is `unsettled`: its
+/// hash may be a key (two keys on one line, or a key in the hash's place),
+/// so it is sent nowhere and only Platform's key index may confirm it
+/// ([`resolve`]).
+fn settle(line: &mut Line, known: &Known, tracked: &BTreeSet<[u8; 32]>, unlisted: bool) {
+    let is_local =
+        |reading: &Reading| (reading.hash.as_ref()).is_some_and(|hash| local(known, tracked, hash));
+    if line.read.hash.is_none() || is_local(&line.read) {
+        line.swapped = None;
+    } else if line.swapped.as_ref().is_some_and(is_local) {
+        line.read = line.swapped.take().expect("checked above");
+    } else if unlisted {
+        line.swapped = None;
     } else {
         line.unsettled = true;
     }
@@ -222,14 +229,7 @@ struct Candidate {
 
 /// An enabled ECDSA_HASH160 key of `purpose` on `id` (MG-13 P2's selector).
 fn on_platform(identity: Option<&Identity>, purpose: Purpose, id: &[u8; 20]) -> bool {
-    identity.is_some_and(|identity| {
-        (identity.public_keys().values()).any(|k| {
-            k.purpose() == purpose
-                && k.key_type() == KeyType::ECDSA_HASH160
-                && !k.is_disabled()
-                && k.data().as_slice() == id.as_slice()
-        })
-    })
+    identity.is_some_and(|identity| identity_key(identity, purpose, id).is_ok())
 }
 
 /// Only a masternode's owner identity has an OWNER key.
@@ -293,49 +293,141 @@ fn plan(known: &Known, tracked: bool, id: &[u8; 20], candidate: &Candidate) -> P
     Plan::Result { result, masternode }
 }
 
-/// The masternodes `line`'s key may belong to: the one it names, or every
-/// one whose listed voting key, held ProTx or Platform identity has it.
-/// `Err`: none found, and why.
-async fn candidates(
+/// What Platform answered for an import: each identity read by id (`None`:
+/// unread), and for each key hash asked of the key index the masternode
+/// owner identities holding it (`None`: unread).
+#[derive(Default)]
+struct Answers {
+    by_id: HashMap<[u8; 32], Option<Option<Identity>>>,
+    holders: HashMap<[u8; 20], Option<Vec<Identity>>>,
+}
+
+/// One line's masternodes: `swapped`, the reading they are for; `Err`:
+/// none, and why.
+struct Found {
+    swapped: bool,
+    candidates: Result<Vec<Candidate>, KeyImportResult>,
+}
+
+/// The hashes an import reads by id (module doc): each settled line's, and
+/// for the lines with no hash every masternode the session knows that such
+/// a key could belong to: the tracked ones, the loaded wallets', and those
+/// whose listed voting key is the line's key.
+fn hashes_by_id(lines: &[Line], known: &Known, tracked: &BTreeSet<[u8; 32]>) -> BTreeSet<[u8; 32]> {
+    let mut hashes: BTreeSet<[u8; 32]> = (lines.iter())
+        .filter(|line| !line.unsettled)
+        .filter_map(|line| line.read.hash)
+        .collect();
+    let alone: BTreeSet<[u8; 20]> = (lines.iter())
+        .filter(|line| line.read.hash.is_none())
+        .map(|line| line.read.id)
+        .collect();
+    if !alone.is_empty() {
+        hashes.extend(tracked);
+        hashes.extend(known.owned.iter().map(|o| o.record.pro_tx_hash));
+        hashes.extend(
+            (known.list.entries.iter())
+                .filter(|e| alone.contains(&e.voting_key_id))
+                .map(|e| e.pro_tx_hash),
+        );
+    }
+    hashes
+}
+
+/// The key hashes an import asks Platform's key index for: of the lines
+/// with no hash, and of both readings of an unsettled one.
+fn ids_by_key(lines: &[Line]) -> BTreeSet<[u8; 20]> {
+    (lines.iter())
+        .filter(|line| line.read.hash.is_none() || line.unsettled)
+        .flat_map(|line| {
+            let swapped = line.swapped.as_ref().filter(|_| line.unsettled);
+            std::iter::once(line.read.id).chain(swapped.map(|s| s.id))
+        })
+        .collect()
+}
+
+/// Reads what the lines need from Platform, each identity and key once.
+async fn read(
     reads: Option<&IdentityReads>,
-    known: &Known,
-    line: &Line,
-) -> Result<Vec<Candidate>, KeyImportResult> {
-    let read = |hash: [u8; 32]| async move {
-        let identity = match reads {
-            Some(reads) => reads.identity(&hash).await.ok(),
-            None => None,
-        };
-        Candidate { hash, identity }
-    };
-    let id = line.read.id;
-    let holders = || async move {
-        match reads {
-            Some(reads) => reads.holding(id).await.ok(),
-            None => None,
-        }
+    hashes: BTreeSet<[u8; 32]>,
+    ids: BTreeSet<[u8; 20]>,
+) -> Answers {
+    let by_id = futures_util::stream::iter(hashes)
+        .map(|hash| async move {
+            let identity = match reads {
+                Some(reads) => reads.identity(&hash).await.ok(),
+                None => None,
+            };
+            (hash, identity)
+        })
+        .buffer_unordered(READS_AT_ONCE)
+        .collect()
+        .await;
+    let holders = futures_util::stream::iter(ids)
+        .map(|id| async move {
+            let holders = match reads {
+                Some(reads) => reads.holding(id).await.ok(),
+                None => None,
+            };
+            let owners = holders.map(|found| {
+                (found.into_iter())
+                    .filter(is_owner_identity)
+                    .collect::<Vec<_>>()
+            });
+            (id, owners)
+        })
+        .buffer_unordered(READS_AT_ONCE)
+        .collect()
+        .await;
+    Answers { by_id, holders }
+}
+
+/// The masternodes `line`'s key may belong to (module doc), from what the
+/// session knows and what Platform answered.
+fn resolve(known: &Known, answers: &Answers, line: &Line) -> Found {
+    let by_id = |hash: [u8; 32]| Candidate {
+        hash,
+        identity: answers.by_id.get(&hash).cloned().flatten(),
     };
     let held = |identity: &Identity| Candidate {
         hash: wire_hash(identity),
         identity: Some(Some(identity.clone())),
     };
+    let holders = |id: &[u8; 20]| answers.holders.get(id).and_then(Option::as_ref);
+    let found = |candidates| Found {
+        swapped: false,
+        candidates,
+    };
+    let id = line.read.id;
     if let Some(hash) = line.read.hash {
         if !line.unsettled {
-            return Ok(vec![read(hash).await]);
+            return found(Ok(vec![by_id(hash)]));
         }
-        // Neither value is known to be the hash: Platform is asked only for
-        // the identities holding the first value's public key hash, and
-        // the second counts as the hash once one of them has it as its id.
-        let Some(holders) = holders().await else {
-            return Err(KeyImportResult::Unavailable);
+        // The hash is no masternode the session knows, so it is sent
+        // nowhere: it counts as one once the key index names it as the
+        // identity holding this line's key, in either reading.
+        let named = |reading: &Reading| {
+            let hash = reading.hash?;
+            (holders(&reading.id)?.iter().map(held)).find(|candidate| candidate.hash == hash)
         };
-        return (holders.iter().map(held))
-            .find(|candidate| candidate.hash == hash)
-            .map(|candidate| vec![candidate])
-            .ok_or(KeyImportResult::UnknownMasternode);
+        if let Some(candidate) = named(&line.read) {
+            return found(Ok(vec![candidate]));
+        }
+        if let Some(candidate) = line.swapped.as_ref().and_then(named) {
+            return Found {
+                swapped: true,
+                candidates: Ok(vec![candidate]),
+            };
+        }
+        // The list isn't synced: it may name the hash once it is.
+        return found(Err(if holders(&id).is_none() || !known.list.synced {
+            KeyImportResult::Unavailable
+        } else {
+            KeyImportResult::UnknownMasternode
+        }));
     }
     let pays = ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array(id));
-    let mut local: Vec<[u8; 32]> = (known.list.entries.iter())
+    let mut hashes: BTreeSet<[u8; 32]> = (known.list.entries.iter())
         .filter(|e| e.voting_key_id == id)
         .map(|e| e.pro_tx_hash)
         .chain(
@@ -347,48 +439,60 @@ async fn candidates(
                 .map(|o| o.record.pro_tx_hash),
         )
         .collect();
-    local.sort_unstable();
-    local.dedup();
-    let holders = holders().await;
-    let mut found: Vec<Candidate> = holders.iter().flatten().map(held).collect();
-    for hash in local {
-        if found.len() == MASTERNODES_PER_KEY {
-            break;
-        }
-        if !found.iter().any(|c| c.hash == hash) {
-            found.push(read(hash).await);
+    // A masternode whose identity was read for this import and has the key.
+    hashes.extend(
+        (answers.by_id.iter())
+            .filter(|(_, identity)| {
+                let identity = identity.as_ref().and_then(Option::as_ref);
+                on_platform(identity, Purpose::OWNER, &id)
+                    || on_platform(identity, Purpose::TRANSFER, &id)
+            })
+            .map(|(hash, _)| *hash),
+    );
+    let mut candidates: Vec<Candidate> = hashes.into_iter().map(by_id).collect();
+    for candidate in holders(&id).into_iter().flatten().map(held) {
+        if !candidates.iter().any(|c| c.hash == candidate.hash) {
+            candidates.push(candidate);
         }
     }
-    found.truncate(MASTERNODES_PER_KEY);
-    if !found.is_empty() {
-        return Ok(found);
+    candidates.truncate(MASTERNODES_PER_KEY);
+    if !candidates.is_empty() {
+        return found(Ok(candidates));
     }
-    Err(if holders.is_none() || !known.list.synced {
+    let unread = holders(&id).is_none() || answers.by_id.values().any(Option::is_none);
+    found(Err(if unread || !known.list.synced {
         KeyImportResult::Unavailable
     } else {
         KeyImportResult::NotFound
-    })
+    }))
 }
 
 impl Masternodes {
     /// Stores every key of `text` it can place (module doc): one key a
     /// line, `key` or `key:proTxHash`, [`MAX_KEY_IMPORT_LINES`] at most. A
     /// key with a ProTx hash goes to that masternode; one without goes to
-    /// every masternode whose listed voting key, Platform owner identity or
-    /// held ProTx has it. The masternode is tracked first when it isn't: one
-    /// of the synced list, of a loaded wallet, or one Platform keeps an
-    /// owner identity for (a masternode that left the list keeps its
-    /// credits). A key is never stored over another (`key_exists`), and
-    /// storing the same key again changes nothing. Needs an unlocked vault;
-    /// no grant. Returns a row per key and masternode, in line order.
+    /// every masternode whose listed voting key, held ProTx or Platform
+    /// owner identity has it. The masternode is tracked first when it
+    /// isn't. A key is never stored over another (`key_exists`), and
+    /// storing the same key again changes nothing.
+    ///
+    /// `unlisted`: every line's second value is a ProTx hash, on the
+    /// caller's word, so one the session doesn't know as a masternode is
+    /// read from Platform by id: a masternode that left the list keeps its
+    /// owner identity and its credits. Without it such a hash is sent
+    /// nowhere, since it may be a key (module doc).
+    ///
+    /// Needs an unlocked vault; no grant. Returns a row per key and
+    /// masternode, in line order.
     pub async fn import_keys(
         &self,
         text: Zeroizing<String>,
+        unlisted: bool,
     ) -> Result<Vec<KeyImportLine>, MasternodesError> {
         let (mut lines, mut rows) = parse(&text, self.session.network.core_network())?;
         drop(text);
         self.require_full_vault()?;
-        let (known, reads, mut tracked) = self
+        let (known, reads, tracked) = self
             .op(|session| async move {
                 let known = Known::read(&session).await?;
                 let tracked = session.manager()?.tracked_masternode_hashes();
@@ -396,47 +500,39 @@ impl Masternodes {
             })
             .await?;
         for line in &mut lines {
-            settle(line, &known, &tracked);
+            settle(line, &known, &tracked, unlisted);
         }
         // The reads run outside the guard: a slow DAPI call must not hold a
         // session close back.
-        let found = {
-            let known = Arc::clone(&known);
-            (self.session)
-                .on_runtime(async move {
-                    let reads = reads.as_ref();
-                    let known = &*known;
-                    let found = futures_util::stream::iter(lines)
-                        .map(|line| async move {
-                            let found = candidates(reads, known, &line).await;
-                            (line, found)
-                        })
-                        .buffered(READS_AT_ONCE)
-                        .collect::<Vec<_>>()
-                        .await;
-                    Ok(found)
-                })
-                .await?
-        };
+        let (hashes, ids) = (hashes_by_id(&lines, &known, &tracked), ids_by_key(&lines));
+        let answers = (self.session)
+            .on_runtime(async move { Ok(read(reads.as_ref(), hashes, ids).await) })
+            .await?;
         let _mutation = self.session.masternodes.mutation().await;
-        tracked.extend(self.session.manager()?.tracked_masternode_hashes());
+        // As it is now: an untrack during the reads stands.
+        let mut tracked = self.session.manager()?.tracked_masternode_hashes();
         let mut changed = false;
-        for (line, found) in found {
-            let found = match found {
-                Ok(found) => found,
+        for line in &lines {
+            let found = resolve(&known, &answers, line);
+            let reading = match (&line.swapped, found.swapped) {
+                (Some(swapped), true) => swapped,
+                _ => &line.read,
+            };
+            let candidates = match found.candidates {
+                Ok(candidates) => candidates,
                 Err(result) => {
                     rows.push(row(line.line, None, result));
                     continue;
                 }
             };
-            for candidate in found {
+            for candidate in candidates {
                 let hash = candidate.hash;
-                let roles = match plan(&known, tracked.contains(&hash), &line.read.id, &candidate) {
+                let roles = match plan(&known, tracked.contains(&hash), &reading.id, &candidate) {
                     Plan::Store(roles) => roles,
                     Plan::Result { result, masternode } => {
                         // A key with no hash found nothing that is a masternode's.
                         let result = match result {
-                            KeyImportResult::UnknownMasternode if line.read.hash.is_none() => {
+                            KeyImportResult::UnknownMasternode if reading.hash.is_none() => {
                                 KeyImportResult::NotFound
                             }
                             result => result,
@@ -445,9 +541,15 @@ impl Masternodes {
                         continue;
                     }
                 };
-                let stored = self.store(&line, hash, roles).await;
+                let stored = self.store(line.line, reading, hash, roles).await;
                 tracked.insert(hash);
-                changed |= stored.tracked || stored.result == KeyImportResult::Added;
+                // A failed write may have stored the key all the same (D31):
+                // the host reads again.
+                changed |= stored.tracked
+                    || matches!(
+                        stored.result,
+                        KeyImportResult::Added | KeyImportResult::Failed
+                    );
                 rows.push(stored);
             }
         }
@@ -458,15 +560,16 @@ impl Masternodes {
         Ok(rows)
     }
 
-    /// Tracks `hash` if it isn't, then stores `line`'s key for each of
+    /// Tracks `hash` if it isn't, then stores `reading`'s key for each of
     /// `roles` no key is stored for. The caller holds the mutation.
     async fn store(
         &self,
-        line: &Line,
+        line: u32,
+        reading: &Reading,
         hash: [u8; 32],
         roles: Vec<AttachedKeyRole>,
     ) -> KeyImportLine {
-        let mut stored = row(line.line, Some(&hash), KeyImportResult::Failed);
+        let mut stored = row(line, Some(&hash), KeyImportResult::Failed);
         match self.track_unlisted(hash).await {
             Ok(tracked) => stored.tracked = tracked,
             Err(e) => {
@@ -481,12 +584,12 @@ impl Masternodes {
                 .vault_op(move |v| v.masternode_key_id(&hash, role.vault_name()))
                 .await;
             match held {
-                Ok(Some(held)) if held == line.read.id => already.push(role),
+                Ok(Some(held)) if held == reading.id => already.push(role),
                 Ok(Some(_)) => exists.push(role),
                 Ok(None) => {
-                    let secret = Zeroizing::new(*line.read.secret);
+                    let secret = Zeroizing::new(*reading.secret);
                     let written = match self.refuse_attached(hash, role).await {
-                        Ok(()) => self.write_key(hash, role, secret, line.read.id).await,
+                        Ok(()) => self.write_key(hash, role, secret, reading.id).await,
                         Err(e) => Err(e),
                     };
                     match written {

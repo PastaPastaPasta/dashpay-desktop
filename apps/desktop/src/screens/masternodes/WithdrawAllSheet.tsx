@@ -20,7 +20,7 @@ import { shortAddress } from "../../governance/model";
 import { useT } from "../../i18n";
 import { canAttach, formatCredits, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useMasternodes } from "../../masternodes/queries";
-import { candidates, type Destination, type Entry, entryOf, unfinished, paysTo, pooled, requestOf, type RunItem, type RunStatus, runWithdrawals, type SkipReason, snapshotOf, totals } from "../../masternodes/withdrawAll";
+import { ackKey, candidates, type Destination, type Entry, entryOf, unfinished, paysTo, pooled, type Ready, requestOf, type RunItem, type RunStatus, runWithdrawals, type SkipReason, snapshotOf, totals, wasSent } from "../../masternodes/withdrawAll";
 import { CredentialField, useCredential } from "./credential";
 import { SheetFooter } from "./tracking";
 
@@ -33,7 +33,6 @@ const SENDS_AT_ONCE = 3;
 /** The reasons an evonode is left out that a later read may lift. */
 const WAITING: readonly SkipReason[] = ["checking", "unverified", "failed"];
 
-type Ready = Extract<Entry, { kind: "ready" }>;
 type Choice = "payout" | "wallet" | "other";
 interface Reviewed {
   items: (Omit<RunItem, "grantId"> & { purpose: GrantPurposeSpec; entry: Ready; to: string })[];
@@ -90,7 +89,8 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
   const chosen = ready.filter((entry) => !left.has(entry.row.proTxHash));
   const [choice, setChoice] = useState<Choice>("payout");
   const [other, setOther] = useState("");
-  const [ack, setAck] = useState(false);
+  /** The evonodes the unknown-payout tick was given for (`ackKey`); `null`: not ticked. */
+  const [acked, setAcked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Reviewed | null>(null);
@@ -111,6 +111,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
   const payoutKeys = chosen.filter((entry) => entry.key === "payout").length;
   const ownerKeys = chosen.length - payoutKeys;
   const unknown = chosen.filter((entry) => entry.needsAck).length;
+  const ack = unknown > 0 && acked === ackKey(chosen);
   const to: Destination | null = choice === "payout" ? { kind: "payout" } : choice === "wallet" ? (receive.data ? { kind: "address", address: receive.data.address } : null) : { kind: "address", address: other };
   const amount = (credits: bigint | string) => formatCredits(String(credits), shown.withUnit);
   const toggle = (hash: string) => {
@@ -173,12 +174,12 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
         () => stop.current || !live(),
         SENDS_AT_ONCE,
       );
-      if (!mounted.current) return;
-      setPhase("finished");
       for (const item of items) {
         void client.invalidateQueries({ queryKey: mnKeys.withdrawals(item.proTxHash) });
         void client.invalidateQueries({ queryKey: mnKeys.credits(item.proTxHash) });
       }
+      if (!mounted.current) return;
+      setPhase("finished");
     } catch (failure) {
       if (mounted.current) setError(platformHoldText(failure) ?? mnErrorText(failure));
     } finally {
@@ -198,7 +199,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
   if (phase === "running" || phase === "finished") {
     const items = review?.items ?? [];
     const ended = items.filter((item) => !["waiting", "sending"].includes(statuses.get(item.proTxHash)?.kind ?? "waiting")).length;
-    const sent = items.filter((item) => statuses.get(item.proTxHash)?.kind === "record").length;
+    const sent = items.filter((item) => wasSent(statuses.get(item.proTxHash))).length;
     const rest = items.filter((item) => unfinished(statuses.get(item.proTxHash) ?? { kind: "waiting" })).length;
     const running = phase === "running";
     return (
@@ -391,7 +392,7 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
               <div className="mg-notice mg-notice-info mg-small" data-testid="mn-withdraw-all-unknown">
                 <p>{t(`${P}.ownerUnknown`, { count: unknown })}</p>
                 <label>
-                  <input type="checkbox" data-testid="mn-withdraw-all-ack" checked={ack} disabled={busy} onChange={(event) => setAck(event.target.checked)} /> {t(`${P}.ownerUnknownConfirm`, { count: unknown })}
+                  <input type="checkbox" data-testid="mn-withdraw-all-ack" checked={ack} disabled={busy} onChange={(event) => setAcked(event.target.checked ? ackKey(chosen) : null)} /> {t(`${P}.ownerUnknownConfirm`, { count: unknown })}
                 </label>
               </div>
             )}

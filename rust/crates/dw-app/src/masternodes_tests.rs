@@ -891,14 +891,17 @@ fn a_key_file_is_read_by_the_app_and_no_result_repeats_a_key() {
         let _ = tx.send(a.lock().unwrap().clone());
         rx
     }));
-    assert_eq!(demo.ok("mn_import_keys_file", json!({})), Value::Null);
+    assert_eq!(
+        demo.ok("mn_import_keys_file", json!({ "unlisted": false })),
+        Value::Null
+    );
 
     let key = "01".repeat(32);
     let text = format!("# my evonodes\n{key}\nnot a key\n");
     let file = dir.path().join("keys.txt");
     std::fs::write(&file, &text).unwrap();
     *answer.lock().unwrap() = Some(file.clone());
-    let rows = demo.ok("mn_import_keys_file", json!({}));
+    let rows = demo.ok("mn_import_keys_file", json!({ "unlisted": false }));
     let lines: Vec<_> = (rows.as_array().unwrap().iter())
         .map(|r| (r["line"].as_u64().unwrap(), r["result"].as_str().unwrap()))
         .collect();
@@ -910,17 +913,24 @@ fn a_key_file_is_read_by_the_app_and_no_result_repeats_a_key() {
     assert_eq!(lines[1], (3, "invalid"));
     assert!(!rows.to_string().contains(&key), "{rows}");
     assert!(rows.to_string().contains("\"proTxHash\":null"), "{rows}");
-    assert_eq!(demo.ok("mn_import_keys", json!({ "text": text })), rows);
+    assert_eq!(
+        demo.ok("mn_import_keys", json!({ "text": text, "unlisted": false })),
+        rows
+    );
 
     for refused in ["", "# nothing here\n\n"] {
         demo.err(
             "mn_import_keys",
-            json!({ "text": refused }),
+            json!({ "text": refused, "unlisted": false }),
             "invalid_argument",
         );
     }
     std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
-    let e = demo.err("mn_import_keys_file", json!({}), "invalid_argument");
+    let e = demo.err(
+        "mn_import_keys_file",
+        json!({ "unlisted": true }),
+        "invalid_argument",
+    );
     assert!(!e.to_string().contains("keys.txt"), "{e}");
 
     for (command, args) in [

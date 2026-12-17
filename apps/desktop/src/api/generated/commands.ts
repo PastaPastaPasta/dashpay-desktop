@@ -4207,11 +4207,15 @@ export function mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: s
  * Stores many keys at once: `text` holds one a line, `key` or
  * `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
  * to the masternode it names or to every one that holds it, for the
- * roles it has there; the masternode is tracked first. Needs an
- * unlocked vault; no grant. No key is echoed: a row names its line.
+ * roles it has there; the masternode is tracked first. `unlisted`: the
+ * user says every second value is a ProTx hash, so one that is no
+ * masternode the wallet knows is looked up on Platform (a masternode
+ * that left the list); without it such a value is sent nowhere, as it
+ * may be a key. Needs an unlocked vault; no grant. No key is echoed: a
+ * row names its line.
  */
-export function mnImportKeys(text: string): Promise<Array<KeyImportLine>> {
-  return invoke<Array<KeyImportLine>>("mn_import_keys", { text });
+export function mnImportKeys(text: string, unlisted: boolean): Promise<Array<KeyImportLine>> {
+  return invoke<Array<KeyImportLine>>("mn_import_keys", { text, unlisted });
 }
 
 /**
@@ -4219,8 +4223,8 @@ export function mnImportKeys(text: string): Promise<Array<KeyImportLine>> {
  * `mn_import_keys` does; `null` when the user cancelled. The file's
  * text never reaches the renderer.
  */
-export function mnImportKeysFile(): Promise<Array<KeyImportLine> | null> {
-  return invoke<Array<KeyImportLine> | null>("mn_import_keys_file");
+export function mnImportKeysFile(unlisted: boolean): Promise<Array<KeyImportLine> | null> {
+  return invoke<Array<KeyImportLine> | null>("mn_import_keys_file", { unlisted });
 }
 
 /**
@@ -5995,8 +5999,8 @@ export type CommandArgs = {
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
   mn_attach_key: { proTxHash: string; role: AttachedKeyRoleName; key: string };
-  mn_import_keys: { text: string };
-  mn_import_keys_file: {  };
+  mn_import_keys: { text: string; unlisted: boolean };
+  mn_import_keys_file: { unlisted: boolean };
   mn_detach_key: { proTxHash: string; role: AttachedKeyRoleName };
   mn_keys: { walletId: string; role: MasternodeKeyRoleName; start: number; count: number };
   mn_reveal_key: { walletId: string; role: MasternodeKeyRoleName; index: number; grant: string };

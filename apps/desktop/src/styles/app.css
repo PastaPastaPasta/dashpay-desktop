@@ -10800,6 +10800,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-s);
 }
 
+.mg-check .mg-field-help {
+  display: block;
+}
+
 /* Vote sheet: masternodes with a checkbox, their weight and current vote. */
 .mg-nodes {
   margin: 0;
