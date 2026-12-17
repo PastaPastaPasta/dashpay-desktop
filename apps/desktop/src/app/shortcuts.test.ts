@@ -82,6 +82,18 @@ describe("a phone's Back up tile", () => {
     expect(backupTileSlot(["send", "receive", "scan", "transfer"])).toBe(0);
     expect(backupTileSlot(["receive", "scan", "transfer", "send"])).toBe(3);
     expect(backupTileSlot(["receive", "scan", "transfer", "activity"])).toBe(3);
+    expect(backupTileSlot(["scan", "transfer", "activity", "receive"])).toBe(2);
+    expect(backupTileSlot(["receive"])).toBe(-1);
+    expect(backupTileSlot([])).toBe(-1);
+  });
+
+  it("always has a slot that is not Receive: a phone's bar holds four shortcuts, whatever was saved", () => {
+    for (const saved of [undefined, [], ["receive"], ["receive", "receive"], ["gone", "explore"], ["receive", "nope", "nope", "nope"], ["scan", "transfer", "activity", "receive", "swap"]]) {
+      const bar = shownShortcuts(saved, phone);
+      expect(bar, JSON.stringify(saved)).toHaveLength(4);
+      expect(new Set(bar).size).toBe(4);
+      expect(bar[backupTileSlot(bar)]).not.toBe("receive");
+    }
   });
 
   it("stops a move that would take the shortcut under it along", () => {

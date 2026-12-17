@@ -120,10 +120,14 @@ export function moveShortcutTo(bar: readonly ShortcutId[], from: number, to: num
 }
 
 /** Where a phone's Back up tile goes while the wallet has a backup to make: over Send, wherever the user put
- * it, else over the last slot. Receive and the rest stay where they are; Send stays in the Money button. */
+ * it, else over the last slot that is not Receive. Receive and the rest stay where they are; what it covers
+ * stays in the Money button or the editor. The bar always has `SHORTCUT_SLOTS` shortcuts, each once
+ * (`shownShortcuts` fills a short or emptied choice from the defaults), so one of them is never Receive. */
 export function backupTileSlot(bar: readonly ShortcutId[]): number {
   const send = bar.indexOf("send");
-  return send >= 0 ? send : bar.length - 1;
+  if (send >= 0) return send;
+  for (let i = bar.length - 1; i >= 0; i--) if (bar[i] !== "receive") return i;
+  return -1;
 }
 
 /** Whether moving the shortcut at `from` to `to` would move the one at `held` (a drag takes the ones between

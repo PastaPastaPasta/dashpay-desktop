@@ -3,7 +3,7 @@ import { openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A phone's Home while the wallet has a backup to make: a Back up tile takes Send's place in the user's bar
-// (the last slot when the bar has no Send), and opens the phrase and its check, or Settings ▸ Backups for a
+// (the last slot that is not Receive when the bar has no Send), and opens the phrase and its check, or Settings ▸ Backups for a
 // wallet whose funds need a backup file. No sentence, no Remind me tomorrow, no Dismiss; Send is in the
 // Money button meanwhile. Once the backup is made the tile goes, Send is back in its place, and nothing else
 // on Home moves. The editor shows the tile but cannot move or replace it, nor the shortcut under it.
@@ -109,12 +109,13 @@ const BARS: { name: string; bar?: string[]; shown: string[]; back: string }[] = 
   { name: "a bar with Send first", bar: ["send", "receive", "scan", "transfer"], shown: ["shortcut-phrase-backup", "shortcut-receive", "shortcut-scan", "shortcut-transfer"], back: "shortcut-send" },
   { name: "a bar with Send last", bar: ["receive", "scan", "transfer", "send"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-send" },
   { name: "a bar with no Send", bar: ["receive", "scan", "transfer", "activity"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-activity" },
+  { name: "a bar with no Send and Receive last", bar: ["scan", "transfer", "activity", "receive"], shown: ["shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup", "shortcut-receive"], back: "shortcut-activity" },
   // Saved before this change, with Gift cards' old id (now Stores).
   { name: "a bar saved before this change", bar: ["explore", "send", "receive", "scan"], shown: ["shortcut-stores", "shortcut-phrase-backup", "shortcut-receive", "shortcut-scan"], back: "shortcut-send" },
 ];
 
 for (const b of BARS)
-  test(`${b.name}: the tile takes Send's place (else the last), and once the phrase is backed up that shortcut is back and nothing else on Home moved`, async ({ page }) => {
+  test(`${b.name}: the tile takes Send's place (else the last that is not Receive), and once the phrase is backed up that shortcut is back and nothing else on Home moved`, async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
     if (b.bar) await relaunchWith(page, { bar: b.bar });
     await tile(page).waitFor();
