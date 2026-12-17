@@ -932,10 +932,9 @@ pub(super) async fn ctx_orders(
 /// Posts the wallet's CTX `Payment`s that are due, then says when the next
 /// kept one is. Nothing is contacted unless one is due: the kept orders and
 /// the sign-in are read from the wallet only. CTX off for this network (the
-/// provider, in Settings) posts nothing; the mainnet request switch is not
-/// read, so a `Payment` kept while it was on still goes. One run per wallet
-/// at a time, claimed before anything waits on the CTX lock: a call meanwhile
-/// returns at once, and a `Payment` claimed by a running post is not due
+/// provider, in Settings) posts nothing. One run per wallet at a time,
+/// claimed before anything waits on the CTX lock: a call meanwhile returns
+/// at once, and a `Payment` claimed by a running post is not due
 /// (`request::post_pending`). A due one counts as handled only when the run
 /// changed what the order keeps (its `Payment` claimed, answered or
 /// forgotten, or its status); one left as it was (its claim not kept, a
@@ -2200,6 +2199,8 @@ mod tests {
         let ok: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", "dash:?r=https://pay.ctx.com/i/1", "0.0015")).unwrap();
         let (quoted, _) = request::request_quote(&ok, &r).unwrap().unwrap();
         assert_eq!(quoted, super::super::CtxPaymentRequest { duffs: PRICE, host: "pay.ctx.com".into() });
+        let mainnet = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone() };
+        assert_eq!(request::request_quote(&ok, &mainnet).unwrap().unwrap().0, quoted, "paid on mainnet too");
         // No DASH price, or a link that names another amount: not paid.
         let mut no_price = ok;
         no_price.payment_crypto_amount = None;

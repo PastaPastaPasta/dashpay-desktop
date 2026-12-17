@@ -139,8 +139,8 @@ chain either way. The owner's real purchase on 2026-12-17 settled it: CTX credit
 
 ## The four engine gaps that telling CTX first would need
 
-Not needed while CTX accepts a `Payment` for a transaction already on the network. Kept in case it
-stops doing so.
+Not needed while CTX accepts a `Payment` for a transaction already on the network. Build them if CTX
+ever refuses one.
 
 1. **Mark without dispatch.** Today the mark and the dispatch are one step
    (`broadcast_inner_with_invoice`, `dw-engine/src/send/mod.rs`). Telling CTX first needs a facade
@@ -166,7 +166,7 @@ engine funds change, with its own funds review.
 Before mainnet was turned on, these were listed as things to fix first. They are still open, and
 none of them pays an order twice without the user pasting its link into Send:
 
-- **A paid order that CTX reports rejected is no longer polled.** Polling stops at "rejected", so a
+- **A paid order is not polled after CTX reports it rejected.** Polling stops at "rejected", so a
   later refund shows only when the order is opened again.
 - **Send does not refuse a CTX order's own `r=` link** ("Known limits" below). An order paid from
   its order screen can be paid a second time through Send.
@@ -176,7 +176,7 @@ none of them pays an order twice without the user pasting its link into Send:
 - **The request's expiry does not reach the signer.** An expired request is refused before
   preparing and at broadcast, but a request that expires during preparation is still signed. The
   signed transaction is then discarded.
-- **A report whose order can't be read never reaches the support card.** Posting needs a
+- **A report doesn't reach the support card while its order can't be read.** Posting needs a
   successful CTX order read first (the earlier list path posted without it). While reads fail (CTX's
   API down, or the order not readable under the account signed in), the report never runs out of
   posts, so the "contact CTX" card with the order id and txid never appears.
