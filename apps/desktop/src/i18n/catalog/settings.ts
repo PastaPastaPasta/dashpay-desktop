@@ -3,6 +3,7 @@ import type { Tree } from "../core";
 export const settings = {
   tabs: {
     general: "General",
+    currency: "Local currency",
     security: "Security",
     wallets: "Wallets",
     coinjoin: "CoinJoin",
@@ -65,6 +66,7 @@ export const settings = {
   },
   currency: {
     title: "Local currency",
+    off: "Off",
     switchLabel: "Show values",
     emptyList: "The list of currencies fills after the first update.",
     noMatch: "No currency matches the search.",

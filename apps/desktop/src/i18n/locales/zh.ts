@@ -301,4 +301,6 @@ export const zh: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "请输入以 {unit} 计的金额",
   "pay.amountLine.tooLargeToConvert": "金额太大，无法换算",
   "pay.amountLine.tryAgainSoon": "请几分钟后重试。",
+  "settings.tabs.currency": "本地货币",
+  "settings.currency.off": "关闭",
 };

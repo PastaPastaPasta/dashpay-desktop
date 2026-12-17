@@ -47,12 +47,14 @@ test("C-29, D-05, C-30: at text size 1.3 on an SE, Language never runs into its 
   await expect(page.getByTestId("settings-language-system")).toHaveText(shown);
 });
 
-test("C-63, C-39, C-38: Settings lists every settings page; Advanced never holds one row; no glyph means two things in one list", async ({ page }) => {
+test("C-63, C-39, C-38: Settings lists every settings page once (Security is More's own row); Advanced never holds one row; no glyph means two things in one list", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
+  await expect(page.getByTestId("more-group-everyday").getByTestId("more-settings-security")).toBeVisible();
   await page.getByTestId("more-settings").tap();
   const list = page.getByTestId("more-list-settings");
-  await expect(list.getByTestId("more-settings-security")).toBeVisible();
+  await expect(list.getByTestId("more-settings-security")).toHaveCount(0);
+  await expect(list.getByTestId("more-settings-currency")).toBeVisible();
   await expect(list.getByTestId("more-settings-coinjoin")).toBeVisible();
   const glyphs = (root: Locator) => root.locator(".more-row-icon svg").evaluateAll((els) => els.map((e) => e.innerHTML));
   for (const g of [await glyphs(list)]) expect(new Set(g).size, "glyphs in Settings").toBe(g.length);

@@ -302,4 +302,6 @@ export const tr: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "{unit} cinsinden bir tutar girin",
   "pay.amountLine.tooLargeToConvert": "Dönüştürmek için çok büyük",
   "pay.amountLine.tryAgainSoon": "Birkaç dakika sonra tekrar deneyin.",
+  "settings.tabs.currency": "Para birimi",
+  "settings.currency.off": "Kapalı",
 };

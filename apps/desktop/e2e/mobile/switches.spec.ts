@@ -5,7 +5,7 @@ import { fromMore, openPhone, settle } from "./phone";
 // the words of its row as its name (VoiceOver read three of them as "0").
 const DRAWN_AS_SWITCH = '.checkbox-row > input[type="checkbox"], input[type="checkbox"]:is([role="switch"], [data-testid="onboarding-24-words"], [data-testid="restore-core-compat"], [data-testid="contact-hide"])';
 
-const ROUTES = ["settings-general", "settings-security", "settings-advanced", "settings-coinjoin", "notifications"];
+const ROUTES = ["settings-currency", "settings-security", "settings-advanced", "settings-coinjoin", "notifications"];
 
 async function expectNamedSwitches(page: Page) {
   const drawn = page.locator(DRAWN_AS_SWITCH).filter({ visible: true });
