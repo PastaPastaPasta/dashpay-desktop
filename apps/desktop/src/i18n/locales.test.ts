@@ -66,16 +66,42 @@ describe("shipped locales", () => {
 
   // Every label a phone's review rows draw (the payment review, the Shielded route's review, an unfinished payment,
   // a payment's result), read from the screens themselves: a new row's label is required here as soon as it is drawn.
-  const REVIEW_SCREENS = ["screens/pay/ConfirmSheet.tsx", "screens/pay/SendRoute.tsx", "screens/RoutePending.tsx", "screens/pay/ResultSheet.tsx", "screens/pay/WalletPayeeView.tsx"];
-  const reviewRowLabels = [...new Set(REVIEW_SCREENS.flatMap((file) => {
-    const source = readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
-    return [...source.matchAll(/label=\{[^}]*?\btr?\("([^"]+)"/g), ...source.matchAll(/<dt[^>]*>\{tr?\("([^"]+)"/g)].map((m) => m[1]);
-  }))];
+  // The payment screens a phone draws: the review (the merchant's request among them), the Shielded route's review, an
+  // unfinished payment and a payment's result.
+  const PAYMENT_SCREENS = ["screens/pay/ConfirmSheet.tsx", "screens/pay/PaymentRequestPay.tsx", "screens/pay/SendRoute.tsx", "screens/RoutePending.tsx", "screens/pay/ResultSheet.tsx"];
+  /** Every key a `label={…}` expression (or a `<dt>`) can draw: each `t("…")` / `tr("…")` in it, both sides of a ternary. */
+  const rowLabelKeys = (source: string) => {
+    const keys: string[] = [];
+    for (const start of source.matchAll(/(?:\blabel=|<dt[^>]*>)\{/g)) {
+      let depth = 0;
+      let end = start.index! + start[0].length - 1;
+      for (; end < source.length; end++) {
+        if (source[end] === "{") depth++;
+        else if (source[end] === "}" && --depth === 0) break;
+      }
+      for (const m of source.slice(start.index!, end).matchAll(/\btr?\(\s*"([^"]+)"/g)) keys.push(m[1]);
+    }
+    return keys;
+  };
+  const rowLabels = [...new Set(PAYMENT_SCREENS.flatMap((file) => rowLabelKeys(readFileSync(resolve(import.meta.dirname, "..", file), "utf8"))))];
+  // What these screens draw every time besides their rows: the titles, the actions (Send's words for every way a
+  // wallet unlocks, with the method it names) and Details.
+  const everyTime = [
+    "pay.confirm.title", "pay.request.title", "pay.result.title.sent", "pay.result.title.failed", "pay.result.title.unknown",
+    "pay.route.pending.title", "pay.route.pendingTitle",
+    "pay.confirm.send", "pay.confirm.sending", "pay.confirm.acceptAndPay", "lock.device.sendWith", "settings.security.deviceSend",
+    "lock.method.face", "lock.method.fingerprint", "lock.method.biometrics", "lock.method.passcode", "lock.method.screenLock",
+    "lock.pin.enter", "pay.result.close", "pay.result.retry", "pay.result.view", "pay.result.show", "pay.result.copyTxid",
+    "pay.route.card.finish", "pay.confirm.details",
+  ];
 
-  it.each(SHIPPED_LOCALES)("translates every label a phone review row draws in $tag", ({ overrides }) => {
-    expect(reviewRowLabels.length).toBeGreaterThan(15);
-    for (const key of reviewRowLabels) expect(flatten(en).has(key), key).toBe(true);
-    expect(reviewRowLabels.filter((key) => !overrides[key])).toEqual([]);
+  it("reads every key a payment screen's row label can draw, both sides of a choice", () => {
+    expect(rowLabels).toEqual(expect.arrayContaining(["pay.confirm.feeTarget", "pay.confirm.feeRate", "pay.request.payTo", "pay.request.payToMany", "pay.request.total", "pay.request.paidTxid", "pay.result.errorCode"]));
+    for (const key of [...rowLabels, ...everyTime]) expect(flatten(en).has(key), key).toBe(true);
+  });
+
+  it.each(SHIPPED_LOCALES)("translates every row label and everything drawn every time on a phone's payment screens in $tag", ({ overrides }) => {
+    expect([...rowLabels, ...everyTime].filter((key) => !overrides[key])).toEqual([]);
   });
 
   it.each(SHIPPED_LOCALES)("translates the lock-screen device unlock unsupported message in $tag", ({ overrides }) => {
