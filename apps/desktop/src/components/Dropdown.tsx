@@ -152,10 +152,10 @@ export function Dropdown<T>({
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    const held = ["position", "top", "left", "right", "bottom", "width", "height", "margin"];
+    const held = ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin"];
     if (!exit.closing) return void held.forEach((p) => el.style.removeProperty(p));
     const at = el.getBoundingClientRect();
-    Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, margin: "0" });
+    Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, minWidth: "0", maxWidth: "none", margin: "0" });
     const moved = el.getBoundingClientRect();
     el.style.top = `${2 * at.top - moved.top}px`;
     el.style.left = `${2 * at.left - moved.left}px`;
