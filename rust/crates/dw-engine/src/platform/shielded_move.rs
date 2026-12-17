@@ -98,8 +98,10 @@ use crate::{EngineError, NetworkSession, WalletId};
 
 /// The most transitions one move plans under a lease that signs with the
 /// vault's key (the vault unlocked, or unencrypted), which has no key
-/// lifetime of its own: at about 21 s each, about three minutes.
-pub const MAX_TRANSITIONS: usize = 8;
+/// lifetime of its own: 144 notes, at about 21 s each about eight and a
+/// half minutes, the wallet's shielded lock held throughout. A balance in
+/// more notes than that moves in more moves ([`ShieldedMost::rest`]).
+pub const MAX_TRANSITIONS: usize = 24;
 
 /// The most transitions one move plans when its lease holds its own copy of
 /// the key (a locked vault opened for the payment alone: passphrase, PIN,
@@ -183,6 +185,12 @@ pub struct ShieldedMost {
     pub whole: u64,
     /// `whole` takes every spendable note.
     pub whole_every: bool,
+    /// What later moves would move after `whole` (Core, Platform; 0 for
+    /// Send): what transitions of every note move with no ceiling, less
+    /// `whole`. 0 when `whole` takes every note that moves. Never more than
+    /// they move: a note over one withdrawal's limit counts that limit, its
+    /// change none.
+    pub rest: u64,
     /// The spendable balance.
     pub spendable: u64,
 }
@@ -759,7 +767,9 @@ pub(crate) async fn move_plan(
         }
         ShieldedMoveTo::Platform => None,
     };
-    Ok((pool::spend_quote(credits, fee, expected), steps))
+    let mut quote = pool::spend_quote(credits, fee, expected);
+    quote.transitions = steps.len() as u32;
+    Ok((quote, steps))
 }
 
 pub(crate) async fn move_quote(
@@ -826,15 +836,20 @@ pub(crate) async fn most(
     };
     let fee_kind = kind.fee_kind();
     let (one, one_every) = whole(&sources, fee_kind, version, limits, 1)?;
-    let (whole, whole_every) = match kind {
-        ShieldedSpendKind::Send => (one, one_every),
-        _ => whole(&sources, fee_kind, version, limits, ceiling)?,
+    let (whole, whole_every, rest) = match kind {
+        ShieldedSpendKind::Send => (one, one_every, 0),
+        _ => {
+            let (most, every) = whole(&sources, fee_kind, version, limits, ceiling)?;
+            let (all, _) = whole(&sources, fee_kind, version, limits, usize::MAX)?;
+            (most, every, all.saturating_sub(most))
+        }
     };
     Ok(ShieldedMost {
         one,
         one_every,
         whole,
         whole_every,
+        rest,
         spendable: ledger.spendable,
     })
 }

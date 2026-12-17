@@ -332,6 +332,9 @@ pub struct ShieldedSpendQuote {
     pub expected_duffs: Option<u64>,
     /// `max_credits` = `total_credits`, `max_duffs` 0.
     pub grant: GrantRequest,
+    /// How many transitions it takes: 1, or a move's plan
+    /// (`shielded_move_quote`), each run one after another.
+    pub transitions: u32,
 }
 
 /// Where a shielded spend stands when the call returns (E0-04 Q15, ruling
