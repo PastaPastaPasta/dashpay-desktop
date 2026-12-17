@@ -23,12 +23,18 @@ trap 'rm -rf "$work"' EXIT
 
 is_elf() { [[ -f "$1" && ! -L "$1" && "$(head -c 4 "$1" | od -An -c | tr -d ' ')" == '177ELF' ]]; }
 
+# Statically linked: readelf reads the program headers without a diagnostic, and they hold a
+# LOAD segment but no INTERP or DYNAMIC one. A truncated file fails here (readelf complains).
+is_static() {
+  readelf -lW "$1" > "$work/phdrs" 2> "$work/phdrs.err" && [[ ! -s "$work/phdrs.err" ]] &&
+    grep -q '^ *LOAD ' "$work/phdrs" && ! grep -qE '^ *(INTERP|DYNAMIC) ' "$work/phdrs"
+}
+
 worst=0 status=0
 check() {
   local file=$1 label=$2 need
   if ! objdump -T "$file" > "$work/dump" 2> "$work/dump.err"; then
-    if [[ "$label" != "$file" ]] && readelf -h "$file" > /dev/null 2>&1 &&
-      readelf -d "$file" 2> /dev/null | grep -q 'There is no dynamic section'; then
+    if [[ "$label" != "$file" ]] && is_static "$file"; then
       return 0
     fi
     echo "::error::$label: objdump -T failed: $(head -n 1 "$work/dump.err")" >&2

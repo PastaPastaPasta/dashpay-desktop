@@ -30,7 +30,14 @@ int main(int argc, char **argv) {
 }
 EOF
 cc -o "$work/fake.AppImage" "$work/fake.c" || fail "cc could not build the stand-in AppImage"
-printf '.globl _start\n_start:\n' | as -o "$work/start.o" - || fail "as could not build the static stand-in"
+cat > "$work/start.s" <<'EOF'
+.globl _start
+_start:
+  mov $60, %eax
+  xor %edi, %edi
+  syscall
+EOF
+as -o "$work/start.o" "$work/start.s" || fail "as could not build the static stand-in"
 ld -o "$work/static" "$work/start.o" || fail "ld could not link the static stand-in"
 export DW_BIN=$bin DW_JUNK=$work/junk DW_STATIC=$work/static
 # shellcheck disable=SC2016 # expanded by the stand-in's shell
@@ -46,6 +53,16 @@ grep -q 'fake.AppImage:usr/lib/junk.so: objdump -T failed' <<< "$out" || fail "t
 out=$(DW_FAKE_EXTRACT="$good && cp \"\$DW_STATIC\" squashfs-root/usr/lib/static" "$script" 99.0 "$work/fake.AppImage" 2>&1) ||
   fail "a statically linked bundled file failed: $out"
 if "$script" 99.0 "$work/static" > /dev/null 2>&1; then fail "a statically linked FILE named on the command line passed"; fi
+# A truncated ELF file, whose header still reads, is not taken for a static one.
+head -c 64 "$bin" > "$work/trunc64"
+head -c 5000 "$bin" > "$work/trunc5k"
+export DW_TRUNC64=$work/trunc64 DW_TRUNC5K=$work/trunc5k
+for t in DW_TRUNC64 DW_TRUNC5K; do
+  if out=$(DW_FAKE_EXTRACT="$good && cp \"\$$t\" squashfs-root/usr/lib/truncated" "$script" 99.0 "$work/fake.AppImage" 2>&1); then
+    fail "a truncated bundled ELF file ($t) passed: $out"
+  fi
+  grep -q 'fake.AppImage:usr/lib/truncated: objdump -T failed' <<< "$out" || fail "the error does not name the truncated file: $out"
+done
 # A directory is checked as an AppImage's tree is.
 mkdir -p "$work/tree/lib"
 cp "$bin" "$work/tree/lib/good"
