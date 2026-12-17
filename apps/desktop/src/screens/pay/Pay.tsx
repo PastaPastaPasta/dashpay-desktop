@@ -852,7 +852,7 @@ export function Pay({
     fee: quote && routeTotal !== null ? routeTotal - quote.amountDuffs : null,
     total: routeTotal,
     ready: !!quote && !routeQuote.isFetching,
-    incomplete: routeDuffs === null,
+    incomplete: routeDuffs === null && !(routeSource === "shielded" && shielded.maxPending),
   } : shieldedActive ? shielded : balance.active ? { ...balance, total: null } : {
     problem: general,
     fee: estimate.data && spec ? estimate.data.fee : null,
