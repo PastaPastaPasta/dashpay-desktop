@@ -379,7 +379,10 @@ export class ContactPayFlow extends Model {
     } catch (e) {
       this.error = e;
       this.step = ran && !definitive(e) ? "lost" : "refused";
-      if (this.step === "lost") this.unresolved = { source: quote.source, known, since, lostAt: Date.now() };
+      if (this.step === "lost") {
+        this.unresolved = { source: quote.source, known, since, lostAt: Date.now() };
+        this.settled = null;
+      }
     } finally {
       this.running = false;
       // Balances, Activity and the contact's lock follow a payment as they follow a move.

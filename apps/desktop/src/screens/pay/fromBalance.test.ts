@@ -331,6 +331,16 @@ describe("a payment from a balance's flow", () => {
     expect(later.settled).toBeNull();
   });
 
+  it("a reply lost again after an earlier one settled shows unknown, never the earlier settlement", async () => {
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await flow.pay(QUOTE, null, []);
+    expect(await flow.recheck()).toBe("notSent");
+    expect([flow.step, flow.settled, flow.unresolved]).toEqual(["lost", "notSent", null]);
+    // Paid again from there, with no reset in between: this reply is lost too and nothing has settled it.
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled, flow.unresolved !== null]).toEqual(["lost", null, true]);
+  });
+
   it("no payment starts while a lost reply is unsettled", async () => {
     const contactPay = vi.fn(() => Promise.reject(appError("internal")));
     const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
