@@ -32,6 +32,28 @@ pin 2.54.5 https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz "${sha:0:63}"
 if "$script" version > /dev/null 2>&1; then fail "a pin with a short SHA-256 passed"; fi
 unset DW_WEBKIT_PIN DW_WEBKIT_TARBALL_URL
 
+# deb-src: one line per Ubuntu archive deb line, on the runner image's mirror list and on the
+# plain archive; commented lines and other sources are left out.
+cat > "$work/sources.list" <<'EOF'
+deb mirror+file:/etc/apt/apt-mirrors.txt jammy main restricted
+deb mirror+file:/etc/apt/apt-mirrors.txt jammy-updates universe
+# deb http://archive.ubuntu.com/ubuntu/ jammy multiverse
+deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy-backports main
+deb http://azure.archive.ubuntu.com/ubuntu/ jammy-security main
+deb http://security.ubuntu.com/ubuntu jammy-security universe
+deb http://archive.canonical.com/ubuntu jammy partner
+deb https://packages.microsoft.com/ubuntu/22.04/prod jammy main
+EOF
+got=$("$script" deb-src "$work/sources.list") || fail "deb-src failed"
+want='deb-src mirror+file:/etc/apt/apt-mirrors.txt jammy main restricted
+deb-src mirror+file:/etc/apt/apt-mirrors.txt jammy-updates universe
+deb-src [arch=amd64] http://archive.ubuntu.com/ubuntu/ jammy-backports main
+deb-src http://azure.archive.ubuntu.com/ubuntu/ jammy-security main
+deb-src http://security.ubuntu.com/ubuntu jammy-security universe'
+[[ "$got" == "$want" ]] || fail "deb-src printed: $got"
+printf 'deb https://packages.microsoft.com/ubuntu/22.04/prod jammy main\n' > "$work/sources.list"
+if "$script" deb-src "$work/sources.list" > /dev/null 2>&1; then fail "deb-src passed with no Ubuntu archive line"; fi
+
 # A stand-in install tree: the two libraries (real files behind soname symlinks) and the two
 # helper processes, each a distinct ELF file with its own build-id.
 lib=$work/stage/usr/lib/x86_64-linux-gnu

@@ -3,6 +3,7 @@
 #
 #   ci/github/webkitgtk-build.sh version                 print the pinned version
 #   ci/github/webkitgtk-build.sh fetch OUT               download the tarball to OUT, checked by SHA-256
+#   ci/github/webkitgtk-build.sh deb-src SOURCES_LIST     print a deb-src line for each Ubuntu archive deb line
 #   ci/github/webkitgtk-build.sh build OUT.tar           build it and pack its /usr install tree in OUT.tar
 #   ci/github/webkitgtk-build.sh check-stage DIR         DIR holds that tree: the pinned version, glibc 2.35 at most
 #   ci/github/webkitgtk-build.sh check-appimage APPIMAGE TAR
@@ -30,7 +31,7 @@ source "${DW_WEBKIT_PIN:-$here/webkitgtk.pin}"
 [[ "${WEBKITGTK_URL:-}" == "https://webkitgtk.org/releases/webkitgtk-$WEBKITGTK_VERSION.tar.xz" ]] ||
   { echo "::error::webkitgtk-build: WEBKITGTK_URL is not webkitgtk.org's webkitgtk-$WEBKITGTK_VERSION.tar.xz" >&2; exit 1; }
 
-usage="usage: webkitgtk-build.sh version | fetch OUT | build OUT.tar | check-stage DIR | check-appimage APPIMAGE TAR | check-symbols BINARY LIB..."
+usage="usage: webkitgtk-build.sh version | fetch OUT | deb-src SOURCES_LIST | build OUT.tar | check-stage DIR | check-appimage APPIMAGE TAR | check-symbols BINARY LIB..."
 build_id() { readelf -n "$1" 2> /dev/null | sed -n 's/.*Build ID: //p' | head -n 1; }
 is_elf() { [[ -f "$1" && "$(head -c 4 "$1" | od -An -c | tr -d ' ')" == '177ELF' ]]; }
 
@@ -127,6 +128,14 @@ case "${1:-}" in
     echo "webkitgtk-build: all $(wc -l <<< "$imports") webkit_/jsc_ functions $(basename "$binary") imports are in $(for lib in "$@"; do basename "$lib"; done | tr '\n' ' ')"
     ;;
 
+  deb-src)
+    sources=${2:?$usage}
+    lines=$(sed -nE 's@^deb (\[[^]]*\] )?((mirror\+file:|https?://)[^ ]*)( .*)$@deb-src \1\2\4@p' "$sources" |
+      grep -E '^deb-src (\[[^]]*\] )?(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com/ubuntu/?) ' || true)
+    [[ -n "$lines" ]] || { echo "::error::webkitgtk-build: no Ubuntu archive deb line in $sources" >&2; exit 1; }
+    printf '%s\n' "$lines"
+    ;;
+
   build)
     outtar=${2:?$usage}
     [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] ||
@@ -136,10 +145,10 @@ case "${1:-}" in
     sudo=()
     [[ $EUID -eq 0 ]] || sudo=(sudo)
     export DEBIAN_FRONTEND=noninteractive
-    # apt-get build-dep needs the Ubuntu archive's deb-src lines, which 22.04 ships commented out.
-    sources=/etc/apt/sources.list
-    "${sudo[@]}" sed -i -E 's@^# *(deb-src .*(archive|security)\.ubuntu\.com/ubuntu)@\1@' "$sources"
-    grep -q '^deb-src .*ubuntu\.com/ubuntu' "$sources" || { echo "::error::webkitgtk-build: no Ubuntu deb-src line in $sources" >&2; exit 1; }
+    # apt-get build-dep needs source indices, which 22.04 does not enable: a deb-src line for each
+    # Ubuntu archive line already there, so the runner's own mirror serves them.
+    src_lines=$("$0" deb-src /etc/apt/sources.list)
+    printf '%s\n' "$src_lines" | "${sudo[@]}" tee /etc/apt/sources.list.d/dw-webkitgtk-src.list
     # As in linux-host-deps.sh: packages.microsoft.com, a source the runner image adds, has answered
     # 403, and apt-get update fails on any source it cannot read. Nothing here comes from it.
     for part in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
