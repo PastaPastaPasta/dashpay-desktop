@@ -491,15 +491,9 @@ function Outcomes({ walletId, identity, date }: { walletId: string; identity: st
   );
 }
 
-const CHEVRON = (
-  <svg className="fold-row-chevron ph-item-chevron" viewBox="0 0 20 20" aria-hidden="true">
-    <path d="m7.5 4 6 6-6 6" />
-  </svg>
-);
-
 /** A phone's My Profile: the identity block (the code, Share, a quiet Edit) and one list of rows,
- * Usernames, the DashPay balance (short; the exact figure and its actions in its sheet), Connect an
- * app, Tokens and Details. */
+ * Usernames, the DashPay balance (short; the exact figure and its actions in its sheet), Tip addresses,
+ * Tokens and Details. Connecting an app is Settings ▸ Advanced ▸ Connected apps', beside what it adds to. */
 function PhoneProfile({
   walletId,
   network,
@@ -524,7 +518,6 @@ function PhoneProfile({
   const costs = useCostTable(walletId);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const [connecting, setConnecting] = useState(false);
   const h = headerModel(main, contest?.label ?? null);
   const C = PROFILE_COPY.credits;
   const balance = main.balance === null ? null : creditBalance(main.balance, costs.data, discreet, (duffs) => `${shown.brief(duffs)} ${shown.name}`, shown.masked());
@@ -559,12 +552,6 @@ function PhoneProfile({
         <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr" className="ph-value-amount">{balance}</bdi>} testId="profile-balance-row">
           {credits}
         </FoldOnPhone>
-        <button type="button" className="fold-row ph-item ph-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>
-          <span className="fold-row-text ph-item-title ph-stack">
-            <span className="fold-row-title">{tr("dashpay.connect.entry.open")}</span>
-          </span>
-          {CHEVRON}
-        </button>
         <TipRow walletId={walletId} identity={main.identity} />
         <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
           {tokens}
@@ -583,7 +570,6 @@ function PhoneProfile({
           {note}
         </p>
       )}
-      {connecting && <ConnectAppSheet network={network.dirName} returnFocus={() => document.querySelector<HTMLElement>('[data-testid="profile-connect-app"]')} onClose={() => setConnecting(false)} />}
     </>
   );
 }

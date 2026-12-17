@@ -30,8 +30,6 @@ export const contacts = {
   /** Above "Others on DashPay" when it is the result: no saved contact matched the search. */
   noSavedMatch: "None of your contacts match “{text}”.",
   clearSearch: "Clear search",
-  /** The phone's own-profile row over the contacts: it opens My Profile. */
-  ownProfile: "View profile",
   search: "Search",
   sortBy: "Sort by",
   sort: {
@@ -99,6 +97,8 @@ export const contacts = {
   },
   pane: {
     label: "Contact",
+    /** A phone's ⋯ in a contact's top bar, and its menu. */
+    moreActions: "More actions",
     empty: "Choose a contact",
     /** Under `empty`, beside the list: what the pane offers once a contact is chosen. */
     emptyMessage: "Pick someone to pay them or see your payments.",
@@ -144,6 +144,8 @@ export const contacts = {
   activity: {
     title: "Activity",
     filter: "Show payments",
+    /** The phone's filter button while it shows only some payments: `choice` is Sent or Received. */
+    filterOn: "Show payments: {choice}",
     all: "All",
     sent: "Sent",
     received: "Received",

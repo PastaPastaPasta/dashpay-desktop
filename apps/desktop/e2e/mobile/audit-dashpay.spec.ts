@@ -455,9 +455,8 @@ test.describe("DashPay design audit", () => {
 
   test("Notifications' event rows are drawn as on main: one line at the callout size, the New row tinted", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
-    await tab(page, "contacts");
-    await page.getByTestId("contact-row").first().waitFor();
-    await page.locator('[data-testid="compact-topbar"] button').last().tap();
+    // The bell is Home's.
+    await page.getByTestId("compact-bell").tap();
     await page.locator(".page-notifications .bell-row.is-new").first().waitFor();
     await settle(page);
     const rows = await page.locator(".page-notifications .bell-row:not(.has-actions)").evaluateAll((list) =>
@@ -591,7 +590,8 @@ test.describe("DashPay design audit", () => {
       const contacts = await grid(page, ".contacts-list .tx-group-rows > li");
       expectRowsCentred(await rowCentres(page.locator(".contacts-list"), ".tx-group-rows > li", CONTACT_ROW));
       await titlesAbove(page);
-      await page.locator('[data-testid="compact-topbar"] button').last().tap();
+      await tab(page, "home");
+      await page.getByTestId("compact-bell").tap();
       await page.locator(".page-notifications .bell-row").first().waitFor();
       await settle(page);
       const bell = await grid(page, ".page-notifications .notifications .bell-row.has-actions");

@@ -122,6 +122,13 @@ export const GLYPHS = {
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   close: <path d="M6.5 6.5l11 11m0-11-11 11" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="18.5" cy="12" r="1" />
+    </>
+  ),
   search: (
     <>
       <circle cx="10.5" cy="10.5" r="6" />

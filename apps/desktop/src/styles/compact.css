@@ -178,6 +178,11 @@
   line-height: var(--dw-type-headline-line);
 }
 
+/* A menu the bar opens (a contact's ⋯) lies over the pushed page under the bar. */
+[data-layout="compact"] .compact-topbar:has(.dropdown-menu) {
+  z-index: var(--z-menu);
+}
+
 [data-layout="compact"] .compact-icon-button {
   position: relative;
   display: grid;
