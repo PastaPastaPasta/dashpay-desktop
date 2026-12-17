@@ -427,8 +427,10 @@ export const SEND_ROUTE_WATCH_MS = 3_000;
 /** The wallet's two-step payments. `watchMs`: read this often instead, while a sheet shows one on its way. */
 export function useSendRoutes(walletId: string, watchMs?: number) {
   const b = useBackend();
+  const { queryKey, enabled } = useSoftwareWalletRead(walletId, keys.sendRoutes(walletId));
   return useQuery({
-    queryKey: keys.sendRoutes(walletId),
+    queryKey,
+    enabled,
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
