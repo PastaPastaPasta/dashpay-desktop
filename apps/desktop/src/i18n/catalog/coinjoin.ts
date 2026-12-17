@@ -69,10 +69,6 @@ export const coinjoin = {
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",
   /** The CoinJoin page once mixing has stopped: where what it held is now. */
   page: {
-    /** A phone's one line on what mixing is. */
-    what: "Mixing makes your payments harder to trace. Each round pays a small network fee.",
-    /** Under a phone's Mix button: Stop does not bring coins back. */
-    stopLeaves: "Stopping leaves coins already in CoinJoin where they are.",
     off: "Mixing is off",
     advanced: "Advanced",
   },
