@@ -204,9 +204,14 @@ test("with reduced motion the wallet menu goes at once", async ({ page }) => {
 
 const PANE = '[data-testid="contacts-pane"]';
 
+/** The tab's page-change mark gone (app/navigation.ts holds it at least 400 ms): what closes while it is set
+ * goes at once, as a navigation plays one slide, so an exit test waits it out. */
+const navDone = (page: Page) => expect(page.locator("html")).not.toHaveAttribute("data-nav");
+
 async function openContact(page: Page) {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
+  await navDone(page);
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await page.locator(".pushed-pane").waitFor();
   await settle(page);
@@ -477,6 +482,7 @@ async function openSort(page: Page) {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.locator(SORT).waitFor();
+  await navDone(page);
   await settle(page);
   // How the list starts, seen as it is put in the page.
   await page.evaluate((sel) => {
