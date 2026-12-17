@@ -1635,6 +1635,60 @@
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
 }
 
+/* It grows out of its trigger's corner as it fades in, and shrinks back into it as it closes
+   (components/Dropdown.tsx); the content under it does not move. */
+[data-layout="compact"] .dropdown-menu {
+  transform-origin: top left;
+  animation: compact-dropdown-in 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .dropdown-menu[data-align="end"],
+[data-layout="compact"][dir="rtl"] .dropdown-menu:not([data-align="end"]) {
+  transform-origin: top right;
+}
+
+[data-layout="compact"][dir="rtl"] .dropdown-menu[data-align="end"] {
+  transform-origin: top left;
+}
+
+[data-layout="compact"] .dropdown-menu[data-placement="above"] {
+  transform-origin: bottom left;
+}
+
+[data-layout="compact"] .dropdown-menu[data-placement="above"][data-align="end"],
+[data-layout="compact"][dir="rtl"] .dropdown-menu[data-placement="above"]:not([data-align="end"]) {
+  transform-origin: bottom right;
+}
+
+[data-layout="compact"][dir="rtl"] .dropdown-menu[data-placement="above"][data-align="end"] {
+  transform-origin: bottom left;
+}
+
+[data-layout="compact"] .dropdown-menu[data-closing] {
+  animation: compact-dropdown-out 150ms ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes compact-dropdown-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes compact-dropdown-out {
+  to {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .dropdown-menu {
+    animation: none;
+  }
+}
+
 [data-layout="compact"] .dropdown-option {
   gap: var(--dw-space-s);
   min-height: var(--compact-tap);

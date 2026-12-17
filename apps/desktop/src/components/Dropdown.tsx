@@ -4,10 +4,15 @@
 // a name move through the values and bring the one reached into view. A tap outside, a resize, or
 // a scroll that leaves the trigger cut off or covered closes it; the list moves with its trigger, so
 // any other scroll (a long locale's taller sheet, a value brought into view) leaves it open.
+// On a phone the list grows out of its trigger as it opens and shrinks back into it as it closes
+// (`useClosing`), inert from its first closing frame; it goes in one frame when its trigger goes away
+// (a scroll that cuts it off, a resize) and inside a sheet that holds a secret.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { useBackHandler } from "../app/navigation";
+import { SECRET_IN_VIEW, useClosing } from "./sheetExit";
 
 export interface DropdownOption<T> {
   value: T;
@@ -109,6 +114,10 @@ export function Dropdown<T>({
   const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
   const start = useRef<"chosen" | "last" | "none">("chosen");
   const pressed = useRef(false);
+  // Closed because its trigger went away: the list goes with it, at once.
+  const atOnce = useRef(false);
+  if (open) atOnce.current = false;
+  const exit = useClosing(open, useCompact() && !atOnce.current && !root.current?.closest(".sheet")?.querySelector(SECRET_IN_VIEW));
 
   const changeOpen = useRef(onOpenChange);
   changeOpen.current = onOpenChange;
@@ -161,9 +170,15 @@ export function Dropdown<T>({
       const at = button.current.getBoundingClientRect();
       const clip = clipOf(root.current);
       const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
-      if (at.top < clip.top || at.bottom > clip.bottom || !hit || !button.current.contains(hit)) dismiss();
+      if (at.top < clip.top || at.bottom > clip.bottom || !hit || !button.current.contains(hit)) {
+        atOnce.current = true;
+        dismiss();
+      }
     };
-    const resized = dismiss;
+    const resized = () => {
+      atOnce.current = true;
+      dismiss();
+    };
     document.addEventListener("keydown", escape, true);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("scroll", scrolled, true);
@@ -253,13 +268,16 @@ export function Dropdown<T>({
       >
         {trigger}
       </button>
-      {open && (
+      {exit.shown && (
         <ul
           ref={list}
           id={id}
           role={role}
           aria-label={label}
           className="dropdown-menu"
+          data-closing={exit.closing || undefined}
+          inert={exit.closing}
+          onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
           data-testid={testId}
           data-align={align}
           data-placement={place.above ? "above" : "below"}

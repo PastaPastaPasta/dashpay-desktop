@@ -364,3 +364,156 @@ test("with reduced motion a toast goes at once", async ({ page }) => {
   await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 5_000 });
   expect(await closings(page)).toEqual([]);
 });
+
+const SORT = '[data-testid="contacts-sort"]';
+const SORT_LIST = '[data-testid="contacts-sort-menu"]';
+
+/** Contacts with its Sort list open (four values, so a dropdown, not a sheet). */
+async function openSort(page: Page) {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  await page.locator(SORT).waitFor();
+  await settle(page);
+  // How the list starts, seen as it is put in the page.
+  await page.evaluate((sel) => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes) if (n instanceof Element && n.matches(sel)) w.__opened.push(...n.getAnimations().map((a) => (a as CSSAnimation).animationName));
+    }).observe(document.body, { childList: true, subtree: true });
+  }, SORT_LIST);
+  await page.locator(SORT).tap();
+  await page.locator(SORT_LIST).waitFor();
+  await settle(page);
+}
+
+test("a dropdown grows out of its trigger as it opens", async ({ page }) => {
+  await openSort(page);
+  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toContain("compact-dropdown-in");
+  // From the trigger's corner: the list is aligned to the trigger's end, below it.
+  expect(await page.locator(SORT_LIST).evaluate((l) => getComputedStyle(l).transformOrigin)).toMatch(/^\S+px 0px/);
+});
+
+test("a dropdown's pick applies at the tap; the list then shrinks away, inert, and nothing under it moves", async ({ page }) => {
+  await openSort(page);
+  const rows = page.locator('[data-testid="contacts-group-contacts"] [data-testid="contact-row"]');
+  const before = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  await watchClosing(page, SORT_LIST);
+  await holdExit(page);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  // The value is the new one while the list still shows; focus is back on the trigger, as on main.
+  await expect(page.locator(SORT)).toHaveAttribute("data-value", "username");
+  await expect(page.locator(SORT)).toBeFocused();
+  const [first] = await closings(page);
+  expect(first.inert).toBe(true);
+  expect(first.animations).toContain("compact-dropdown-out");
+  const during = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(during).toHaveLength(before.length);
+  await endExit(page);
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  const after = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  // The rows may reorder (the sort changed), but the list's place on the page does not move.
+  expect(Math.min(...during)).toBe(Math.min(...before));
+  expect(Math.min(...after)).toBe(Math.min(...before));
+});
+
+test("a dropdown closed with Escape shrinks away too, focus on its trigger at once", async ({ page }) => {
+  await openSort(page);
+  await watchClosing(page, SORT_LIST);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await closings(page)).length).toBe(1);
+  await expect(page.locator(SORT)).toBeFocused();
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  const [done] = await closings(page);
+  expect(done.gone! - done.at).toBeLessThan(500);
+});
+
+test("a dropdown whose trigger goes away goes with it: a resize, a tab", async ({ page }) => {
+  await openSort(page);
+  await watchClosing(page, SORT_LIST);
+  const vp = page.viewportSize()!;
+  await page.setViewportSize({ width: vp.width, height: vp.height - 40 });
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  expect(await closings(page)).toEqual([]);
+  await page.setViewportSize(vp);
+  // Closed by a pick, held, then another tab: the page and its list leave together.
+  await page.locator(SORT).tap();
+  await page.locator(SORT_LIST).waitFor();
+  await settle(page);
+  await holdExit(page);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  await tab(page, "home");
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+});
+
+for (const [how, leave] of Object.entries({
+  "the wallet locks": async (page: Page) => {
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-screen").waitFor();
+  },
+  "the app is left": (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("pagehide"))),
+}))
+  test(`a dropdown closing as ${how} goes at once`, async ({ page }) => {
+    await openSort(page);
+    await holdExit(page);
+    await page.getByTestId("contacts-sort-username").tap();
+    await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+    await leave(page);
+    expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
+  });
+
+test("a dropdown closing as a sheet opens gives way to it", async ({ page }) => {
+  await openSort(page);
+  await holdExit(page);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="tab-money"]')!.click());
+  await page.locator('.sheet-scrim > [data-testid="money-sheet"]').waitFor();
+  expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
+});
+
+test("with reduced motion a dropdown opens and closes at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSort(page);
+  expect(await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().length)).toBe(0);
+  await watchClosing(page, SORT_LIST);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("in a window a dropdown closes in one frame, as before", async ({ page }) => {
+  await openSort(page);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await page.locator(SORT).click();
+  await page.locator(SORT_LIST).waitFor();
+  expect(await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().map((a) => (a as CSSAnimation).animationName))).not.toContain("compact-dropdown-in");
+  await watchClosing(page, SORT_LIST);
+  await page.getByTestId("contacts-sort-username").click();
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("a dropdown inside a sheet that holds a secret closes in one frame, as that sheet does", async ({ page }) => {
+  await openSort(page);
+  // No such sheet lists four values or fewer today: the Sort list's box is made one, with a passphrase field.
+  await page.locator(SORT).evaluate((trigger) => {
+    const box = trigger.closest(".filter-select") as HTMLElement;
+    box.classList.add("sheet");
+    const field = document.createElement("input");
+    field.type = "password";
+    box.append(field);
+  });
+  await watchClosing(page, SORT_LIST);
+  await page.getByTestId("contacts-sort-username").tap();
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
