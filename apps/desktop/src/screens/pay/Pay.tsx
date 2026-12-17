@@ -619,6 +619,8 @@ export function Pay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
+  // A lost reply's result is open: it says how the reply settles, so the form's line says nothing behind it.
+  const lostOpen = balanceOpen && flow?.step === "lost";
   const lost = !!flow?.unresolved;
   const currentFlow = useRef(flow);
   currentFlow.current = flow;
@@ -984,7 +986,7 @@ export function Pay({
         </section>
         {contact && shownBanner && <PayBanner banner={shownBanner} contact={contact} checking={lostHeld ? !!flow?.checking : resolve.isPending} onCheck={lostHeld ? recheck : check} retry={() => void detail.refetch()} />}
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
-        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
+        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={lostOpen ? null : (shownFound?.text ?? null)} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
           <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}

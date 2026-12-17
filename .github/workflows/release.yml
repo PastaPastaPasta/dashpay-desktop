@@ -1121,13 +1121,13 @@ jobs:
   # The only job with write permissions. Reached by a push to main or to a v* tag only.
   publish:
     name: Publish (releases, continuous, attestations)
-    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]
+    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]
     # Two independent conditions: the trigger, and the decide job's verdict. The status checks are explicit
     # because macos-sign and dashpay-desktop-rc-feed are skipped on every run but a signed candidate, and a skipped
     # ancestor skips a job whose `if` has no status function. They name each job instead of using failure(), which
     # also counts the flatpak job, an ancestor through checksums: checksums succeeds only when every build it
     # needs did, the Flatpak's failure aside where its if: allows it.
-    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
+    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && needs.script-tests-macos.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

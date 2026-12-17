@@ -9960,6 +9960,21 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* A lost payment reply's result settles in place: its words keep the room the unknown ones took. */
+.pay-balance-outcome-words {
+  display: grid;
+}
+
+.pay-balance-outcome-words > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.pay-balance-outcome-kept {
+  visibility: hidden;
+  overflow: hidden;
+}
+
 /* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
    focus ring, clear of the text. */
 .topup-outcome .sheet-actions {
@@ -10896,6 +10911,15 @@ details[open]:not(.row-menu) > summary::before,
 .dropdown-menu[data-placement="above"] {
   top: auto;
   bottom: calc(100% + var(--dw-space-xxs));
+}
+
+/* The rows, in one box of their own (components/Dropdown.tsx): a phone reveals them, not the panel. */
+.dropdown-rows,
+.dropdown-rows > ul {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 @keyframes dropdown-in {
