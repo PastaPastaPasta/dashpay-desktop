@@ -190,3 +190,43 @@ for (const reduced of [false, true])
     if (reduced) expect(between, "no frame between off and running").toEqual([]);
     else expect(between.length, "frames between off and running").toBeGreaterThan(0);
   });
+
+/** From now on, each frame the CoinJoin card is drawn: its state and its title's top. */
+async function recordCard(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __card: string[] };
+    w.__card = [];
+    const sample = () => {
+      const card = document.querySelector('[data-testid="coinjoin-status"]');
+      if (card) w.__card.push(`${card.getAttribute("data-state")}@${Math.round(card.querySelector('[data-testid="coinjoin-status-title"]')!.getBoundingClientRect().top * 10) / 10}`);
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+}
+
+// The status is read app-wide on a phone: a page opened while it is known draws its final layout from
+// the first frame. Opened off, it is centred at once; opened while a mix runs, the title is in its
+// running place at once and never moves.
+test("opened with its status known, the page's first frame is that status's layout: off, and while a mix runs", async ({ page }) => {
+  await coinJoin(page);
+  await recordCard(page);
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "coinJoin");
+  await settle(page);
+  const off = [...new Set(await page.evaluate(() => (window as unknown as { __card: string[] }).__card))];
+  expect(off.length, off.join(" ")).toBe(1);
+  expect(off[0]).not.toMatch(/^loading@/);
+  await page.getByTestId("coinjoin-explainer-open").tap();
+  await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
+  await page.getByTestId("mix-amount-start").tap();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("coinjoin-status")).toHaveCount(0);
+  await recordCard(page);
+  await fromMore(page, "coinJoin");
+  await settle(page);
+  const running = [...new Set(await page.evaluate(() => (window as unknown as { __card: string[] }).__card))];
+  expect(running.length, running.join(" ")).toBe(1);
+  expect(running[0]).toMatch(/^(starting|mixing)@/);
+});
