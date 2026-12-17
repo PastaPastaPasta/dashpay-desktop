@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
 // Scan with the camera refused: one button to the app's page in the OS settings where the shell

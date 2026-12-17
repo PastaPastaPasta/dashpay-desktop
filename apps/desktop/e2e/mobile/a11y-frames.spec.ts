@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle, tab } from "./phone";
 
 // iOS's accessibility frames do not follow a CSS transform on an ancestor: VoiceOver and Switch

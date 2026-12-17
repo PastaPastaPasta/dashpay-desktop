@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { armed } from "../helpers";
 import { expectReachable, expectTargetsApart, fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { targetMisses, targetSize } from "./sheetGeometry";

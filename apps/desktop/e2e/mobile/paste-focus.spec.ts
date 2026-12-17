@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // Paste on a phone asks for no keyboard: an address pasted into Send's recipient resolves and the amount's own

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone } from "./phone";
 
 test("#2359 an address-only link lands on Pay after the keypad focuses the amount", async ({ page }) => {

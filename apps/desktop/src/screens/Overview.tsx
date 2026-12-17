@@ -82,12 +82,39 @@ const POOL_INFO = {
   platform: { get title() { return t("home.poolInfo.platform.title"); } },
 } as const;
 
+function useBalanceTooltip() {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const pending = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pending.current), []);
+  const clear = () => {
+    window.clearTimeout(pending.current);
+    setHoveredId(null);
+  };
+  const track = (target: EventTarget) => {
+    if (!(target instanceof Element)) return;
+    const next = target.closest(".breakdown-cell")?.getAttribute("aria-describedby") ?? null;
+    window.clearTimeout(pending.current);
+    if (next === hoveredId) return;
+    if (!hoveredId) setHoveredId(next);
+    else pending.current = window.setTimeout(() => setHoveredId(next), 200);
+  };
+  return { hoveredId, clear, track };
+}
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; hoveredId: string | null; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
+  const hovered = !!detail && hoveredId === detailId;
+  useEffect(() => {
+    if (!hovered) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDismissed(true);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [hovered]);
   const cell = (
     <div
       className="breakdown-cell"
@@ -95,6 +122,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       role="button"
       aria-description={description}
       aria-describedby={detail ? detailId : undefined}
+      data-hovered={hovered || undefined}
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => {
@@ -226,6 +254,7 @@ function useSettling(walletId: string, waiting: boolean): boolean {
 
 function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; balancesPending: boolean; onKeptPending: (pending: boolean) => void; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
+  const tooltip = useBalanceTooltip();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
   const fmt = (duffs: number) => (discreet ? shown.masked() : shown.brief(duffs));
@@ -382,9 +411,16 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     return { total: home?.total ?? 0, entries, shown, fiat, discreet };
   };
   return (
-    <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")} data-no-strip={(!!home && slots.length === 0) || undefined} data-sync-running={(hero.running && syncLine === HERO_SYNC.syncing) || undefined}>
-      {/* A phone's band lays the capsule and the caption out in its own first row (compact-design.css);
-          the label is the desktop's. */}
+    <section
+      className="hero"
+      data-testid="hero"
+      aria-label={tr("home.hero.label")}
+      data-no-strip={(!!home && slots.length === 0) || undefined}
+      data-sync-running={(hero.running && syncLine === HERO_SYNC.syncing) || undefined}
+      onPointerMove={(event) => tooltip.track(event.target)}
+      onPointerLeave={tooltip.clear}
+      onFocus={tooltip.clear}
+    >
       <div className="hero-heading">
         <span className="hero-label">{tr("home.hero.label")}</span>
         {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
@@ -465,6 +501,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                     description={row.subtitle}
                     subtitle=""
                     detail=""
+                    hoveredId={tooltip.hoveredId}
                     amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
                     testId={`breakdown-${row.pool}`}
@@ -487,6 +524,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                   description={row.subtitle}
                   subtitle={singlePending && row.pool === lone ? "" : subtitle}
                   detail={detail}
+                  hoveredId={tooltip.hoveredId}
                   amount={maskedCoinJoin || (discreet && part) ? shown.masked() : part ? part.text : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}

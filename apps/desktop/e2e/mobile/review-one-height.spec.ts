@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone, settle } from "./phone";
 
 // B-19, B-03: a PIN wallet's review keeps one height from opening, while its policy is still read (the pad's room

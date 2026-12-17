@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Home's header on a phone: the action card laps over the band's foot and never covers the hero

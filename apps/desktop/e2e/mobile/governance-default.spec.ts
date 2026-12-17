@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Governance data on a phone: on by default (Masternodes turns it on with no question), and

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone, settle } from "./phone";
 import { authorize } from "../helpers";
 

@@ -105,3 +105,34 @@ export async function expectOnePad(page: Page, pad: string) {
   expect(Math.min(target.h, target.w), `${pad}: target ${target.w} × ${target.h}`).toBeGreaterThanOrEqual(min - 0.5);
   return { size, across, down, top: Math.min(...keys.map((k) => k.y)), bottom: Math.max(...keys.map((k) => k.y + k.h)) };
 }
+
+/** A PIN step's summary fits: at most two lines, its head (with its figure) whole inside the step,
+ * and a cut name or address cut only in its middle, its end whole. */
+export async function expectSummaryFits(summary: Locator) {
+  const drawn = await summary.evaluate((p) => {
+    const textRects = (root: Element | null) => {
+      if (!root) return [];
+      const out: DOMRect[] = [];
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        out.push(...[...range.getClientRects()].filter((r) => r.width > 0));
+      }
+      return out;
+    };
+    const step = (p.parentElement as HTMLElement).getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(p).lineHeight) || 20;
+    // Lines: text boxes whose middles lie within half a line of each other are one line.
+    const middles = textRects(p).map((r) => r.top + r.height / 2).sort((a, b) => a - b);
+    const lines = middles.reduce((n, m, i) => (i === 0 || m - middles[i - 1] > lh / 2 ? n + 1 : n), 0);
+    const head = textRects(p.querySelector(".pin-step-summary-head"));
+    const end = textRects(p.querySelector(".middle-cut-end"));
+    const outside = (rs: DOMRect[]) => rs.some((r) => r.left < step.left - 0.5 || r.right > step.right + 0.5);
+    const h = p.querySelector<HTMLElement>(".pin-step-summary-head");
+    return { lines, headOut: outside(head), headClipped: h ? h.scrollWidth > h.clientWidth + 0.5 : false, endOut: outside(end), text: `${h?.textContent ?? ""} | ${p.querySelector(".middle-cut")?.getAttribute("title") ?? ""}` };
+  });
+  expect(drawn.lines, `at most two lines: ${drawn.text}`).toBeLessThanOrEqual(2);
+  expect(drawn.headOut || drawn.headClipped, `the head whole: ${drawn.text}`).toBe(false);
+  expect(drawn.endOut, `the end of a cut name whole: ${drawn.text}`).toBe(false);
+}

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { openPhone } from "./phone";
 

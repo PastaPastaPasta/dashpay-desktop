@@ -18,15 +18,18 @@ import { useCompact } from "../app/layout";
 import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
 import { useFitFigures } from "./fitFigures";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { GrantModel } from "../tools/grant";
+import { notePressedAction, type GrantModel } from "../tools/grant";
+import type { GrantPurposeSpec } from "../api/generated/types";
+import { CREDITS_PER_DUFF } from "../api/pending";
 import { useBackHandler } from "../app/navigation";
-import { useT } from "../i18n";
+import { t, useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 import { giveWay, leaveBehind } from "./sheetExit";
+import { markAt, markSays, type StepSummary } from "./stepSummary";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -41,6 +44,10 @@ if (typeof document !== "undefined") {
 export const SheetLayer = createContext<HTMLElement | null>(null);
 /** The enclosing sheet's close: a step inside that hands over to another sheet closes this one first. */
 export const SheetClose = createContext<(() => void) | null>(null);
+/** A PIN step inside the sheet says whether it can be left by closing the sheet (`true` while it
+ * waits for the PIN, `false` while one is checked or once it is gone): a sheet held open while its
+ * action runs can still be closed from the step that action waits on. */
+export const SheetStep = createContext<((closable: boolean) => void) | null>(null);
 
 let layered = 0;
 const watchers = new Set<() => void>();
@@ -57,10 +64,209 @@ let lastPress: { el: Element; at: number; taken: boolean } | null = null;
 export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false };
 }
+
+/** A review as an action pressed in it found it: what it said it approves (`components/stepSummary.tsx`),
+ * its total row (the PIN step's line) and its place (the height the step keeps, the scroll leaving it
+ * restores), read before the action's own handler builds its grant or changes the review. */
+export type ReviewAtPress = { summary: StepSummary; line: StepLine; place: SheetPlace; mark: HTMLElement | null };
+/** Each panel's review at the last action pressed in it: kept until the next action there, so a tap
+ * that starts nothing, or a step asked long after, never reads anything but what the action saw. */
+const atAction = new WeakMap<Element, ReviewAtPress>();
+/** `panel`'s review as its last action found it; `null` when no action was pressed in it. */
+export function reviewAtAction(panel: HTMLElement | null): ReviewAtPress | null {
+  return panel ? (atAction.get(panel) ?? null) : null;
+}
+/** What can start a request: a control, not text or a title. A key of a PIN step is not one. */
+const ACTION = 'button, [role="button"], input[type="submit"], input[type="button"]';
+function noteAction(el: Element) {
+  const control = el.closest(ACTION);
+  if (!control || control.closest(".sheet-credential, .grant-in-place, .cred-step")) return;
+  const at = (panel: HTMLElement): ReviewAtPress => {
+    const mark = markAt(panel, el);
+    const cap = mark?.dataset.stepCap;
+    const label = t("transfer.review.rows.totalAtMost");
+    return { summary: markSays(mark), line: cap ? { label, figure: cap, text: `${label} ${cap}` } : stepLine(panel), place: sheetPlace(panel), mark };
+  };
+  const sheet = el.closest<HTMLElement>(".sheet");
+  if (sheet) atAction.set(sheet, at(sheet));
+  notePressedAction();
+  // The request the action starts carries what its review said: each model this review hosts is named.
+  for (const host of hosts.filter((h) => h.panel.contains(el))) {
+    const review = at(host.panel);
+    atAction.set(host.panel, review);
+    for (const grants of host.grants) grants.name({ ...review, own: true });
+  }
+}
 if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
   // action still arming (`DashButton`'s `arm`) does nothing, so it asks nothing either.
-  document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!(e.target instanceof Element) || e.target.closest("[data-arming]")) return;
+      notePress(e.target);
+      noteAction(e.target);
+    },
+    true,
+  );
+}
+
+/** A review's total: what leaves the wallet with every fee, its row holding the review's own words
+ * for it (`.detail-label`: "Total", "Total, up to") and its figure (`.detail-value`). A fees
+ * breakdown's sum (`FeeParts`) is not one. */
+const totalRows = (panel: HTMLElement) => [...panel.querySelectorAll(".review-summary-total")].filter((row) => !row.closest(".review-fee-sheet-parts"));
+
+/** A PIN step's one line above its dots, as the review draws it: `label` its words ("Total, up
+ * to"), `figure` the figure's own text as drawn ("1.85 tDASH", `lineDuffs` reads it), `text` the two
+ * as one line, for a name. All `""` when the review has no total row, or one without both (the title
+ * says it). */
+export type StepLine = { label: string; figure: string; text: string };
+export const NO_STEP_LINE: StepLine = { label: "", figure: "", text: "" };
+export function stepLine(panel: HTMLElement | null): StepLine {
+  const rows = panel ? totalRows(panel) : [];
+  if (rows.length !== 1) return NO_STEP_LINE;
+  const drawn = (part: string) => rows[0].querySelector(part)?.textContent ?? "";
+  const label = drawn(".detail-label").replace(/\s+/g, " ").trim();
+  const figure = drawn(".detail-value").trim();
+  return label && figure ? { label, figure, text: `${label} ${figure.replace(/\s+/g, " ")}` } : NO_STEP_LINE;
+}
+
+/** A PIN step's line: the review's words, then its figure isolated left to right as the review draws
+ * it (an amount's own `dir`), so right to left it reads in the review's order. Its slot is kept when
+ * it is blank. */
+export function PinStepLine({ line, testId }: { line: StepLine; testId: string }) {
+  return (
+    <p className="pin-step-line" data-testid={testId}>
+      {line.text && (
+        <>
+          {line.label} <bdi dir="ltr">{line.figure.replace(/[^\S\u2009]+/gu, " ")}</bdi>
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Duffs per unit, by the unit's name as an amount draws it (amount.ts `unitName`). */
+const UNIT_DUFFS: ReadonlyArray<[RegExp, bigint, number]> = [
+  [/^μt?DASH$/u, 100n, 2],
+  [/^mt?DASH$/u, 100_000n, 5],
+  [/^t?DASH$/u, 100_000_000n, 8],
+  [/^t?duffs$/u, 1n, 0],
+];
+
+/** A review's figure in duffs, read exactly as the app draws it (amount.ts `format` with its unit's
+ * name: "1.845 tDASH", "12\u2009345.5 mDASH"): digits grouped by U+2009 only, a "." and at most the
+ * unit's decimals, one space, the unit. `null` for anything else (hidden amounts, another currency, a
+ * sign, a comma, another space, a second number): the line then shows nothing. */
+export function lineDuffs(figure: string): bigint | null {
+  const m = /^(\d{1,3}(?:\u2009\d{3})+|\d+)(?:\.(\d+))? (\S+)$/u.exec(figure);
+  if (!m) return null;
+  const unit = UNIT_DUFFS.find(([name]) => name.test(m[3]));
+  if (!unit) return null;
+  const [, factor, decimals] = unit;
+  const frac = m[2] ?? "";
+  if (frac.length > decimals) return null;
+  return BigInt(m[1].replaceAll("\u2009", "")) * factor + BigInt(frac.padEnd(decimals, "0") || "0");
+}
+
+/** What a grant for `purposes` lets leave, in duffs: its `maxDuffs`, and its `maxCredits` rounded up
+ * to the duff; `null` for a grant that names no amount. */
+export function grantCapDuffs(purposes: readonly GrantPurposeSpec[]): bigint | null {
+  let duffs = 0n;
+  let credits = 0n;
+  let capped = false;
+  for (const p of purposes) {
+    if ("maxDuffs" in p) {
+      duffs += BigInt(p.maxDuffs);
+      capped = true;
+    }
+    if ("maxCredits" in p) {
+      credits += BigInt(p.maxCredits);
+      capped = true;
+    }
+  }
+  return capped ? duffs + (credits + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF : null;
+}
+
+/** A PIN step's line for a grant for `purposes`: the review's total only when its figure is what the
+ * grant lets leave; otherwise none (a total above a PIN pad is the grant's cap, or is not shown). */
+export function lineForGrant(line: StepLine, purposes: readonly GrantPurposeSpec[]): StepLine {
+  const cap = grantCapDuffs(purposes);
+  return line.text !== "" && cap !== null && lineDuffs(line.figure) === cap ? line : NO_STEP_LINE;
+}
+
+/** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:
+ * from `from` (its height before the step was drawn) it grows, top edge only, once per change of
+ * height, with the sheet's own easing in 200 ms, at once under reduced motion. Returns a stop. */
+export function growWithStep(panel: HTMLElement, from: number | null): () => void {
+  let last = from ?? panel.getBoundingClientRect().height;
+  // An animation's own frames are not a change of height.
+  const animating = () => panel.getAnimations().some((a) => a.playState === "running" && (a.effect as KeyframeEffect | null)?.getKeyframes().some((k) => "height" in k));
+  const grow = () => {
+    if (animating()) return;
+    const to = panel.getBoundingClientRect().height;
+    if (to > last + 0.5 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const easing = getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out";
+      panel.animate([{ height: `${last}px` }, { height: `${to}px` }], { duration: 200, easing });
+    }
+    last = to;
+  };
+  grow();
+  // What the step draws grows the sheet in the frame it is drawn (a mutation's callback runs before
+  // that frame is laid out), never from a ResizeObserver's callback: an animation started there
+  // resizes what it watches, a loop the browser reports as an error.
+  const drawn = new MutationObserver(grow);
+  drawn.observe(panel, { subtree: true, childList: true, attributes: true, characterData: true });
+  // A window that changes size resizes the sheet at once, as without a step: that is its height now.
+  const sized = new ResizeObserver(() => {
+    if (!animating()) last = panel.getBoundingClientRect().height;
+  });
+  sized.observe(panel);
+  return () => {
+    drawn.disconnect();
+    sized.disconnect();
+  };
+}
+
+/** A sheet as a step is asked for, read before the step is drawn into it (and before what the press
+ * changes): its height, which the step keeps, and its body's scroll, which leaving the step restores. */
+export type SheetPlace = { height: number | null; scroll: number | null };
+export const NO_PLACE: SheetPlace = { height: null, scroll: null };
+export function sheetPlace(sheet: HTMLElement | null): SheetPlace {
+  if (!sheet) return NO_PLACE;
+  const body = sheet.querySelector<HTMLElement>(":scope > .sheet-body");
+  return { height: sheet.getBoundingClientRect().height, scroll: body ? body.scrollTop : null };
+}
+
+/** A step drawn in a sheet's place (a PIN step): marks `panel` with `mark` (its styles hide the
+ * sheet's body for the step) and, when `hold`, holds the sheet's place (`holdPlace`): marked first,
+ * so it grows to the step alone, never to the body and the step together. */
+export function stepInPlace(panel: HTMLElement, mark: "authorizing" | "pinStep", hold: boolean, place: SheetPlace): () => void {
+  panel.dataset[mark] = "";
+  const release = hold ? holdPlace(panel, place) : () => undefined;
+  return () => {
+    delete panel.dataset[mark];
+    release();
+  };
+}
+
+/** Keeps a sheet at least as tall as it was (`place`) while a step takes its place, and grows it to
+ * the step (`growWithStep`). The undo scrolls the body back to where it was before the next frame is
+ * drawn, once the renders that end the step have put back what it hides (a footer drawn again):
+ * before, the body could be too short to scroll that far. */
+export function holdPlace(panel: HTMLElement, place: SheetPlace): () => void {
+  const body = panel.querySelector<HTMLElement>(":scope > .sheet-body");
+  if (place.height) panel.style.minHeight = `${place.height}px`;
+  const stopGrowing = growWithStep(panel, place.height);
+  return () => {
+    stopGrowing();
+    panel.style.minHeight = "";
+    const { scroll } = place;
+    if (!body || scroll === null) return;
+    // At once, so no frame is drawn at the top; again once the review's own parts are back in place.
+    body.scrollTop = scroll;
+    requestAnimationFrame(() => void (body.scrollTop = scroll));
+  };
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */
@@ -356,6 +562,8 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  const [stepClosable, setStepClosable] = useState(false);
+  closable ||= stepClosable;
   // On a phone a downward drag closes it too (sheetDrag.ts).
   const compact = useCompact();
   useSheetDrag(panel, compact && !inert, closable, onClose);
@@ -480,7 +688,9 @@ export function Sheet({
           </span>
         </header>
         <div ref={body} className="sheet-body">
-          <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
+          <SheetClose.Provider value={onClose}>
+            <SheetStep.Provider value={setStepClosable}>{children}</SheetStep.Provider>
+          </SheetClose.Provider>
           <div ref={slot} className="sheet-credential" />
         </div>
       </div>

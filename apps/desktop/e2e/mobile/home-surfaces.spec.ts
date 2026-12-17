@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { longPress, openPhone, settle, tab } from "./phone";
 
 // Home as a designer reads it: one balance draws no row that repeats the total; the day starts where

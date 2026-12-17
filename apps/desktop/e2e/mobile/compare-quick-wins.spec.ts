@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
 import { openActivity, openPhone, settle, tab } from "./phone";
 

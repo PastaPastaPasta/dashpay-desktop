@@ -14,7 +14,8 @@ import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
 import { shieldedErrorText } from "../../shielded/flow";
-import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT, type NamedRequest } from "../../tools/grant";
+import type { StepSummary } from "../../components/stepSummary";
 import { takenDuffs } from "../../components/ReviewSummary";
 import { sendErrorText } from "./model";
 
@@ -207,7 +208,10 @@ export class SendRouteFlow extends Model {
     else this.#forget = { view: v, after };
   }
 
-  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
+  /** `named`: what the press that asked named, taken before anything was awaited (by default, now). */
+  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient, ...said: [named?: NamedRequest]) {
+    // A caller that took what its press named is taken at its word, even when it is nothing.
+    const named = said.length > 0 ? said[0] : this.grants.pressed();
     return this.run("start", null, async () => {
       if (tip) throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
@@ -224,7 +228,7 @@ export class SendRouteFlow extends Model {
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;
           return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id, quote.source === "shielded" && confirmUnrecorded);
-        });
+        }, undefined, undefined, named);
         return got?.value ?? null;
       } catch (error) {
         if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
@@ -235,10 +239,12 @@ export class SendRouteFlow extends Model {
     });
   }
 
-  /** Step 2 of a ready route under a `spend` grant of its amount and fee room. */
-  finish(v: SendRouteView): Promise<SendRouteView | null> {
+  /** Step 2 of a ready route under a `spend` grant of its amount and fee room. `said`: what its PIN
+   * step names when no review that hosts this flow asked (a row on another sheet). */
+  finish(v: SendRouteView, said?: StepSummary): Promise<SendRouteView | null> {
+    const named = said ? namedElsewhere(said) : this.grants.pressed();
     return this.run("finish", v.id, async () => {
-      const got = await this.grants.withGrant({ kind: "spend", maxDuffs: finishCap(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id));
+      const got = await this.grants.withGrant({ kind: "spend", maxDuffs: finishCap(v) }, this.walletId, (g: AuthGrant) => this.api.sendRouteFinish(this.walletId, v.id, g.id), undefined, undefined, named);
       return got?.value ?? null;
     });
   }

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import type { FixtureLocateCall } from "../../src/app/device";
 import { flatten, pseudoCatalog } from "../../src/i18n/core";
 import { en } from "../../src/i18n/en";

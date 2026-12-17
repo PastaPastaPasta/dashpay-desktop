@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Every Settings page and the app's pickers on a phone, written as PNGs for review:

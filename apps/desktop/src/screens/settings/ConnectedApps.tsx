@@ -2,6 +2,7 @@
 // current identity whose session keys are still enabled on Dash Platform, and lets the user
 // disconnect an app after reviewing its Platform credit fee and entering their passphrase.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
@@ -240,6 +241,8 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           </div>
         ) : (
           <>
+            {/* What a PIN step for Disconnect approves: the app, and its fee where there is one. */}
+            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: app.label }))} />
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
                 {disconnectErrorText(error, amount)}

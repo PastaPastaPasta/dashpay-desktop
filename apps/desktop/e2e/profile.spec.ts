@@ -371,6 +371,14 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(page.getByTestId("profile-credits-figure")).toHaveText(/^1\.94/);
 });
 
+test("a pending top-up's Finish on a PIN wallet: its PIN step names that transfer", async ({ page }) => {
+  const errors = await openProfile(page, "dashpay-top-up-pending", "light", "&device=ios&unlock=pin-nobio");
+  await page.getByTestId("profile-pending-finish").click();
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("grant-sheet-summary")).toContainText(/^Finish this transfer of 0\.05 tDASH/);
+  expect(errors).toEqual([]);
+});
+
 test("IOS-069 D15: a pending top-up holds Top up; Finish applies it", async ({ page }) => {
   await openProfile(page, "dashpay-top-up-pending");
   await expect(page.getByTestId("profile-top-up")).toBeDisabled();

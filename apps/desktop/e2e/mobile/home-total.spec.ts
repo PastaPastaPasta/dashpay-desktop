@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { SCENARIO_NAMES } from "../../src/fixture/scenarios";
 import { openPhone, settle } from "./phone";
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
 // A payment the payer can still take back (not InstantSend-locked, not confirmed) is only seen: Receive shows

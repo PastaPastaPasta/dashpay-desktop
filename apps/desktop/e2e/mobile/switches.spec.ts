@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Every on/off control a phone draws as a switch is announced as one: role switch, its state, and

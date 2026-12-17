@@ -15,6 +15,7 @@ import { useModel } from "../onboarding/model";
 import { SHIELDED_COPY as S, type ShieldedFlow } from "../shielded/flow";
 import type { MoveFinisher, MoveLine } from "../transfer/moveFinish";
 import { focusIsLost } from "../components/sheet";
+import { useDisplay } from "../format/display";
 import { NoticeRow, useNoticeAmount } from "./HomeNotice";
 import { focusHomeAfterDismiss } from "./ProtocolAdvisoryBanner";
 
@@ -50,6 +51,10 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   useModel(flow);
   const compact = useCompact();
   const lineText = useMoveLineText(network);
+  const display = useDisplay(network);
+  // A Finish's PIN step names the move by what its grant caps; where it goes is the step's own
+  // line, the address whole.
+  mover.describe = (m) => ({ head: tr("components.pinStep.action.move", { amount: display.withUnit(creditsToDuffs(m.remainingCredits)) }), tail: "" });
   const lines = mover.lines.filter((l) => l.kind !== "stopped" || BigInt(l.moved) > 0n);
   if (lines.length === 0) return null;
   const busy = flow.running || flow.quietRunning || mover.busy;

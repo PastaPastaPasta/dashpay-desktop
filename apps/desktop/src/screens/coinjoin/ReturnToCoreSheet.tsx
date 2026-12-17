@@ -61,6 +61,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
               <p className="sheet-text">{RETURN_COPY.confirm.message}</p>
               <ReviewSummary
                 testId="return-to-core-plan"
+                action="return"
                 source="mixed"
                 destination={RETURN_COPY.confirm.destinationCore}
                 destinationId="return-to-core-destination"

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Transfer in a unit smaller than a whole Dash (mDASH, duffs): the field writes the unit's name, never the Đ glyph that

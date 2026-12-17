@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Send's amount row on a phone says each refusal of the amount in one line, true by itself with its figure

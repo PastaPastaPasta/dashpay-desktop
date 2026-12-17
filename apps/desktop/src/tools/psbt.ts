@@ -9,7 +9,7 @@ import { base64ToBytes, saveBase64 } from "../app/files";
 import { formatWithUnit, type Chain, type Unit } from "../format/amount";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
-import type { GrantModel } from "./grant";
+import { namedElsewhere, type GrantModel } from "./grant";
 
 export const PsbtText = {
   sends: (amount: string, to: string) => t("tools.psbt.sends", { amount, to }),
@@ -314,8 +314,14 @@ export class PsbtModel extends Model {
           return this.#to("ready");
         }
       }
-      const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) =>
-        device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
+      const said = namedElsewhere({ head: t("components.pinStep.signTotal", { amount: this.#amount(a.total) }), tail: "" });
+      const signed = await this.grants.withGrant(
+        { kind: "spend", maxDuffs: a.total },
+        walletId,
+        (grant) => (device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id)),
+        undefined,
+        undefined,
+        said,
       );
       if (signed) {
         // The signatures are kept even if reading them back fails; the old analysis is dropped
