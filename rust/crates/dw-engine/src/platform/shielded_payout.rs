@@ -505,18 +505,25 @@ impl NetworkSession {
     }
 
     /// Marks each row of `rows` that is a payment the Dash wallet made to
-    /// someone else's shielded address: one whose id an `activity:<txid>`
-    /// dispatch mark of `wallet` names. Reads the marks only.
+    /// someone else's shielded address and whose link this install kept when
+    /// it made it: one whose id an `activity:<txid>` dispatch mark of `wallet`
+    /// names. A payment whose mark this install did not write (no single row matched,
+    /// the app stopped first, a restored wallet or another install of the
+    /// seed) is not marked. Reads the marks only; a failed read marks none.
     pub(crate) async fn mark_core_payments(&self, wallet: WalletId, rows: &mut [ShieldedActivity]) {
         if rows.is_empty() {
             return;
         }
         let scope = format!("shield-dispatch:{wallet}");
-        let Ok(marks) = self
+        let marks = match self
             .appdb_op(move |db| db.settings_with_prefix(&scope, "activity:"))
             .await
-        else {
-            return;
+        {
+            Ok(marks) => marks,
+            Err(error) => {
+                tracing::warn!(%wallet, %error, "could not read the Shielded payment marks");
+                return;
+            }
         };
         mark_core_payments_by_id(rows, marks.into_iter().map(|(_, id)| id));
     }
