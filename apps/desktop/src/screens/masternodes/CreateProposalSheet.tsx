@@ -116,6 +116,10 @@ export function CreateProposalSheet({
   const [firstMoved, setFirstMoved] = useState(false);
   /** Pay's re-read found other figures than the review showed: they need a fresh confirm (D33). */
   const [feeChanged, setFeeChanged] = useState(false);
+  const feeNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (feeChanged) feeNotice.current?.scrollIntoView({ block: "center" });
+  }, [feeChanged, reviewed]);
   const mine = useMyProposals(wallet.walletId);
   const [after, setAfter] = useState<AfterFailure | null>(null);
   /** The engine refused the draft before anything was paid. */
@@ -521,7 +525,7 @@ export function CreateProposalSheet({
               </p>
             )}
             {feeChanged && (
-              <p className="mg-notice mg-notice-warning" role="alert" data-testid="create-fee-changed">
+              <p ref={feeNotice} className="mg-notice mg-notice-warning" role="alert" data-testid="create-fee-changed">
                 {t("masternodes.governance.createSheet.feeChanged", { networkFee: shown.withUnit(figures.networkFee), total: shown.withUnit(feeTotal(figures)) })}
               </p>
             )}

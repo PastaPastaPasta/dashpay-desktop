@@ -175,7 +175,8 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
-test("the balance explanation stays clear of the total and open on pointer crossing", async ({ page }) => {
+test("the balance explanation stays open on pointer crossing with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(fixtureUrl("funded", "light"));
   const core = page.getByTestId("breakdown-core");
   await core.hover();
@@ -184,7 +185,12 @@ test("the balance explanation stays clear of the total and open on pointer cross
   const total = (await page.getByTestId("hero-amount").boundingBox())!;
   const box = (await tooltip.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(total.x + total.width);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await core.hover();
   await expect(tooltip).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(tooltip).toBeHidden();
@@ -194,6 +200,27 @@ test("the balance explanation stays clear of the total and open on pointer cross
   await page.getByTestId("shortcut-receive").hover();
   await page.keyboard.press("Escape");
   await expect(tooltip).toBeHidden();
+});
+
+test("the balance explanation clears a large total and fiat at minimum width", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.narrow);
+  await page.goto(fixtureUrl("fiat", "dark", "&lang=en-XA"));
+  const fiat = page.getByTestId("hero-fiat-row");
+  await expect(fiat).toBeVisible();
+  await setCore(page, { confirmed: 1_234_567_812_345_678, unconfirmed: 20_000_000, withheld: 5_000_000, locked: 25_000_000 });
+  const balance = page.getByTestId("hero-amount");
+  await expect(balance.locator(".amount-number")).toHaveText(/12\D?345\D?6/);
+  await fontsReady(page);
+  const core = page.getByTestId("breakdown-core");
+  await core.focus();
+  const tooltip = core.getByRole("tooltip");
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+  const box = (await tooltip.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual((await page.getByTestId("page-home").boundingBox())!.y);
+  for (const element of [balance, fiat]) {
+    const bounds = (await element.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+  }
 });
 
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
@@ -253,6 +280,15 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(shielded.locator("[role=tooltip]")).toHaveCount(1);
     await expect(shielded.getByRole("tooltip")).toBeHidden();
+    await core.blur();
+    await core.hover();
+    const explanation = core.getByRole("tooltip");
+    const box = (await explanation.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+    await expect(explanation).toBeVisible();
+    await shielded.hover();
+    await expect(shielded.getByRole("tooltip")).toBeVisible();
+    await page.mouse.move(0, 0);
     await shielded.focus();
     await expect(shielded.getByRole("tooltip")).toHaveText("Pending history (in + out): 0.4960919 tDASH");
     await page.keyboard.press("Escape");
