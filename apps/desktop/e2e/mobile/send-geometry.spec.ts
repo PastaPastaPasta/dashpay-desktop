@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { openPhone, raiseKeyboard, settle } from "./phone";
 import { box, expectSameBox } from "./stateGeometry";
