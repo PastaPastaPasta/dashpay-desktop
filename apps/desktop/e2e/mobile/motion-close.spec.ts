@@ -640,6 +640,29 @@ for (const [how, leave] of Object.entries({
     await expect(page.locator(SORT_LIST)).toHaveCount(0);
   });
 
+test("a dropdown's list closing is not counted in its sheet's scroll extent", async ({ page }, info) => {
+  // Transfer fits itself to its content: picking Mixing changes that content as the list closes.
+  const ios = !info.project.name.startsWith("android");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openPhone(page, "funded", "light", `&textScale=1.3${ios ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`, ios ? "ios" : "android");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  await page.getByTestId("transfer-to").tap();
+  await page.getByTestId("transfer-picker-mixing").waitFor();
+  await settle(page);
+  const extent = () => page.getByTestId("transfer-to").evaluate((t) => t.closest(".sheet-body")!.scrollHeight);
+  await holdExit(page);
+  await page.getByTestId("transfer-picker-mixing").tap();
+  await expect(page.locator('[data-testid="transfer-picker"][data-closing]')).toHaveCount(1);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const during = await extent();
+  await endExit(page);
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await settle(page);
+  expect(during).toBe(await extent());
+});
+
 test("a sheet closed as its dropdown's list closes takes the list with it; a sliding copy shows none", async ({ page }) => {
   await openPhone(page, "funded");
   await page.getByTestId("shortcut-transfer").tap();
@@ -668,7 +691,7 @@ test("a sheet closed as its dropdown's list closes takes the list with it; a sli
     document.querySelector('[data-testid="money-sheet"] .sheet-body')!.append(list);
     new MutationObserver((records) => {
       for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains("sheet-leaving")) w.__copies.push(n.querySelector("[data-closing], .dropdown-menu") !== null);
-    }).observe(document.body, { childList: true });
+    }).observe(document.body, { childList: true, subtree: true });
   });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("money-sheet")).toHaveCount(0);
