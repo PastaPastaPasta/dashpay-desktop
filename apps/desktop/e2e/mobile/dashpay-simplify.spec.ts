@@ -341,3 +341,59 @@ for (const [query, result, card, width, height, scale] of [
     expect([...new Set(scrollTops)]).toEqual([Math.round(rested)]);
     expect(rested).toBeLessThan(height - 40);
   });
+
+// Connected apps is the last card on Advanced: on a phone it cannot reach the top and rests where the
+// page ends. Its list is read after it is drawn; the answer (no apps, one, five) moves nothing: its
+// loading line takes the box of the empty line, and a list grows the card downward from the same top
+// (to within a sub-pixel the page's end rounds). Every painted frame is sampled from the tap until a second after the page rests, with the read held
+// and answered once the card is drawn.
+for (const [width, height, scale, apps] of [
+  [360, 640, "1.3", 0],
+  [390, 844, "1.3", 0],
+  [360, 740, "1", 0],
+  [360, 640, "1.3", 1],
+  [360, 640, "1.3", 5],
+] as const)
+  test(`Connect an app lands and stays while its list is read (${width}×${height}, text ×${scale}, ${apps} app${apps === 1 ? "" : "s"})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openPhone(page, apps ? "dashpay-connected-apps" : "dashpay-registered", "light", `&textScale=${scale}&hold=app_connect_list`);
+    if (apps)
+      await page.evaluate((n) => {
+        const w = window.__dwFixture!.world;
+        const one = w.connectedApps![0];
+        w.connectedApps = Array.from({ length: n }, (_, i) => ({ ...one, request: `${one.request.slice(0, -2)}${String(i).padStart(2, "0")}`, label: `App ${i + 1}` }));
+      }, apps);
+    await tab(page, "more");
+    await page.getByTestId("more-search").fill("Connect an app");
+    const row = page.getByTestId("more-results").getByTestId("more-find-connect-app");
+    await row.waitFor();
+    await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__land = [];
+      w.__landRun = true;
+      const loop = () =>
+        requestAnimationFrame(() => {
+          const el = document.querySelector('[data-testid="connected-apps-card"]');
+          w.__land.push(el && el.getClientRects().length ? el.getBoundingClientRect().top : null);
+          if (w.__landRun) setTimeout(loop, 0);
+        });
+      loop();
+    });
+    await row.tap();
+    await page.getByTestId("connected-apps-loading").waitFor();
+    await settle(page);
+    await page.evaluate(() => window.__dwFixture!.release("app_connect_list"));
+    await expect(page.getByTestId(apps ? "connected-apps-list" : "connected-apps-empty")).toBeVisible();
+    await settle(page);
+    await page.waitForTimeout(1000);
+    const tops = (await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__landRun = false;
+      return w.__land;
+    })).filter((t): t is number => t !== null);
+    const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
+    expect(tops.length).toBeGreaterThan(10);
+    expect(tops.filter((t) => t < bar.y + bar.height - 1 || t > height - 40), `tops ${[...new Set(tops)].join(", ")}`).toEqual([]);
+    // Less than one CSS pixel from first frame to last: the page's end rounds its scroll (sub-pixel only).
+    expect(Math.max(...tops) - Math.min(...tops), `tops ${[...new Set(tops.map((t) => t.toFixed(2)))].join(", ")}`).toBeLessThan(1);
+  });

@@ -1120,7 +1120,7 @@ export const dashpay = {
       introSelf: "Signed in from this wallet.",
       refresh: "Refresh",
       checking: "Checking…",
-      loading: "Checking connected apps on Dash Platform…",
+      loading: "Checking…",
       empty: "No connected apps",
       loadError: "DashPay Desktop couldn't load connected apps from Dash Platform.",
       tryAgain: "Try again",
