@@ -6,7 +6,7 @@ import { openPhone, tab } from "./phone";
 // its sheet is open, the sheet says how it settled in place (its words change, nothing moves, nothing under
 // a finger turns into an action that pays), and the form behind it says nothing until the sheet is gone.
 
-type Frame = { title: string | null; line: string; height: number | null; top: number | null; head: string | null; close: string | null; buttons: string[] };
+type Frame = { title: string | null; line: string; height: number | null; top: number | null; head: string | null; close: string | null; wide: number; buttons: string[] };
 
 /** A username as long as one can be (63 characters), shown as the contact's name when it has no display name. */
 const LONG = Array.from({ length: 63 }, (_, i) => "abcdefghjkmnpqrstuvwxyz"[i % 23]).join("");
@@ -26,6 +26,11 @@ async function sample(page: Page) {
         line: q("pay-lock-resolve")?.textContent ?? "",
         height: r ? r.height : null,
         top: r ? r.top : null,
+        // How far the sheet's body scrolls sideways: none.
+        wide: (() => {
+          const b = sheet?.querySelector<HTMLElement>(".sheet-body");
+          return b ? b.scrollWidth - b.clientWidth : 0;
+        })(),
         head: (() => {
           const x = sheet?.querySelector(".sheet-title")?.getBoundingClientRect();
           return x ? `${Math.round(x.left)},${Math.round(x.top)},${Math.round(x.width)},${Math.round(x.height)}` : null;
@@ -47,7 +52,7 @@ async function sample(page: Page) {
 
 const CASES = [
   ...(["Bob Builder"] as const).flatMap((name) => (["en"] as const).map((lang) => ({ name, lang }))),
-  ...([LONG] as const).flatMap((name) => (["en", "fr"] as const).map((lang) => ({ name, lang }))),
+  ...([LONG] as const).flatMap((name) => (["en", "fr", "de"] as const).map((lang) => ({ name, lang }))),
 ];
 const TITLES = {
   en: { unknown: "Payment status unknown", sent: "Payment sent", notSent: "Payment not sent", finish: { sent: "Done", notSent: "Back to payment" }, show: "Show in Activity", close: "Close" },
@@ -94,6 +99,9 @@ for (const { name, lang } of CASES)
           if (lang === "en") expect(titles).toEqual([TITLES.en.unknown, TITLES.en[outcome]]);
           // Every frame from the first result to the settled one: the same sheet, title, × and button places.
           const first = shown[0];
+          // Nothing scrolls sideways while unknown, nor once not sent; a sent result names the contact, and main's own
+          // sent result already runs a 63-character name past the sheet.
+          for (const f of shown.filter((x) => x.title === shown[0].title || outcome === "notSent")) expect(f.wide, `the sheet scrolls sideways under "${f.title}"`).toBe(0);
           for (const f of shown) {
             expect([f.height, f.top, f.head, f.close], f.title!).toEqual([first.height, first.top, first.head, first.close]);
             expect(f.buttons.map((b) => b.split("@")[1]), f.title!).toEqual(first.buttons.map((b) => b.split("@")[1]));

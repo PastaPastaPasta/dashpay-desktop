@@ -348,6 +348,47 @@ test("PAY-FROM a new payment's confirm, after Check again settled a lost one, mo
   expect(errors).toEqual([]);
 });
 
+test("PAY-FROM a lost result for a contact shown by a long username scrolls nothing sideways while it is unknown", async ({ page }) => {
+  const LONG = Array.from({ length: 63 }, (_, i) => "abcdefghjkmnpqrstuvwxyz"[i % 23]).join("");
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", "light", "&delay=150"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((n) => {
+    const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
+    c.summary = { ...c.summary, username: n, displayName: null };
+    c.profile = null;
+    c.usernames = [n];
+  }, LONG);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-contacts").click();
+  await page.getByTestId("pay-frequent-chip").filter({ hasText: LONG.slice(0, 10) }).first().click();
+  await page.getByTestId("pay-from").waitFor();
+  await reviewFromPlatform(page);
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  // Every frame from the result's first to its settled one: how far its body scrolls sideways.
+  await page.evaluate(() => {
+    const seen: [string, number][] = [];
+    (window as unknown as { __wide: [string, number][] }).__wide = seen;
+    const tick = () => {
+      const body = document.querySelector<HTMLElement>('[data-testid="pay-balance-sheet"] .sheet-body');
+      const title = document.querySelector('[data-testid="pay-balance-outcome-title"]')?.textContent;
+      if (body && title) seen.push([title, body.scrollWidth - body.clientWidth]);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText(SENT.title, { timeout: 15_000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const seen = await page.evaluate(() => (window as unknown as { __wide: [string, number][] }).__wide);
+  expect(seen.some(([t]) => t === UNKNOWN.title), "an unknown frame was drawn").toBe(true);
+  // Main's own sent result already runs this name past the sheet; the unknown one, holding it hidden, does not.
+  expect(seen.filter(([t, w]) => t === UNKNOWN.title && w !== 0)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("PAY-FROM a chosen balance that empties holds Review with its reason, never pays from the Dash wallet", async ({ page }) => {
   const errors = await openBob(page);
   await page.getByTestId("pay-from-platform").locator("input").check();
