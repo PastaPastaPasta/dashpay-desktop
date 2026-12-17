@@ -28,7 +28,7 @@ import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
-import { useCompact } from "../../app/layout";
+import { layoutClass, useCompact } from "../../app/layout";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
@@ -152,8 +152,9 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
         </RegularOnly>
       </SettingsCard>
-      <LocalCurrencyCard />
+      {/* A phone opens Local currency from the Settings hub, a page of its own. */}
       <RegularOnly>
+        <LocalCurrencyCard />
         <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
       </RegularOnly>
     </>
@@ -190,6 +191,10 @@ export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
     </>
   );
 }
+
+/** The Settings page that holds General's later cards (gift-card sellers, privacy): General in a
+ * window, Advanced on a phone. */
+export const generalMoreTab = (): "general" | "advanced" => (layoutClass() === "compact" ? "advanced" : "general");
 
 /** General's cards after Local currency: in a window under it, on a phone in Advanced. */
 function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo } & ReturnType<typeof useSavePrefs>) {

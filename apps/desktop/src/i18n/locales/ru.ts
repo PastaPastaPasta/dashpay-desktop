@@ -260,4 +260,6 @@ export const ru: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "Введите сумму в {unit}",
   "pay.amountLine.tooLargeToConvert": "Слишком большая сумма для пересчёта",
   "pay.amountLine.tryAgainSoon": "Повторите попытку через несколько минут.",
+  "settings.tabs.currency": "Валюта",
+  "settings.currency.off": "Выкл.",
 };
