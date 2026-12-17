@@ -452,7 +452,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, initialSlot, onClose }: { wa
                 type="button"
                 className="shortcut-choice"
                 data-testid={`shortcut-choice-${id}`}
-                disabled={at < first}
+                disabled={first > 0 && at === 0}
                 aria-current={at === slot || undefined}
                 onClick={() => {
                   device.haptic("selection");

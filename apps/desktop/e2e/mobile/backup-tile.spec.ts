@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { longPress, openPhone, settle, tab } from "./phone";
+import { longPress, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A phone's Home while the wallet's recovery phrase was never backed up: a Back up tile takes the first
@@ -26,7 +26,6 @@ async function homeBoxes(page: Page) {
     document.querySelectorAll('[data-testid="shortcut-card"] .shortcut-item').forEach((el, i) => {
       put(`slot-${i}`, el);
       put(`slot-${i}-icon`, el.querySelector(".shortcut-icon"));
-      put(`slot-${i}-title`, el.querySelector(".shortcut-title"));
     });
     document.querySelectorAll('[data-testid="home-notices"] > *').forEach((el, i) => put(`notice-${i}`, el));
     document.querySelectorAll(".page-overview .tx-row").forEach((el, i) => i < 6 && put(`row-${i}`, el));
@@ -63,7 +62,7 @@ async function asFileWallet(page: Page, kind: "no phrase" | "Dash Core address r
 
 for (const kind of ["phrase", "file"] as const)
   for (const lang of LANGS)
-  test(`the ${kind === "phrase" ? "Back up" : "Backup file"} tile's title is one line in the tile's box at 360×640 and text ×1.3 (${lang})`, async ({ page }, info) => {
+  test(`the ${kind === "phrase" ? "Back up" : "Save file"} tile's title is one line in the tile's box at 360×640 and text ×1.3 (${lang})`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : ""}&textScale=1.3${lang === "en" ? "" : `&lang=${lang}`}`, os(info.project.name));
     if (kind === "file") await asFileWallet(page);
@@ -165,11 +164,11 @@ test("a wallet with an extra word: the phrase says the word is needed too, and t
 });
 
 for (const kind of ["no phrase", "Dash Core address ranges", "raised lookahead"] as const)
-  test(`a wallet whose funds a phrase does not restore (${kind}): a Backup file tile opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
+  test(`a wallet whose funds a phrase does not restore (${kind}): a Save file tile opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
     await openPhone(page, "funded");
     await asFileWallet(page, kind);
     const file = page.getByTestId("shortcut-file-backup");
-    await expect(file).toHaveText("Backup file");
+    await expect(file).toHaveText("Save file");
     await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-file-backup");
     await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
     await file.tap();
@@ -178,8 +177,11 @@ for (const kind of ["no phrase", "Dash Core address ranges", "raised lookahead"]
       const id = window.__dwFixture!.world.wallets[0].summary.walletId;
       localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [id]: { fundedAt: 1, backedUp: true } }));
     });
-    await tab(page, "home");
-    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      (window as unknown as { b?: true }).b = true;
+      window.__dwFixture!.relaunch();
+    });
+    await page.waitForFunction(() => !(window as unknown as { b?: true }).b && !!document.querySelector('[data-testid="hero"]'));
     await expect(file).toHaveCount(0);
     await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-receive");
   });

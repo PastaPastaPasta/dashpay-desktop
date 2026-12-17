@@ -260,5 +260,5 @@ export const tr: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "{unit} cinsinden bir tutar girin",
   "pay.amountLine.tooLargeToConvert": "Dönüştürmek için çok büyük",
   "pay.amountLine.tryAgainSoon": "Birkaç dakika sonra tekrar deneyin.",
-  "home.shortcuts.phraseBackup": "Yedekle", "home.shortcuts.fileBackup": "Yedek",
+  "home.shortcuts.phraseBackup": "Yedekle", "home.shortcuts.fileBackup": "Dosya",
 };
