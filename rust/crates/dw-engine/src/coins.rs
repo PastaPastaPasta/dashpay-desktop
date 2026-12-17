@@ -1331,14 +1331,42 @@ impl NetworkSession {
         fence: &CoinFence,
         snapshot: &CoinSnapshot,
     ) -> Result<(), EngineError> {
-        let unlisted = (snapshot.excluded.iter())
-            .filter(|(_, r)| !r.listed())
-            .map(|(o, _)| *o);
-        let denoms: Vec<OutPoint> = snapshot
+        let denoms = snapshot
             .coins
             .iter()
             .filter(|c| c.send_account && (c.counted_denomination || c.excluded.is_some()))
-            .map(|c| c.utxo.outpoint)
+            .map(|c| c.utxo.outpoint);
+        self.lock_under_fence(fence, snapshot, denoms).await
+    }
+
+    /// Coin control for a library funding: keeps every funding coin outside
+    /// `chosen` out of the builder's selection until `fence` drops, with
+    /// what [`Self::exclude_denominations_under_fence`] keeps out, the same
+    /// way: unstored locks only this call's fence releases.
+    pub(crate) async fn exclude_unchosen_under_fence(
+        &self,
+        fence: &CoinFence,
+        snapshot: &CoinSnapshot,
+        chosen: &HashSet<OutPoint>,
+    ) -> Result<(), EngineError> {
+        let unchosen = snapshot
+            .coins
+            .iter()
+            .filter(|c| c.send_account && !chosen.contains(&c.utxo.outpoint))
+            .map(|c| c.utxo.outpoint);
+        self.lock_under_fence(fence, snapshot, unchosen).await
+    }
+
+    async fn lock_under_fence(
+        &self,
+        fence: &CoinFence,
+        snapshot: &CoinSnapshot,
+        coins: impl Iterator<Item = OutPoint>,
+    ) -> Result<(), EngineError> {
+        let unlisted = (snapshot.excluded.iter())
+            .filter(|(_, r)| !r.listed())
+            .map(|(o, _)| *o);
+        let held: Vec<OutPoint> = coins
             .chain(self.hub.rescan_held(&fence.wallet))
             .chain(unlisted)
             .collect();
@@ -1348,8 +1376,7 @@ impl NetworkSession {
             let info = guard
                 .get_wallet_info_mut(&fence.wallet.0)
                 .ok_or_else(|| EngineError::WalletNotFound(fence.wallet.to_string()))?;
-            denoms
-                .into_iter()
+            held.into_iter()
                 .filter(|op| info.core_wallet.lock_outpoint(*op))
                 .collect()
         };

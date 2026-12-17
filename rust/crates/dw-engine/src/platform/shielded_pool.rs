@@ -155,6 +155,7 @@ use platform_wallet::wallet::shielded::{
 use platform_wallet::{AssetLockFundingType, PlatformWalletError};
 use sha2::{Digest, Sha256};
 
+use super::coin_choice::{self, ChoicePlan, ChosenCoins};
 use super::core_max::{self, CoreCoins, MaxPlan};
 use super::credits::FundAmount;
 use super::errors::{PlatformError, ShieldedError, ShieldedStoreClosed, ShieldedSyncWait as Wait};
@@ -656,6 +657,23 @@ pub(crate) trait ShieldedLib: Send + Sync {
         coins: &[DrainCoin],
         total_duffs: u64,
         minimum_lock_duffs: u64,
+        permit: &CallPermit,
+    ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
+    /// Coin control: `chosen` as the funding accounts hold them, read under
+    /// `fence` (`coin_choice.rs`). With `hold`, every other funding coin
+    /// stays out of the library's selection until the fence drops.
+    fn chosen_coins(
+        &self,
+        fence: &crate::coins::CoinFence,
+        chosen: &[OutPoint],
+        hold: bool,
+    ) -> impl Future<Output = Result<ChosenCoins, PlatformError>> + Send;
+    /// One shield lock of `duffs` from `coins` alone, signed under `permit`
+    /// (`coin_choice::fund`).
+    fn fund_chosen(
+        &self,
+        coins: &[OutPoint],
+        duffs: u64,
         permit: &CallPermit,
     ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
 }
@@ -2760,16 +2778,7 @@ async fn shield_plan(
     lib: &impl ShieldedLib,
     duffs: u64,
 ) -> Result<ShieldQuote, ShieldedError> {
-    let version = priced_gate(lib).await?;
-    if !session.leases.journal_ready() {
-        return Err(journal_unread(session));
-    }
-    let pool_fee = shield_pool_fee(version)?;
-    let min = pool_fee / CREDITS_PER_DUFF + 1;
-    if duffs < min {
-        return Err(ShieldedError::BelowMinimum { min, max: None });
-    }
-    no_open_shield(lib).await?;
+    let pool_fee = shield_plan_gate(session, lib, duffs).await?;
     let fee_duffs = lib.fee_bound().await?;
     let spendable = lib.spendable().await?;
     let total_duffs = duffs.saturating_add(fee_duffs);
@@ -2789,7 +2798,33 @@ async fn shield_plan(
             max: MAX_LOCK_INPUTS as u64,
         });
     }
-    Ok(ShieldQuote {
+    Ok(plan_quote(duffs, fee_duffs, pool_fee))
+}
+
+/// A shield's checks before its coins are read: the pool's gate, the
+/// journal, the pool's minimum, an open shield. The pool's fee.
+async fn shield_plan_gate(
+    session: &NetworkSession,
+    lib: &impl ShieldedLib,
+    duffs: u64,
+) -> Result<u64, ShieldedError> {
+    let version = priced_gate(lib).await?;
+    if !session.leases.journal_ready() {
+        return Err(journal_unread(session));
+    }
+    let pool_fee = shield_pool_fee(version)?;
+    let min = pool_fee / CREDITS_PER_DUFF + 1;
+    if duffs < min {
+        return Err(ShieldedError::BelowMinimum { min, max: None });
+    }
+    no_open_shield(lib).await?;
+    Ok(pool_fee)
+}
+
+/// The quote of a lock of `duffs` with a fee of at most `fee_duffs`.
+fn plan_quote(duffs: u64, fee_duffs: u64, pool_fee: u64) -> ShieldQuote {
+    let total_duffs = duffs.saturating_add(fee_duffs);
+    ShieldQuote {
         payment_plan: None,
         duffs,
         fee_duffs,
@@ -2803,7 +2838,7 @@ async fn shield_plan(
             max_credits: 0,
         },
         max: None,
-    })
+    }
 }
 
 /// Refused while a shield lock that can still settle is open.
@@ -3010,6 +3045,28 @@ pub(crate) async fn payment_quote(
     to: &str,
     amount_duffs: u64,
 ) -> Result<ShieldQuote, ShieldedError> {
+    let lock = payment_lock(lib, to, amount_duffs).await?;
+    let mut quote = shield_plan(session, lib, lock.duffs).await?;
+    bind_payment(session, &mut quote, to, &lock, None)?;
+    Ok(quote)
+}
+
+/// The lock that delivers a payment's amount: its value, and the pool's
+/// fee it carries on top.
+#[derive(Clone, Copy)]
+struct PaymentLock {
+    amount_duffs: u64,
+    duffs: u64,
+    pool_fee: u64,
+}
+
+/// A payment's checks before any coin is read: the recipient, the amount,
+/// and the lock that delivers it.
+async fn payment_lock(
+    lib: &impl ShieldedLib,
+    to: &str,
+    amount_duffs: u64,
+) -> Result<PaymentLock, ShieldedError> {
     keyset_closed(lib)?;
     shielded_address(lib.network(), to)?;
     if amount_duffs == 0 {
@@ -3019,19 +3076,103 @@ pub(crate) async fn payment_quote(
     let duffs = amount_duffs
         .checked_add(pool_fee.div_ceil(CREDITS_PER_DUFF))
         .ok_or(ShieldedError::CoinsChanged)?;
-    let mut quote = shield_plan(session, lib, duffs).await?;
+    Ok(PaymentLock {
+        amount_duffs,
+        duffs,
+        pool_fee,
+    })
+}
+
+/// Binds `quote` to its payment: the network, recipient, amount and fees,
+/// and with coin control the chosen coins too.
+fn bind_payment(
+    session: &NetworkSession,
+    quote: &mut ShieldQuote,
+    to: &str,
+    lock: &PaymentLock,
+    choice: Option<&ChoicePlan>,
+) -> Result<(), ShieldedError> {
+    let PaymentLock {
+        amount_duffs,
+        duffs,
+        pool_fee,
+    } = *lock;
     if quote.credits / CREDITS_PER_DUFF != amount_duffs {
         return Err(ShieldedError::CoinsChanged);
     }
     let network = session.vault.network();
-    let binding = format!(
+    let mut binding = format!(
         "shield-payment:{network}:{}:{amount_duffs}:{duffs}:{pool_fee}:{}",
         to.trim(),
         quote.total_duffs
     );
+    if let Some(choice) = choice {
+        let coins = dashcore::hashes::sha256::Hash::from_byte_array(choice.coin_set);
+        binding.push_str(&format!(":coins:{coins}"));
+    }
     quote.payment_plan =
         Some(dashcore::hashes::sha256::Hash::hash(binding.as_bytes()).to_byte_array());
+    Ok(())
+}
+
+/// [`payment_quote`] paid from `coins` alone (coin control,
+/// `coin_choice.rs`): the wallet's coin fence held for the read only.
+pub(crate) async fn chosen_payment_quote(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    to: &str,
+    amount_duffs: u64,
+    coins: &[OutPoint],
+) -> Result<ShieldQuote, ShieldedError> {
+    let lock = chosen_payment_lock(session, lib, to, amount_duffs).await?;
+    let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
+    let chosen = Chosen {
+        coins,
+        fence: &fence,
+        hold: false,
+    };
+    let (quote, _) = chosen_payment_plan(session, lib, to, &lock, &chosen).await?;
     Ok(quote)
+}
+
+/// A chosen payment's checks before it takes the wallet's coin fence: the
+/// payment's, and a shield's ([`shield_plan_gate`]).
+async fn chosen_payment_lock(
+    session: &NetworkSession,
+    lib: &impl ShieldedLib,
+    to: &str,
+    amount_duffs: u64,
+) -> Result<PaymentLock, ShieldedError> {
+    let lock = payment_lock(lib, to, amount_duffs).await?;
+    shield_plan_gate(session, lib, lock.duffs).await?;
+    Ok(lock)
+}
+
+/// A payment's coin control: the chosen coins and the fence they are read
+/// under, `hold` keeping every other coin out of the build that follows.
+struct Chosen<'a> {
+    coins: &'a [OutPoint],
+    fence: &'a crate::coins::CoinFence,
+    hold: bool,
+}
+
+/// The quote of `lock` funded from the chosen coins alone, read under their
+/// fence, and their plan: the other coins' holds do not count, the fee
+/// bound is that of a lock spending every chosen coin, and the quote is
+/// bound to the choice.
+async fn chosen_payment_plan(
+    session: &NetworkSession,
+    lib: &impl ShieldedLib,
+    to: &str,
+    lock: &PaymentLock,
+    chosen: &Chosen<'_>,
+) -> Result<(ShieldQuote, ChoicePlan), ShieldedError> {
+    let read = (lib.chosen_coins(chosen.fence, chosen.coins, chosen.hold)).await?;
+    let choice = coin_choice::plan(&read, lock.duffs)?;
+    let mut quote = plan_quote(lock.duffs, choice.fee_duffs, lock.pool_fee);
+    bind_payment(session, &mut quote, to, lock, Some(&choice))?;
+    Ok((quote, choice))
 }
 
 pub(crate) async fn shield(
@@ -3052,6 +3193,36 @@ pub(crate) async fn shield_to(
     grant: &str,
     recipient: Option<&str>,
 ) -> Result<ShieldOutcome, ShieldedError> {
+    shield_from(session, wallet, lib, amount, grant, recipient, None).await
+}
+
+/// What a shield's lock is planned from once its step is known.
+enum Planned<'a> {
+    Quoted(ShieldQuote),
+    /// A Core Max of `coin_set` at the pool's fee.
+    Max(u64, [u8; 32]),
+    /// A payment to the address, by this lock, from the chosen coins alone.
+    Chosen(&'a str, PaymentLock, &'a [OutPoint]),
+}
+
+/// What a planned lock holds from its coin read to its permit.
+enum Held {
+    Nothing,
+    Max(MaxPlan, crate::coins::CoinFence),
+    Chosen(ChoicePlan, crate::coins::CoinFence),
+}
+
+/// [`shield_to`], a payment's lock funded from `coins` alone when given
+/// (coin control).
+pub(crate) async fn shield_from(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    amount: FundAmount,
+    grant: &str,
+    recipient: Option<&str>,
+    coins: Option<&[OutPoint]>,
+) -> Result<ShieldOutcome, ShieldedError> {
     keyset_closed(lib)?;
     open_for_funding(session, wallet, lib).await?;
     let lock = wallet_lock(session, wallet);
@@ -3064,15 +3235,24 @@ pub(crate) async fn shield_to(
             let pool_fee = shield_max_gate(session, lib).await?;
             (
                 Some(core_max::claim(session, wallet)?),
-                Err((pool_fee, coin_set)),
+                Planned::Max(pool_fee, coin_set),
             )
         }
         FundAmount::Duffs { duffs } => (
             None,
-            Ok(match recipient {
-                Some(to) => payment_quote(session, lib, to, duffs).await?,
-                None => shield_plan(session, lib, duffs).await?,
-            }),
+            match (recipient, coins) {
+                (Some(to), Some(coins)) => {
+                    let lock = chosen_payment_lock(session, lib, to, duffs).await?;
+                    Planned::Chosen(to, lock, coins)
+                }
+                (Some(to), None) => Planned::Quoted(payment_quote(session, lib, to, duffs).await?),
+                (None, None) => Planned::Quoted(shield_plan(session, lib, duffs).await?),
+                (None, Some(_)) => {
+                    return Err(
+                        invalid("coin control pays an address, not the wallet's own pool").into(),
+                    );
+                }
+            },
         ),
     };
     if !session.leases.refresh_funding(wallet).await {
@@ -3081,12 +3261,22 @@ pub(crate) async fn shield_to(
     let step = next_step(session, wallet)?;
     // Held from the coin read to the permit, which keeps it until the
     // library tracks the lock.
-    let (plan, max) = match quoted {
-        Ok(plan) => (plan, None),
-        Err((pool_fee, coin_set)) => {
+    let (plan, held) = match quoted {
+        Planned::Quoted(plan) => (plan, Held::Nothing),
+        Planned::Max(pool_fee, coin_set) => {
             let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
             let (plan, max) = shield_max_plan(lib, pool_fee, Some(coin_set), &fence).await?;
-            (plan, Some((max, fence)))
+            (plan, Held::Max(max, fence))
+        }
+        Planned::Chosen(to, lock, coins) => {
+            let fence = (session.coin_fence(wallet).await).map_err(PlatformError::from)?;
+            let chosen = Chosen {
+                coins,
+                fence: &fence,
+                hold: true,
+            };
+            let (plan, choice) = chosen_payment_plan(session, lib, to, &lock, &chosen).await?;
+            (plan, Held::Chosen(choice, fence))
         }
     };
     let (lease, step) = if let Some(to) = recipient {
@@ -3115,7 +3305,7 @@ pub(crate) async fn shield_to(
             }
             .into());
         }
-        if max.is_some() && plan.total_duffs != remaining {
+        if matches!(held, Held::Max(..)) && plan.total_duffs != remaining {
             return Err(ShieldedError::CoinsChanged);
         }
         (
@@ -3130,14 +3320,28 @@ pub(crate) async fn shield_to(
     move_progress::advance(MoveStage::CoreAssetLock);
     let funded = lease
         .scope_step(Some(step.clone()), async {
-            let (permit, funded) = match max {
-                None => {
+            let (permit, funded) = match held {
+                Held::Nothing => {
                     let permit =
                         (lib.funding_permit(&lease, step.clone(), SHIELD_KEY, plan.duffs)).await?;
                     let funded = lib.fund(plan.duffs, &permit).await;
                     (permit, funded)
                 }
-                Some((max, fence)) => {
+                Held::Chosen(choice, fence) => {
+                    let permit = (session.chosen_call_permit(
+                        &lease,
+                        step.clone(),
+                        (plan.duffs, choice.fee_duffs),
+                        step.clone(),
+                        SHIELD_KEY,
+                        fence,
+                    ))
+                    .await
+                    .map_err(FundError::Refused)?;
+                    let funded = (lib.fund_chosen(&choice.coins, plan.duffs, &permit)).await;
+                    (permit, funded)
+                }
+                Held::Max(max, fence) => {
                     let total = max.total_duffs;
                     let permit = (session.drain_call_permit(
                         &lease,
@@ -6336,6 +6540,24 @@ impl ShieldedLib for PwShielded {
             credit_script,
         )
         .await
+    }
+
+    async fn chosen_coins(
+        &self,
+        fence: &crate::coins::CoinFence,
+        chosen: &[OutPoint],
+        hold: bool,
+    ) -> Result<ChosenCoins, PlatformError> {
+        coin_choice::read(&self.pw.session, fence, chosen, hold).await
+    }
+
+    async fn fund_chosen(
+        &self,
+        coins: &[OutPoint],
+        duffs: u64,
+        permit: &CallPermit,
+    ) -> Result<OutPoint, FundError> {
+        coin_choice::fund(&self.pw, permit, coins, duffs, SHIELD_KEY).await
     }
 }
 

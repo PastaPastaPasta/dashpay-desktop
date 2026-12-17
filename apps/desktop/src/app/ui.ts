@@ -19,7 +19,8 @@ export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** What a payment link or Open URI put in Pay ▸ To an address. */
 export interface PayPrefill {
-  tip?: import("../dashpay/tips").TipRecipient;
+  /** A DashPay user to pay by username, at an address their profile publishes (Pay picks it). */
+  user?: import("../screens/pay/recipient").FoundHit;
   address: string;
   /** Duffs. */
   amount: number | null;

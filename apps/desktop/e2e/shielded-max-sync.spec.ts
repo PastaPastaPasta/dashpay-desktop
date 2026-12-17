@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
-import { callsOf, lastGrant } from "./transfer";
+import { callsOf, hold, lastGrant, release } from "./transfer";
 
 // Pay ▸ From Shielded: Max to another Shielded address in Pay's own form, and the status reads while a
 // pass runs. The fixture's last pass ended 20 s before FIXTURE_NOW, so the clock is pinned to it.
@@ -86,6 +86,32 @@ test.describe("Pay from Shielded: Max", () => {
     });
   }
 
+  test("a slow quote shows Max working and the form checking, then fills", async ({ page }) => {
+    const errors = await payTo(page, "funded");
+    await hold(page, "shielded_send_quote");
+    await page.getByTestId("pay-max").click();
+    const maxButton = page.getByTestId("pay-max");
+    await expect(maxButton).toHaveAttribute("aria-busy", "true");
+    await expect(maxButton.locator(".spinner")).toBeVisible();
+    await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
+    // Every footer text painted from here until Review is ready.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __footer: string[] }).__footer = seen;
+      const read = () => {
+        seen.push(document.querySelector('[data-testid="pay-footer"] #pay-reason')?.textContent ?? "");
+        requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+    await release(page);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24837148");
+    await expect(maxButton.locator(".spinner")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(await page.evaluate(() => (window as unknown as { __footer: string[] }).__footer)).not.toContain("Enter an address and an amount first.");
+    expect(errors).toEqual([]);
+  });
+
   for (const theme of FUNCTIONAL_THEMES) {
     test(`over three notes takes the fee of all three: one more quote, and the send spends the balance exactly (${theme})`, async ({ page }) => {
       const errors = await payTo(page, "shielded-three-notes", theme);
@@ -128,6 +154,20 @@ test.describe("Pay from Shielded: Max", () => {
     expect(await callsOf(page, "send_route_quote")).toBeGreaterThanOrEqual(2);
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-total")).toContainText("1.25000000");
+  });
+
+  test("a slow quote of Max to a Dash address shows the form checking, then fills", async ({ page }) => {
+    const errors = await openPay(page, "funded");
+    await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await expect(page.getByTestId("pay-max")).toBeEnabled();
+    await hold(page, "send_route_quote");
+    await page.getByTestId("pay-max").click();
+    await expect(page.getByTestId("pay-max").locator(".spinner")).toBeVisible();
+    await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
+    await release(page);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(errors).toEqual([]);
   });
 
   test("Max fits a fragmented withdrawal and the final Dash fee", async ({ page }) => {

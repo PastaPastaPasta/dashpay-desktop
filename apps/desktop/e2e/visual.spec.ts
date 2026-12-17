@@ -982,6 +982,42 @@ for (const theme of THEMES) {
     await shoot(page, "pay-contact-form", theme);
   });
 
+  // Send to a username who publishes a payment address: the contact's form, the address never shown.
+  test(`visual pay-username ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await page.getByTestId("pay-recipient-note").waitFor();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username", theme);
+  });
+
+  // They publish a Shielded address only and this wallet's Shielded balance is empty: the move that comes first.
+  test(`visual pay-username-move-first ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    const statusReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
+    const before = await statusReads();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const id = "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm";
+      f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null, platform: null };
+      f.world.pending.shielded!.balance = "0";
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    });
+    // Send opens once the emptied Shielded balance has been read, so its tile never shows the balance it had.
+    await expect.poll(statusReads).toBeGreaterThan(before);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await page.getByTestId("pay-from-core-next").waitFor();
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username-move-first", theme);
+  });
+
   test(`visual pay-contact-accept ${theme}`, async ({ page }) => {
     await openPayContact(page, theme);
     await payContactForm(page, "Grace Hopper");
@@ -1503,6 +1539,33 @@ for (const theme of THEMES) {
       await shoot(page, scenario, theme);
     });
   }
+}
+
+// Import keys, and Withdraw all rewards over three evonodes: two that sign with their payout keys and one with
+// its owner key, whose payout address the wallet can't check.
+for (const theme of THEMES) {
+  test(`visual mn-import-keys ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-page-more").click();
+    await page.getByRole("menuitem", { name: "Import keys" }).click();
+    await page.getByTestId("mn-import-keys-input").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-import-keys", theme);
+  });
+
+  test(`visual mn-withdraw-all ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes-keys", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    await page.getByTestId("mn-withdraw-all-total").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-withdraw-all", theme);
+  });
 }
 
 // Masternode keys (MG-10 §1.5): the operator segment with its first keypair open, its secret hidden.

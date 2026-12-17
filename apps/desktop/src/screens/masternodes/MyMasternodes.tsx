@@ -53,6 +53,9 @@ import type { OpenSession } from "./Shared";
 import { SharedSection } from "./SharedPane";
 import { Rewards } from "./Rewards";
 import { AddKeySheet, KeysYouAdded, MAX_LABEL, SheetFooter, TrackSheet, UntrackSheet } from "./tracking";
+import { ImportKeysSheet } from "./ImportKeysSheet";
+import { WithdrawAllSheet } from "./WithdrawAllSheet";
+import { holdsRewards, offersWithdrawAll } from "../../masternodes/withdrawAll";
 
 const DAY = 86_400;
 
@@ -68,7 +71,13 @@ interface MyMasternodesProps {
   onTrackClose: () => void;
   /** Opens Track a masternode (the empty list's one action). */
   onTrack?: () => void;
+  /** Import keys or Withdraw all rewards is open (the page's header, the summary, the empty list). */
+  flow?: MasternodesFlow | null;
+  onFlow?: (flow: MasternodesFlow | null) => void;
 }
+
+/** The page's two sheets over every masternode: Import keys, and Withdraw all rewards. */
+export type MasternodesFlow = "import" | "withdrawAll";
 
 /** The watch-only notice, which also gives Set up a masternode its reason (MasternodesPage). */
 export const WATCH_ONLY_NOTICE_ID = "mn-watch-only-reason";
@@ -76,7 +85,7 @@ export const WATCH_ONLY_NOTICE_ID = "mn-watch-only-reason";
 /** In progress's open sheet lives here, beside the list's layouts: a list read that switches them
  * (failed to loaded, or back) keeps it open. So do Track and Add key. */
 export function MyMasternodes(props: MyMasternodesProps) {
-  const { wallet, tracking, onTrackClose } = props;
+  const { wallet, tracking, onTrackClose, flow, onFlow } = props;
   const actions = useInProgressActions(props.wallet, props.network, props.onContinue);
   const list = useMasternodes(wallet.walletId);
   const [selected, setSelected] = useState<string | null>(null);
@@ -90,6 +99,10 @@ export function MyMasternodes(props: MyMasternodesProps) {
     setUnlockNext(false);
     ui.set({ dialog: "unlock" });
   }, [unlockNext]);
+  const unlockFromFlow = () => {
+    onFlow?.(null);
+    setUnlockNext(true);
+  };
   return (
     <>
       <MyMasternodesBody {...props} actions={actions} selected={selected} setSelected={setSelected} onAddKey={setAddingKey} />
@@ -115,6 +128,23 @@ export function MyMasternodes(props: MyMasternodesProps) {
           }}
         />
       )}
+      {flow === "import" && (
+        <ImportKeysSheet
+          onClose={() => onFlow?.(null)}
+          onUnlock={unlockFromFlow}
+          onShow={setSelected}
+          onWithdraw={() => onFlow?.("withdrawAll")}
+        />
+      )}
+      {flow === "withdrawAll" && (
+        <WithdrawAllSheet
+          wallet={wallet}
+          network={props.network}
+          onClose={() => onFlow?.(null)}
+          onUnlock={unlockFromFlow}
+          onImport={() => onFlow?.("import")}
+        />
+      )}
     </>
   );
 }
@@ -129,6 +159,7 @@ function MyMasternodesBody({
   onAddKey,
   onOpenSession,
   onTrack,
+  onFlow,
 }: MyMasternodesProps & {
   actions: InProgressActions;
   selected: string | null;
@@ -202,10 +233,19 @@ function MyMasternodesBody({
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
           {o.collateralCoins.length > 0 ? <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p> : <p data-testid="mn-empty-line">{MnText.emptyLine}</p>}
-          {onTrack && (
-            <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-track" onClick={onTrack}>
-              {t("masternodes.myMasternodes.track.menu")}
-            </DashButton>
+          {(onTrack || onFlow) && (
+            <span className="mg-actions">
+              {onTrack && (
+                <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-track" onClick={onTrack}>
+                  {t("masternodes.myMasternodes.track.menu")}
+                </DashButton>
+              )}
+              {onFlow && (
+                <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-import" onClick={() => onFlow("import")}>
+                  {t("masternodes.myMasternodes.importKeys.menu")}
+                </DashButton>
+              )}
+            </span>
           )}
         </section>
       </>
@@ -242,6 +282,13 @@ function MyMasternodesBody({
             </>
           )}
         </div>
+        {onFlow && !wallet.watchOnly && offersWithdrawAll(o.masternodes) && (
+          <div className="mg-summary-action">
+            <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-withdraw-all" onClick={() => onFlow("withdrawAll")}>
+              {t("masternodes.withdrawAll.menu")}
+            </DashButton>
+          </div>
+        )}
       </div>
       <div className="contacts-split">
         <div className="contacts-list">
@@ -431,7 +478,7 @@ export function MasternodePane({
         <dl className="mg-facts" data-testid="mn-facts">
           <Facts row={row} detail={d} shown={shown} />
         </dl>
-        {!row.sharedUnsupported && !row.shares && row.kind === "evonode" && (
+        {!row.sharedUnsupported && !row.shares && holdsRewards(row) && (
           <Rewards key={wallet.walletId} row={row} wallet={wallet} shown={shown} />
         )}
         {isSharedRow(row) ? <SharedSection wallet={wallet} network={network} row={row} shown={shown} operatorReward={d?.registration?.operatorReward ?? null} onOpenSession={onOpenSession} /> : <Payouts payouts={payouts} row={row} rows={rows} name={name} shown={shown} />}

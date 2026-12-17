@@ -950,7 +950,8 @@ impl NetworkSession {
             if state == LockState::Unlocked && !device_unlocked {
                 self.route_note_unlock();
             }
-            self.platform.note_lock_state(state, device_unlocked);
+            self.platform
+                .note_lock_state(state, before.1 && !device_unlocked);
             self.sink.emit(EngineEvent::VaultLockState {
                 network: self.network.clone(),
                 state,

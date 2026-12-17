@@ -4,7 +4,7 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
+import type { AppError, OutPoint, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
@@ -779,11 +779,35 @@ function sendQuote(ctx: Ctx, walletId: string, to: string, credits: string): Shi
   return spendQuote(ctx, walletId, credits, false, "shielded_send_quote");
 }
 
-function paymentQuote(ctx: Ctx, walletId: string, to: string, amountDuffs: number) {
+function paymentQuote(ctx: Ctx, walletId: string, to: string, amountDuffs: number, coins: OutPoint[] | null = null) {
   refuseSpendsOff(ctx, walletId, "shield_payment_quote");
   if (!/^t?dash1z/.test(to.trim())) raise(SHIELDED_CODES.invalidAddress, "not a shielded address");
-  const quote = shieldQuote(ctx, walletId, amountDuffs + Number(POOL_FEE_CREDITS / CREDITS_PER_DUFF));
-  return { ...quote, paymentPlan: `${walletId}:${to}:${amountDuffs}:${quote.totalDuffs}` };
+  const duffs = amountDuffs + Number(POOL_FEE_CREDITS / CREDITS_PER_DUFF);
+  if (!coins) {
+    const quote = shieldQuote(ctx, walletId, duffs);
+    return { ...quote, paymentPlan: `${walletId}:${to}:${amountDuffs}:${quote.totalDuffs}` };
+  }
+  const [quote, chosen] = chosenShieldQuote(ctx, walletId, duffs, coins);
+  return { ...quote, paymentPlan: `${walletId}:${to}:${amountDuffs}:${quote.totalDuffs}:coins:${chosen.join(",")}` };
+}
+
+/** Coin control (`coin_choice.rs`): a shield of `duffs` from `coins` alone. A chosen coin an asset lock
+ * cannot spend refuses it; the fee bound is that of a lock spending them all; the others' holds don't count. */
+function chosenShieldQuote(ctx: Ctx, walletId: string, duffs: number, coins: OutPoint[]): [ShieldQuote, string[]] {
+  const s = shieldedOf(ctx, walletId, "shield_quote");
+  if (!s.ready) raise("platform.unavailable", "the fixture account is not established yet");
+  if (duffs < MIN_SHIELD_DUFFS) raise(SHIELDED_CODES.belowMinimum, "below the minimum", { kind: "number", value: MIN_SHIELD_DUFFS });
+  const blocking = s.pendingShields.find((p) => !p.consumptionUnknown);
+  if (blocking) raise(SHIELDED_CODES.shieldPending, "an earlier shield is pending", { kind: "txid", txid: blocking.txid });
+  const chosen = [...new Set(coins.map((o) => `${o.txid}:${o.vout}`))].sort();
+  const w = wallet(ctx.world, walletId);
+  const held = chosen.map((key) => w.coins.find((c) => `${c.outpoint.txid}:${c.outpoint.vout}` === key && isAssetLockSpendable(c)));
+  if (held.some((c) => !c)) raise(SHIELDED_CODES.coinsLocked, "a chosen coin cannot fund an asset lock");
+  const feeDuffs = drainFee(chosen.length);
+  const total = duffs + feeDuffs;
+  const available = held.reduce((n, c) => n + c!.amount, 0);
+  if (total > available) raise(SHIELDED_CODES.fundingInsufficient, "insufficient funds", { kind: "duffs", needed: total, available });
+  return [{ duffs, feeDuffs, totalDuffs: total, poolFeeCredits: String(POOL_FEE_CREDITS), credits: String(BigInt(duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS), grant: { maxDuffs: total, maxCredits: "0" }, max: null }, chosen];
 }
 
 function shieldEnd(s: ShieldedWorld, txid: string, duffs: number, recipient?: string): ShieldOutcome {
@@ -1041,9 +1065,9 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "shield_quote");
     return shieldQuoteOf(ctx, walletId, amount);
   },
-  shield_payment_quote: ({ walletId, to, amountDuffs }: { walletId: string; to: string; amountDuffs: number }, ctx: Ctx) => paymentQuote(ctx, walletId, to, amountDuffs),
-  shield_payment: ({ walletId, to, amountDuffs, grant }: { walletId: string; to: string; amountDuffs: number; grant: string }, ctx: Ctx) => {
-    const quote = paymentQuote(ctx, walletId, to, amountDuffs);
+  shield_payment_quote: ({ walletId, to, amountDuffs, coins }: { walletId: string; to: string; amountDuffs: number; coins: OutPoint[] | null }, ctx: Ctx) => paymentQuote(ctx, walletId, to, amountDuffs, coins),
+  shield_payment: ({ walletId, to, amountDuffs, grant, coins }: { walletId: string; to: string; amountDuffs: number; grant: string; coins: OutPoint[] | null }, ctx: Ctx) => {
+    const quote = paymentQuote(ctx, walletId, to, amountDuffs, coins);
     const issued = checkGrant(ctx.world, grant, walletId, ["shieldPayment"]);
     if (issued?.grant.purpose.kind !== "shieldPayment" || issued.grant.purpose.maxDuffs !== quote.totalDuffs || issued.grant.purpose.plan !== quote.paymentPlan) return raise("platform.grant_invalid", "grant invalid");
     useGrant(ctx.world, grant);

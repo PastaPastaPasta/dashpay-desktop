@@ -306,7 +306,8 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       p.kind === "appDisconnect" ||
       p.kind === "appSign",
   );
-  if (credential.kind === "unencrypted" && w.lock.encrypted && (sensitive || w.lock.deviceUnlocked))
+  const scanOnly = purposes.every((p) => p.kind === "identityScan");
+  if (credential.kind === "unencrypted" && w.lock.encrypted && (sensitive || (w.lock.deviceUnlocked && !scanOnly)))
     throw fail("vault.credential_required", "the passphrase is required");
   const pays = purposes.some((p) => windowPurpose(p) || p.kind === "masternodeOp" || p.kind === "governance");
   if (credential.kind === "unencrypted" && w.lock.encrypted && w.lock.state === "unlocked" && pays && (w.paymentAuth || !windowCovers(w, purposes)))

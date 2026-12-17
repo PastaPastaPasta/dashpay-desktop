@@ -261,6 +261,8 @@ test("Pay username suggestions and FoundUser send-request line keep the username
       const dp = f.world.dashpay;
       const stranger = dp.directory.find((u) => u.relation === "stranger");
       if (!stranger) throw new Error("fixture stranger is missing");
+      // One who publishes no payment address: their card, not the form that pays them by username.
+      delete dp.tips?.[stranger.identity];
       dp.directory = [
         ...dp.directory.map((u) => (u.identity === stranger.identity ? { ...u, username: other, displayName: null } : u)),
         { identity: dp.identities[0].identity, username: self, displayName: null, avatarUrl: null, relation: "isSelf", unverified: false },
