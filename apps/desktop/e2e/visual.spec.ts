@@ -982,6 +982,37 @@ for (const theme of THEMES) {
     await shoot(page, "pay-contact-form", theme);
   });
 
+  // Send to a username who publishes a payment address: the contact's form, the address never shown.
+  test(`visual pay-username ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await page.getByTestId("pay-recipient-note").waitFor();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username", theme);
+  });
+
+  // They publish a Shielded address only and this wallet's Shielded balance is empty: the move that comes first.
+  test(`visual pay-username-move-first ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const id = "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm";
+      f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null, platform: null };
+      f.world.pending.shielded!.balance = "0";
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+      f.shellCommand({ kind: "navigate", route: "pay" });
+    });
+    await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
+    await page.getByTestId("pay-from-core-next").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "pay-username-move-first", theme);
+  });
+
   test(`visual pay-contact-accept ${theme}`, async ({ page }) => {
     await openPayContact(page, theme);
     await payContactForm(page, "Grace Hopper");
