@@ -261,5 +261,5 @@ export const pt: Record<string, Message> = {
   "pay.amountLine.tooLargeToConvert": "Grande demais para converter",
   "pay.amountLine.tryAgainSoon": "Tente novamente em alguns minutos.",
   "settings.tabs.currency": "Moeda local",
-  "settings.currency.off": "Desativada",
+  "settings.currency.off": "Não",
 };

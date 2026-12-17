@@ -50,7 +50,7 @@ test("Local currency: its row says the currency shown, or Off, and opens a page 
   await openPhone(page, "funded");
   await settingsHub(page);
   const row = page.getByTestId("more-settings-currency");
-  const value = row.locator(".more-row-value");
+  const value = row.locator(".more-row-value bdi");
   await expect(value).toHaveText(/^[A-Z]{3}$/);
   const code = (await value.innerText()).trim();
   await row.tap();
@@ -97,61 +97,81 @@ test("the search finds Local currency, not General, and opens its page", async (
   await results.getByTestId("more-settings-currency").tap();
   await expect(title(page)).toHaveText("Local currency");
   await expect(page.getByTestId("settings-currency")).toBeVisible();
-});
-
-test("the hub draws Local currency's row once: nothing in it moves while its value is read", async ({ page }) => {
-  await openPhone(page, "funded");
+  // The network setting is in a phone's Advanced: "network" finds it there.
   await tab(page, "more");
-  // Each frame from the tap: the row's height, and its title's and value's place in it.
-  await page.evaluate(() => {
-    const w = window as unknown as { __rows: string[]; __on: boolean };
-    w.__rows = [];
-    w.__on = true;
-    const look = () => {
-      const row = document.querySelector('[data-testid="more-settings-currency"]');
-      if (row) {
-        const r = row.getBoundingClientRect();
-        const rel = (e: Element | null) => (e ? ((b) => [b.left - r.left, b.top - r.top, b.height].map(Math.round).join(","))(e.getBoundingClientRect()) : "none");
-        w.__rows.push(`${Math.round(r.height)} title ${rel(row.querySelector(".more-row-title"))} value-line ${rel(row.querySelector(".more-row-value")).split(",").slice(1).join(",")}`);
-      }
-      if (w.__on) requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-  });
-  await page.getByTestId("more-settings").tap();
-  await expect(page.getByTestId("more-settings-currency").locator(".more-row-value")).toHaveText(/^[A-Z]{3}$/);
-  await settle(page);
-  const frames = await page.evaluate(() => {
-    const w = window as unknown as { __rows: string[]; __on: boolean };
-    w.__on = false;
-    return w.__rows;
-  });
-  expect(frames.length).toBeGreaterThan(0);
-  expect([...new Set(frames)]).toEqual([frames[frames.length - 1]]);
+  await page.getByTestId("more-search").fill("network");
+  await results.getByTestId("more-settings-advanced").tap();
+  await expect(title(page)).toHaveText("Advanced");
+  await expect(page.getByTestId("settings-network")).toBeVisible();
 });
 
-// Every language at the smallest phone and the largest text: the row is one line, its title whole,
-// its value whole.
-for (const lang of ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"])
-  test(`${lang}, 360×640 at text ×1.3: Local currency's row is one line, its title and value whole`, async ({ page }, info) => {
-    test.skip(info.project.name !== "android-chromium", "one phone");
-    await page.setViewportSize({ width: 360, height: 640 });
-    await openPhone(page, "funded", "light", `&lang=${lang}&textScale=1.3&safeTop=24&safeBottom=16`, "android");
-    await settingsHub(page);
-    const row = page.getByTestId("more-settings-currency");
-    await expect(row.locator(".more-row-value")).toHaveText(/\S/);
-    const fit = await row.evaluate((r) => {
-      const t = r.querySelector<HTMLElement>(".more-row-title")!;
-      const v = r.querySelector<HTMLElement>(".more-row-value")!;
-      const lines = (e: HTMLElement) => {
-        const range = document.createRange();
-        range.selectNodeContents(e);
-        return new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
-      };
-      return { title: lines(t), titleWhole: t.scrollWidth <= t.clientWidth + 1, value: lines(v), valueWhole: v.scrollWidth <= v.clientWidth + 1 };
+// Every language, at the smallest phone and the largest text, with prices on (a code), Off, on by
+// default on a first run, and with the first read of the setting held: from the first frame the
+// hub is drawn to the last, no hub row moves or changes height (Local currency's value cell keeps
+// the room of the widest value it can show), and Local currency's row is one line, its title and
+// value whole.
+const LANGS = ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
+const STATES = [
+  { name: "prices on", scenario: "fiat", extra: "" },
+  { name: "prices off", scenario: "fiat-off", extra: "" },
+  { name: "a first run", scenario: "funded", extra: "" },
+  { name: "its first read held", scenario: "funded", extra: "&hold=rates_status" },
+];
+for (const lang of LANGS)
+  for (const state of STATES)
+    test(`${lang}, ${state.name}, 360×640 at text ×1.3: no hub row moves, and Local currency's row is one line, whole`, async ({ page }, info) => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      const os = info.project.name.startsWith("android") ? "android" : "ios";
+      await openPhone(page, state.scenario, "light", `&lang=${lang}&textScale=1.3&safeTop=24&safeBottom=16${state.extra}`, os);
+      await tab(page, "more");
+      // Each frame the hub is drawn in: every row's top (from the list's) and height.
+      await page.evaluate(() => {
+        const w = window as unknown as { __hub: string[]; __on: boolean };
+        w.__hub = [];
+        w.__on = true;
+        const look = () => {
+          const list = document.querySelector('[data-testid="more-list-settings"]');
+          if (list) {
+            const top = list.getBoundingClientRect().top;
+            w.__hub.push(
+              [...list.querySelectorAll<HTMLElement>(".more-row")]
+                .map((r) => ((b) => `${r.dataset.testid}:${Math.round(b.top - top)},${Math.round(b.height)}`)(r.getBoundingClientRect()))
+                .join(" "),
+            );
+          }
+          if (w.__on) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      await page.getByTestId("more-settings").tap();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __hub: string[] }).__hub.length)).toBeGreaterThan(0);
+      const value = page.getByTestId("more-settings-currency").locator(".more-row-value bdi");
+      if (state.extra) {
+        await page.waitForTimeout(300);
+        await expect(value).toHaveText("");
+        await page.evaluate(() => window.__dwFixture!.release("rates_status"));
+      }
+      await expect(value).toHaveText(/\S/, { timeout: 20_000 });
+      await settle(page);
+      const frames = await page.evaluate(() => {
+        const w = window as unknown as { __hub: string[]; __on: boolean };
+        w.__on = false;
+        return w.__hub;
+      });
+      expect([...new Set(frames)], "the hub's rows, frame by frame").toEqual([frames[0]]);
+      const fit = await page.getByTestId("more-settings-currency").evaluate((r) => {
+        const t = r.querySelector<HTMLElement>(".more-row-title")!;
+        const v = r.querySelector<HTMLElement>(".more-row-value")!;
+        const lines = (e: HTMLElement) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          return new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+        };
+        const general = document.querySelector<HTMLElement>('[data-testid="more-settings-general"]')!;
+        return { title: lines(t), titleWhole: t.scrollWidth <= t.clientWidth + 1, valueWhole: v.scrollWidth <= v.clientWidth + 1, height: Math.round(r.getBoundingClientRect().height) === Math.round(general.getBoundingClientRect().height) };
+      });
+      expect(fit).toEqual({ title: 1, titleWhole: true, valueWhole: true, height: true });
     });
-    expect(fit).toEqual({ title: 1, titleWhole: true, value: 1, valueWhole: true });
-  });
 
 // Every jump into a Settings page lands on it.
 test("Settings jumps land on their page: Wallets' and Backups' finds, Home's backup reminder, CoinJoin's settings", async ({ page }) => {

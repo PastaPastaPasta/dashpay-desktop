@@ -53,7 +53,7 @@ export const shell = {
         wallets: "Add, rename and remove wallets",
         coinjoin: "Mixing rounds and amount",
         backups: "Back up, export and import",
-        advanced: "DashPay accounts and connected apps",
+        advanced: "Network, wallet behaviour, gift cards, DashPay accounts, connected apps and reset",
         about: "Version, license and support",
         information: "Network, version and sync details",
         console: "Run wallet commands",
