@@ -225,30 +225,46 @@ test("Edit profile's Open Settings, with pictures off, lands on the setting it n
   await expect(page.getByTestId("settings-contact-pictures")).toBeInViewport();
 });
 
-// Cold (Settings not yet opened) and on a slow engine, Open Settings lands with the privacy card on
-// screen in every frame it is drawn, and holds it there while the cards above fill in. Each sample's
-// frame is asked for after the previous paint, so it reads what was painted.
-for (const extra of ["", "&delay=400"])
-  test(`Edit profile's Open Settings lands on the privacy card and holds it (${extra ? "slow engine" : "cold"})`, async ({ page }) => {
+// Cold (Settings not yet opened), on a slow engine, and with the reads behind the Wallet and Dust cards above
+// it held until the card has landed, Open Settings lands with the privacy card on screen in every frame it is
+// drawn, and holds it there while those cards fill in above. Each frame is read as it was painted.
+const HELD = ["spend_unconfirmed_change", "dust_protection"];
+for (const [name, extra] of [
+  ["cold", ""],
+  ["slow engine", "&delay=400"],
+  ["the cards above it read late", HELD.map((c) => `&hold=${c}`).join("")],
+] as const)
+  test(`Edit profile's Open Settings lands on the privacy card and holds it (${name})`, async ({ page }) => {
     await openPhone(page, "dashpay-pictures-off", "light", extra);
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();
     const open = page.getByTestId("edit-profile-open-settings");
     await open.waitFor();
+    await settle(page);
     await page.evaluate(() => {
       const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
       w.__land = [];
       w.__landRun = true;
+      // Read in the task after each frame: what that frame painted, after its own frame work.
       const loop = () =>
-        requestAnimationFrame(() => {
-          const el = document.querySelector('[data-testid="settings-privacy"]');
-          w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
-          if (w.__landRun) setTimeout(loop, 0);
-        });
+        requestAnimationFrame(() =>
+          setTimeout(() => {
+            const el = document.querySelector('[data-testid="settings-privacy"]');
+            w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+            if (w.__landRun) loop();
+          }, 0),
+        );
       loop();
     });
     await open.tap();
     await expect(page.getByTestId("settings-contact-pictures")).toBeVisible({ timeout: 15_000 });
+    if (extra.includes("hold=")) {
+      // Five frames with the card drawn, then the cards above it arrive.
+      await page.waitForFunction(() => (window as unknown as { __land: (number | null)[] }).__land.filter((t) => t !== null).length >= 5);
+      await expect(page.getByTestId("settings-dust")).toHaveCount(0);
+      await page.evaluate((held) => held.forEach((c) => window.__dwFixture!.release(c as never)), HELD);
+      await page.getByTestId("settings-dust").waitFor();
+    }
     await settle(page);
     await page.waitForTimeout(1000);
     const tops = (await page.evaluate(() => {
