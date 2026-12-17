@@ -49,6 +49,7 @@ if [ "${1:-}" = build ]; then
         echo "mobile-cargo: $package for $target is already built in this run" >&2
         exit 0
       fi
+      [ ! -f "$once" ] || echo "mobile-cargo: other arguments than this run's first $package build; building again" >&2
       cargo rustc --crate-type "$type" "$@"
       printf '%s\n' "$key" >"$once"
       exit 0

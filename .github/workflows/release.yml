@@ -929,10 +929,12 @@ jobs:
             echo "$(date -u +%T) $(free -m | awk '/^Mem:/{u=$3} /^Swap:/{s=$3} END{printf "used=%dM swap=%dM", u, s}')" \
               "$(ps -eo rss=,comm= --sort=-rss | head -n 3 | awk '{printf "%s=%dM ", $2, $1/1024}')"
           done >"$RUNNER_TEMP/android-diag/memory.log" &
+          echo "SAMPLER_PID=$!" >> "$GITHUB_ENV"
           ci/github/android-release-build.sh "$RUNNER_TEMP/android" "$VERSION"
       - name: Memory and disk snapshot
         if: always()
         run: |
+          [[ -z "${SAMPLER_PID:-}" ]] || kill "$SAMPLER_PID" 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/android-diag"
           {
             echo "=== free -h ==="

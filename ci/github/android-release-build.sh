@@ -61,22 +61,21 @@ fi
 # into $HOME/.gradle/gradle.properties.
 gradle_home_tmp=""
 once_dir=""
-cleanup_gradle_home() {
+cleanup() {
   [[ -z "$once_dir" ]] || rm -rf "$once_dir"
   if [[ -n "$gradle_home_tmp" ]]; then
     "$gen/gradlew" --stop >/dev/null 2>&1 || true
     rm -rf "$gradle_home_tmp"
   fi
 }
-trap cleanup_gradle_home EXIT
+trap cleanup EXIT
 if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
   gradle_home_tmp=$(mktemp -d)
   export GRADLE_USER_HOME="$gradle_home_tmp"
 fi
 gradle_home=$GRADLE_USER_HOME
 mkdir -p "$gradle_home"
-# Kotlin compiles inside the Gradle daemon: a separate Kotlin daemon would stay resident through the library's
-# second link, the build's memory peak.
+# Kotlin compiles inside the Gradle daemon, so no separate Kotlin daemon stays resident for the rest of the build.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'
 systemProp.org.gradle.internal.repository.max.retries=8
 systemProp.org.gradle.internal.repository.initial.backoff=10000
