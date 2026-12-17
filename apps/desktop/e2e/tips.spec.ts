@@ -227,6 +227,38 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(false);
   });
 
+  for (const action of ["pay-confirm-send", "pay-confirm-unsigned"] as const) {
+    test(`an address withdrawn while the review is open stops ${action} · ${theme}`, async ({ page }) => {
+      await page.goto(fixtureUrl("dashpay-registered", theme));
+      await page.getByTestId("toolbar").waitFor();
+      // They publish a Dash address only: once it is gone there is nothing to pay them at.
+      await page.evaluate(id => {
+        const tips = window.__dwFixture!.world.dashpay.tips!;
+        tips[id] = { ...tips[id], platform: null, shielded: null };
+      }, IDENTITY.mallory);
+      await page.getByTestId("sidebar-pay").click();
+      await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+      await payFrom(page, "core");
+      await page.getByTestId("pay-continue").click();
+      await page.getByTestId("pay-confirm-passphrase").fill("demo");
+      const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses").length);
+      const before = await reads();
+      // The wallet's own news reads what they publish again, behind the open review.
+      await page.evaluate(id => {
+        const f = window.__dwFixture!;
+        f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null };
+        f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity } });
+      }, IDENTITY.mallory);
+      await expect.poll(reads).toBeGreaterThan(before);
+      await expect(page.getByTestId("pay-found-line")).toBeAttached();
+      await expect(page.getByTestId("pay-confirm-user")).toContainText("@mallory");
+      await page.getByTestId(action).click();
+      await expect(page.getByText(/Could not confirm where this username receives payments/)).toBeVisible();
+      const calls = await page.evaluate(() => window.__dwFixture!.calls);
+      expect(calls.filter(c => ["draft_broadcast", "draft_create_unsigned", "create_unsigned"].includes(c))).toEqual([]);
+    });
+  }
+
   test(`a username paid in Shielded never becomes a resumable Dash wallet payment · ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();

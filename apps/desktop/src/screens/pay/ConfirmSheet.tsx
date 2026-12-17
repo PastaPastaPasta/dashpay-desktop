@@ -17,7 +17,7 @@ import { device as host } from "../../app/device";
 import { elementOnScreen, padOnScreen, PinPadView, usePinEntry } from "../../components/PinPad";
 import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
-import { tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
+import { TipChanged, tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
@@ -766,12 +766,13 @@ export function ConfirmSheet({
     setError(null);
     let psbt: string;
     try {
+      if (tip) await verifyTip(b, walletId, tip, isContact(spec.recipient) ? "" : spec.recipient.address).catch(() => Promise.reject(new TipChanged()));
       psbt = await draft.createUnsigned(spec);
     } catch (e) {
       if (!mounted.current) return;
       unsignedFailed.current = true;
       setBusy(false);
-      setError(failureText(e, chain));
+      setError(e instanceof TipChanged ? t("dashpay.tips.changed") : failureText(e, chain));
       return;
     }
     // The engine planned again: the PSBT leaves the sheet only if it is the payment shown, and one

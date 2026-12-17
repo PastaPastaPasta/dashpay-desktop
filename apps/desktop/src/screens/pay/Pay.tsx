@@ -138,6 +138,8 @@ export function Pay({
   // The request that follows a payment to a username, offered once it is sent.
   const [contactOffer, setContactOffer] = useState<FoundHit | null>(null);
   const reviewedUser = useRef<FoundHit | null>(null);
+  // The address the open review pays them at: a later read of what they publish never changes or drops it.
+  const [reviewedTip, setReviewedTip] = useState<TipRecipient>();
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
   const entryNow = useRef(entry);
   const updateEntry = (next: RecipientEntry) => {
@@ -497,7 +499,8 @@ export function Pay({
   const availableRead = useAvailableRead(walletId, advanced, sheets.held);
   const available = availableRead.duffs;
   const pools = usePoolBalances(walletId);
-  const walletBalance = useBalance(walletId).data;
+  const walletBalanceRead = useBalance(walletId);
+  const walletBalance = walletBalanceRead.data;
   const paymentPending = usePaymentPending(walletId);
   const pendingCore = paymentPending.confirming;
   const coinjoinRead = useCoinJoinStatus(walletId);
@@ -586,7 +589,7 @@ export function Pay({
     if (!found || !payable || !shieldedRead || tip) return;
     const duffsOf = (r: PoolReading) => (typeof r === "number" ? r : r === "loading" ? undefined : 0);
     const kind = startKind(payable, {
-      core: coreRowFigure === undefined ? undefined : coreRowFigure + (mixedAvailable ?? 0),
+      core: coreRowFigure === undefined ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
       shielded: spendsOff ? 0 : duffsOf(pools.shielded),
       platform: live.has("platform") ? duffsOf(pools.platform) : 0,
     });
@@ -787,6 +790,7 @@ export function Pay({
     reviewedWalletNow.current = walletReviewed;
     setReviewedWallet(walletReviewed);
     reviewedUser.current = tip ? found : null;
+    setReviewedTip(tip);
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? (payee?.payee.name ?? null)
@@ -1284,6 +1288,7 @@ export function Pay({
       {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
+          tip={tip}
           quote={routeConfirm.quote}
           wallet={routeConfirm.wallet}
           walletId={walletId}
@@ -1313,7 +1318,7 @@ export function Pay({
       )}
       {phase.kind === "confirm" && (
         <ConfirmSheet
-          tip={tip}
+          tip={reviewedTip}
           confirmed={phase.confirmed}
           spec={phase.spec}
           coins={advanced}
