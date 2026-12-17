@@ -335,13 +335,18 @@ export function BalancePaySheet({
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
   const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
+  // What a payment of `q` approves, as its review says it; Send anyway, asked from the refusal, says it too.
+  const payeeWords = (q: ContactPayQuoteInfo) => ({
+    head: t("components.pinStep.action.send", { amount: credit(q.credits) }),
+    tail: sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }),
+  });
   return (
     <>
       <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
-              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(t("components.pinStep.action.send", { amount: credit(quote.credits) }), sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }))}>
+              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(payeeWords(quote).head, payeeWords(quote).tail)}>
                 <span className="pay-payee-name">{name}</span>
                 <span className="contact-row-username">{sub}</span>
               </p>
@@ -437,7 +442,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true, payeeWords(unrecorded))}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

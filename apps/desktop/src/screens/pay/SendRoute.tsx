@@ -212,7 +212,8 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   // Resume's answer is the route as it stands: shown at once, so Resume can't be pressed again
   // before the list is read.
   const resume = async (v: SendRouteView) => {
-    const paid = await flow.finish(v);
+    // Its progress view is no review: its PIN step says what the payment does, as Home's row does.
+    const paid = await flow.finish(v, { head: t("components.pinStep.action.send", { amount: pay.duffs(v.amountDuffs) }), tail: t("components.pinStep.tail.send", { who: v.recipient }) });
     if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
     after();
   };

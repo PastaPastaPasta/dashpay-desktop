@@ -17,7 +17,8 @@ import { ofBalance } from "../../transfer/ofBalance";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
 import { outsideShieldedSpend, shieldedErrorText } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
-import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../../tools/grant";
+import type { StepSummary } from "../../components/stepSummary";
 import { platformHoldText } from "../../api/platformHold";
 import type { CoinChoice } from "./model";
 import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
@@ -342,9 +343,10 @@ export class ContactPayFlow extends Model {
   /** `before`: the Platform activity as last read, to tell this payment's row from earlier ones (a
    * Shielded payment reads the contact's payments itself). `confirmUnrecorded`: the user chose to
    * send although a Shielded payment from before a restart may still go through. */
-  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false): Promise<void> {
-    // What the press that starts this named, taken before anything else is awaited.
-    const named = this.grants.pressed();
+  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false, said?: StepSummary): Promise<void> {
+    // What the press that starts this named (or the words its caller passed), taken before anything
+    // else is awaited.
+    const named = said ? namedElsewhere(said) : this.grants.pressed();
     if (this.running || this.unresolved !== null) return;
     let ran = false;
     const shielded = quote.source === "shielded";
