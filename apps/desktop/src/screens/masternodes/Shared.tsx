@@ -110,9 +110,18 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const prefs = useUi((s) => s.prefs);
   const v24Unseen = !!capability.data && capability.data.v24 !== "active";
   const watchOnly = wallet.watchOnly ? t(`${P}.landing.watchOnly`) : null;
-  const off = watchOnly ? null : setupOff(network, prefs) ? "mainnet" : v24Unseen ? "v24" : null;
-  const startOff = off && t(`${P}.landing.startOff.${off}`, { network: networkName });
-  const joinOff = off && t(`${P}.landing.joinOff.${off}`, { network: networkName });
+  const setupDisabled = !watchOnly && setupOff(network, prefs) !== null;
+  const off = watchOnly ? null : setupDisabled ? "mainnet" : v24Unseen ? "v24" : null;
+  const startOff = off
+    ? setupDisabled && network.kind !== "mainnet"
+      ? t("settings.experimental.disabledInSettings")
+      : t(`${P}.landing.startOff.${off}`, { network: networkName })
+    : null;
+  const joinOff = off
+    ? setupDisabled && network.kind !== "mainnet"
+      ? t("settings.experimental.disabledInSettings")
+      : t(`${P}.landing.joinOff.${off}`, { network: networkName })
+    : null;
   const choice = watchOnly ? null : startOff ? "join" : (picked ?? "start");
   const oneStepPerClick = useOneStepPerClick(step);
   const choices = useRef<HTMLDivElement>(null);
@@ -771,7 +780,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const togetherOp = togetherOperation(s, ops.data) ?? (sentOperation && togetherOperation(s, [sentOperation]));
   const waitingForTogetherOp = s.kind === "dissolve_together" && s.stage.kind === "sent" && togetherOp === null;
   const refused = togetherOp ? handoffRefusedText(togetherOp) : null;
-  const rowText = v.row === "abandoning" ? (spendBackLine(s, refusedSentence) ?? "") : rowCopy(v.row, s, { coordinator: coordinatorLabel, dash, funding, counts, t });
+  const rowText = v.row === "abandoning" ? (spendBackLine(s, refusedSentence) ?? "") : rowCopy(v.row, s, { coordinator: coordinatorLabel, dash, funding, counts, t, mainnet: network.kind === "mainnet" });
   const moreItems = [
     ...(steps.includes("fee") ? [{ id: "fee", title: t(`${P}.session.changeFee`), onSelect: () => setFeeOpen(true), disabled: !!offSetup }] : []),
     ...(steps.includes("unlock") ? [{ id: "unlock", title: t(`${P}.session.unlock`), onSelect: () => setUnlocking(true), disabled: !!offSetup }] : []),
@@ -1082,7 +1091,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         )}
         {mainnetOff && (
           <Notice tone="info" testId="sh-mainnet-note">
-            {t(`${P}.mainnetSignNote`)}
+            {network.kind === "mainnet" ? t(`${P}.mainnetSignNote`) : t("settings.experimental.disabledInSettings")}
           </Notice>
         )}
         {offSetup && steps.length > 0 && (
@@ -1256,7 +1265,7 @@ function copyLabel(row: string, t: Tr): string {
 function rowCopy(
   row: string,
   s: SharedSession,
-  x: { coordinator: string; dash: (d: number) => string; funding: string | null; counts: { joined: number; approved: number; signed: number; total: number }; t: Tr },
+  x: { coordinator: string; dash: (d: number) => string; funding: string | null; counts: { joined: number; approved: number; signed: number; total: number }; t: Tr; mainnet?: boolean },
 ): string {
   const { t, coordinator, dash, funding, counts } = x;
   const debit = dash(s.debit ?? 0);
@@ -1308,7 +1317,7 @@ function rowCopy(
     case "keyApprove":
       return t(`${P}.row.keyApprove`);
     case "keyApproveOff":
-      return t(`${P}.row.keyApproveOff`);
+      return x.mainnet === false ? t("settings.experimental.disabledInSettings") : t(`${P}.row.keyApproveOff`);
     case "keyWaiting":
       return t(`${P}.row.maintenanceWaiting`, { signed: counts.approved, total: counts.total });
     case "keySendApproval":

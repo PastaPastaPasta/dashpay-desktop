@@ -225,7 +225,7 @@ function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: Maintenance
           <>
             {c.standbys.length === 0 && !mineOf(c).length && <p className="mg-muted">{t(`${P}.dissolve.noStandby`)}</p>}
             <Standbys c={c} actions onSheet={onSheet} />
-            {!sharedSendsOn(c.network, prefs) && <MainnetDissolveNote />}
+            {!sharedSendsOn(c.network, prefs) && <MainnetDissolveNote network={c.network} />}
           </>
         )}
       </div>
@@ -233,11 +233,11 @@ function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: Maintenance
   );
 }
 
-export function MainnetDissolveNote() {
+export function MainnetDissolveNote({ network }: { network?: NetworkInfo }) {
   const t = useT();
   return (
     <Notice tone="info" testId="sh-mainnet-dissolve-note">
-      {t(`${P}.mainnetDissolveNote`)}
+      {network && network.kind !== "mainnet" ? t("settings.experimental.disabledInSettings") : t(`${P}.mainnetDissolveNote`)}
     </Notice>
   );
 }
@@ -267,7 +267,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
       </p>
     );
   }
-  if (!sends) return <MainnetDissolveNote />;
+  if (!sends) return <MainnetDissolveNote network={c.network} />;
   if (sent)
     return (
       <div data-testid={sent.refused ? "sh-dissolve-not-sent" : "sh-dissolve-sent"}>

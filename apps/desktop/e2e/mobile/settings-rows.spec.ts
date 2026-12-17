@@ -397,11 +397,16 @@ test("Advanced exposes experimental feature overrides and Restore defaults witho
   const reset = page.getByTestId("settings-experimental-reset");
   await expect(protx).not.toBeChecked();
   await expect(reset).toBeDisabled();
-  await protx.check();
+  await expect(page.getByTestId("settings-experimental-mainnet-warning")).toBeVisible();
+  await protx.click();
+  await expect(page.getByTestId("settings-experimental-confirm")).toBeVisible();
+  await page.getByTestId("settings-experimental-confirm-confirm").tap();
   await expect(protx).toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toBeVisible();
   await expect(reset).toBeEnabled();
   await noSideways(page);
   await reset.tap();
   await expect(protx).not.toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
   await expect(reset).toBeDisabled();
 });

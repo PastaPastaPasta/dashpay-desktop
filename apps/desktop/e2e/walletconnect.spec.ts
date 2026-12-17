@@ -59,7 +59,19 @@ test("WalletConnect is off by default on mainnet and can be enabled in Settings"
   await expect(page.getByTestId("settings-walletconnect")).toBeVisible();
   await expect(wcToggle(page)).not.toBeChecked();
 
-  await wcToggle(page).check();
+  // Enabling WalletConnect on mainnet requires confirmation; Cancel leaves it off.
+  await wcToggle(page).click();
+  const wcConfirm = page.getByTestId("settings-walletconnect-confirm");
+  await expect(wcConfirm).toBeVisible();
+  await expect(wcConfirm).toContainText("#1068");
+  await page.getByTestId("settings-walletconnect-confirm-cancel").click();
+  await expect(wcConfirm).toHaveCount(0);
+  await expect(wcToggle(page)).not.toBeChecked();
+  await expect(page.getByTestId("sidebar-walletConnect")).toHaveCount(0);
+
+  await wcToggle(page).click();
+  await page.getByTestId("settings-walletconnect-confirm-confirm").click();
+  await expect(page.getByTestId("settings-walletconnect-mainnet-warning")).toBeVisible();
   await expect(page.getByTestId("sidebar-walletConnect")).toBeVisible();
   await page.getByTestId("sidebar-walletConnect").click();
   await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();

@@ -138,7 +138,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
             dustText: MOVE_COPY.card.dust(fmt(creditsToDuffs(pools.platformDust))),
             block: hold.block,
             waitingText: hold.waitingText,
-            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
+            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt, network.kind === "mainnet") : undefined,
           },
     coreSyncing: sync !== undefined && isSyncing(sync),
     rescanHold,
@@ -234,7 +234,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           <span className="transfer-end-pool">{T.pools[p]}</span>
           {p === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
             <span data-testid="transfer-picker-platform-chip">
-              <Chip>{MAINNET_OFF_COPY.chip}</Chip>
+              <Chip>{t.mainnet ? MAINNET_OFF_COPY.chip : tr("settings.experimental.disabledShort")}</Chip>
             </span>
           )}
           <span className="transfer-end-balance">
@@ -358,6 +358,7 @@ function MixedMoves({ pools, fmt, testId, id }: { pools: Pools; fmt: (d: number)
 }
 
 function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; id: string }) {
+  const tr = useT();
   const list = useRef<HTMLUListElement>(null);
   const measure = useCallback(() => {
     const el = list.current;
@@ -376,7 +377,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
               <span className="transfer-end-pool">{T.pools[pool]}</span>
               {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
-                  <Chip>{MAINNET_OFF_COPY.chip}</Chip>
+                  <Chip>{t.mainnet ? MAINNET_OFF_COPY.chip : tr("settings.experimental.disabledShort")}</Chip>
                 </span>
               )}
               <span className="transfer-end-balance">

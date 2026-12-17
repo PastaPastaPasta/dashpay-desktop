@@ -479,6 +479,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
   const copy = sheetCopy(
     rows.map((r) => r.lock),
     recoverOff,
+    network.kind === "mainnet",
   );
   return (
     <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" grants={model.grants} onClose={onClose}>
@@ -544,7 +545,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                 )}
                 {!finished && note && note.kind !== "tooSmall" && (
                   <p className={note.kind === "failed" ? "form-problem" : "field-hint"} role="status" data-testid={`unfinished-row-recover-${note.kind}`}>
-                    {recoverNoteText(note, fmt.duffs)}
+                    {recoverNoteText(note, fmt.duffs, network.kind === "mainnet")}
                   </p>
                 )}
                 {action && (
@@ -554,7 +555,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                       size="small"
                       data-testid={`unfinished-row-${action}`} arm
                       disabled={model.running}
-                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs) : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
+                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs, network.kind === "mainnet") : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
                     >
                       {action === "finish" ? C.finish : action === "recover" ? C.recover : C.checkAgain}
                     </DashButton>

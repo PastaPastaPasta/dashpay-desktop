@@ -5202,8 +5202,10 @@ pub(crate) fn fully_mixed_candidates(view: &MixView) -> Vec<Utxo> {
         .collect()
 }
 
-/// Promotion and demotion run on test networks only for now. On mainnet
-/// mixing stays 1:1: a promotion's check that other participants' inputs
+/// Promotion and demotion default to test networks only for now (Settings can
+/// override this per network via
+/// [`crate::ExperimentalFeature::CoinJoinConversions`]). On mainnet mixing
+/// stays 1:1 by default: a promotion's check that other participants' inputs
 /// cover ours reads their values from the denominations, not from their
 /// previous outputs, so a coordinator could make our ten inputs the only
 /// ones at their denomination and link them.

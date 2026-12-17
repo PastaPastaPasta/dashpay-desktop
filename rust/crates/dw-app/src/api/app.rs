@@ -131,9 +131,8 @@ commands! {
             .retain(|n| n == "mainnet" || n == "testnet");
         {
             let slot = state.session_slot().await;
-            if let Some(session) = slot.as_ref()
-                && session.vault().mixing_continues()
-            {
+            let mut rollback_on_lock: Option<(UiSettings, bool)> = None;
+            if let Some(session) = slot.as_ref() {
                 let next = settings.engine_experimental_overrides(session.network());
                 let next_cj = next.is_enabled(
                     dw_engine::ExperimentalFeature::CoinJoinConversions,
@@ -142,15 +141,28 @@ commands! {
                 let current_cj =
                     session.feature_enabled(dw_engine::ExperimentalFeature::CoinJoinConversions);
                 if next_cj != current_cj {
-                    return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                    if session.vault().mixing_continues() {
+                        return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                    }
+                    rollback_on_lock = Some((settings::read(&state.data_root), next_cj));
                 }
             }
             settings::write(&state.data_root, &settings)?;
             if let Some(session) = slot.as_ref() {
-                session.set_retain_block_filters(settings.retain_block_filters);
                 session.set_experimental_overrides(
                     settings.engine_experimental_overrides(session.network()),
                 );
+                if let Some((previous, expected_cj)) = rollback_on_lock
+                    && session.feature_enabled(dw_engine::ExperimentalFeature::CoinJoinConversions)
+                        != expected_cj
+                {
+                    let _ = settings::write(&state.data_root, &previous);
+                    session.set_experimental_overrides(
+                        previous.engine_experimental_overrides(session.network()),
+                    );
+                    return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                }
+                session.set_retain_block_filters(settings.retain_block_filters);
             }
         }
         if state.launch.theme.is_none() {

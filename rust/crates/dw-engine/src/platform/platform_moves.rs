@@ -4511,13 +4511,14 @@ pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = true;
 
 /// A transfer of an identity's credits to the Platform addresses. Off on
-/// mainnet until #1068 is fixed: an App Connect approval that ends
-/// `NotConfirmed` keeps no reservation of the nonce it signed at, so a
-/// transfer from the same identity can sign at that nonce and be reported
-/// landed when the approval took it (`withdrawal::executed`). The App
-/// Connect test
+/// mainnet by default until #1068 is fixed (can be overridden from Settings
+/// via [`crate::ExperimentalFeature::IdentityToPlatformAddresses`]): an App
+/// Connect approval that ends `NotConfirmed` keeps no reservation of the nonce
+/// it signed at, so a transfer from the same identity can sign at that nonce
+/// and be reported landed when the approval took it (`withdrawal::executed`).
+/// The App Connect test
 /// `mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068`
-/// fails if it is turned on.
+/// checks that the default stays off on mainnet.
 pub(crate) const IDENTITY_TO_PLATFORM_ADDRESSES: &str = "identity_to_platform_addresses";
 
 /// Refused on mainnet while [`PLATFORM_ADDRESS_SENDS`] is off, or when

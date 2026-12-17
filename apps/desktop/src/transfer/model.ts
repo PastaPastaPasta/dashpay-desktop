@@ -244,12 +244,21 @@ export interface MainnetOff {
   held: boolean;
   text: string;
   credits: string;
+  mainnet?: boolean;
 }
 
 /** The mainnet state from the addresses' credits and how many records hold them (`heldExitOps`). */
-export function mainnetOff(credits: string, held: number, fmt: (duffs: number) => string): MainnetOff {
-  if (held > 0) return { held: true, text: MAINNET_OFF_COPY.heldExit(held), credits };
+export function mainnetOff(credits: string, held: number, fmt: (duffs: number) => string, mainnet = true): MainnetOff {
+  if (held > 0) return { held: true, text: MAINNET_OFF_COPY.heldExit(held), credits, ...(mainnet ? {} : { mainnet: false }) };
   const duffs = creditsToDuffs(credits);
+  if (!mainnet) {
+    return {
+      held: false,
+      text: duffs > 0 ? t("transfer.platform.settingsHeld", { amount: fmt(duffs) }) : t("settings.experimental.disabledInSettings"),
+      credits,
+      mainnet: false,
+    };
+  }
   return { held: false, text: duffs > 0 ? MAINNET_OFF_COPY.held(fmt(duffs)) : MAINNET_OFF_COPY.moveAndSend, credits };
 }
 
@@ -257,7 +266,8 @@ export function mainnetOff(credits: string, held: number, fmt: (duffs: number) =
  * takes (the hold's inputs). `null` when that is nothing. */
 export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number) => string): string | null {
   const rest = creditsToDuffs(String(BigInt(off.credits) - BigInt(exit)));
-  return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
+  if (rest <= 0) return null;
+  return off.mainnet === false ? t("transfer.platform.settingsHeldExitRest", { rest: fmt(rest) }) : MAINNET_OFF_COPY.heldExitRest(fmt(rest));
 }
 
 /** Whether `pool` is offered as a source: it holds something, or something the sheet explains

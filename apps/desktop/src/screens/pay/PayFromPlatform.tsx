@@ -383,7 +383,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
       <>
         {notKept}
         <p className="field-hint" role="status" data-testid="platform-send-mainnet-off">
-          {MAINNET_OFF_COPY.moveAndSend}
+          {network.kind === "mainnet" ? MAINNET_OFF_COPY.moveAndSend : t("settings.experimental.disabledInSettings")}
         </p>
         {earlier}
         {sheet}

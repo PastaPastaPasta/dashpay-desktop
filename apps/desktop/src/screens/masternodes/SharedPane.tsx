@@ -122,7 +122,7 @@ export function SharedSection({
       )}
       {actions && (
         <>
-          {!sends && <MainnetDissolveNote />}
+          {!sends && <MainnetDissolveNote network={c.network} />}
           <span className="mg-actions" data-testid="sh-detail-actions">
             <DashButton variant="tintedBlue" size="small" data-testid="sh-dissolve-open" onClick={() => setSheet({ kind: "dissolve", segment: "alone" })}>
               {t(`${P}.dissolveAction`)}
