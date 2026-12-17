@@ -3,7 +3,7 @@
 // its own.
 
 import { useRef } from "react";
-import type { CoinJoinStatus, TxRow } from "../api/generated/types";
+import type { CoinJoinStatus, ShieldedActivity, TxRow } from "../api/generated/types";
 
 export const ALWAYS_OFFERED: readonly string[] = ["all", "sent", "received"];
 
@@ -26,6 +26,11 @@ export function typesSeen(core: readonly Pick<TxRow, "category">[], shielded: re
   if (hasMixed(coinjoin)) seen.add("mixing");
   return seen;
 }
+
+/** Shielded's own rows: `rows[i]` is `records[i]`'s row, and a payment the Dash wallet made to someone else's
+ * Shielded address (`paidFromCore`) is its Core row, not Shielded's. */
+export const ownShieldedRows = <R,>(records: readonly Pick<ShieldedActivity, "paidFromCore">[], rows: readonly R[]): R[] =>
+  rows.filter((_, i) => !records[i]?.paidFromCore);
 
 /** The types offered so far on this visit: once offered, a type stays offered until Activity closes. */
 export function useOfferedTypes(seen: ReadonlySet<string>): ReadonlySet<string> {

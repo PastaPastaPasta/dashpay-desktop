@@ -793,7 +793,7 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number, recipient?: st
     return { txid, state: { kind: "notApplied", error: "platform.unavailable" } };
   }
   if (!recipient) s.balance = String(BigInt(s.balance) + credits);
-  addRow(s, { kind: recipient ? "sent" : "shieldFromCore", direction: recipient ? "out" : "selfTransfer", credits: String(credits), feeCredits: String(POOL_FEE_CREDITS), counterparty: recipient ?? null, memo: null, status: "confirmed" });
+  addRow(s, { kind: recipient ? "sent" : "shieldFromCore", direction: recipient ? "out" : "selfTransfer", credits: String(credits), feeCredits: String(POOL_FEE_CREDITS), counterparty: recipient ?? null, memo: null, status: "confirmed", ...(recipient && { paidFromCore: true }) });
   return { txid, state: { kind: "applied", balance: s.balance } };
 }
 

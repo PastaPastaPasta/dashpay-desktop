@@ -174,6 +174,8 @@ test("a payment the Dash wallet made to a Shielded address is its Core row under
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
+    const pool = f.world.pending.shielded!;
+    pool.activity = pool.activity.map((a) => (a.id === "sh-2" ? { ...a, paidFromCore: true } : a));
     const at = w.rows.find((r) => r.timestamp !== null)!;
     w.rows = [{ ...at, txid: "5e".repeat(32), txType: "assetLock", category: "platform", amount: -150_000_000, fee: 226, label: null, purpose: { kind: "shieldPayment", activityId: "sh-2" } }, ...w.rows];
     f.relaunch();
@@ -190,7 +192,7 @@ test("a payment the Dash wallet made to a Shielded address is its Core row under
   await expect(page.locator('[data-txid="shielded:shieldFromCore:sh-1"]')).toBeVisible();
 });
 
-const HIDDEN = "Shielded activity shows in List view, without search or category filters.";
+const HIDDEN = "This view hides Shielded activity";
 
 for (const [name, apply] of [
   ["a search", (page: Page) => page.getByTestId("tx-search").fill("Rent")],
@@ -256,5 +258,19 @@ test("at 360 × 640 and text ×1.3 the card keeps main's empty card's box", asyn
   await closeSheet(page);
   const card = await box("tx-shielded-hidden");
   console.log(`${test.info().project.name}: empty ${JSON.stringify(main)} shielded ${JSON.stringify(card)}`);
-  expect({ x: card.x, y: card.y, width: card.width }).toEqual({ x: main.x, y: main.y, width: main.width });
+  expect({ x: card.x, y: card.y, width: card.width, height: card.height }).toEqual({ x: main.x, y: main.y, width: main.width, height: main.height });
+  expect(card.lines).toBeLessThanOrEqual(main.lines);
+});
+
+test("a wallet whose only Shielded record is a payment the Dash wallet made is not offered Shielded", async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const pool = f.world.pending.shielded!;
+    pool.activity = pool.activity.filter((a) => a.id === "sh-2").map((a) => ({ ...a, paidFromCore: true }));
+  });
+  await wallet(page, { shielded: ["sh-2"] });
+  await openActivity(page);
+  await openSheet(page);
+  expect(await sheetTypes(page)).toEqual(["all", "sent", "received"]);
 });

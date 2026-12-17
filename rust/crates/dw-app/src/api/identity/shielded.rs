@@ -980,6 +980,11 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_after: Option<u64>,
+    /// A payment the Dash wallet made to someone else's shielded address:
+    /// its Core asset lock paid it, not the pool.
+    #[ts(optional, as = "Option<bool>")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_from_core: bool,
 }
 
 impl From<engine::ShieldedActivity> for ShieldedActivity {
@@ -1000,6 +1005,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             core_txid,
             not_before,
             not_after,
+            paid_from_core,
         } = a;
         ShieldedActivity {
             id,
@@ -1019,6 +1025,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             core_txid,
             not_before,
             not_after,
+            paid_from_core,
         }
     }
 }

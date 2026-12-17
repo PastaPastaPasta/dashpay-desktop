@@ -30,13 +30,13 @@ import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
-import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withoutShieldPayments, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
 import { useShieldLocks } from "../history/shieldLocks";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
-import { typesSeen, useOfferedTypes } from "../history/activityTypes";
+import { ownShieldedRows, typesSeen, useOfferedTypes } from "../history/activityTypes";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 
 const PAGE_SIZE = 200;
@@ -97,7 +97,9 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const order = mode === "table" ? sort : "newestFirst";
   // Query keys are hashed structurally, so a fresh filter object per render is fine.
   const filter: HistoryFilter = { categories: category.categories, text: text || null, sort: order, ...range, ...(minAmount ? { minAmount } : {}) };
-  const history = useHistory(walletId, filter, PAGE_SIZE);
+  // "Shielded" lists Shielded's own records alone: it reads no Core page.
+  const shieldedOnly = category.shielded;
+  const history = useHistory(walletId, filter, PAGE_SIZE, !shieldedOnly);
   const routeFilter = useUi((s) => s.activityFilter);
   const notes = useTxNotes(walletId);
   const keepTax = (r: TxRow, n: ReadonlyMap<string, TxNote> | undefined = notes.data) => tax === "all" || taxClassOf(r, n) === tax;
@@ -105,7 +107,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
   const payouts = usePayoutNames(walletId);
-  const shieldedOnly = category.shielded;
   const coreRows = useMemo(() => {
     if (shieldedOnly) return [];
     const legs = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
@@ -141,10 +142,10 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // under "All" (and Shielded receipts under "Received", every Shielded record under "Shielded").
   const { sources, extra, own: ownShielded } = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
-    const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
-    // A payment the Dash wallet made to a Shielded address is its Core row, under "All" too: not Shielded's
-    // own. Only the loaded Core pages name such payments.
-    const ownPool = withoutShieldPayments(pool, loaded?.flatMap((p) => p.rows) ?? []);
+    const records = shielded.data ?? [];
+    const pool = records.map((record) => shieldedRow(record, held));
+    // A payment the Dash wallet made to someone else's Shielded address is its Core row: not Shielded's own.
+    const ownPool = ownShieldedRows(records, pool);
     // A move out of Shielded of several transitions is its one row: not its transitions' receipts too.
     const receipts = moveLegRows(shielded.data).receipts;
     const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
@@ -154,7 +155,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       return { sources: picked, extra: picked, own: ownPool };
     }
     return { sources: all, extra: showAll ? all : [], own: ownPool };
-  }, [showAll, showReceipts, showShielded, loaded, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+  }, [showAll, showReceipts, showShielded, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   // A phone offers a type once this wallet is seen to have it (activityTypes.ts); the sheet's list is
   // taken as it opens, so nothing joins it while it is open.
   const coinjoin = useCoinJoinStatus(walletId, compact && history.data !== undefined);
@@ -163,7 +164,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const shieldLocks = useShieldLocks(walletId);
   // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
   const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
-  // "Shielded" lists no Core row, so loads no Core page past the first.
   const hasNextPage = !shieldedOnly && !!history.hasNextPage;
   const { rows, extraShown } = useMemo(
     () => activityList(shownCore, hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
@@ -208,24 +208,19 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extraShown.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
-  const optional = showAll || showReceipts || showShielded
+  const optional = showAll || showReceipts
     ? ([
         { query: platform as Retryable, source: showAll ? optionalHistorySource(platform, platformCount) : null },
         { query: shielded as Retryable, source: optionalHistorySource(shielded, shieldedCount) },
       ].filter((x): x is { query: Retryable; source: ListSource } => x.source !== null))
     : [];
-  const historyList = listDisplay({
-    rowCount: coreRows.length,
-    pending: history.isPending,
-    failed: history.isError,
-    hasSnapshot: history.data !== undefined,
-    refreshing: history.isFetching,
-    arrival,
-    settled,
-    extras: optional.map((x) => x.source),
-  });
-  const coreSource: ListSource = { pending: history.isPending, failed: history.isError, hasSnapshot: history.data !== undefined, rowCount: coreRows.length };
-  const gaps: Retryable[] = [...(sourceGap(coreSource) ? [history] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  // Under "Shielded" its history is the list's one source; a build without it lists nothing.
+  const shieldedSource: ListSource = optionalHistorySource(shielded, shieldedCount) ?? { pending: false, failed: false, hasSnapshot: true, rowCount: 0 };
+  const coreSource: ListSource = { pending: history.isPending, failed: history.isError, hasSnapshot: history.data !== undefined, rowCount: coreRows.length, refreshing: history.isFetching };
+  const historyList = listDisplay({ ...(shieldedOnly ? shieldedSource : coreSource), arrival, settled, extras: optional.map((x) => x.source) });
+  const gaps: Retryable[] = shieldedOnly
+    ? sourceGap(shieldedSource) ? [shielded as Retryable] : []
+    : [...(sourceGap(coreSource) ? [history] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
   useLogHistoryFailure(gaps[0]?.error);
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();

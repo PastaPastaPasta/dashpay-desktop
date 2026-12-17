@@ -438,17 +438,6 @@ function dropPaired(extra: ActivityRow[], pairs: Pair[]): ActivityRow[] {
   return matched.size === 0 ? extra : extra.filter((_, idx) => !matched.has(idx));
 }
 
-/** `extra` without the Shielded records of payments the Dash wallet made to a Shielded address: each is its
- * Core row in `coreRows` (purpose `shieldPayment`), which names the record. */
-export function withoutShieldPayments<R extends Pick<TxRow, "txid">>(extra: R[], coreRows: readonly TxRow[]): R[] {
-  const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
-  if (payments.size === 0) return extra;
-  return extra.filter((row) => {
-    const [source, kind, id] = row.txid.split(":");
-    return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
-  });
-}
-
 /** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
 const SHIELD_FEES_MAX = 1_000_000;
 /** How long before and after its lock an add may be recorded (a lock can be finished later). */
@@ -468,7 +457,11 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
 function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[], competing: readonly TxRow[] = [], pairUnlinked = true): { extra: ActivityRow[]; arrived: Map<number, number> } {
   const none = { extra, arrived: new Map<number, number>() };
   if (extra.length === 0) return none;
-  extra = withoutShieldPayments(extra, coreRows);
+  const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
+  if (payments.size) extra = extra.filter((row) => {
+    const [source, kind, id] = row.txid.split(":");
+    return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
+  });
   const shield = (r: TxRow) => r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0;
   const listed = coreRows.flatMap((r, idx) => (shield(r) ? [{ idx, txid: r.txid, locked: -r.amount, timestamp: r.timestamp }] : []));
   if (listed.length === 0) return { ...none, extra };

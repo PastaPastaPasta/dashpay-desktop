@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CoinJoinStatus, TxCategoryName } from "../api/generated/types";
-import { hasMixed, typesSeen, useOfferedTypes } from "./activityTypes";
+import { hasMixed, ownShieldedRows, typesSeen, useOfferedTypes } from "./activityTypes";
 
 const rows = (...categories: TxCategoryName[]) => categories.map((category) => ({ category }));
 
@@ -52,6 +52,12 @@ describe("Activity's offered types", () => {
       expect(hasMixed(status(over)), JSON.stringify(over)).toBe(true);
       expect([...typesSeen([], [], status(over))]).toEqual(["mixing"]);
     }
+  });
+
+  it("Shielded's own rows leave out each payment the Dash wallet made to a Shielded address, by its record alone", () => {
+    const records = [{}, { paidFromCore: true }, { paidFromCore: false }, {}];
+    expect(ownShieldedRows(records, ["in", "paid", "own", "add"])).toEqual(["in", "own", "add"]);
+    expect(ownShieldedRows([], [])).toEqual([]);
   });
 
   it("once offered, a type stays offered for the visit", async () => {

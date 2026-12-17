@@ -12,7 +12,7 @@ export const activity = {
     exportEmpty: "There are no transactions to export yet.",
     exportRemoveRouteFilter: "Remove the masternode filter to export.",
     exportShielded: "Shielded activity is not exported.",
-    shieldedHidden: "Shielded activity shows in List view, without search or category filters.",
+    shieldedHidden: "This view hides Shielded activity",
     showShielded: "Show Shielded activity",
     view: "View",
     modeList: "List",

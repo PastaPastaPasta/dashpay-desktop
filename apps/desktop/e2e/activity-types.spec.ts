@@ -64,15 +64,17 @@ for (const lang of ["en", "de", "ru", "fr"]) {
   });
 }
 
-/** A payment the Dash wallet made to someone else's Shielded address: its Core row names Shielded's record
- * sh-2. Added before Activity's first read. */
-async function paidToShielded(page: Page) {
-  await page.evaluate(() => {
+/** A payment the Dash wallet made to someone else's Shielded address: Shielded's record sh-2 says so
+ * (`paidFromCore`), and, with `coreRow`, its Core row names it as well. Before Activity's first read. */
+async function paidToShielded(page: Page, coreRow = true) {
+  await page.evaluate((coreRow) => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
+    const pool = f.world.pending.shielded!;
+    pool.activity = pool.activity.map((a) => (a.id === "sh-2" ? { ...a, paidFromCore: true } : a));
     const at = w.rows.find((r) => r.timestamp !== null)!;
-    w.rows = [{ ...at, txid: "5e".repeat(32), txType: "assetLock", category: "platform", amount: -150_000_000, fee: 226, label: null, purpose: { kind: "shieldPayment", activityId: "sh-2" } }, ...w.rows];
-  });
+    if (coreRow) w.rows = [{ ...at, txid: "5e".repeat(32), txType: "assetLock", category: "platform", amount: -150_000_000, fee: 226, label: null, purpose: { kind: "shieldPayment", activityId: "sh-2" } }, ...w.rows];
+  }, coreRow);
   await page.getByTestId("sidebar-activity").click();
   await page.getByTestId("tx-list").waitFor();
 }
@@ -113,7 +115,24 @@ test("a payment the Dash wallet made to a Shielded address is its Core row under
   await expect(page.locator('[data-txid="shielded:shieldFromCore:sh-1"]')).toBeVisible();
 });
 
-const HIDDEN = "Shielded activity shows in List view, without search or category filters.";
+test("under Shielded such a payment never shows, its Core row read or not, and Shielded reads no Core page", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", ""));
+  await page.getByTestId("sidebar-activity").waitFor();
+  await paidToShielded(page, false);
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length);
+  await page.getByTestId("tx-category-shielded").click();
+  await expect(page.locator("[data-txid]")).toHaveCount(2);
+  await expect(page.locator('[data-txid="shielded:sent:sh-2"]')).toHaveCount(0);
+  const before = await reads();
+  await page.getByTestId("tx-date").click();
+  await page.getByTestId("tx-date-thisYear").click();
+  await page.getByTestId("tx-min-amount").fill("0.01");
+  await expect(page.locator("[data-txid]")).toHaveCount(2);
+  await page.waitForTimeout(800);
+  expect(await reads()).toBe(before);
+});
+
+const HIDDEN = "This view hides Shielded activity";
 
 async function expectHidden(page: Page) {
   const card = page.getByTestId("tx-shielded-hidden");
@@ -189,6 +208,7 @@ test("the card keeps main's empty card's width and place at the smallest window"
   expect(card!.x).toBe(main!.x);
   expect(card!.y).toBe(main!.y);
   expect(card!.width).toBe(main!.width);
+  expect(card!.height).toBe(main!.height);
   const lines = await page.getByTestId("tx-shielded-hidden").locator(".empty-state-title").evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
   console.log(`shielded card title lines at ${minWidth}: ${lines}`);
 });
