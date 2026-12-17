@@ -36,7 +36,7 @@ function holdExit(page: Page) {
     w.__restore = () => void (window.setTimeout = timeout);
     w.__both = false;
     w.__hold = new MutationObserver(() => {
-      for (const el of document.querySelectorAll("[data-closing]")) for (const a of el.getAnimations()) a.pause();
+      for (const el of document.querySelectorAll("[data-closing]")) for (const a of el.getAnimations({ subtree: true })) a.pause();
       if (document.querySelector("[data-closing]") && document.querySelector('[data-testid="lock-screen"]')) w.__both = true;
     });
     w.__hold.observe(document.body, { childList: true, subtree: true, attributes: true });
@@ -49,7 +49,13 @@ function endExit(page: Page) {
     const w = window as unknown as { __restore: () => void; __hold: MutationObserver };
     w.__hold.disconnect();
     w.__restore();
-    for (const el of document.querySelectorAll("[data-closing]")) for (const a of el.getAnimations()) a.finish();
+    for (const el of document.querySelectorAll("[data-closing]"))
+      for (const a of el.getAnimations({ subtree: true }))
+        try {
+          a.finish();
+        } catch {
+          // An endless animation inside (a spinner) has no end to run to.
+        }
   });
 }
 
@@ -494,7 +500,7 @@ function holdRevealAt(page: Page, sel: string, ms: number) {
       w.__holdReveal?.disconnect();
       w.__holdReveal = new MutationObserver(() => {
         const list = document.querySelector(sel);
-        if (list) for (const a of list.getAnimations()) { a.pause(); a.currentTime = ms; }
+        if (list) for (const a of list.getAnimations({ subtree: true })) { a.pause(); a.currentTime = ms; }
       });
       w.__holdReveal.observe(document.body, { childList: true, subtree: true });
     },
@@ -506,7 +512,7 @@ function holdRevealAt(page: Page, sel: string, ms: number) {
 const endReveal = (page: Page, sel: string) =>
   page.evaluate((sel) => {
     (window as unknown as { __holdReveal?: MutationObserver }).__holdReveal?.disconnect();
-    document.querySelector(sel)?.getAnimations().forEach((a) => a.finish());
+    document.querySelector(sel)?.getAnimations({ subtree: true }).forEach((a) => a.finish());
   }, sel);
 
 /** Points of a grid over the list's box that a tap would not take to the row there (or to the list, between rows). */
@@ -547,12 +553,17 @@ test("a dropdown's whole box takes a tap from its first frame; only its paint is
     await holdRevealAt(page, PICKER, ms);
     await page.getByTestId("transfer-from").tap();
     await page.locator(PICKER).waitFor();
-    const shown = await page.locator(PICKER).evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, size: getComputedStyle(l).maskSize, at: getComputedStyle(l).maskPosition, clip: getComputedStyle(l).clipPath }));
-    expect(shown.name).toBe("compact-dropdown-in");
-    expect(shown.clip).toBe("none");
-    // Hanging below its trigger, it is uncovered downward from its top edge.
-    expect(shown.at).toBe("-56px -56px");
-    if (ms === 0) expect(shown.size).toMatch(/ (56px|calc\(0% \+ 56px\))$/);
+    const shown = await page.locator(PICKER).evaluate((l) => {
+      const rows = l.querySelector(".dropdown-rows")!;
+      return { panel: l.getAnimations().map((a) => (a as CSSAnimation).animationName), rows: rows.getAnimations().map((a) => (a as CSSAnimation).animationName), size: getComputedStyle(rows).maskSize, at: getComputedStyle(rows).maskPosition, clip: getComputedStyle(l).clipPath, mask: getComputedStyle(l).maskImage };
+    });
+    // The panel only fades: nothing of it, its ring or its shadow, is masked or clipped.
+    expect(shown.panel).toEqual(["compact-dropdown-in"]);
+    expect([shown.clip, shown.mask]).toEqual(["none", "none"]);
+    // Hanging below its trigger, its rows are uncovered downward from their top edge.
+    expect(shown.rows).toEqual(["compact-dropdown-rows-in"]);
+    expect(shown.at).toMatch(/^0(px|%) 0(px|%)$/);
+    if (ms === 0) expect(shown.size).toMatch(/^100% 0(px)?$/);
     expect(await missed(page, PICKER), `taps at ${ms} ms`).toEqual([]);
     await endReveal(page, PICKER);
     await page.keyboard.press("Escape");
@@ -586,11 +597,10 @@ test("a dropdown that opens upward is revealed from its trigger's edge too, its 
     const list = page.locator(TAX);
     await list.waitFor();
     await expect(list).toHaveAttribute("data-placement", "above");
-    const shown = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, at: getComputedStyle(l).maskPosition }));
+    const shown = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, at: getComputedStyle(l.querySelector(".dropdown-rows")!).maskPosition }));
     expect(shown.name).toBe("compact-dropdown-in");
-    // Over its trigger, it is uncovered upward from its bottom edge.
-    expect(shown.at).not.toBe("-56px -56px");
-    expect(shown.at).toMatch(/bottom|100%/);
+    // Over its trigger, its rows are uncovered upward from their bottom edge.
+    expect(shown.at).toMatch(/^0(px|%) 100%$/);
     expect(await missed(page, TAX), `taps at ${ms} ms`).toEqual([]);
     await endReveal(page, TAX);
     await page.keyboard.press("Escape");
@@ -599,8 +609,65 @@ test("a dropdown that opens upward is revealed from its trigger's edge too, its 
   }
 });
 
-test("a dropdown's list closing stays where it was when the pick changes its trigger's width", async ({ page }) => {
-  // The tax category's value is at the row's end: a longer one moves the trigger's start, not the list's.
+/** Records the list `sel` in every painted frame from now (read after layout, before paint): its box, or null
+ * where none is drawn; `__at` marks the frame the user's act (a tap, a key) came before. */
+const watchPaint = (page: Page, sel: string, events = ["click", "keydown"]) =>
+  page.evaluate(([sel, events]) => {
+    const w = window as unknown as { __painted: (number[] | null)[]; __at: number | null };
+    w.__painted = [];
+    w.__at = null;
+    const mark = () => void (w.__at ??= w.__painted.length);
+    for (const e of events) document.addEventListener(e, mark, { capture: true, once: true });
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        ro.unobserve(e.target);
+        e.target.remove();
+      }
+      const l = document.querySelector(sel);
+      const cs = l && getComputedStyle(l);
+      const r = l?.getBoundingClientRect();
+      w.__painted.push(!l || !cs || !r || cs.visibility === "hidden" || Number(cs.opacity) === 0 ? null : [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]);
+    });
+    let n = 0;
+    const tick = () => {
+      const probe = document.createElement("i");
+      probe.style.cssText = "position:fixed;width:1px;height:1px;pointer-events:none";
+      document.body.append(probe);
+      ro.observe(probe);
+      if (++n < 45) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, [sel, events] as [string, string[]]);
+const painted = async (page: Page) => {
+  await page.waitForFunction(() => (window as unknown as { __painted: unknown[] }).__painted.length >= 45, null, { timeout: 10_000 });
+  return page.evaluate(() => {
+    const w = window as unknown as { __painted: (number[] | null)[]; __at: number };
+    return { before: w.__painted[w.__at - 1], after: w.__painted.slice(w.__at) };
+  });
+};
+
+for (const [what, trigger, option] of [
+  ["From → Shielded", "transfer-from", "transfer-picker-shielded"],
+  ["To → Mixing", "transfer-to", "transfer-picker-mixing"],
+  ["To → Platform", "transfer-to", "transfer-picker-platform"],
+] as const)
+  test(`a pick removes the list in the frame it applies, as main does: Transfer ${what}`, async ({ page }) => {
+    await openPhone(page, "funded");
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await watchClosing(page, PICKER);
+    await page.getByTestId(trigger).tap();
+    await page.getByTestId(option).waitFor();
+    await settle(page);
+    await watchPaint(page, PICKER);
+    await page.getByTestId(option).tap();
+    const { after } = await painted(page);
+    expect(after.filter(Boolean), "frames that drew the list after the pick").toEqual([]);
+    expect(await closings(page)).toEqual([]);
+  });
+
+test("a pick removes the list in the frame it applies, the tax category too; a dismissed list is drawn only at its open box", async ({ page }) => {
   const TAX = '[data-testid="tx-tax-select-menu"]';
   await openPhone(page);
   await openActivity(page);
@@ -611,21 +678,20 @@ test("a dropdown's list closing stays where it was when the pick changes its tri
   await page.getByTestId("tx-tax-select").tap();
   await page.locator(TAX).waitFor();
   await settle(page);
-  const box = () => page.locator(TAX).evaluate((l) => { const r = l.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; });
-  const trigger = () => page.getByTestId("tx-tax-select").evaluate((b) => Math.round(b.getBoundingClientRect().left));
-  const open = await box();
-  const before = await trigger();
-  await holdExit(page);
+  await watchPaint(page, TAX);
+  await page.keyboard.press("Escape");
+  const dismissed = await painted(page);
+  expect(dismissed.before).not.toBeNull();
+  expect(dismissed.after.filter((f) => f !== null && JSON.stringify(f) !== JSON.stringify(dismissed.before)), "frames drawn away from its open box").toEqual([]);
+  expect(dismissed.after.some(Boolean), "the dismiss is seen fading").toBe(true);
+  await page.locator(TAX).waitFor({ state: "detached" });
+  await settle(page);
+  await page.getByTestId("tx-tax-select").tap();
+  await page.locator(TAX).waitFor();
+  await settle(page);
+  await watchPaint(page, TAX);
   await page.getByRole("option", { name: "Transfer out" }).tap();
-  await expect(page.locator(`${TAX}[data-closing]`)).toHaveCount(1);
-  await expect.poll(trigger).not.toBe(before);
-  for (let n = 0; n < 3; n++) {
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
-    expect(await box()).toEqual(open);
-  }
-  expect(open[2]).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await endExit(page);
-  await expect(page.locator(TAX)).toHaveCount(0);
+  expect((await painted(page)).after.filter(Boolean)).toEqual([]);
 });
 
 test("one list at a time: a list still closing goes as another opens; its rows are not found by test id or role", async ({ page }, info) => {
@@ -677,44 +743,49 @@ test("Transfer's swap and Max stay out of sight until its list has closed", asyn
   expect(await shown()).toEqual(rest);
 });
 
-test("a dropdown's pick applies at the tap; the list then closes in place, inert, and nothing under it moves", async ({ page }) => {
+test("a dropdown's pick applies at the tap and the list goes in that frame; nothing under it moves", async ({ page }) => {
   await openSort(page);
   const rows = page.locator('[data-testid="contacts-group-contacts"] [data-testid="contact-row"]');
   const before = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  const box = () => page.locator(SORT_LIST).evaluate((l) => { const r = l.getBoundingClientRect(); return [r.top, r.left, r.width, r.height]; });
-  const open = await box();
   await watchClosing(page, SORT_LIST);
-  await holdExit(page);
   await page.getByTestId("contacts-sort-username").tap();
-  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
-  // Held out of the flow as it closes, the list stays where it was.
-  expect(await box()).toEqual(open);
-  // The value is the new one while the list still shows; focus is back on the trigger, as on main.
+  await expect(page.locator(SORT_LIST)).toHaveCount(0);
   await expect(page.locator(SORT)).toHaveAttribute("data-value", "username");
   await expect(page.locator(SORT)).toBeFocused();
-  const [first] = await closings(page);
-  expect(first.inert).toBe(true);
-  expect(first.animations).toContain("compact-dropdown-out");
-  const during = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  expect(during).toHaveLength(before.length);
-  await endExit(page);
-  await expect(page.locator(SORT_LIST)).toHaveCount(0);
+  expect(await closings(page)).toEqual([]);
+  await settle(page);
   const after = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   // The rows may reorder (the sort changed), but the list's place on the page does not move.
-  expect(Math.min(...during)).toBe(Math.min(...before));
   expect(Math.min(...after)).toBe(Math.min(...before));
 });
 
-test("a dropdown closed with Escape closes the same way, focus on its trigger at once", async ({ page }) => {
-  await openSort(page);
-  await watchClosing(page, SORT_LIST);
-  await page.keyboard.press("Escape");
-  await expect.poll(async () => (await closings(page)).length).toBe(1);
-  await expect(page.locator(SORT)).toBeFocused();
-  await expect(page.locator(SORT_LIST)).toHaveCount(0);
-  const [done] = await closings(page);
-  expect(done.gone! - done.at).toBeLessThan(500);
-});
+for (const [how, dismiss] of Object.entries({
+  Escape: (page: Page) => page.keyboard.press("Escape"),
+  "a tap on its trigger": (page: Page) => page.locator(SORT).tap(),
+}))
+  test(`a dropdown dismissed by ${how} closes in place, inert, held at its box; focus on its trigger at once`, async ({ page }) => {
+    await openSort(page);
+    const rows = page.locator('[data-testid="contacts-group-contacts"] [data-testid="contact-row"]');
+    const tops = () => rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const box = () => page.locator(SORT_LIST).evaluate((l) => { const r = l.getBoundingClientRect(); return [r.top, r.left, r.width, r.height]; });
+    const before = await tops();
+    const open = await box();
+    await watchClosing(page, SORT_LIST);
+    await holdExit(page);
+    await dismiss(page);
+    await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+    await expect(page.locator(SORT)).toBeFocused();
+    const [first] = await closings(page);
+    expect(first.inert).toBe(true);
+    expect(first.animations).toContain("compact-dropdown-out");
+    expect(await box()).toEqual(open);
+    expect(await tops()).toEqual(before);
+    await endExit(page);
+    await expect(page.locator(SORT_LIST)).toHaveCount(0);
+    const [done] = await closings(page);
+    expect(done.gone).not.toBeNull();
+    expect(await tops()).toEqual(before);
+  });
 
 test("a dropdown whose trigger goes away goes with it: a resize, a tab", async ({ page }) => {
   await openSort(page);
@@ -729,7 +800,7 @@ test("a dropdown whose trigger goes away goes with it: a resize, a tab", async (
   await page.locator(SORT_LIST).waitFor();
   await settle(page);
   await holdExit(page);
-  await page.getByTestId("contacts-sort-username").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
   await tab(page, "home");
   await expect(page.locator(SORT_LIST)).toHaveCount(0);
@@ -745,20 +816,22 @@ for (const [how, leave] of Object.entries({
   test(`a dropdown closing as ${how} goes at once`, async ({ page }) => {
     await openSort(page);
     await holdExit(page);
-    await page.getByTestId("contacts-sort-username").tap();
+    await page.keyboard.press("Escape");
     await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
     await leave(page);
     expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
     await expect(page.locator(SORT_LIST)).toHaveCount(0);
   });
 
-test("a sheet that fits itself comes to rest where it would with the list gone at once", async ({ page }, info) => {
-  // Transfer refits as picking Mixing changes its content while the list closes: it must end where main's does,
-  // which reduced motion shows (the list goes in one frame there).
+test("a sheet that fits itself comes to rest where it would with a dismissed list gone at once", async ({ page }, info) => {
+  // Transfer at 1.3 fits itself to its content; with its To list dismissed it must end where main's does, which
+  // reduced motion shows (the list goes in one frame there).
   const rest = async () => {
     await openTransfer(page, info);
     await page.getByTestId("transfer-to").tap();
-    await page.getByTestId("transfer-picker-mixing").tap();
+    await page.getByTestId("transfer-picker-mixing").waitFor();
+    await settle(page);
+    await page.keyboard.press("Escape");
     await page.locator(PICKER).waitFor({ state: "detached" });
     await settle(page);
     return page.getByTestId("transfer-to").evaluate((t) => {
@@ -781,7 +854,7 @@ test("a sheet closed as its dropdown's list closes takes the list with it; a sli
   await page.getByTestId("transfer-picker-mixing").waitFor();
   await settle(page);
   await holdExit(page);
-  await page.getByTestId("transfer-picker-mixing").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator('[data-testid="transfer-picker"][data-closing]')).toHaveCount(1);
   await page.getByTestId("transfer-sheet").locator(".sheet-close").tap();
   await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -828,8 +901,12 @@ test("a dropdown's list closing goes at once when what it hangs from moves", asy
   // Still, it stays.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await expect(page.locator('[data-testid="tx-tax-select-menu"][data-closing]')).toHaveCount(1);
+  await watchPaint(page, '[data-testid="tx-tax-select-menu"]', ["scroll"]);
   await body.evaluate((b) => void (b.scrollTop -= 10));
   await expect(list).toHaveCount(0);
+  // Not drawn in the frame that sees its trigger move.
+  const { after } = await painted(page);
+  expect(after[0]).toBeNull();
 });
 
 test("a dropdown's list goes at once when the keyboard comes up or goes down as it closes", async ({ page }, info) => {
@@ -838,7 +915,7 @@ test("a dropdown's list goes at once when the keyboard comes up or goes down as 
   const full = page.viewportSize()!;
   const px = keyboardHeight(os, full.height);
   await holdExit(page);
-  await page.getByTestId("contacts-sort-username").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
   await raiseKeyboard(page, os, px, full);
   await expect(page.locator(SORT_LIST)).toHaveCount(0);
@@ -847,7 +924,7 @@ test("a dropdown's list goes at once when the keyboard comes up or goes down as 
   await page.locator(SORT_LIST).waitFor();
   await settle(page);
   await holdExit(page);
-  await page.getByTestId("contacts-sort-displayName").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
   await raiseKeyboard(page, os, 0, full);
   await expect(page.locator(SORT_LIST)).toHaveCount(0);
@@ -856,7 +933,7 @@ test("a dropdown's list goes at once when the keyboard comes up or goes down as 
 test("a dropdown closing as a sheet opens gives way to it", async ({ page }) => {
   await openSort(page);
   await holdExit(page);
-  await page.getByTestId("contacts-sort-username").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
   await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="tab-money"]')!.click());
   await page.locator('.sheet-scrim > [data-testid="money-sheet"]').waitFor();
@@ -868,7 +945,7 @@ test("with reduced motion a dropdown opens and closes at once", async ({ page })
   await openSort(page);
   expect(await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().length)).toBe(0);
   await watchClosing(page, SORT_LIST);
-  await page.getByTestId("contacts-sort-username").tap();
+  await page.keyboard.press("Escape");
   await expect(page.locator(SORT_LIST)).toHaveCount(0);
   await page.waitForTimeout(300);
   expect(await closings(page)).toEqual([]);
@@ -905,9 +982,8 @@ test("a dropdown inside a sheet that holds a secret closes in one frame, as that
   await page.getByTestId("transfer-picker-platform").waitFor();
   await settle(page);
   await watchClosing(page, '[data-testid="transfer-picker"]');
-  await page.getByTestId("transfer-picker-platform").tap();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
-  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
   await page.waitForTimeout(300);
   expect(await closings(page)).toEqual([]);
 });

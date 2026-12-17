@@ -1649,26 +1649,27 @@
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
 }
 
-/* It is revealed from its trigger's edge as it fades in, and covered back to that edge as it closes
-   (components/Dropdown.tsx). A mask, not a scale: no box around it (a sheet that fits itself to its content)
-   sees it change size in any frame. A mask, not a clip: only its paint is revealed, and its whole box takes a
-   tap from its first frame, as a list shown at once does. The mask reaches 56px past it for its shadow, which
-   fades with it, so nothing pops at the end. */
+/* It fades in as its rows are revealed from its trigger's edge, and fades out as they are covered back to that
+   edge when it is dismissed (components/Dropdown.tsx; a pick removes it at once). The panel, its separator ring and
+   its shadow only fade: the mask is on the rows' own box, so nothing of the panel is cut off in any frame and
+   nothing pops at the end. A mask, not a scale: no box around it (a sheet that fits itself to its content) sees
+   it change size. A mask, not a clip: only the paint is revealed, and its whole box takes a tap from its first
+   frame, as a list shown at once does. */
 [data-layout="compact"] .dropdown-menu {
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-clip: no-clip;
-  mask-clip: no-clip;
-  -webkit-mask-origin: border-box;
-  mask-origin: border-box;
-  -webkit-mask-position: -56px -56px;
-  mask-position: -56px -56px;
   animation: compact-dropdown-in 150ms var(--compact-ease);
 }
 
-[data-layout="compact"] .dropdown-menu[data-placement="above"] {
-  -webkit-mask-position: left -56px bottom -56px;
-  mask-position: left -56px bottom -56px;
+[data-layout="compact"] .dropdown-menu > .dropdown-rows {
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation: compact-dropdown-rows-in 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .dropdown-menu[data-placement="above"] > .dropdown-rows {
+  -webkit-mask-position: 0 100%;
+  mask-position: 0 100%;
 }
 
 [data-layout="compact"] .dropdown-menu[data-closing] {
@@ -1676,42 +1677,56 @@
   pointer-events: none;
 }
 
+[data-layout="compact"] .dropdown-menu[data-closing] > .dropdown-rows {
+  animation: compact-dropdown-rows-out 150ms ease-in forwards;
+}
+
 @keyframes compact-dropdown-in {
   from {
     opacity: 0;
-    -webkit-mask-image: linear-gradient(black, black);
-    mask-image: linear-gradient(black, black);
-    -webkit-mask-size: calc(100% + 112px) 56px;
-    mask-size: calc(100% + 112px) 56px;
-  }
-
-  to {
-    -webkit-mask-image: linear-gradient(black, black);
-    mask-image: linear-gradient(black, black);
-    -webkit-mask-size: calc(100% + 112px) calc(100% + 112px);
-    mask-size: calc(100% + 112px) calc(100% + 112px);
   }
 }
 
 @keyframes compact-dropdown-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes compact-dropdown-rows-in {
   from {
     -webkit-mask-image: linear-gradient(black, black);
     mask-image: linear-gradient(black, black);
-    -webkit-mask-size: calc(100% + 112px) calc(100% + 112px);
-    mask-size: calc(100% + 112px) calc(100% + 112px);
+    -webkit-mask-size: 100% 0;
+    mask-size: 100% 0;
   }
 
   to {
-    opacity: 0;
     -webkit-mask-image: linear-gradient(black, black);
     mask-image: linear-gradient(black, black);
-    -webkit-mask-size: calc(100% + 112px) 56px;
-    mask-size: calc(100% + 112px) 56px;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+}
+
+@keyframes compact-dropdown-rows-out {
+  from {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+
+  to {
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: 100% 0;
+    mask-size: 100% 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .dropdown-menu {
+  [data-layout="compact"] :is(.dropdown-menu, .dropdown-menu > .dropdown-rows) {
     animation: none;
   }
 }

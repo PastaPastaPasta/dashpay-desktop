@@ -4,10 +4,11 @@
 // a name move through the values and bring the one reached into view. A tap outside, a resize, or
 // a scroll that leaves the trigger cut off or covered closes it; the list moves with its trigger, so
 // any other scroll (a long locale's taller sheet, a value brought into view) leaves it open.
-// On a phone the list is revealed from its trigger's edge as it opens, its whole box taking taps from its first
-// frame as a list shown at once would, and covered back to that edge as it closes (`useClosing`), inert from
-// its first closing frame and held where it was; it goes in one frame when its trigger goes away (a scroll, a
-// resize), when another list opens, and inside a sheet that holds a secret.
+// On a phone the list's rows are revealed from its trigger's edge as it opens, its whole box taking taps from
+// its first frame as a list shown at once would. A pick removes it in the same frame, as before: the eye is on
+// the new value. Dismissed (Escape, a tap outside or on the trigger, back), it is covered back to that edge
+// (`useClosing`), inert from its first closing frame and held where it was; it goes in one frame when its
+// trigger goes away (a scroll, a resize), when another list opens, and inside a sheet that holds a secret.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { device } from "../app/device";
@@ -118,7 +119,7 @@ export function Dropdown<T>({
   const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
   const start = useRef<"chosen" | "last" | "none">("chosen");
   const pressed = useRef(false);
-  // Closed because its trigger went away: the list goes with it, at once.
+  // Closed by a pick, or because its trigger went away: the list goes at once.
   const atOnce = useRef(false);
   if (open) atOnce.current = false;
   const exit = useClosing(open, useCompact() && !atOnce.current && !root.current?.closest(".sheet")?.querySelector(SECRET_IN_VIEW));
@@ -152,11 +153,10 @@ export function Dropdown<T>({
     start.current = "chosen";
   }, [open]);
 
-  // Closing, the list is held at its own box, out of the flow of what holds it: a sheet that fits itself to its
-  // content (Transfer) refits as the pick changes that content, and must see what main showed, no list. It goes
-  // at once, as an open list does, when the window changes size, or when what it hangs from moves (a scroll, a
-  // keypad moving the sheet, a refit): it is never anywhere the open list was not. A trigger that only changes
-  // its width (a new value) does not move it.
+  // Dismissed, the list is held at its own box, out of the flow of what holds it: a sheet that fits itself to its
+  // content (Transfer) sees what main showed, no list. It goes at once, as an open list does, when the window
+  // changes size or what it hangs from moves (a scroll, a keypad moving the sheet): hidden in the frame that
+  // sees the move, it is never drawn anywhere the open list was not.
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || !exit.closing || !button.current) return;
@@ -175,16 +175,23 @@ export function Dropdown<T>({
     const gone = () => exit.end();
     let frame = requestAnimationFrame(function still() {
       const now = where();
-      if (!from || !now || now.some((v, k) => Math.abs(v - from[k]) > 0.5)) return gone();
+      if (!from || !now || now.some((v, k) => Math.abs(v - from[k]) > 0.5)) {
+        el.style.visibility = "hidden";
+        return gone();
+      }
       frame = requestAnimationFrame(still);
     });
-    window.addEventListener("resize", gone);
+    const resized = () => {
+      el.style.visibility = "hidden";
+      gone();
+    };
+    window.addEventListener("resize", resized);
     closingLists.add(gone);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("resize", gone);
+      window.removeEventListener("resize", resized);
       closingLists.delete(gone);
-      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin"]) el.style.removeProperty(p);
+      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin", "visibility"]) el.style.removeProperty(p);
     };
   }, [exit.closing]);
 
@@ -236,6 +243,7 @@ export function Dropdown<T>({
   const pick = (option: DropdownOption<T>) => {
     if (option.disabled) return;
     device.haptic("selection");
+    atOnce.current = true;
     close();
     onPick(option.value);
   };
@@ -327,27 +335,31 @@ export function Dropdown<T>({
           style={place.maxHeight === undefined ? undefined : { maxHeight: place.maxHeight }}
           onKeyDown={onListKey}
         >
-          {options.map((o) => {
-            const chosen = !menu && Object.is(o.value, value);
-            return (
-              <li
-                key={String(o.value)}
-                role={menu ? "menuitem" : "option"}
-                tabIndex={-1}
-                className="dropdown-option"
-                aria-selected={menu ? undefined : chosen}
-                aria-disabled={o.disabled || undefined}
-                data-value={String(o.value)}
-                data-testid={exit.closing ? undefined : o.testId}
-                {...pressProps}
-                onClick={() => pick(o)}
-              >
-                {!menu && <span className="dropdown-check">{chosen && <CheckIcon />}</span>}
-                {o.icon && <span className="dropdown-option-icon">{o.icon}</span>}
-                <span className="dropdown-option-body">{o.content}</span>
-              </li>
-            );
-          })}
+          <li role="none" className="dropdown-rows">
+            <ul role="none">
+              {options.map((o) => {
+                const chosen = !menu && Object.is(o.value, value);
+                return (
+                  <li
+                    key={String(o.value)}
+                    role={menu ? "menuitem" : "option"}
+                    tabIndex={-1}
+                    className="dropdown-option"
+                    aria-selected={menu ? undefined : chosen}
+                    aria-disabled={o.disabled || undefined}
+                    data-value={String(o.value)}
+                    data-testid={exit.closing ? undefined : o.testId}
+                    {...pressProps}
+                    onClick={() => pick(o)}
+                  >
+                    {!menu && <span className="dropdown-check">{chosen && <CheckIcon />}</span>}
+                    {o.icon && <span className="dropdown-option-icon">{o.icon}</span>}
+                    <span className="dropdown-option-body">{o.content}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
         </ul>
       )}
     </div>
