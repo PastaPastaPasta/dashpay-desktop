@@ -32,7 +32,7 @@ import { ActionOnPhone, FoldOnPhone, SwitchRow } from "../../components/adaptive
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { WalletTokensSheet } from "../dashpay/TokensCard";
-import { CoinControl } from "./CoinControl";
+import { CoinControl, RouteCoins } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
 import { FoundUser } from "./FoundUser";
@@ -52,7 +52,7 @@ import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shielded
 import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
-import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
+import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, outpointOf, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit, type AddressRecipient } from "./recipient";
 import { otherWalletPayees, type ReviewedWallet, type WalletPayee } from "./wallet";
 import { PayScanModel, type Scanned } from "./scan";
@@ -574,18 +574,27 @@ export function Pay({
   const platformPay = platform && source === "platform";
   const routeSource = pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
   const routed = routeSource !== null;
+  // Coin control on a payment the Dash wallet routes to a Shielded address: it pays from the chosen coins alone.
+  const coinsChosen = routeSource === "core" && advanced.coins === "selected";
+  const routeCoins = useMemo(() => (coinsChosen ? advanced.selected.map(outpointOf) : null), [coinsChosen, advanced.selected]);
+  // Once shown, the chooser stays: picking any funds again doesn't take it away under the pointer.
+  const [routeCoinsShown, setRouteCoinsShown] = useState(false);
+  useEffect(() => {
+    if (coinsChosen) setRouteCoinsShown(true);
+    else if (routeSource !== "core") setRouteCoinsShown(false);
+  }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
     : tip ? chosenReason(rows, routeSource) ?? t("dashpay.tips.changed")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
     : routeSource === "core" && memo.trim() ? t("pay.route.memo")
-    : routeSource === "core" && advanced.coins === "selected" ? t("pay.route.selectedCoins")
+    : routeCoins?.length === 0 ? t("pay.form.chooseCoins")
     : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
-  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs);
-  const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource) : null);
+  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins);
+  const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource, coinsChosen) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
@@ -1022,6 +1031,11 @@ export function Pay({
                 <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
+            {(coinsChosen || (routeSource === "core" && routeCoinsShown)) && (
+              <div className="pay-options" data-testid="pay-route-coins">
+                <RouteCoins walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={null} />
+              </div>
+            )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
                 <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold" rowRef={optionsRow}>
@@ -1220,8 +1234,11 @@ export function Pay({
           network={network}
           onClose={(started) => {
             const routedWallet = routeConfirm.wallet;
+            const paidWithCoins = routeConfirm.quote.source === "core" && routeConfirm.quote.coins !== null;
             setRouteConfirm(null);
             if (started) {
+              // The chosen coins are spent, or may be: the next payment starts without them, as after any send.
+              if (paidWithCoins) setAdvanced(DEFAULT_ADVANCED);
               if (routedWallet) {
                 setAmountFrom("none", "");
                 setNote("");

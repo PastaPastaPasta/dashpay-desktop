@@ -86,8 +86,8 @@ export interface Backend {
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
   /** Core → Shielded: what `duffs` cost and buy. */
   shieldQuote(walletId: string, amount: FundAmount): Promise<ShieldQuote>;
-  shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote>;
-  shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome>;
+  shieldPaymentQuote(walletId: string, to: string, amountDuffs: number, coins: OutPoint[] | null): Promise<ShieldQuote>;
+  shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: OutPoint[] | null): Promise<ShieldOutcome>;
   shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId?: number): Promise<ShieldOutcome>;
   /** Applies a pending lock. */
   resumeShield(walletId: string, txid: string, grant: string): Promise<ShieldOutcome>;

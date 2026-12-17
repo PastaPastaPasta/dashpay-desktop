@@ -8,11 +8,12 @@
 import { TipChanged, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
+import type { AuthGrant, OutPoint, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
 import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
+import { SHIELDED_CODES } from "../../api/pending";
 import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, namedElsewhere, PAYMENT_PROMPT, type NamedRequest } from "../../tools/grant";
 import type { StepSummary } from "../../components/stepSummary";
@@ -35,6 +36,8 @@ export type PaymentQuote = SendRouteQuote | {
   amountDuffs: number;
   totalDuffs: number;
   grant: SendRouteQuote["grant"];
+  /** Coin control: the coins the quote pays from and no other; `null`, any of the wallet's. */
+  coins: OutPoint[] | null;
 };
 
 /** What the payment takes in all, in duffs: a route's step 1 rounds up to the duff (never below what its grant
@@ -60,8 +63,9 @@ export interface RouteErrorFormat {
 const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_balance", "send.insufficient_mixed_funds"];
 
 /** A refusal of a route call, as the payment's sheet says it. `call`: the call refused. Step 1's are the
- * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
-export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
+ * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code.
+ * `chosen`: the Dash wallet pays from coins the user chose, and a refusal of those coins says so. */
+export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null, chosen = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
@@ -84,6 +88,11 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, sour
   }
   if (call === "start") {
     if (!isAppError(e)) return failureText(e);
+    if (chosen) {
+      const short = e.code === SHIELDED_CODES.fundingInsufficient && e.data?.kind === "duffs" ? e.data : null;
+      if (short) return t("pay.route.coinsShort", { needed: f.duffs(Number(short.needed)), available: f.duffs(Number(short.available)) });
+      if (e.code === SHIELDED_CODES.coinsLocked) return t("pay.route.coinsUnusable");
+    }
     if (e.code.startsWith("shielded.")) return shieldedErrorText(e, f.credits, f.duffs, source === "core" ? "add" : "out");
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
@@ -223,7 +232,7 @@ export class SendRouteFlow extends Model {
           this.changed();
           if (quote.source === "core") {
             submitted = true;
-            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
+            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id, quote.coins);
           }
           if (!grant.spendGrant) throw new Error("missing payment authorization");
           submitted = true;
