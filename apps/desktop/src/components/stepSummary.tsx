@@ -6,7 +6,7 @@
 // the DOM under it; if what it says changes (a quote read again, a status), the step closes back to
 // the review rather than keep saying what was pressed.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useCompact } from "../app/layout";
 import { stepLine } from "./sheet";
 
@@ -118,30 +118,42 @@ export function reviewHolds(panel: HTMLElement | null, held: Held | null): boole
 /** While a PIN step shows over `panel`'s review, what it said at the press (its summary and its
  * total line) must still be what the review says: on a change, `leave` (the step closes back to the
  * review). A summary or total that is gone for a moment (a quote being read again) is not a change;
- * what comes back is compared. While `busy` (a PIN or biometric check), leaving waits for its end. */
-export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leave: () => void, busy: boolean): void {
+ * what comes back is compared. While `busy` (a PIN or biometric check), leaving waits for its end.
+ * A step that does not `close` where it is drawn (a grant step in a window, under its review as on
+ * main) only notes a change, and leaves once it is drawn where it closes. */
+export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leave: () => void, busy: boolean, closes = true): void {
   const leaving = useRef(leave);
   leaving.current = leave;
-  // The layout the review was read in at the press: another layout draws the same review in its own
-  // words (a phone's total row is not a window's), which is no change of what it approves.
   const compact = useCompact();
-  const pressedIn = useRef(compact);
+  // Per request: what the review is compared with, in the words of the layout it is drawn in, and
+  // whether it has said something else since the press.
+  const watch = useRef<{ held: Held | null; base: Held | null; layout: boolean; changed: boolean }>({ held: null, base: null, layout: compact, changed: false });
+  if (watch.current.held !== held) watch.current = { held, base: held, layout: compact, changed: false };
+  // Another layout draws the same review in its own words (a phone's total row is not a window's),
+  // which is no change of what it approves: read once as the new base when the layout changes.
+  useLayoutEffect(() => {
+    const w = watch.current;
+    if (w.layout === compact) return;
+    w.layout = compact;
+    if (panel && held && !w.changed) w.base = { summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text, mark: held.mark };
+  }, [compact, panel, held]);
   useEffect(() => {
     // A review that said nothing at the press has nothing to be held to.
     if (!panel || !held || busy || (!held.summary.head && !held.total)) return;
+    const w = watch.current;
     const says = () => ({ summary: held.mark ? markSays(held.mark) : readSummary(panel), total: stepLine(panel).text });
-    const base = compact === pressedIn.current ? held : { ...says(), mark: held.mark };
     // True once the step has left.
     const check = () => {
-      if (!reviewChanged(says(), base)) return false;
+      if (!w.changed && w.base && reviewChanged(says(), w.base)) w.changed = true;
+      if (!w.changed || !closes) return false;
       leaving.current();
       return true;
     };
     if (check()) return;
-    const watch = new MutationObserver(() => {
-      if (check()) watch.disconnect();
+    const observer = new MutationObserver(() => {
+      if (check()) observer.disconnect();
     });
-    watch.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "class"] });
-    return () => watch.disconnect();
-  }, [panel, held, busy, compact]);
+    observer.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "class"] });
+    return () => observer.disconnect();
+  }, [panel, held, busy, closes]);
 }

@@ -468,3 +468,36 @@ for (const cross of CROSSES)
       expect(await page.evaluate(() => (window as unknown as { __asks: string[] }).__asks), "one request, asked once").toHaveLength(1);
       expect(errors).toEqual([]);
     });
+
+// A window's grant step is drawn under its review and does not close for it, as on main; a change of
+// that review is noted, and once the layout crosses to a phone, where the step takes the review's
+// place, the step closes back to the review and nothing is asked.
+for (const first of [WINDOW, PHONE])
+  test(`Shield, a step opened at ${first.width}×${first.height}: its review changes in the window, and on the phone the step closes back to it, nothing asked`, async ({ page }) => {
+    await open(page, "funded", first);
+    await page.evaluate(() => {
+      const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown, o: unknown) => unknown }; __asks: string[] };
+      w.__asks = [];
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = (c, a, o) => {
+        if (c.startsWith("authorize")) w.__asks.push(c);
+        return invoke(c, a, o);
+      };
+    });
+    await pressWhenArmed(await CROSSES[0].go(page));
+    const step = page.getByTestId("grant-sheet");
+    await expect(page.getByTestId("grant-sheet-pin-key-1")).toBeEnabled({ timeout: 20_000 });
+    if (first === PHONE) await page.setViewportSize(WINDOW);
+    await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+    await rest(page);
+    await page.evaluate(() => {
+      for (const m of document.querySelectorAll("[data-step-summary]")) m.setAttribute("data-step-summary", "Shield 9.99 tDASH");
+    });
+    await page.waitForTimeout(300);
+    await expect(step, "in a window the step stays, as on main").toBeVisible();
+    await page.setViewportSize(PHONE);
+    await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+    await expect(step).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirm");
+    expect(await page.evaluate(() => (window as unknown as { __asks: string[] }).__asks)).toEqual([]);
+  });

@@ -157,7 +157,11 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   };
   // What the step says is what the review said at the press: a review that says something else
   // meanwhile (a quote read again) takes the step's place back.
-  useReviewHeld(takesPlace ? host.panel : null, takesPlace ? before.held : null, back, grants.lock.working);
+  // In a window the step is drawn under its review and never closes for it, as on main: a change is
+  // only noted, and the step leaves once the layout crosses to a phone, where it takes the review's
+  // place.
+  const holdsReview = pin && before.summary.head !== "" && host.panel.classList.contains("sheet");
+  useReviewHeld(holdsReview ? host.panel : null, holdsReview ? before.held : null, back, grants.lock.working, takesPlace);
   const { summary } = before;
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
