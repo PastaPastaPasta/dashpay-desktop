@@ -1749,27 +1749,48 @@
   line-height: var(--dw-type-headline-line);
 }
 
-/* The username copies on a tap, as the address does: the line keeps its box (the icon sits within its height, the
-   text stays centred under the code), and the tap reaches past it. */
+/* The username copies on a tap, as the address does, in the address row's pattern: the line reaches into the card's
+   padding and keeps the icon's room at both ends, so the name stays centred under the code and the icon inside the
+   card at every length (a long name wraps a little sooner than a bare line would). Its box keeps the line's height;
+   the tap reaches past it. */
 [data-layout="compact"] .receive-username-copy {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
+  align-self: stretch;
   gap: var(--dw-space-xs);
-  align-self: center;
-  padding: 0;
-  padding-inline-start: calc(20px + var(--dw-space-xs));
+  padding: 0 var(--dw-space-s);
+  padding-inline-start: calc(var(--dw-space-s) + 20px + var(--dw-space-xs));
   border: 0;
+  border-radius: var(--dw-radius-standard);
   background: transparent;
   color: var(--dw-role-text-primary);
   font-family: inherit;
+  transition: background-color 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .receive-username-copy {
+  margin-inline: calc(-1 * var(--dw-space-m));
+}
+
+[data-layout="compact"] .receive-username-copy[data-pressed] {
+  background: var(--dw-role-field-fill);
+}
+
+[data-layout="compact"] .receive-username-text {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 [data-layout="compact"] .receive-username-copy::after {
   content: "";
   position: absolute;
-  inset: calc((var(--dw-type-headline-line) - var(--compact-tap)) / 2) calc(-1 * var(--dw-space-s));
+  inset-inline: 0;
+  top: 50%;
+  height: max(100%, var(--compact-tap));
+  transform: translateY(-50%);
 }
 
 [data-layout="compact"] .receive-username-copy .receive-copy-glyph {

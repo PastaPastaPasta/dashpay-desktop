@@ -85,7 +85,8 @@ for (const entry of ENTRIES)
     await openPhone(page, entry.scenario, "light", "", os(info.project.name));
     await entry.go(page);
     await page.getByTestId("pay-amount").waitFor();
-    await expect.poll(async () => (await landed(page)).focus, { timeout: 5_000 }).toBe(entry.expect.focus);
+    // Waits on the state, not a time: a loaded runner can land a link's recipient a few frames later.
+    await expect.poll(() => landed(page), { timeout: 15_000 }).toMatchObject(entry.expect);
     await settle(page);
     expect(await landed(page)).toMatchObject(entry.expect);
   });
