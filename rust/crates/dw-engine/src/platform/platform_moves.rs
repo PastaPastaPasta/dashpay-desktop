@@ -5975,7 +5975,7 @@ impl NetworkSession {
                     .hub
                     .pump
                     .mark_platform(wallet_id, [PlatformChange::PlatformAddresses]);
-                Ok(balance(&manager, &wallet, session.vault.network()).await)
+                Ok(balance(&session, &manager, &wallet, session.vault.network()).await)
             })
             .await
     }
