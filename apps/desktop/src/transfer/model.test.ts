@@ -1201,6 +1201,44 @@ describe("Max follows the source balance, from every source", () => {
     expect(t.holdsMax("shieldedToCore", String(filled), basis, "400000000")).toBe(false);
   });
 
+  it("a bound read only after Max is taken, not a change; a later read of another bound forgets Max, an unread one does not", async () => {
+    const { t, quotes } = model();
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, _to: string, c: string) => engineSpendQuote(NOTE_SETS[2], c));
+    t.start("shieldedToCore");
+    const basis = Number(NOTES_BALANCE / 1000n);
+    let filled = 0;
+    await t.max("shieldedToCore", basis, (d) => (filled = d), String, null);
+    const text = String(filled);
+    expect(t.holdsMax("shieldedToCore", text, basis, "476792851")).toBe(true);
+    t.typed("shieldedToCore", filled, basis, "476792851");
+    expect(t.maxText.shieldedToCore).toBe(text);
+    // Read again: not known for a moment, then the same.
+    t.typed("shieldedToCore", filled, basis, null);
+    expect(t.holdsMax("shieldedToCore", text, basis, null)).toBe(true);
+    t.typed("shieldedToCore", filled, basis, "476792851");
+    expect(t.holdsMax("shieldedToCore", text, basis, "476792851")).toBe(true);
+    // Another read value: Max no longer holds.
+    expect(t.holdsMax("shieldedToCore", text, basis, "300000000")).toBe(false);
+    t.typed("shieldedToCore", filled, basis, "300000000");
+    expect(t.maxText.shieldedToCore).toBeUndefined();
+  });
+
+  it("discreet mode's mask outlasts Max: a balance change forgets Max but keeps the mask; the user's edit drops both", async () => {
+    const { t, quotes, platformShield } = model();
+    quotes.platformShieldQuote.mockResolvedValue({ credits: "396000123", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "402000123", inputs: [], grant: { maxDuffs: 0, maxCredits: "402000123" } });
+    t.start("platformToShielded");
+    let filled = 0;
+    await t.max("platformToShielded", 400_000, (d) => {
+      filled = d;
+      platformShield.setText(String(d));
+    }, String);
+    t.typed("platformToShielded", filled, 500_000);
+    expect(t.isMax("platformToShielded")).toBe(false);
+    expect(t.maskText.platformToShielded).toBe(String(filled));
+    t.edited("platformToShielded");
+    expect(t.maskText.platformToShielded).toBeUndefined();
+  });
+
   it("Max holds only for the text it filled: an edit, even back to the same digits, forgets it", async () => {
     const { t, quotes, shielded } = model();
     quotes.shieldQuote.mockResolvedValue(coreMaxQuote(199_998_956));

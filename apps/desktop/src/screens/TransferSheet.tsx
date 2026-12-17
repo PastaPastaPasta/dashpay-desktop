@@ -126,7 +126,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     } : undefined,
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
-    shieldedMost: { core: shieldedMostShort(mostCore.data, false), platform: shieldedMostShort(mostPlatform.data, false) },
+    shieldedMost: { core: mostCore.data === undefined ? undefined : shieldedMostShort(mostCore.data, false), platform: mostPlatform.data === undefined ? undefined : shieldedMostShort(mostPlatform.data, false) },
     platform:
       !known(pools.platform)
         ? pools.platform === "loading"
@@ -679,7 +679,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const text = own ? flow.text : "";
   // Max's figure is the pool's balance: in discreet mode it shows masked until it is typed over.
   const mask = shown.masked();
-  const hidden = discreet && text !== "" && t.maxText[route] === text;
+  const hidden = discreet && text !== "" && t.maskText[route] === text;
   const amount = useParsed(text, network);
   const blocked = why !== null || flow.running;
   const from = ROUTES[route].from;
@@ -690,16 +690,20 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const coreCoinRows = isCoreRoute(route) ? pools.coreCoinRows : undefined;
   // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
   const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
-  // What bounds Max's figure beside the source balance: from the Dash wallet the coins a Core Max takes, from Shielded
-  // the most one move takes. Max holds while it and the balance stay as Max read them.
-  const maxBound = coreCoinRows ? coreCoinRows.filter((c) => c.assetLockSpendable).map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`).sort().join(",") : limit === null ? null : String(limit);
+  // What bounds Max's figure beside the source balance (`null` while not read): from the Dash wallet the coins a Core
+  // Max takes, from Shielded the most one move takes ("null": every note). Max holds while it and the balance stay.
+  const to = ROUTES[route].to;
+  const most = from === "shielded" && (to === "core" || to === "platform") ? pools.shieldedMost?.[to] : undefined;
+  const maxBound = coreCoinRows ? coreCoinRows.filter((c) => c.assetLockSpendable).map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`).sort().join(",") : most === undefined ? null : String(most);
   const canMax = !!coins && probe !== null;
   const unavailable = why === null && isCoreRoute(route) ? coreUnavailable(pools) : null;
   // The fee line follows the amount once it is read, and the source balance; nothing is quoted while
   // the route can't run.
   useEffect(() => {
     if (amount !== undefined) t.typed(route, blocked ? null : amount, probe, maxBound);
-  }, [t, route, amount, blocked, probe, maxBound, text]);
+  }, [t, route, amount, blocked, probe, text]);
+  // A change in what bounds Max alone leaves the line, and a Max being quoted, as they are.
+  useEffect(() => t.bounded(route, maxBound), [t, route, maxBound]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
   // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.

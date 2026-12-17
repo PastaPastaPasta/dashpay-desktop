@@ -210,8 +210,8 @@ export interface Pools {
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
   /** What a move from Shielded to each end can take, in duffs, when it can't take every note (the
-   * ceiling of transitions, or notes worth less than their fee); `null` or unset: all of it. */
-  shieldedMost?: { core: number | null; platform: number | null };
+   * ceiling of transitions, or notes worth less than their fee); `null`: all of it; `undefined` or unset: not read. */
+  shieldedMost?: { core: number | null | undefined; platform: number | null | undefined };
   /** `null`: this dw-app has no Platform addresses; `undefined`: still being read. `duffs`: what a
    * move of everything would take. */
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
@@ -721,8 +721,11 @@ export class TransferModel extends Model {
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
   private mixingView: object | null = null;
-  /** The text Max last filled on each route: discreet mode masks it while the field still holds it. */
+  /** The text Max last filled on each route, while Max holds there. */
   readonly maxText: Partial<Record<AmountRouteId, string>> = {};
+  /** The text Max last filled on each route until the user edits the amount: discreet mode masks it while the field
+   * still holds it, even once Max no longer holds (the balance it read changed). */
+  readonly maskText: Partial<Record<AmountRouteId, string>> = {};
   readonly lines: Lines;
 
   constructor(
@@ -749,7 +752,7 @@ export class TransferModel extends Model {
 
   private readonly wholeQuote: Record<WholeRouteId, () => Promise<ShieldQuote | PlatformFundQuote | PlatformShieldQuote>>;
   /** What each Max filled, in duffs, the source balance it read and what else bounds that figure (`bound`: from the
-   * Dash wallet the coins it takes, from Shielded the most one move takes). */
+   * Dash wallet the coins it takes, from Shielded the most one move takes; `null` while it is not read). */
   private readonly maxAt: Partial<Record<AmountRouteId, { duffs: number; basis: number; bound: string | null }>> = {};
 
   /** The field of `route` still holds the amount its Max filled: Continue sends a whole-source Max. */
@@ -759,10 +762,11 @@ export class TransferModel extends Model {
   }
 
   /** Max holds on `route`: the field holds `text`, what Max filled, for the same source balance (`basis`) and `bound`.
-   * While it holds Continue sends the whole source (`isMax`); once what Max would fill changes, `typed` forgets it. */
+   * While it holds Continue sends the whole source (`isMax`); once what Max would fill changes, `typed` forgets it.
+   * A bound not read (`null`), at Max or now, is no change: only one read value giving way to another is. */
   holdsMax(route: AmountRouteId, text: string, basis: number | null, bound: string | null = null): boolean {
     const at = this.maxAt[route];
-    return at !== undefined && this.maxText[route] === text && at.basis === basis && at.bound === bound;
+    return at !== undefined && this.maxText[route] === text && at.basis === basis && (at.bound === null || bound === null || at.bound === bound);
   }
 
   /** The amount typed on `route`: what Max filled stays a Core Max until it is edited. */
@@ -775,8 +779,15 @@ export class TransferModel extends Model {
     return this.isMax("platformToShielded") ? { kind: "all" } : { kind: "credits", credits: String(BigInt(duffs) * CREDITS_PER_DUFF) };
   }
 
-  /** The amount on `route` was edited: it is no longer Max's. */
+  /** The user edited the amount on `route`: it is no longer Max's, and discreet mode shows what they type. */
   edited(route: AmountRouteId) {
+    this.forgetMax(route);
+    delete this.maskText[route];
+  }
+
+  /** What Max would fill on `route` changed: the field's figure is an amount of its own (still masked in discreet
+   * mode until the user edits it). */
+  private forgetMax(route: AmountRouteId) {
     delete this.maxText[route];
     delete this.maxAt[route];
   }
@@ -1055,9 +1066,20 @@ export class TransferModel extends Model {
     // Max is the field's figure only for what it read, from any source: another amount, balance or bound makes the
     // figure an amount of its own, and Continue sends that figure, never the whole new balance.
     const at = this.maxAt[route];
-    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis || bound !== at.bound)) this.edited(route);
+    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis)) this.forgetMax(route);
+    else this.bounded(route, bound);
     if (QUOTE_ON_CONTINUE.has(route) && line.quotedAt(amount, basis)) return;
     line.set(QUOTE_ON_CONTINUE.has(route) ? null : amount, basis);
+  }
+
+  /** What bounds Max's figure on `route` beside its balance is now `bound` (`null`: not read). One read value giving
+   * way to another forgets Max; a bound read only after Max is the one its figure already met, so it is taken. It
+   * never touches the quote line: a Max still being quoted keeps its answer. */
+  bounded(route: AmountRouteId, bound: string | null) {
+    const at = this.maxAt[route];
+    if (!at || bound === null) return;
+    if (at.bound === null) at.bound = bound;
+    else if (at.bound !== bound) this.forgetMax(route);
   }
 
   /** Max on `route`: `probe` is the pool's whole balance in duffs. The field is filled (`fill`, the
@@ -1068,7 +1090,7 @@ export class TransferModel extends Model {
       ? await line.maxWhole(probe, this.wholeQuote[route], (q) => (route === "platformToShielded" ? Number(BigInt((q as PlatformShieldQuote).credits) / CREDITS_PER_DUFF) : (q as ShieldQuote | PlatformFundQuote).duffs))
       : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
-    if (text) this.maxText[route] = text(got);
+    if (text) this.maxText[route] = this.maskText[route] = text(got);
     this.maxAt[route] = { duffs: got, basis: probe, bound };
     fill(got);
   }

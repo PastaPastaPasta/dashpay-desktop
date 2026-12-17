@@ -18,8 +18,9 @@ const ROUTES: [Pool, Pool][] = [
   ["platform", "shielded"],
 ];
 
-async function open(page: Page, project: string) {
-  await openPhone(page, "funded", "light", "", os(project));
+async function open(page: Page, project: string, { scenario = "funded", extra = "", discreet = false } = {}) {
+  await openPhone(page, scenario, "light", extra, os(project));
+  if (discreet) await page.getByTestId("compact-discreet").tap();
   // Every command and what it carries, from here on.
   await page.evaluate(() => {
     const w = window as unknown as { __sent: [string, unknown][]; __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } };
@@ -177,7 +178,10 @@ for (const to of ["shielded", "platform"] as const) {
     await open(page, info.project.name);
     await route(page, "core", to);
     const first = await takeMax(page);
+    await sample(page);
     await coins(page, "arrive");
+    await framesAfter(page, (await frames(page)).length);
+    expect([...new Set(await frames(page))], "Max and the field, every frame").toEqual([`true|${first}`]);
     await expect(max(page)).toHaveAttribute("aria-pressed", "true");
     await expect(field(page)).toHaveValue(first);
     expect(await continueAsks(page), "what Continue asks for while Max holds").toBe("all");
@@ -208,6 +212,91 @@ for (const to of ["shielded", "platform"] as const) {
     await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   });
 }
+
+/** Records Max's pressed state and what the field shows, every animation frame from here (`frames` reads them). */
+async function sample(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames: string[] };
+    w.__frames = [];
+    const tick = () => {
+      const max = document.querySelector('[data-testid="transfer-max"]');
+      const field = document.querySelector<HTMLInputElement>('[data-testid="transfer-amount"]');
+      w.__frames.push(`${max?.getAttribute("aria-pressed")}|${field?.value ?? ""}`);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: string[] }).__frames);
+/** Waits until at least `n` frames are recorded after the `from`th. */
+const framesAfter = (page: Page, from: number, n = 30) => expect.poll(async () => (await frames(page)).length - from, { timeout: 15_000 }).toBeGreaterThanOrEqual(n);
+
+for (const [from, to] of ROUTES)
+  test(`${from} → ${to}, balances hidden: Max's figure stays masked in every frame once the balance changes, though Max is off and Continue asks for that figure`, async ({ page }, info) => {
+    await open(page, info.project.name, { discreet: true });
+    await route(page, from, to);
+    await max(page).tap();
+    await expect(max(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    const mask = await field(page).inputValue();
+    expect(mask, "the field masked").not.toMatch(/\d/);
+    await sample(page);
+    await grow(page, from);
+    await expect(max(page)).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
+    await framesAfter(page, (await frames(page)).length);
+    const seen = new Set((await frames(page)).map((f) => f.split("|")[1]));
+    expect([...seen], "what the field shows, every frame").toEqual([mask]);
+    await settle(page);
+    const asks = await continueAsks(page);
+    expect(typeof asks, `what Continue asks for (${asks})`).toBe("number");
+  });
+
+for (const to of ["core", "platform"] as const)
+  for (const when of ["while Max is quoted", "after Max fills"] as const)
+    test(`shielded → ${to}: the most one move takes is read ${when}; Max fills and stays on in every frame`, async ({ page }, info) => {
+      await open(page, info.project.name, { scenario: "shielded-many-notes", extra: "&hold=shielded_most" });
+      await route(page, "shielded", to);
+      await sample(page);
+      const quoted = when === "while Max is quoted";
+      if (quoted) await page.evaluate(() => ((window as unknown as { __quote: () => void }).__quote = window.__dwFixture!.hold("shielded_move_quote" as never)));
+      await max(page).tap();
+      if (quoted) {
+        await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: [string][] }).__sent.some(([c]) => c === "shielded_move_quote"))).toBe(true);
+        await page.evaluate(() => window.__dwFixture!.release("shielded_most" as never));
+        await expect(page.getByTestId("transfer-limit-take")).toHaveText(/\d/, { timeout: 15_000 });
+        await settle(page);
+        await page.evaluate(() => (window as unknown as { __quote: () => void }).__quote());
+      }
+      await expect(max(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+      if (!quoted) {
+        await page.evaluate(() => window.__dwFixture!.release("shielded_most" as never));
+        await expect(page.getByTestId("transfer-limit-take")).toHaveText(/\d/, { timeout: 15_000 });
+      }
+      await framesAfter(page, (await frames(page)).length);
+      const all = await frames(page);
+      const pressedAt = all.findIndex((f) => f.startsWith("true|"));
+      const after = all.slice(pressedAt);
+      expect(after.filter((f) => !f.startsWith("true|")), "frames with Max off once pressed").toEqual([]);
+      expect(new Set(after.map((f) => f.split("|")[1])).size, "one figure").toBe(1);
+      expect(after.at(-1)).toMatch(/^true\|\d/);
+    });
+
+test("from the Dash wallet, Max waits for the wallet's coins: the amount is not offered until they are read, then Max stays on in every frame", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "&hold=utxos", os(info.project.name));
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.waitForTimeout(1500);
+  const offered = await max(page).count();
+  if (offered) await expect(max(page), "Max while the coins are unread").toBeDisabled();
+  await page.evaluate(() => window.__dwFixture!.release("utxos" as never));
+  await page.getByTestId("amount-keypad").waitFor();
+  await expect(max(page)).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  await sample(page);
+  await max(page).tap();
+  await expect(max(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  const pressedAt = (await frames(page)).findIndex((f) => f.startsWith("true|"));
+  await framesAfter(page, pressedAt);
+  expect((await frames(page)).slice(pressedAt).filter((f) => !f.startsWith("true|"))).toEqual([]);
+});
 
 test("Max on, then the route changes: the new route's Max is off until it is pressed there", async ({ page }, info) => {
   await open(page, info.project.name);
