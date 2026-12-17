@@ -4237,6 +4237,23 @@ select.verbatim,
   min-width: 0;
 }
 
+/* Max while it works out the most: a spinner over its label, in the same box. */
+.amount-entry > .amount-max {
+  position: relative;
+}
+
+.amount-entry > .amount-max[aria-busy="true"] > .amount-max-label {
+  opacity: 0;
+}
+
+.amount-entry > .amount-max > .spinner {
+  position: absolute;
+  inset: 0;
+  width: 1em;
+  height: 1em;
+  margin: auto;
+}
+
 /* MP-01: the fiat toggle keeps its width, and the other unit sits under the field. */
 .amount-toggle {
   flex: none;
@@ -10800,6 +10817,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-s);
 }
 
+.mg-check .mg-field-help {
+  display: block;
+}
+
 /* Vote sheet: masternodes with a checkbox, their weight and current vote. */
 .mg-nodes {
   margin: 0;
@@ -10852,6 +10873,56 @@ details[open]:not(.row-menu) > summary::before,
   text-align: end;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Withdraw all rewards: an evonode, where its withdrawal pays or how it went, and its amount. */
+.mg-reward-nodes .mg-node {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes.mg-reward-plain .mg-node {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes .mg-node > label,
+.mg-reward-nodes .mg-node-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mg-reward-nodes .mg-node-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mg-node-amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* My masternodes' summary: Withdraw all rewards under its two figures. */
+.mg-summary > .mg-summary-action {
+  grid-column: 1 / -1;
+  margin-top: var(--dw-space-m);
+  border-inline-start: 0;
+}
+
+/* Import keys: what is pasted reads as dots, as Add a key's field does. */
+.mg-secret-lines {
+  -webkit-text-security: disc;
+}
+
+.mg-import-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 /* A username vote's present choice names its contender: "Alice (8ZtW…R97P)". */

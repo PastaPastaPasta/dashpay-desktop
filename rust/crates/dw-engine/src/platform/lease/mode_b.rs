@@ -2489,7 +2489,23 @@ impl NetworkSession {
             .await
     }
 
-    /// The permit of both: `fee_bound_worst` the wallet's when `None`.
+    /// [`Self::funding_call_permit`] for a lock of coins the user chose
+    /// (`coin_choice.rs`): the quote is `amount` plus `fee_bound`, the fee
+    /// bound of a lock spending every chosen coin, not the wallet's.
+    pub(crate) async fn chosen_call_permit(
+        &self,
+        lease: &Lease,
+        label: impl Into<String>,
+        (amount, fee_bound): (u64, u64),
+        step: String,
+        key: FundingKey,
+        fence: CoinFence,
+    ) -> Result<CallPermit, PlatformError> {
+        self.quoted_funding_call_permit(lease, label, amount, Some(fee_bound), step, key, fence)
+            .await
+    }
+
+    /// The permit of all three: `fee_bound_worst` the wallet's when `None`.
     #[allow(clippy::too_many_arguments)]
     async fn quoted_funding_call_permit(
         &self,

@@ -312,6 +312,8 @@ const NOT_FACADE: &[&str] = &[
     "banner_tests.rs",
     "bringup.rs",
     "close_unload_gate_tests.rs",
+    "coin_choice.rs",
+    "coin_choice_tests.rs",
     "contact_names.rs",
     "contact_payout.rs",
     "contacts_model.rs",
@@ -1884,8 +1886,8 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.shield_quote(FundAmount::Duffs { duffs: 1 })
                 .await
                 .map(drop),
-            dp.shield_payment_quote(s(), 1).await.map(drop),
-            dp.shield_payment(s(), 1, s()).await.map(drop),
+            dp.shield_payment_quote(s(), 1, None).await.map(drop),
+            dp.shield_payment(s(), 1, s(), None).await.map(drop),
             dp.shield_from_core(FundAmount::Duffs { duffs: 1 }, s(), None)
                 .await
                 .map(drop),
