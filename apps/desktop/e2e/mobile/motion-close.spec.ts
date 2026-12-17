@@ -486,11 +486,81 @@ async function openSort(page: Page) {
   await settle(page);
 }
 
-test("a dropdown grows out of its trigger as it opens", async ({ page }) => {
+test("a dropdown is revealed from its trigger's edge as it opens, and takes no tap until it is wholly shown", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  await page.locator(SORT).waitFor();
+  await settle(page);
+  // The reveal held a third of the way, as the list is put in the page.
+  await page.evaluate((sel) => {
+    new MutationObserver(() => {
+      const list = document.querySelector(sel);
+      if (list && !list.hasAttribute("data-revealed")) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
+    }).observe(document.body, { childList: true, subtree: true });
+  }, SORT_LIST);
+  await page.locator(SORT).tap();
+  await page.locator(SORT_LIST).waitFor();
+  const during = await page.locator(SORT_LIST).evaluate((l) => {
+    const rows = [...l.querySelectorAll<HTMLElement>('[role="option"]')];
+    const hit = (row: HTMLElement) => {
+      const r = row.getBoundingClientRect();
+      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]');
+    };
+    return { name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath, revealed: l.hasAttribute("data-revealed"), hits: rows.map(hit) };
+  });
+  expect(during.name).toBe("compact-dropdown-in");
+  // From the trigger's edge (the list hangs below it): its bottom still clipped, its top open.
+  expect(during.clip).toMatch(/^inset\(-56px -56px (?!-).+ -56px\)$/);
+  expect(during.revealed).toBe(false);
+  expect(during.hits.some(Boolean), "a row taken before the list is wholly shown").toBe(false);
+  await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().forEach((a) => a.finish()));
+  await expect(page.locator(SORT_LIST)).toHaveAttribute("data-revealed", "");
+  const after = await page.locator(SORT_LIST).evaluate((l) =>
+    [...l.querySelectorAll<HTMLElement>('[role="option"]')].every((row) => {
+      const r = row.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]') === row;
+    }),
+  );
+  expect(after).toBe(true);
+});
+
+test("a tap on a dropdown's row as it closes does nothing", async ({ page }) => {
   await openSort(page);
-  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toContain("compact-dropdown-in");
-  // From the trigger's corner: the list is aligned to the trigger's end, below it.
-  expect(await page.locator(SORT_LIST).evaluate((l) => getComputedStyle(l).transformOrigin)).toMatch(/^\S+px 0px/);
+  await holdExit(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  const row = (await page.getByTestId("contacts-sort-username").boundingBox())!;
+  await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height / 2);
+  await expect(page.locator(SORT)).not.toHaveAttribute("data-value", "username");
+});
+
+test("a dropdown that opens upward is revealed from its trigger's edge too", async ({ page }) => {
+  // Transfer's To list over its trigger: the sheet short enough that there is more room above than below.
+  let above = false;
+  for (const height of [640, 560, 500, 460, 420, 380]) {
+    await page.setViewportSize({ width: 360, height });
+    await openPhone(page, "funded");
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await page.evaluate(() => {
+      new MutationObserver(() => {
+        const list = document.querySelector('[data-testid="transfer-picker"]');
+        if (list && !list.hasAttribute("data-revealed")) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+    await page.getByTestId("transfer-to").tap();
+    const list = page.getByTestId("transfer-picker");
+    await list.waitFor();
+    if ((await list.getAttribute("data-placement")) !== "above") continue;
+    above = true;
+    const during = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
+    expect(during.name).toBe("compact-dropdown-in-above");
+    // From the trigger's edge, under the list: its top still clipped, its bottom open.
+    expect(during.clip).toMatch(/^inset\((?!-).+ -56px -56px -56px\)$/);
+    break;
+  }
+  expect(above, "a height where the list opens over its trigger").toBe(true);
 });
 
 test("a dropdown's pick applies at the tap; the list then shrinks away, inert, and nothing under it moves", async ({ page }) => {

@@ -1635,33 +1635,20 @@
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
 }
 
-/* It grows out of its trigger's corner as it fades in, and shrinks back into it as it closes
-   (components/Dropdown.tsx); the content under it does not move. */
+/* It is revealed from its trigger's edge as it fades in, and covered back to that edge as it closes
+   (components/Dropdown.tsx). A clip, not a scale: no box around it (a sheet that fits itself to its content)
+   sees it change size in any frame. The clip leaves room for its shadow, which fades with it, so nothing pops
+   at the end. It takes no tap until it is wholly shown. */
 [data-layout="compact"] .dropdown-menu {
-  transform-origin: top left;
   animation: compact-dropdown-in 150ms var(--compact-ease);
 }
 
-[data-layout="compact"] .dropdown-menu[data-align="end"],
-[data-layout="compact"][dir="rtl"] .dropdown-menu:not([data-align="end"]) {
-  transform-origin: top right;
-}
-
-[data-layout="compact"][dir="rtl"] .dropdown-menu[data-align="end"] {
-  transform-origin: top left;
-}
-
 [data-layout="compact"] .dropdown-menu[data-placement="above"] {
-  transform-origin: bottom left;
+  animation-name: compact-dropdown-in-above;
 }
 
-[data-layout="compact"] .dropdown-menu[data-placement="above"][data-align="end"],
-[data-layout="compact"][dir="rtl"] .dropdown-menu[data-placement="above"]:not([data-align="end"]) {
-  transform-origin: bottom right;
-}
-
-[data-layout="compact"][dir="rtl"] .dropdown-menu[data-placement="above"][data-align="end"] {
-  transform-origin: bottom left;
+[data-layout="compact"] .dropdown-menu:not([data-revealed]) {
+  pointer-events: none;
 }
 
 [data-layout="compact"] .dropdown-menu[data-closing] {
@@ -1669,17 +1656,51 @@
   pointer-events: none;
 }
 
+[data-layout="compact"] .dropdown-menu[data-placement="above"][data-closing] {
+  animation-name: compact-dropdown-out-above;
+}
+
 @keyframes compact-dropdown-in {
   from {
     opacity: 0;
-    transform: scale(0.9);
+    clip-path: inset(-56px -56px 100% -56px);
+  }
+
+  to {
+    clip-path: inset(-56px);
+  }
+}
+
+@keyframes compact-dropdown-in-above {
+  from {
+    opacity: 0;
+    clip-path: inset(100% -56px -56px -56px);
+  }
+
+  to {
+    clip-path: inset(-56px);
   }
 }
 
 @keyframes compact-dropdown-out {
+  from {
+    clip-path: inset(-56px);
+  }
+
   to {
     opacity: 0;
-    transform: scale(0.9);
+    clip-path: inset(-56px -56px 100% -56px);
+  }
+}
+
+@keyframes compact-dropdown-out-above {
+  from {
+    clip-path: inset(-56px);
+  }
+
+  to {
+    opacity: 0;
+    clip-path: inset(100% -56px -56px -56px);
   }
 }
 
