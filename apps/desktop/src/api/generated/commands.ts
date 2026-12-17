@@ -3031,12 +3031,20 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
   return invoke<ShieldQuote>("shield_quote", { walletId, amount });
 }
 
-export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
-  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
+/**
+ * What paying `amountDuffs` to the Shielded address `to` from the Dash
+ * wallet costs. With `coins` (coin control), from those coins alone.
+ */
+export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number, coins: Array<OutPoint> | null): Promise<ShieldQuote> {
+  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs, coins });
 }
 
-export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
+/**
+ * Pays the Shielded address `to` from the Dash wallet under `grant`,
+ * with `coins` from those coins alone, as quoted.
+ */
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins });
 }
 
 /**
@@ -5855,8 +5863,8 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
-  shield_payment_quote: { walletId: string; to: string; amountDuffs: number };
-  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string };
+  shield_payment_quote: { walletId: string; to: string; amountDuffs: number; coins: Array<OutPoint> | null };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };

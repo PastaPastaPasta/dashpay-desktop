@@ -2367,3 +2367,103 @@ fn test_a_replaced_rival_block_above_the_chainlock_shows_no_progress() {
 fn test_a_replaced_rival_block_above_the_chainlock_shows_no_progress_after_a_restart() {
     assert_a_replaced_rival_block_above_the_chainlock_shows_no_progress(true);
 }
+
+#[test]
+fn test_698_restored_coordinator_never_lists_or_accepts_resend_for_imported_evidence() {
+    let f = fx(3, true);
+    let (id, _, _) = restored_coordinator(&f);
+    let r = f.recovery(0, &id);
+    assert!(
+        !r.actions
+            .iter()
+            .any(|a| matches!(a, RecoveryAction::Resend { .. })),
+        "imported evidence must never offer Resend: {r:?}"
+    );
+    let sent_before = f.net.sent().len();
+    let refused = f.send(0, &id, 401 * COIN).unwrap_err();
+    assert_eq!(code(refused), "masternodes.shared_stage");
+    assert_eq!(f.net.sent().len(), sent_before, "nothing handed off");
+}
+
+#[test]
+fn test_698_crash_between_shared_out_and_broadcast_still_offers_and_accepts_resend() {
+    let f = fx(3, true);
+    let id = three_approved(&f);
+    f.both_signed(&id);
+    *f.seam.crash.lock().unwrap() = Some(super::super::super::protx::ops::CrashPoint::SharedOut);
+    let crashed = f.send(0, &id, 400 * COIN + FEE);
+    assert!(crashed.is_err(), "simulated crash at SharedOut");
+    assert!(f.net.sent().is_empty(), "crash stopped before hand-off");
+    assert_eq!(f.session_of(0, &id).stage, SharedStage::Sent);
+    f.spv(true, 1);
+
+    let r = f.recovery(0, &id);
+    assert!(
+        r.actions
+            .iter()
+            .any(|a| matches!(a, RecoveryAction::Resend { .. })),
+        "legitimate crash recovery must still offer Resend: {r:?}"
+    );
+    f.send(0, &id, 400 * COIN + FEE).unwrap();
+    assert_eq!(f.net.sent().len(), 1, "locally saved bytes resent");
+}
+
+#[test]
+fn test_698_imported_evidence_flag_and_same_unsigned_tx_refuse_resend_independently() {
+    // 1. Coordinator at Stage::Combined with matching approved_terms and identical unsigned tx,
+    //    flagged as imported evidence -> refused solely by `imported_evidence_key`.
+    let f = fx(3, true);
+    let id = three_approved(&f);
+    f.both_signed(&id);
+    f.net.unconfirm_next();
+    f.send(0, &id, 400 * COIN + FEE).unwrap();
+    f.spv(true, 1);
+    assert!(
+        f.recovery(0, &id)
+            .actions
+            .iter()
+            .any(|a| matches!(a, RecoveryAction::Resend { .. })),
+        "locally sent session offers Resend before flag"
+    );
+    let evidence_key = format!("shared.imported_evidence.{id}");
+    f.db()
+        .set_setting_durable(&f.wallets[0].to_string(), &evidence_key, Some("1"))
+        .unwrap();
+    assert!(
+        !f.recovery(0, &id)
+            .actions
+            .iter()
+            .any(|a| matches!(a, RecoveryAction::Resend { .. })),
+        "imported evidence flag alone blocks Resend action"
+    );
+    let sent_before = f.net.sent().len();
+    assert_eq!(
+        code(f.send(0, &id, 400 * COIN + FEE).unwrap_err()),
+        "masternodes.shared_stage"
+    );
+    assert_eq!(f.net.sent().len(), sent_before);
+
+    // 2. Without the flag, mutating the saved `signed_tx` output value (costlier fee revision)
+    //    is refused solely by `same_unsigned_tx`.
+    f.db()
+        .set_setting_durable(&f.wallets[0].to_string(), &evidence_key, None)
+        .unwrap();
+    let mut row = f.row(0, &id);
+    let mut mutated =
+        dw_protx::shared::SpecialTx::from_bytes(row.signed_tx.as_deref().unwrap()).unwrap();
+    mutated.output[0].value = mutated.output[0].value.saturating_sub(50_000);
+    row.signed_tx = Some(mutated.to_bytes());
+    restore(&f, 0, &id, &row);
+    assert!(
+        !f.recovery(0, &id)
+            .actions
+            .iter()
+            .any(|a| matches!(a, RecoveryAction::Resend { .. })),
+        "mismatched unsigned tx alone blocks Resend action"
+    );
+    assert_eq!(
+        code(f.send(0, &id, 400 * COIN + FEE).unwrap_err()),
+        "masternodes.shared_stage"
+    );
+    assert_eq!(f.net.sent().len(), sent_before);
+}
