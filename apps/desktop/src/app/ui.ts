@@ -97,6 +97,8 @@ export interface UiState {
   payCoins: string[] | null;
   /** The selected contact and the wallet identity that pays them. */
   payContact: { walletId: string; identity: string; contact: string } | null;
+  /** Another open wallet selected as Pay's recipient. */
+  payWallet: { walletId: string; targetWalletId: string } | null;
   toolsTab: ToolsTab;
   /** Pay's Create Unsigned (U-05 D18): the PSBT Tools ▸ PSBT opens with, and whether it reached
    * the clipboard. The tab takes it once. */
@@ -219,6 +221,7 @@ let state: UiState = {
   contactPrefill: null,
   payCoins: null,
   payContact: null,
+  payWallet: null,
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
@@ -282,7 +285,7 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
 
 /** The toolbar's wallet switch: a route filter (a node's payouts), the coins Coin Selection put in
  * Pay and the contact picked on it belong to the wallet they came from; a payment link stays (PAY-6). */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null });
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null, payWallet: null });
 
 /** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
  * payee and form unless the caller names a contact or fills the form (openPayForm). */
@@ -304,7 +307,7 @@ export function openMore() {
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
 export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payReview"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
 }
 
 /** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
@@ -314,7 +317,7 @@ export function openScanner() {
 
 /** Opens a fresh Pay form to a contact the user picked elsewhere. */
 export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 /** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
@@ -325,7 +328,7 @@ export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityF
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
 export function openPaymentRequest(request: PaymentRequestLink) {
-  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 export function useUi<T>(select: (s: UiState) => T): T {
