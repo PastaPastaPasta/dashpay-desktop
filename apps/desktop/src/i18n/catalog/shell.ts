@@ -48,7 +48,7 @@ export const shell = {
         marketplace: "Buy and sell usernames",
         usernameVoting: "Vote with your masternodes",
         walletConnect: "Connect testnet apps",
-        general: "Display, currency and network",
+        general: "Display and language",
         security: "Passphrase, locking and recovery phrase",
         wallets: "Add, rename and remove wallets",
         coinjoin: "Mixing rounds and amount",

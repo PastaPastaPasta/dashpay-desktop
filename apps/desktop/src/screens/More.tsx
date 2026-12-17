@@ -20,6 +20,7 @@ import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { badgeText, type ChipState } from "../components/shell";
 import { copyWithToast } from "../components/toast";
 import { walletAvatarLetter } from "../format/walletName";
+import { useRates } from "../fiat/rates";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
@@ -61,7 +62,9 @@ interface Row {
 }
 
 /** Every settings page, listed under Settings; Security and CoinJoin keep their shortcuts on the hub and on CoinJoin's page too. */
-const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
+/** The phone's Settings hub: Security is More's own row (one entry each); Local currency is a row of
+ * its own, one tap from the hub. */
+const SETTINGS_TABS: Exclude<SettingsTab, "security">[] = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
 const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
@@ -91,6 +94,7 @@ const ICONS = {
 
 const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] }> = {
   general: { icon: ICONS.settings, tone: "gray" },
+  currency: { icon: "currency", tone: "green" },
   security: { icon: ICONS.security, tone: "blue" },
   wallets: { icon: "wallet", tone: "green" },
   coinjoin: { icon: ICONS.coinJoin, tone: "deep" },
@@ -204,6 +208,9 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
+  // Local currency's row says the currency shown, or Off; its room is kept while prices are read.
+  const rates = useRates().data;
+  const currencyValue = !rates ? "\u2007\u2007\u2007" : rates.settings.enabled && rates.settings.disclosed && rates.settings.currency ? rates.settings.currency : t("settings.currency.off");
   // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced;
   // when Advanced would hold Tools alone, Tools is on the hub and Back from it is the hub.
   const toolsAlone = !(masternodes.shown && !masternodes.own) && !walletConnect;
@@ -225,7 +232,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const settingsRows: Row[] = SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab}`,
     title: t(`settings.tabs.${tab}`),
-    about: t(`shell.mobile.more.hints.${tab}`),
+    ...(tab === "currency" ? { value: currencyValue } : { about: t(`shell.mobile.more.hints.${tab}`) }),
     ...SETTINGS_ICONS[tab],
     run: () => navigate("settings", { settingsTab: tab }),
   }));
