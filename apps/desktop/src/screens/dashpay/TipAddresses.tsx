@@ -63,19 +63,8 @@ export function TipButton(props: Props) {
   );
 }
 
-/** The wallet's own published addresses. Another user's are never listed: that opens Send to their username. */
-export function TipSheet(props: Props & { onClose: () => void }) {
-  const { identity, username, onClose } = props;
-  const other = username !== undefined;
-  useEffect(() => {
-    if (!other) return;
-    onClose();
-    payByUsername(identity, username);
-  }, [other, identity, username, onClose]);
-  return other ? null : <OwnTipSheet {...props} />;
-}
-
-function OwnTipSheet({ walletId, identity, onClose }: Props & { onClose: () => void }) {
+/** The wallet's own published addresses. Another user's are never listed: Send pays them by username. */
+function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void }) {
   const b = useBackend();
   const t = useT();
   const compact = useCompact();

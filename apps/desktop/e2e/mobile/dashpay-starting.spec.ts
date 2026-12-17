@@ -12,7 +12,7 @@ test("the third tab is DashPay starting, joined or not", async ({ page }) => {
   }
 });
 
-test("while DashPay starts, My profile, the DashPay tab, the bell and Send's names say they are starting, nothing else", async ({ page }) => {
+test("while DashPay starts, My profile, the DashPay tab, Home's bell and Send's names say they are starting, nothing else", async ({ page }) => {
   await openPhone(page, "dashpay-starting");
   await settle(page);
   const negatives = /no DashPay profile|no contacts|not registered|unverified/i;
@@ -27,6 +27,7 @@ test("while DashPay starts, My profile, the DashPay tab, the bell and Send's nam
   await expect(page.locator("main")).toContainText("Starting DashPay");
   await expect(page.locator("main")).not.toContainText(negatives);
 
+  await tab(page, "home");
   await page.getByTestId("compact-bell").tap();
   await expect(page.locator("main")).toContainText("Starting DashPay");
   await expect(page.locator("main")).not.toContainText(negatives);

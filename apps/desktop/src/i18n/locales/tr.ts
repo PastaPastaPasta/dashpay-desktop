@@ -303,4 +303,5 @@ export const tr: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "Birkaç dakika sonra tekrar deneyin.",
   "settings.tabs.currency": "Para birimi",
   "settings.currency.off": "Kapalı",
+  "contacts.pane.moreActions": "Diğer işlemler",
 };
