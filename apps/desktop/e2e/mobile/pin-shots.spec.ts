@@ -281,7 +281,7 @@ const SHOTS: Shot[] = [
     name: "39-backup-verify",
     extra: "&backup=pending",
     go: async (p) => {
-      await p.getByTestId("home-phrase-backup-action").tap();
+      await p.getByTestId("shortcut-phrase-backup").tap();
       await enterPin(p, "recovery-passphrase-pin", FIXTURE_PIN_DIGITS);
       await p.getByTestId("recovery-continue").tap();
       await p.getByTestId("verify-slot").first().waitFor();

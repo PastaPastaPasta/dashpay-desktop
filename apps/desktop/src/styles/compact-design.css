@@ -759,6 +759,24 @@
   line-height: var(--ph-footnote-line);
 }
 
+/* The user's shortcut back where the Back up tile was, once the backup is made: it fades in,
+   the one thing on Home that moves. */
+[data-layout="compact"] .shortcut-item[data-returning] {
+  animation: shortcut-return var(--dw-motion-overlay) ease-out;
+}
+
+@keyframes shortcut-return {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .shortcut-item[data-returning] {
+    animation: none;
+  }
+}
+
 /* Section headers on a tab's page: History on Home, and the like. */
 [data-layout="compact"] .history-title {
   font-size: var(--ph-section-size);
