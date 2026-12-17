@@ -369,7 +369,8 @@
 
 /* Not running, the card holds that room (a progress row and the line under it, with their gaps):
    the mark and the title sit centred in the card, half the room above them and half below. When a
-   mix starts they rise to their place over the progress; nothing outside the card moves. */
+   mix starts they rise to their place over the progress; nothing outside the card moves. A problem
+   line under them (a stop that failed) is not moved: it stays where it is drawn, inside the card. */
 [data-layout="compact"] .page-coinJoin .coinjoin-status {
   --coinjoin-facts-room: calc(3 * var(--dw-space-xs) + var(--dw-type-footnote-medium-line) + var(--dw-type-subhead-line));
   overflow: clip;
@@ -379,16 +380,16 @@
   display: grid;
 }
 
-[data-layout="compact"] .page-coinJoin .coinjoin-status > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+[data-layout="compact"] .page-coinJoin .coinjoin-status :is(.coinjoin-status-mark, .coinjoin-card-live) {
   transition: transform var(--dw-motion-overlay) var(--compact-ease);
 }
 
-[data-layout="compact"] .page-coinJoin .coinjoin-status:has(.coinjoin-facts-room) > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+[data-layout="compact"] .page-coinJoin .coinjoin-status:has(.coinjoin-facts-room) :is(.coinjoin-status-mark, .coinjoin-card-live) {
   transform: translateY(calc(var(--coinjoin-facts-room) / 2));
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .page-coinJoin .coinjoin-status > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+  [data-layout="compact"] .page-coinJoin .coinjoin-status :is(.coinjoin-status-mark, .coinjoin-card-live) {
     transition: none;
   }
 }

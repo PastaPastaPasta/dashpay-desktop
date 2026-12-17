@@ -5,8 +5,9 @@ import { fromMore, openPhone, settle } from "./phone";
 // A phone's CoinJoin page says no more than it must: no line on what mixing is, none under Stop.
 // What those lines said is still said where it counts, and a later edit cannot drop it unseen:
 // the fee before any mix starts (the line under the amount, and the explainer before a first
-// start), and that stopping keeps mixed coins (Stop's question). The card keeps its height from
-// off to running, so starting or stopping moves nothing under it.
+// start), and that stopping keeps mixed coins (Stop's question). The card keeps one height from off
+// through the start, so starting a mix moves nothing under it; once the mixer reports a status line
+// the card grows by that line, as on main, and shrinks again at stop.
 
 const FEE_LINE = /^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/;
 const GONE = ["harder to trace. Each round", "Stopping leaves coins"];
@@ -69,7 +70,7 @@ for (const [width, height, scale] of [
   [360, 640, "1.3"],
   [360, 740, "1"],
 ] as const)
-  test(`the card keeps its height and Mix or Stop its place, off to running to stopped (${width}×${height}, text ×${scale})`, async ({ page }) => {
+  test(`the card keeps one height and Mix or Stop its place from off through the start, and stopped at once (${width}×${height}, text ×${scale})`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await coinJoin(page, "funded", `&textScale=${scale}`);
     const at = async () => {
@@ -112,7 +113,7 @@ for (const [width, height, scale] of [
     const m = await page.getByTestId("coinjoin-status").evaluate((card) => {
       const s = getComputedStyle(card);
       const box = card.getBoundingClientRect();
-      const mark = card.querySelector(".coinjoin-status-mark")!.getBoundingClientRect();
+      const mark = card.querySelector(".coinjoin-status-icon")!.getBoundingClientRect();
       const title = card.querySelector('[data-testid="coinjoin-status-title"]')!.getBoundingClientRect();
       const room = card.querySelector('[data-testid="coinjoin-facts-room"]')!;
       const rows = [...room.children].map((r) => r.getBoundingClientRect());
@@ -230,3 +231,61 @@ test("opened with its status known, the page's first frame is that status's layo
   expect(running.length, running.join(" ")).toBe(1);
   expect(running[0]).toMatch(/^(starting|mixing)@/);
 });
+
+// A stop that fails says so in the card, under the title; once the mixer is off anyway (it stopped,
+// or ended), the line stays where it is drawn, whole, inside the card's padding, as on main: 12 px
+// above the card's bottom padding edge.
+for (const [width, height, scale] of [
+  [360, 640, "1.3"],
+  [360, 740, "1"],
+] as const)
+  test(`a stop that failed keeps its line whole inside the card, off as while running (${width}×${height}, text ×${scale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await coinJoin(page, "funded", `&textScale=${scale}&fail=stop_mixing:none`);
+    await page.getByTestId("coinjoin-explainer-open").tap();
+    await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
+    await page.getByTestId("mix-amount-start").tap();
+    await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+    await page.getByTestId("coinjoin-action").tap();
+    await page.getByTestId("coinjoin-stop-confirm").tap();
+    await page.getByTestId("coinjoin-problem").waitFor();
+    const line = () =>
+      page.getByTestId("coinjoin-status").evaluate((card) => {
+        const s = getComputedStyle(card);
+        const box = card.getBoundingClientRect();
+        const p = card.querySelector('[data-testid="coinjoin-problem"]')!.getBoundingClientRect();
+        return { above: Math.round((p.top - box.top - parseFloat(s.paddingTop)) * 10) / 10, below: Math.round((box.bottom - parseFloat(s.paddingBottom) - p.bottom) * 10) / 10 };
+      });
+    await settle(page);
+    const running = await line();
+    expect(running.below).toBe(12);
+    // The mixer ends up off all the same: the card takes its off layout, the line stays.
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const id = f.world.wallets[0].summary.walletId;
+      f.world.coinjoin.mixers[id] = { ...f.world.coinjoin.mixers[id], state: "idle", status: { kind: "idle" }, sessions: [] } as never;
+      f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: id });
+    });
+    await expect(page.getByTestId("coinjoin-facts-room")).toHaveCount(1);
+    await expect(page.getByTestId("coinjoin-problem")).toBeVisible();
+    await settle(page);
+    await page.waitForTimeout(300);
+    const off = await line();
+    expect(off.above).toBeGreaterThanOrEqual(0);
+    expect(off.below).toBe(12);
+  });
+
+// Past the start window the mixer reports a status line, and the card grows by it, as on main, and
+// shrinks again at stop. Its heights there are main's, so a later change cannot make them worse:
+// 231 px at 360×740 (×1), 281.9 px at 360×640 (×1.3), where the queue line takes two lines.
+for (const [width, height, scale, main] of [
+  [360, 740, "1", 231],
+  [360, 640, "1.3", 281.9],
+] as const)
+  test(`mixing past the start, the card is main's height with its status line (${width}×${height}, text ×${scale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await coinJoin(page, "coinjoin-mixing", `&textScale=${scale}`);
+    await expect(page.getByTestId("coinjoin-status-line")).toBeVisible();
+    const h = await page.getByTestId("coinjoin-status").evaluate((c) => Math.round(c.getBoundingClientRect().height * 10) / 10);
+    expect(h).toBe(main);
+  });
