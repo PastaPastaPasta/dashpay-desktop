@@ -12,11 +12,16 @@ import { openPhone, settle } from "./phone";
 const LANGS = ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const SECOND = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
 async function typeAmount(page: Page, amount: string) {
-  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  // The keypad opens on the amount's tap; WebKit can miss the first one after a recipient lands.
+  await expect(async () => {
+    if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").tap({ timeout: 2_000 }).catch(() => undefined);
+    await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });
+  }, "the keypad opens on a tap of the amount within 20 s").toPass({ intervals: [500, 1_000, 2_000], timeout: 20_000 });
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
@@ -34,7 +39,9 @@ async function sendForm(page: Page) {
   await page.getByTestId("pay-address").waitFor();
 }
 
-type State = { name: string; scenario: string; extra?: string; run: (page: Page) => Promise<Measured> };
+/** `heightOnly`: parts measured for the sheet's height and its buttons only (a settled lost result, whose words main
+ * already lets run a line longer than English in some locales without growing the sheet). */
+type State = { name: string; scenario: string; extra?: string; heightOnly?: string[]; run: (page: Page) => Promise<Measured> };
 
 const SEND_ONLY: State = {
   name: "send",
@@ -149,6 +156,27 @@ const STATES: State[] = [
       return { review: await measure(page, "pay-confirm") };
     },
   },
+  // The same review for a request from a contact with an ordinary long display name.
+  {
+    name: "accept-long-name",
+    scenario: "dashpay-registered",
+    run: async (page) => {
+      await page.evaluate(() => {
+        const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "grace")!;
+        c.summary = { ...c.summary, displayName: "Christopher Montgomery Jr" };
+        if (c.profile) c.profile = { ...c.profile, displayName: "Christopher Montgomery Jr" };
+      });
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Christopher Montgomery Jr" }) }).first().tap();
+      await typeAmount(page, "0.02");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { review: await measure(page, "pay-confirm") };
+    },
+  },
   {
     name: "wallet",
     scenario: "two-wallets",
@@ -208,6 +236,26 @@ const STATES: State[] = [
       return { review: await measure(page, "pay-route-sheet") };
     },
   },
+  // A payment from the Dash wallet to a Shielded address whose proof is still being made: Send's own result says it
+  // is pending, and what to check before sending again.
+  {
+    name: "route-pending",
+    scenario: "shielded-empty",
+    run: async (page) => {
+      await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.shield = "proofWaiting"));
+      await sendForm(page);
+      await page.getByTestId("pay-address").fill(SHIELDED);
+      await page.getByTestId("compact-title").tap();
+      await typeAmount(page, "0.1");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+      await page.getByTestId("pay-continue").tap();
+      await expect(page.getByTestId("pay-route-sheet")).toBeVisible();
+      await authorize(page, page.getByTestId("pay-route-go"));
+      await page.getByTestId("pay-route-sheet").locator('p.sheet-text[role="status"]').waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { result: await measure(page, "pay-route-sheet") };
+    },
+  },
   {
     name: "pending",
     scenario: "two-step-ready",
@@ -257,13 +305,89 @@ const STATES: State[] = [
       await page.getByTestId("pay-balance-go").waitFor({ timeout: 20_000 });
       await settle(page);
       const confirm = await measure(page, "pay-balance-body");
-      if (outcome === "unknown") await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.loseReply = true));
+      // A lost reply whose reads fail stays unknown: its sheet holds, hidden, the room of the sent and not-sent words
+      // it could come to, and is measured against English's with English's own held words.
+      if (outcome === "unknown")
+        await page.evaluate(() => {
+          window.__dwFixture!.world.pending.platform!.loseReply = true;
+          window.__dwFixture!.fail("platform_activity", "feature");
+        });
       await authorize(page, page.getByTestId("pay-balance-go"));
       await page.getByTestId("pay-balance-outcome-title").waitFor({ timeout: 20_000 });
+      if (outcome === "unknown") await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", "lost");
       await settle(page);
       return { confirm, result: await measure(page, "pay-balance-body") };
     },
   })),
+  // A lost balance payment that a read then settles: the sheet it settles into keeps the unknown one's height.
+  ...(["sent", "notSent"] as const).map((outcome): State => ({
+    name: `balance-lost-${outcome}`,
+    scenario: "dashpay-registered",
+    heightOnly: ["result"],
+    run: async (page) => {
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await page.getByTestId("pay-from-fold").tap();
+      await page.getByTestId("pay-from-platform").tap();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-balance-go").waitFor({ timeout: 20_000 });
+      await page.evaluate((o) => {
+        const p = window.__dwFixture!.world.pending.platform!;
+        p.loseReply = true;
+        if (o === "notSent") p.nextPayout = "notSent";
+      }, outcome);
+      await authorize(page, page.getByTestId("pay-balance-go"));
+      await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", outcome, { timeout: 20_000 });
+      await settle(page);
+      return { result: await measure(page, "pay-balance-body") };
+    },
+  })),
+  // A sent payment to another of your wallets: "To {name}" names a wallet, not a person.
+  {
+    name: "result-wallet",
+    scenario: "two-wallets",
+    run: async (page) => {
+      await sendForm(page);
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-wallet-row").first().tap();
+      await page.getByTestId("pay-recipient-chip").waitFor();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await page.getByTestId("pay-result").waitFor();
+      await settle(page);
+      return { result: await measure(page, "pay-result") };
+    },
+  },
+  // A sent payment to a contact with an ordinary long display name: "To {name}" keeps English's one line.
+  {
+    name: "result-long-name",
+    scenario: "dashpay-registered",
+    run: async (page) => {
+      await page.evaluate(() => {
+        const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
+        c.summary = { ...c.summary, displayName: "Christopher Montgomery Jr" };
+        if (c.profile) c.profile = { ...c.profile, displayName: "Christopher Montgomery Jr" };
+      });
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Christopher Montgomery Jr" }).first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await typeAmount(page, "0.25");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await page.getByTestId("pay-result").waitFor();
+      await settle(page);
+      return { result: await measure(page, "pay-result") };
+    },
+  },
   // A Shielded payment left unfinished, finished from Home's Balances sheet: Shielded's sheet titles it as the payment
   // it is, sent or still pending.
   ...(["sent", "pending"] as const).map((end): State => ({
@@ -275,14 +399,17 @@ const STATES: State[] = [
         const s = f.world.pending.shielded!;
         const txid = "c0ffee02".repeat(8);
         s.pendingShields = [...s.pendingShields, { txid, duffs: 50_000_000, recipient: to, paymentPlan: `resume:${txid}:${to}:50000000`, proved: true, consumptionUnknown: false } as never];
-        if (end === "pending") s.shield = "proofWaiting";
+        if (end === "pending") s.resumeStays = "checking";
         f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
       }, [ADDRESS, end] as const);
       await page.getByTestId("breakdown-shielded").tap();
       await authorize(page, page.getByTestId("pending-finish"));
-      await page.getByTestId("shielded-outcome-title").waitFor({ timeout: 20_000 });
+      const outcome = page.getByTestId("transfer-sheet").locator(".transfer-outcome");
+      await outcome.locator(".transfer-outcome-title").waitFor({ timeout: 20_000 });
       await settle(page);
-      return { result: await measure(page, "shielded-outcome-title") };
+      // Sent is marked a success; pending is not.
+      expect(await outcome.getAttribute("data-result-success")).toBe(end === "sent" ? "true" : null);
+      return { result: await measure(page, "transfer-sheet") };
     },
   })),
 ];
@@ -309,7 +436,15 @@ for (const state of STATES)
         const found: string[] = [];
         for (const lang of LANGS) {
           const got = await measureAll(page, info.project.name, state, lang, width, height, scale);
-          for (const part of Object.keys(en)) found.push(...grows(`${lang} ${part}`, en[part], got[part]));
+          for (const part of Object.keys(en)) {
+            const grew = grows(`${lang} ${part}`, en[part], got[part]);
+            if (!state.heightOnly?.includes(part)) found.push(...grew);
+            else {
+              const [kept, noted] = [grew.filter((g) => / the sheet | button /.test(g)), grew.filter((g) => !/ the sheet | button /.test(g))];
+              found.push(...kept);
+              for (const n of noted) console.log(`NOTED ${state.name} ${width}x${height} ${scale} ${info.project.name}: ${n}`);
+            }
+          }
         }
         expect(found).toEqual([]);
       });
