@@ -8291,6 +8291,7 @@ fn trezor_cancel_during_preflight_leaves_the_spend_grant_unused() {
 fn trezor_cancel_during_the_final_coin_check_discards_the_signature() {
     let (f, payment, signed) = signed_trezor_payment(1_000);
     let id = f.wallet;
+    let claim = SpendOwner::Device(dw_psbt::unsigned_txid(&payment));
     let grant = f.spend_grant(COIN);
     let session = Arc::clone(&f.session);
     let (send, receive) = std::sync::mpsc::channel();
@@ -8322,6 +8323,7 @@ fn trezor_cancel_during_the_final_coin_check_discards_the_signature() {
         result,
         Err(EngineError::Hardware(crate::HardwareError::Cancelled))
     ));
+    assert!(f.session.spends.held_by(&id, claim).is_empty());
 }
 
 #[test]
