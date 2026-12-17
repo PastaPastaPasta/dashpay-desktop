@@ -836,7 +836,13 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       ) : (
         <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
-      {/* A phone's sheet closes by its × and a drag: no second close. */}
+      {/* A phone's sheet closes by its × and a drag: no second close. Its Share passes on what the QR says, and only
+          that, to the device's share sheet; the wallet stays locked behind it. */}
+      {compact && device.info.capabilities.share && address.data && (
+        <DashButton variant="tintedBlue" size="medium" className="quick-receive-share" data-testid="quick-receive-share" onClick={() => void device.share({ title: t("lock.quickReceive.title"), text: uri.data ?? address.data!.address })}>
+          {t("receive.share")}
+        </DashButton>
+      )}
       {!compact && (
         <div className="sheet-actions">
           <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
