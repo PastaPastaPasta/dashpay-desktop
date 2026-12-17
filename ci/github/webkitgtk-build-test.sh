@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Tests ci/github/webkitgtk-build.sh's pin, fetch, check-stage, check-appimage and check-symbols
+# with local stand-ins. Nothing is downloaded and no WebKitGTK is built.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+script=$here/webkitgtk-build.sh
+fail() { echo "webkitgtk-build-test: $*" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# The committed pin: 2.52.6 or newer (the CVE fixes #2160 asks for).
+version=$("$script" version) || fail "version failed"
+[[ "$(printf '%s\n%s\n' 2.52.6 "$version" | sort -V | head -n 1)" == 2.52.6 ]] || fail "pinned version $version is older than 2.52.6"
+
+# fetch: the pinned bytes pass; other bytes fail on the SHA-256 and leave nothing behind.
+printf 'stand-in tarball\n' > "$work/fake.tar.xz"
+sha=$(sha256sum < "$work/fake.tar.xz" | cut -d' ' -f1)
+pin() { printf 'WEBKITGTK_VERSION=%s\nWEBKITGTK_URL=%s\nWEBKITGTK_SHA256=%s\n' "$1" "$2" "$3" > "$work/test.pin"; }
+pin 2.54.5 https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz "$sha"
+export DW_WEBKIT_PIN=$work/test.pin DW_WEBKIT_TARBALL_URL=file://$work/fake.tar.xz
+"$script" fetch "$work/got.tar.xz" > /dev/null || fail "fetch of the pinned bytes failed"
+cmp -s "$work/fake.tar.xz" "$work/got.tar.xz" || fail "fetch wrote other bytes"
+printf 'other bytes\n' > "$work/fake.tar.xz"
+if "$script" fetch "$work/bad.tar.xz" > /dev/null 2>&1; then fail "fetch accepted bytes whose SHA-256 is not the pin's"; fi
+[[ ! -e "$work/bad.tar.xz" && ! -e "$work/bad.tar.xz.part" ]] || fail "a failed fetch left a file behind"
+# A pin whose URL is not webkitgtk.org's tarball of its version is refused, as is a malformed one.
+pin 2.54.5 https://webkitgtk.org/releases/webkitgtk-2.50.4.tar.xz "$sha"
+if "$script" version > /dev/null 2>&1; then fail "a pin whose URL names another version passed"; fi
+pin 2.54.5 https://example.invalid/webkitgtk-2.54.5.tar.xz "$sha"
+if "$script" version > /dev/null 2>&1; then fail "a pin whose URL is not webkitgtk.org passed"; fi
+pin 2.54.5 https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz "${sha:0:63}"
+if "$script" version > /dev/null 2>&1; then fail "a pin with a short SHA-256 passed"; fi
+unset DW_WEBKIT_PIN DW_WEBKIT_TARBALL_URL
+
+# A stand-in install tree: the two libraries (real files behind soname symlinks) and the two
+# helper processes, each a distinct ELF file with its own build-id.
+lib=$work/stage/usr/lib/x86_64-linux-gnu
+mkdir -p "$lib/pkgconfig" "$lib/webkit2gtk-4.1"
+n=0
+elf() { n=$((n + 1)); printf '#include <stdio.h>\nint dw_stand_in_%d(void) { return puts("%d"); }\n' "$n" "$n" > "$work/s$n.c"; cc -shared -fPIC -Wl,--build-id -o "$1" "$work/s$n.c" || fail "cc failed"; }
+elf "$lib/libwebkit2gtk-4.1.so.0.20.5"
+ln -s libwebkit2gtk-4.1.so.0.20.5 "$lib/libwebkit2gtk-4.1.so.0"
+elf "$lib/libjavascriptcoregtk-4.1.so.0.10.5"
+ln -s libjavascriptcoregtk-4.1.so.0.10.5 "$lib/libjavascriptcoregtk-4.1.so.0"
+elf "$lib/webkit2gtk-4.1/WebKitWebProcess"
+elf "$lib/webkit2gtk-4.1/WebKitNetworkProcess"
+printf 'Version: %s\n' "$version" > "$lib/pkgconfig/webkit2gtk-4.1.pc"
+
+# check-stage: passes at the pinned version, fails at another, and fails on an unreadable ELF file.
+"$script" check-stage "$work/stage" > /dev/null || fail "check-stage failed on the pinned version"
+printf 'Version: 2.50.4\n' > "$lib/pkgconfig/webkit2gtk-4.1.pc"
+if "$script" check-stage "$work/stage" > /dev/null 2>&1; then fail "check-stage passed on WebKitGTK 2.50.4"; fi
+printf 'Version: %s\n' "$version" > "$lib/pkgconfig/webkit2gtk-4.1.pc"
+printf '\177ELFjunk' > "$lib/junk.so"
+if "$script" check-stage "$work/stage" > /dev/null 2>&1; then fail "check-stage passed with an unreadable ELF file"; fi
+rm "$lib/junk.so"
+tar -cf "$work/pinned.tar" -C "$work/stage" .
+
+# check-appimage: a stand-in AppImage (an ELF file whose --appimage-extract copies the tree at
+# $DW_FAKE_TREE into squashfs-root, following symlinks as a bundler does).
+cat > "$work/fake.c" <<'EOF'
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  if (argc > 1 && strcmp(argv[1], "--appimage-extract") == 0)
+    return system("mkdir squashfs-root && cp -rL \"$DW_FAKE_TREE\" squashfs-root/usr") == 0 ? 0 : 1;
+  return 1;
+}
+EOF
+cc -o "$work/fake.AppImage" "$work/fake.c" || fail "cc could not build the stand-in AppImage"
+appdir=$work/appdir
+mkdir -p "$appdir/lib/webkit2gtk-4.1"
+cp -L "$lib/libwebkit2gtk-4.1.so.0" "$lib/libjavascriptcoregtk-4.1.so.0" "$appdir/lib/"
+cp "$lib"/webkit2gtk-4.1/WebKit*Process "$appdir/lib/webkit2gtk-4.1/"
+export DW_FAKE_TREE=$appdir
+out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1) || fail "check-appimage failed on the pinned build: $out"
+grep -q "bundles WebKitGTK $version: 4 files" <<< "$out" || fail "check-appimage did not report the four files: $out"
+# The 22.04 library in place of the pinned one fails.
+elf "$appdir/lib/libjavascriptcoregtk-4.1.so.0"
+if out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1); then
+  fail "check-appimage passed with another libjavascriptcoregtk: $out"
+fi
+grep -q 'bundles usr/lib/libjavascriptcoregtk-4.1.so.0 with build-id' <<< "$out" || fail "the error does not name the library: $out"
+cp -L "$lib/libjavascriptcoregtk-4.1.so.0" "$appdir/lib/"
+# A missing helper process fails.
+rm "$appdir/lib/webkit2gtk-4.1/WebKitNetworkProcess"
+if out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1); then
+  fail "check-appimage passed without WebKitNetworkProcess: $out"
+fi
+grep -q 'bundles no WebKitNetworkProcess' <<< "$out" || fail "the error does not name the missing file: $out"
+
+# check-symbols: a binary importing webkit_ functions the library defines passes; one more fails.
+printf 'void webkit_a(void) {}\nvoid jsc_b(void) {}\n' > "$work/old.c"
+cc -shared -fPIC -o "$work/libold.so" "$work/old.c" || fail "cc failed"
+printf 'void webkit_a(void);\nvoid jsc_b(void);\nint main(void) { webkit_a(); jsc_b(); return 0; }\n' > "$work/app.c"
+cc -o "$work/app" "$work/app.c" -L"$work" -lold || fail "cc failed"
+out=$("$script" check-symbols "$work/app" "$work/libold.so" 2>&1) || fail "check-symbols failed: $out"
+grep -q 'all 2 webkit_/jsc_ functions app imports' <<< "$out" || fail "check-symbols miscounted: $out"
+printf 'void webkit_a(void) {}\nvoid jsc_b(void) {}\nvoid webkit_new(void) {}\n' > "$work/new.c"
+cc -shared -fPIC -o "$work/libold.so" "$work/new.c" || fail "cc failed"
+printf 'void webkit_a(void);\nvoid webkit_new(void);\nint main(void) { webkit_a(); webkit_new(); return 0; }\n' > "$work/app.c"
+cc -o "$work/app" "$work/app.c" -L"$work" -lold || fail "cc failed"
+cc -shared -fPIC -o "$work/libold.so" "$work/old.c" || fail "cc failed"
+if out=$("$script" check-symbols "$work/app" "$work/libold.so" 2>&1); then fail "check-symbols passed on a function the library lacks: $out"; fi
+grep -q 'lack: webkit_new' <<< "$out" || fail "the error does not name webkit_new: $out"
+
+echo "webkitgtk-build-test: ok (pinned $version)"
