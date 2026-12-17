@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, ui } from "../app/ui";
@@ -60,6 +62,20 @@ describe("shipped locales", () => {
     expect(required.length).toBeGreaterThan(10);
     expect(required.filter((key) => !overrides[key])).toEqual([]);
     expect(overrides["pay.amountLine.notEnoughForFeeAmount"]).toContain("{fee}");
+  });
+
+  // Every label a phone's review rows draw (the payment review, the Shielded route's review, an unfinished payment,
+  // a payment's result), read from the screens themselves: a new row's label is required here as soon as it is drawn.
+  const REVIEW_SCREENS = ["screens/pay/ConfirmSheet.tsx", "screens/pay/SendRoute.tsx", "screens/RoutePending.tsx", "screens/pay/ResultSheet.tsx", "screens/pay/WalletPayeeView.tsx"];
+  const reviewRowLabels = [...new Set(REVIEW_SCREENS.flatMap((file) => {
+    const source = readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+    return [...source.matchAll(/label=\{[^}]*?\btr?\("([^"]+)"/g), ...source.matchAll(/<dt[^>]*>\{tr?\("([^"]+)"/g)].map((m) => m[1]);
+  }))];
+
+  it.each(SHIPPED_LOCALES)("translates every label a phone review row draws in $tag", ({ overrides }) => {
+    expect(reviewRowLabels.length).toBeGreaterThan(15);
+    for (const key of reviewRowLabels) expect(flatten(en).has(key), key).toBe(true);
+    expect(reviewRowLabels.filter((key) => !overrides[key])).toEqual([]);
   });
 
   it.each(SHIPPED_LOCALES)("translates the lock-screen device unlock unsupported message in $tag", ({ overrides }) => {
