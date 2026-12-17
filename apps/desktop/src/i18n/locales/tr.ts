@@ -127,7 +127,6 @@ export const tr: Record<string, Message> = {
   "lock.device.sendWith": "Gönder",
   "pay.confirm.acceptAndPay": "Kabul et ve öde",
   "pay.confirm.send": "Gönder",
-  "pay.route.pendingTitle": "Ödeme bekliyor",
   "pay.route.pending.title": "Ödeme",
   "pay.result.title.unknown": "Ödeme durumu bilinmiyor",
   "pay.result.title.failed": "Ödeme gönderilmedi",

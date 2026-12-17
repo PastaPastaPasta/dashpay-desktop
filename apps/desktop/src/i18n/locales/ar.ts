@@ -127,7 +127,6 @@ export const ar: Record<string, Message> = {
   "lock.device.sendWith": "إرسال",
   "pay.confirm.acceptAndPay": "قبول ودفع",
   "pay.confirm.send": "إرسال",
-  "pay.route.pendingTitle": "دفعة معلقة",
   "pay.route.pending.title": "دفعة",
   "pay.result.title.unknown": "حالة الدفع غير معروفة",
   "pay.result.title.failed": "لم تُرسل الدفعة",

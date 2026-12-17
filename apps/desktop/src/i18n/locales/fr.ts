@@ -127,7 +127,6 @@ export const fr: Record<string, Message> = {
   "lock.device.sendWith": "Envoyer",
   "pay.confirm.acceptAndPay": "Accepter et payer",
   "pay.confirm.send": "Envoyer",
-  "pay.route.pendingTitle": "Paiement en attente",
   "pay.route.pending.title": "Paiement",
   "pay.result.title.unknown": "Statut inconnu",
   "pay.result.title.failed": "Paiement non envoyé",

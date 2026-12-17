@@ -127,7 +127,6 @@ export const ja: Record<string, Message> = {
   "lock.device.sendWith": "送金",
   "pay.confirm.acceptAndPay": "承認して支払う",
   "pay.confirm.send": "送金",
-  "pay.route.pendingTitle": "支払い保留中",
   "pay.route.pending.title": "支払い",
   "pay.result.title.unknown": "支払い状況不明",
   "pay.result.title.failed": "送金できませんでした",

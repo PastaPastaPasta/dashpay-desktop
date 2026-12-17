@@ -126,7 +126,6 @@ export const zh: Record<string, Message> = {
   "lock.device.sendWith": "发送",
   "pay.confirm.acceptAndPay": "接受并付款",
   "pay.confirm.send": "发送",
-  "pay.route.pendingTitle": "付款待处理",
   "pay.route.pending.title": "付款",
   "pay.result.title.unknown": "付款状态未知",
   "pay.result.title.failed": "付款未发送",

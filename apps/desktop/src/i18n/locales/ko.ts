@@ -127,7 +127,6 @@ export const ko: Record<string, Message> = {
   "lock.device.sendWith": "보내기",
   "pay.confirm.acceptAndPay": "수락하고 결제",
   "pay.confirm.send": "보내기",
-  "pay.route.pendingTitle": "결제 대기 중",
   "pay.route.pending.title": "결제",
   "pay.result.title.unknown": "결제 상태 알 수 없음",
   "pay.result.title.failed": "결제 전송 안 됨",

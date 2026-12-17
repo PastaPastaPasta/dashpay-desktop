@@ -127,7 +127,6 @@ export const ru: Record<string, Message> = {
   "lock.device.sendWith": "Отправить",
   "pay.confirm.acceptAndPay": "Принять и оплатить",
   "pay.confirm.send": "Отправить",
-  "pay.route.pendingTitle": "В ожидании",
   "pay.route.pending.title": "Платёж",
   "pay.result.title.unknown": "Статус неизвестен",
   "pay.result.title.failed": "Не отправлен",
