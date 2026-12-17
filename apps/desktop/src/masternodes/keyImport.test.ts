@@ -27,7 +27,7 @@ describe("an import's summary", () => {
     expect(problems).toEqual([
       "Line 2: not a private key for this network.",
       "Line 3: no masternode found for this key. Add its ProTx hash after the key.",
-      "Line 4: no masternode found with this ProTx hash. If it left the masternode list, tick “Include masternodes that left the masternode list” and import again.",
+      "Line 4: no masternode found with this ProTx hash. For a masternode that left the masternode list, write the line as WIF key:ProTx hash and tick “Include masternodes that left the masternode list”.",
       "Line 5: not an active owner, voting or payout key of this masternode.",
       "Line 6: couldn't check this key yet. Try again once the wallet has synced and Platform answers.",
       "Line 7: another key is already added for this masternode. Remove it first.",

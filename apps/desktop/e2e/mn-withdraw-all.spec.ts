@@ -188,7 +188,7 @@ test("an evonode that left the list is imported by its key and its remaining rew
   await page.getByTestId("mn-import-keys-input").fill(`${KEY_EXITED_OWNER}:${EXITED}`);
   await page.getByTestId("mn-import-keys-submit").click();
   await expect(page.getByTestId("mn-import-result")).toHaveText("No key was added.");
-  await expect(page.getByTestId("mn-import-problems")).toContainText("Line 1: no masternode found with this ProTx hash. If it left the masternode list, tick");
+  await expect(page.getByTestId("mn-import-problems")).toContainText("Line 1: no masternode found with this ProTx hash. For a masternode that left the masternode list, write the line as WIF key:ProTx hash and tick");
   await page.getByTestId("mn-import-done").click();
   await menu(page, "import");
   await page.getByTestId("mn-import-keys-input").fill(`${KEY_EXITED_OWNER}:${EXITED}`);

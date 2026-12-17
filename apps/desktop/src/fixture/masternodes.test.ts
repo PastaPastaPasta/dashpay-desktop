@@ -477,6 +477,9 @@ describe("fixture masternodes: import keys and withdraw all (key_import.rs)", ()
     expect((await cmd.mnImportKeys(line, false)).map((r) => [r.proTxHash, r.result])).toEqual([[null, "unknown_masternode"]]);
     expect((await cmd.mnImportKeys(KEY_EXITED_OWNER, false)).map((r) => [r.proTxHash, r.result])).toEqual([[null, "not_found"]]);
     expect((await cmd.mnList(W)).masternodes.map((r) => r.proTxHash)).toEqual([CLUB]);
+    // Two 64-hex values: nothing tells the key from the hash, so neither is read by id, even on that word.
+    for (const text of [`${KEY_OTHER}:${EXITED}`, `${EXITED}:${KEY_OTHER}`]) expect((await cmd.mnImportKeys(text, true)).map((r) => [r.proTxHash, r.result])).toEqual([[null, "unknown_masternode"]]);
+    expect((await cmd.mnList(W)).masternodes.map((r) => r.proTxHash)).toEqual([CLUB]);
     expect((await cmd.mnImportKeys(line, true)).map((r) => [r.proTxHash, r.result, r.roles, r.tracked])).toEqual([[EXITED, "added", ["owner"], true]]);
     const row = (await cmd.mnList(W)).masternodes.find((r) => r.proTxHash === EXITED)!;
     expect(row).toMatchObject({ kind: null, tracked: true, mine: false, service: null });
@@ -485,7 +488,7 @@ describe("fixture masternodes: import keys and withdraw all (key_import.rs)", ()
     const quote = await cmd.mnWithdrawalQuote(W, EXITED);
     expect(quote).toMatchObject({ claimableCredits: "9300000000", ownerKey: { source: { kind: "attached_owner" } }, payoutKey: null });
     // On that word a hash Platform keeps no owner identity for is still no masternode.
-    expect((await cmd.mnImportKeys(`${KEY_OTHER}:${"ab".repeat(32)}`, true)).map((r) => [r.proTxHash, r.result])).toEqual([[null, "unknown_masternode"]]);
+    expect((await cmd.mnImportKeys(`${KEY_EXITED_OWNER}:${"ab".repeat(32)}`, true)).map((r) => [r.proTxHash, r.result])).toEqual([[null, "unknown_masternode"]]);
   });
 
   it("confirms an unlisted hash by Platform's key index when the key was added after registration", async () => {

@@ -18,7 +18,8 @@
 //! - a result names a ProTx hash only once it is a masternode's;
 //! - an identity is read by id only for a hash the session knows as a
 //!   masternode (listed, of a loaded wallet, tracked), or, with `unlisted`,
-//!   on the caller's word that every line's second value is a hash;
+//!   for the hash beside a WIF, on the caller's word that it is one. Of two
+//!   64-hex values nothing tells the key from the hash, so neither is;
 //! - any other hash is confirmed only through Platform's key index, which
 //!   is asked who holds a public key hash (`resolve`).
 
@@ -70,7 +71,8 @@ pub enum KeyImportResult {
     NotFound,
     /// The line's ProTx hash is no masternode the session knows, and
     /// Platform's key index doesn't name it for the key. The row doesn't
-    /// repeat it. With `unlisted`: Platform has no owner identity for it.
+    /// repeat it. With `unlisted`, beside a WIF: Platform has no owner
+    /// identity for it.
     UnknownMasternode,
     /// The masternode has no active owner, voting or payout key on it.
     NoRole,
@@ -157,11 +159,12 @@ fn local(known: &Known, tracked: &BTreeSet<[u8; 32]>, hash: &[u8; 32]) -> bool {
 
 /// Decides how a line's hash is read. A hash the session knows as a
 /// masternode is read by id; of a two-hex line, the value it knows is the
-/// hash. With `unlisted` any other hash is read by id as written, on the
-/// caller's word that it is one. Otherwise the line is `unsettled`: its
-/// hash may be a key (two keys on one line, or a key in the hash's place),
-/// so it is sent nowhere and only Platform's key index may confirm it
-/// ([`resolve`]).
+/// hash. With `unlisted` the hash beside a WIF is read by id, on the
+/// caller's word that it is one: a WIF is the key, so the order is not in
+/// doubt. Any other line is `unsettled`: its hash may be a key (two keys
+/// on one line, or two 64-hex values, where nothing tells the key from
+/// the hash), so it is sent nowhere and only Platform's key index may
+/// confirm it ([`resolve`]).
 fn settle(line: &mut Line, known: &Known, tracked: &BTreeSet<[u8; 32]>, unlisted: bool) {
     let is_local =
         |reading: &Reading| (reading.hash.as_ref()).is_some_and(|hash| local(known, tracked, hash));
@@ -169,8 +172,8 @@ fn settle(line: &mut Line, known: &Known, tracked: &BTreeSet<[u8; 32]>, unlisted
         line.swapped = None;
     } else if line.swapped.as_ref().is_some_and(is_local) {
         line.read = line.swapped.take().expect("checked above");
-    } else if unlisted {
-        line.swapped = None;
+    } else if unlisted && line.swapped.is_none() {
+        // Nothing left to settle: the line is read as written.
     } else {
         line.unsettled = true;
     }
@@ -420,7 +423,9 @@ fn resolve(known: &Known, answers: &Answers, line: &Line) -> Found {
             };
         }
         // The list isn't synced: it may name the hash once it is.
-        return found(Err(if holders(&id).is_none() || !known.list.synced {
+        let unread = holders(&id).is_none()
+            || (line.swapped.as_ref()).is_some_and(|swapped| holders(&swapped.id).is_none());
+        return found(Err(if unread || !known.list.synced {
             KeyImportResult::Unavailable
         } else {
             KeyImportResult::UnknownMasternode
@@ -476,11 +481,12 @@ impl Masternodes {
     /// isn't. A key is never stored over another (`key_exists`), and
     /// storing the same key again changes nothing.
     ///
-    /// `unlisted`: every line's second value is a ProTx hash, on the
+    /// `unlisted`: what stands beside a WIF is a ProTx hash, on the
     /// caller's word, so one the session doesn't know as a masternode is
     /// read from Platform by id: a masternode that left the list keeps its
     /// owner identity and its credits. Without it such a hash is sent
-    /// nowhere, since it may be a key (module doc).
+    /// nowhere, since it may be a key (module doc); a line of two 64-hex
+    /// values is sent nowhere either way.
     ///
     /// Needs an unlocked vault; no grant. Returns a row per key and
     /// masternode, in line order.
@@ -509,7 +515,8 @@ impl Masternodes {
             .on_runtime(async move { Ok(read(reads.as_ref(), hashes, ids).await) })
             .await?;
         let _mutation = self.session.masternodes.mutation().await;
-        // As it is now: an untrack during the reads stands.
+        self.require_full_vault()?;
+        // As it is now, so `tracked` in a row is this import's own doing.
         let mut tracked = self.session.manager()?.tracked_masternode_hashes();
         let mut changed = false;
         for line in &lines {

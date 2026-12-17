@@ -345,13 +345,25 @@ fn a_hash_is_settled_only_by_what_the_session_knows_or_the_callers_word() {
     let mut line = line_of(&beside_wif);
     settle(&mut line, &known, &none, false);
     assert!(!line.unsettled);
-    // On the caller's word every second value is a hash: as written.
-    for text in [beside_wif, format!("{key}:{hash}")] {
+    // On the caller's word what stands beside a WIF is a hash: as written,
+    // whichever comes first.
+    for text in [beside_wif, format!("{hash}:{}", wif(2))] {
         let mut line = line_of(&text);
-        let written = line.read.secret[0];
         settle(&mut line, &unlisted, &none, true);
         assert!(!line.unsettled && line.swapped.is_none(), "{text}");
-        assert_eq!((line.read.secret[0], line.read.hash), (written, Some(HASH)));
+        assert_eq!((line.read.secret[0], line.read.hash), (2, Some(HASH)));
+        assert_eq!(
+            hashes_by_id(&[line], &unlisted, &none),
+            BTreeSet::from([HASH])
+        );
+    }
+    // Two 64-hex values: nothing tells the key from the hash, so the
+    // caller's word is not enough and neither value is read by id.
+    for text in [format!("{key}:{hash}"), format!("{hash}:{key}")] {
+        let mut line = line_of(&text);
+        settle(&mut line, &unlisted, &none, true);
+        assert!(line.unsettled && line.swapped.is_some(), "{text}");
+        assert!(hashes_by_id(&[line], &unlisted, &none).is_empty(), "{text}");
     }
     // A key alone has nothing to settle.
     let mut line = line_of(&key);
@@ -482,16 +494,28 @@ fn an_unsettled_hash_is_confirmed_only_by_the_key_index() {
     let mut elsewhere = owner(&id);
     let Identity::V0(v0) = &mut elsewhere;
     v0.id = Identifier::from([0x77; 32]);
-    let other = answers(Vec::new(), vec![(id, Some(vec![elsewhere]))]);
+    let other_way = written.swapped.as_ref().unwrap().id;
+    let other = answers(
+        Vec::new(),
+        vec![
+            (id, Some(vec![elsewhere.clone()])),
+            (other_way, Some(Vec::new())),
+        ],
+    );
     assert_eq!(
         hashes(&resolve(&known, &other, &written)),
         Err(KeyImportResult::UnknownMasternode)
     );
-    let unanswered = answers(Vec::new(), vec![(id, None)]);
-    assert_eq!(
-        hashes(&resolve(&known, &unanswered, &written)),
-        Err(KeyImportResult::Unavailable)
-    );
+    // Either reading unanswered: the index may still name the hash.
+    for holders in [
+        vec![(id, None), (other_way, Some(Vec::new()))],
+        vec![(id, Some(vec![elsewhere.clone()])), (other_way, None)],
+    ] {
+        assert_eq!(
+            hashes(&resolve(&known, &answers(Vec::new(), holders), &written)),
+            Err(KeyImportResult::Unavailable)
+        );
+    }
 }
 
 /// What goes to Platform: an identity is asked for by id only for a settled

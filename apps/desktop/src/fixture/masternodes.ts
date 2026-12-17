@@ -53,7 +53,8 @@ export const KEY_OTHER = "4d".repeat(32);
 export const KEY_DEPOT_OWNER = "5d".repeat(32);
 export const KEY_DEPOT_PAYOUT = "6d".repeat(32);
 export const KEY_GUILD_OWNER = "7e".repeat(32);
-export const KEY_EXITED_OWNER = "8a".repeat(32);
+/** A WIF: the hash beside one is looked up for a masternode that left the list (the WIF of 8a…8a). */
+export const KEY_EXITED_OWNER = "cSE1PmKzRDJkHkorR4FmRtg4HYwyckHMgxFkXnhSgBtvCMYyXafE";
 export const TEST_VECTOR_WIF = "cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy";
 
 /** The pool `mn_keys` lists per role: 25 operator keys page past 20; platform-wallet pre-derives 20 node keys. */
@@ -988,7 +989,9 @@ function importKeys(ctx: Ctx, text: string, unlisted: boolean): KeyImportLine[] 
     const { swapped, ...reading } = parsed;
     if (reading.hash === null || local(reading.hash)) return { line, reading, unsettled: false, swapped: null };
     if (swapped && local(swapped.hash)) return { line, reading: swapped, unsettled: false, swapped: null };
-    return { line, reading, unsettled: !unlisted, swapped: unlisted ? null : swapped };
+    // On the user's word the hash beside a WIF is read by id; of two 64-hex values neither is.
+    const byId = unlisted && !swapped;
+    return { line, reading, unsettled: !byId, swapped };
   });
   /** The identities read by id for this import: the settled lines' hashes and the masternodes the session holds. */
   const read = new Set([...settled.flatMap((l) => (l.reading?.hash && !l.unsettled ? [l.reading.hash] : [])), ...m.rows.map((r) => r.proTxHash)]);

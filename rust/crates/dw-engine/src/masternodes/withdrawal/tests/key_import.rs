@@ -406,6 +406,15 @@ fn an_unlisted_masternode_is_read_by_id_only_on_the_callers_word() {
         im.import(&text).unwrap(),
         [line(1, None, Imported::Unavailable, &[], false)]
     );
+    // Two 64-hex values: nothing tells the key from the hash, so on the
+    // caller's word too neither is read by id.
+    let (key, hash) = (hex::encode(OWNER_SECRET), display_hex(&PRO_TX));
+    for two_hex in [format!("{key}:{hash}"), format!("{hash}:{key}")] {
+        assert_eq!(
+            im.import_as(&two_hex, true).unwrap(),
+            [line(1, None, Imported::Unavailable, &[], false)]
+        );
+    }
     assert_eq!(im.plat.reads(Read::Identity), 0);
     assert_eq!(
         im.import_as(&text, true).unwrap(),

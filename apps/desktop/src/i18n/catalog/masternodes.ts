@@ -691,7 +691,7 @@ export const masternodes = {
       file: "Choose a file",
       /** Off: a line's ProTx hash is looked up only when it is a masternode the wallet already knows. */
       unlisted: "Include masternodes that left the masternode list",
-      unlistedHelp: "Looks up each line's ProTx hash on Platform. Tick this only if every line is key:ProTx hash, never two keys.",
+      unlistedHelp: "Looks up the ProTx hash beside each WIF key on Platform. Tick this only if no line holds two keys. A key in 64 hex characters is never looked up this way.",
       submit: "Import keys",
       busy: "Checking each key…",
       locked: "Unlock to import keys.",
@@ -707,7 +707,7 @@ export const masternodes = {
       result: {
         invalid: "Line {line}: not a private key for this network.",
         not_found: "Line {line}: no masternode found for this key. Add its ProTx hash after the key.",
-        unknown_masternode: "Line {line}: no masternode found with this ProTx hash. If it left the masternode list, tick “Include masternodes that left the masternode list” and import again.",
+        unknown_masternode: "Line {line}: no masternode found with this ProTx hash. For a masternode that left the masternode list, write the line as WIF key:ProTx hash and tick “Include masternodes that left the masternode list”.",
         no_role: "Line {line}: not an active owner, voting or payout key of this masternode.",
         unavailable: "Line {line}: couldn't check this key yet. Try again once the wallet has synced and Platform answers.",
         key_exists: "Line {line}: another key is already added for this masternode. Remove it first.",
