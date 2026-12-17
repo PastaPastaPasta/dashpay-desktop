@@ -3700,7 +3700,8 @@ fn a_record_out_of_bounds_reads_unreadable() {
     let notes = nine();
     let planned = record_of(&notes, all, &[StepNote::Planned, StepNote::Planned]);
     assert_eq!(planned.totals(), Some((all, wfee(6) + wfee(3))));
-    let cases: [(&str, fn(&mut MoveRecord)); 5] = [
+    type Change = fn(&mut MoveRecord);
+    let cases: [(&str, Change); 5] = [
         ("amounts overflow", |r| r.steps[0].credits = u64::MAX),
         ("fees overflow", |r| r.steps[1].fee = u64::MAX),
         ("amounts and fees overflow", |r| {

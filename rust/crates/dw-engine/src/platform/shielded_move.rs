@@ -48,8 +48,9 @@
 //! The tag covers what the review fixed (the destination, each
 //! transition's account, amount, fee and notes), not what a run notes as it
 //! goes: what a writer of the record can still do is mark a step otherwise
-//! (display only, and the notes decide each step's state) or undo a
-//! dismissal of a move that was reviewed and tagged. A transition
+//! (display only, and the notes decide each step's state), or undo a
+//! dismissal or the opening flag of a move that was reviewed and tagged,
+//! which then runs only as reviewed. A transition
 //! signs only when the record's address is the wallet's own, the fee of its
 //! notes is still the reviewed fee, and the selection under its hold is
 //! exactly those notes and that amount ([`pool::arm_checked`]). An address

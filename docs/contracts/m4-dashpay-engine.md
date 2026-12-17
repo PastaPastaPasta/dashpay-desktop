@@ -6201,8 +6201,9 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
       pruned with the others.
     - A writer of `app.sqlite` can still re-note a step of a tagged record done or sending, to show a "moved" figure in
       History that never moved (display only; the notes decide each step's state), and can undo the dismissal of a
-      tagged move, which a finish then runs as the user reviewed it (to its own address, at its reviewed fee, its own
-      notes, under a grant).
+      tagged move or clear its opening flag (a refused or never-sent opening then reads `unfinished` again), which a
+      finish then runs only as the user reviewed it (to its own address, at its reviewed fee, its own notes, under a
+      grant). Neither flag can be made one-way without a key at the dismissal.
     - A record whose tag is present but does not verify reads as it says (its address shown) until a finish checks it:
       a listing has no key to check it with.
     - A move whose address (Core or Platform) the wallet's keys do not derive now waits with no Finish until they do;
