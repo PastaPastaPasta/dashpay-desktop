@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, WalletSummary } from "../api/generated/types";
-import { MixAmountFlow, mixableCore, mixAmountCheck, mixAmountMax, mixCore, type MixAmountApi } from "./mixAmount";
+import { MIX_AMOUNT_COPY, MixAmountFlow, mixLineWidest, mixableCore, mixAmountCheck, mixAmountMax, mixCore, type MixAmountApi } from "./mixAmount";
 import { appError } from "../onboarding/testWorld";
 import { actionFailureText, CoinJoinText } from "./model";
+import { display } from "../format/display";
 
 const COIN = 100_000_000;
 const fmt = (duffs: number) => `${(duffs / COIN).toFixed(8)} tDASH`;
@@ -157,6 +158,44 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
     expect(mixAmountCheck(COIN, 5 * COIN, status({ unavailable: { kind: "disabled" } }), settings(), LIMITS, fmt)).toEqual({ text: "CoinJoin is turned off in Settings ▸ CoinJoin." });
     expect(mixAmountCheck(COIN, 5 * COIN, status({ unavailable: { kind: "watchOnly" } }), settings(), LIMITS, fmt)).toEqual({ text: "Watch-only wallets cannot mix." });
   });
+});
+
+describe("mix an amount: what the phone's line states", () => {
+  it("states the plan's target, which is what is already in CoinJoin plus the amount, not the amount typed", () => {
+    // Idle with 2 already mixed: typing 3 mixes until 5.
+    const idle = mixAmountCheck(3 * COIN, 20 * COIN, status({ fullyMixed: 2 * COIN, mixingBalance: 0 }), settings(), LIMITS, fmt);
+    expect(idle).toMatchObject({ ok: { targetDash: 5 } });
+    // A mix running at 10 that has set nothing aside yet: typing 3 leaves the target at 10.
+    const running = mixAmountCheck(3 * COIN, 20 * COIN, status({ state: "mixing", mixingBalance: 0 }), settings(10), LIMITS, fmt);
+    expect(running).toMatchObject({ ok: { targetDash: 10 } });
+    // While a mix runs with funds already set aside, typing 3 plans the running target plus 3.
+    const setAside = status({ state: "mixing", mixingBalance: 10 * COIN, plainMixable: 20 * COIN });
+    setAside.balances.poolBalance = 0;
+    const earmarked = mixAmountCheck(3 * COIN, 20 * COIN, setAside, settings(10), LIMITS, fmt);
+    expect(earmarked).toMatchObject({ ok: { targetDash: 13 } });
+  });
+
+  it("writes the plan's target and its cap, never the typed amount", () => {
+    const line = MIX_AMOUNT_COPY.phoneLine({ targetDash: 10, maxCoreDuffs: 1_300_050_000 }, fmt);
+    expect(line).toBe("Mixes until 10.00000000 tDASH is mixed. Moves up to 13.00050000 tDASH into CoinJoin, plus fees.");
+    expect(line).not.toContain("3.00000000 tDASH is mixed");
+  });
+});
+
+describe("mix an amount: the widest line a phone sizes for before anything is read", () => {
+  // Per unit, the most integer digits of Dash that keep an ordinary wallet's line count (measured).
+  const net = { kind: "testnet", dirName: "testnet" } as any;
+  for (const [unit, target, cap] of [
+    ["dash", "88.00 tDASH", "88.88888888 tDASH"],
+    ["milliDash", "888 000.00 mtDASH", "888 888.88888 mtDASH"],
+    ["microDash", "8 000 000.00 μtDASH", "8 888 888.88 μtDASH"],
+    ["duffs", "88 800 000 000 tduffs", "88 888 888 888 tduffs"],
+  ] as const)
+    it(`in ${unit}`, () => {
+      const shown = display({ unit, decimalDigits: 2 }, net, true);
+      const line = MIX_AMOUNT_COPY.phoneLine(mixLineWidest(unit), (duffs) => `${shown.exact(duffs)} ${shown.name}`).replace(/[\u2009\u202f\u00a0]/g, " ");
+      expect(line).toBe(`Mixes until ${target} is mixed. Moves up to ${cap} into CoinJoin, plus fees.`);
+    });
 });
 
 describe("mix an amount: the move", () => {

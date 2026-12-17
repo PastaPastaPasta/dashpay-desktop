@@ -390,6 +390,30 @@
   display: none;
 }
 
+/* The coin row is a row of the card, not a card inside it. */
+[data-layout="compact"] .page-swap .dex-picker-wrap .fold-row {
+  min-height: var(--ph-row-min);
+  padding-inline: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Buy has no Max: the amount takes the row's whole width, so an asset's many decimals stay in view. */
+[data-layout="compact"] .page-swap .ph-amount-row.dex-buy-row {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+
+/* What the swap is expected to give: plain lines of the card under a hairline, never a box of its own
+   (the only dashed border in the app); the room it keeps while empty stays, so a quote moves nothing. */
+[data-layout="compact"] .page-swap .dex-quote-box {
+  padding: var(--dw-space-m) 0 0;
+  border: 0;
+  border-top: 1px solid var(--dw-role-separator);
+  border-radius: 0;
+  background: transparent;
+}
+
 [data-layout="compact"] .dex-fold-asset {
   display: inline-flex;
   align-items: center;

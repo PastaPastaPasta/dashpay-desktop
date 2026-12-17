@@ -4,7 +4,8 @@ import { isAppError } from "../../api/backend";
 import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend, useSellEstimate } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
-import { DashButton } from "../../components/basics";
+import { useCompact } from "../../app/layout";
+import { DashButton, drawsGlyph, Glyph } from "../../components/basics";
 import { ENTRY_TEXT } from "../../fiat/entryText";
 import { useFiat } from "../../fiat/rates";
 import { fieldAmount, type Display } from "../../format/display";
@@ -74,10 +75,12 @@ export function useDenominationSwitch() {
 }
 
 export function useExternalUnits({
-  unit, shown, pricing, assetReady, available, pending, discreet, catalogPending, isMainnet,
+  unit, shown, caption = shown, pricing, assetReady, available, pending, discreet, catalogPending, isMainnet,
 }: {
   unit: ExternalUnit;
   shown: Display;
+  /** How the captions under the field (what can go, what is pending) write Dash; `shown` by default. */
+  caption?: Display;
   pricing: ExternalPricing;
   assetReady: boolean;
   available: number | undefined;
@@ -115,13 +118,13 @@ export function useExternalUnits({
   const availableText = available !== undefined
     ? t("pay.external.available", {
       label: availableLabel(DEFAULT_ADVANCED.coins),
-      amount: formatExternalAvailable(available, unit, shown, pricing, locale),
+      amount: formatExternalAvailable(available, unit, caption, pricing, locale),
     })
     : null;
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: shown.briefLine(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefLine(pending) }) : null,
   };
 }
 
@@ -384,15 +387,20 @@ export function ExternalAmountFields({
   inputRef,
   prefix = "pay",
   maxPending,
+  amountRow = false,
 }: {
   shown: Display;
   amount: ExternalAmountEntry;
   inputRef?: Ref<HTMLInputElement>;
   prefix?: "pay" | "dex-sell";
   maxPending?: boolean;
+  /** On a phone, the app's one amount row (styles/compact-amount.css): the amount alone in the
+   * middle track with its unit, Max at the row's end, the other figure on the line under it. */
+  amountRow?: boolean;
 }) {
   const t = useT();
   const id = useId();
+  const row = useCompact() && amountRow;
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
   const fieldError = amount.maxError ?? amount.shownError;
@@ -441,40 +449,76 @@ export function ExternalAmountFields({
           </button>
         </div>
       </div>
-      <span className="amount-entry">
-        {/* A phone's own keypad; a computer's plain field. */}
-        <AmountInput
-          id={id}
-          inputRef={inputRef}
-          data-testid={`${prefix}-amount`}
-          value={amount.value}
-          autoComplete="off"
-          placeholder={amount.placeholder}
-          aria-invalid={!!amount.shownError}
-          aria-describedby={described}
-          onValue={(next) => amount.onChange(next)}
-        />
-        <DashButton
-          {...keepsKeypad}
-          variant="tintedBlue"
-          size="small"
-          data-testid={`${prefix}-max`}
-          aria-busy={maxPending}
-          onClick={() => void amount.onMax()}
-          disabled={amount.maxDisabled}
-        >
-          {t("pay.form.max")}
-        </DashButton>
-      </span>
+      {row ? (
+        <div className="amount-entry ph-amount-row">
+          <span className="ph-amount-track">
+            <AmountInput
+              id={id}
+              inputRef={inputRef}
+              data-testid={`${prefix}-amount`}
+              unit={amount.unit === "dash" ? (drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name) : undefined}
+              value={amount.value}
+              autoComplete="off"
+              placeholder={amount.placeholder}
+              aria-invalid={!!amount.shownError}
+              aria-describedby={described}
+              onValue={(next) => amount.onChange(next)}
+            />
+          </span>
+          <DashButton
+            {...keepsKeypad}
+            variant="tintedBlue"
+            size="small"
+            className="ph-amount-max"
+            data-testid={`${prefix}-max`}
+            aria-busy={maxPending}
+            onClick={() => void amount.onMax()}
+            disabled={amount.maxDisabled}
+          >
+            {t("pay.form.max")}
+          </DashButton>
+          <span className="ph-amount-sub amount-secondary" data-testid={`${prefix}-amount-other`}>
+            {fieldError ? "" : (amount.secondary ?? "")}
+          </span>
+        </div>
+      ) : (
+        <span className="amount-entry">
+          {/* A phone's own keypad; a computer's plain field. */}
+          <AmountInput
+            id={id}
+            inputRef={inputRef}
+            data-testid={`${prefix}-amount`}
+            value={amount.value}
+            autoComplete="off"
+            placeholder={amount.placeholder}
+            aria-invalid={!!amount.shownError}
+            aria-describedby={described}
+            onValue={(next) => amount.onChange(next)}
+          />
+          <DashButton
+            {...keepsKeypad}
+            variant="tintedBlue"
+            size="small"
+            data-testid={`${prefix}-max`}
+            aria-busy={maxPending}
+            onClick={() => void amount.onMax()}
+            disabled={amount.maxDisabled}
+          >
+            {t("pay.form.max")}
+          </DashButton>
+        </span>
+      )}
       <div className="pay-external-feedback">
         {fieldError ? (
           <span id={`${id}-error`} className="field-error" role="alert">
             {fieldError}
           </span>
         ) : (
-          <span className="amount-secondary" data-testid={`${prefix}-amount-other`}>
-            {amount.secondary ?? ""}
-          </span>
+          !row && (
+            <span className="amount-secondary" data-testid={`${prefix}-amount-other`}>
+              {amount.secondary ?? ""}
+            </span>
+          )
         )}
       </div>
       {amount.availableText && (

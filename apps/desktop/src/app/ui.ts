@@ -106,6 +106,8 @@ export interface UiState {
   settingsTab: SettingsTab;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
   exploreTab: ExploreTabId | null;
+  /** The Spend & buy screen showing: on a phone each is a screen of its own, titled by its name. */
+  exploreShown: ExploreTabId;
   focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
@@ -224,6 +226,7 @@ let state: UiState = {
   psbtPrefill: null,
   settingsTab: "general",
   exploreTab: null,
+  exploreShown: "spend",
   focusUpdates: false,
   invitation: null,
   appConnect: null,

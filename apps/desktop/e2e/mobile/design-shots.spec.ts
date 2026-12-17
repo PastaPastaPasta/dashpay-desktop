@@ -210,7 +210,7 @@ const SHOTS: Shot[] = [
     name: "38-spend-buy",
     scenario: "funded",
     extra: "&network=mainnet",
-    go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
+    go: async (p) => void (await fromMore(p, "explore-spend"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
   },
   { name: "39-home-shielded-sync", scenario: "shielded-scanning", go: home },
   {
