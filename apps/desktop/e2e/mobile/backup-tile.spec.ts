@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { longPress, openPhone, settle } from "./phone";
+import { openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // A phone's Home while the wallet's recovery phrase was never backed up: a Back up tile takes the first
@@ -119,7 +119,9 @@ test("the tile opens the phrase; once it is backed up the user's first shortcut 
 test("the editor shows the tile in the first slot and changes only the slots after it; the covered shortcut stays saved", async ({ page }) => {
   await openPhone(page, "funded", "light", "&backup=pending");
   await tile(page).waitFor();
-  await longPress(page, "shortcut-send");
+  // The bar's Edit button, by keyboard: it opens the editor at the first slot, which the tile holds.
+  await page.getByTestId("shortcut-edit").focus();
+  await page.keyboard.press("Enter");
   await page.getByTestId("shortcut-editor").waitFor();
   const slot0 = page.getByTestId("shortcut-slot-0");
   await expect(slot0).toBeDisabled();
