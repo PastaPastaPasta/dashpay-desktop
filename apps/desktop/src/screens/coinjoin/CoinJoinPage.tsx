@@ -71,13 +71,17 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
             <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
               {view.state === "loading" ? t("coinjoin.loading") : off || view.title === CoinJoinText.notStarted ? t("coinjoin.page.off") : view.title}
             </h2>
-            {/* What mixing is, while it is off; running, its progress says the rest. */}
-            {!running && (
-              <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
-                {t("coinjoin.page.what")}
-              </p>
-            )}
             {running && <ViewFacts view={view} testId="coinjoin-status" />}
+            {/* Not running, the room its progress takes: starting a mix moves nothing under the card. */}
+            {!running && (off || !view.line) && (
+              <div className="coinjoin-facts-room" aria-hidden="true" data-testid="coinjoin-facts-room">
+                <div className="coinjoin-progress-row">
+                  <progress className="coinjoin-progress" max={100} value={0} />
+                  <span>0%</span>
+                </div>
+                <p className="coinjoin-mixed">{"\u00a0"}</p>
+              </div>
+            )}
             {!running && !off && view.line && (
               <p className="coinjoin-line" data-testid="coinjoin-status-line">
                 {view.line}
@@ -115,16 +119,11 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
             keepIdleAction={stop !== null}
             saysStarted={false}
             caveat={
-              running && (
+              running && lockNote && (
                 <div className="coinjoin-caveats">
-                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-stop-leaves">
-                    {t("coinjoin.page.stopLeaves")}
+                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+                    {lockNote}
                   </p>
-                  {lockNote && (
-                    <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
-                      {lockNote}
-                    </p>
-                  )}
                 </div>
               )
             }
