@@ -590,7 +590,7 @@ pub(super) async fn ctx_purchase(
         .await?;
     checked_id(&created.id)?;
     let network = context.session.network().core_network();
-    let payment_request = request::request_quote(&created, &request::requests(state, network))
+    let payment_request = request::request_quote(&created, &request::requests(state, context.session.network()))
         .ok()
         .flatten()
         .map(|(quoted, _)| quoted);
@@ -703,7 +703,7 @@ pub(super) async fn ctx_order_details(
         view.expires_at = 0;
     }
     let network = context.session.network().core_network();
-    let requests = request::requests(state, network);
+    let requests = request::requests(state, context.session.network());
     let derived_invoice = view.invoice.is_none()
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
@@ -2580,6 +2580,28 @@ mod tests {
         for network in [Testnet, Devnet, Regtest] {
             assert!(request::request_pay_allowed(network, false), "{network:?}");
         }
+    }
+
+    #[test]
+    fn ctx_request_pay_honors_settings_override() {
+        let demo = crate::ipc_tests::Demo::new();
+        let state = demo.state();
+        assert!(!request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(request::requests(&state, &DashNetwork::Testnet).paid);
+
+        let mut ui = settings::read(&state.data_root);
+        ui.experimental_overrides.insert(
+            "mainnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), true)]),
+        );
+        ui.experimental_overrides.insert(
+            "testnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        settings::write(&state.data_root, &ui).unwrap();
+
+        assert!(request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(!request::requests(&state, &DashNetwork::Testnet).paid);
     }
 
     /// Turned off: a request order reads as one this wallet can't pay, is

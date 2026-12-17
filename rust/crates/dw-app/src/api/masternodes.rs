@@ -276,7 +276,7 @@ commands! {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         let masternodes = session.masternodes();
-        if !shared_sends_allowed(session.network())
+        if !session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends)
             && masternodes
                 .operations(wallet)
                 .await?
@@ -290,7 +290,7 @@ commands! {
                         )
                 })
         {
-            require_shared_send_on(session.network())?;
+            require_shared_send_on(&session)?;
         }
         let op = masternodes.resend_operation(wallet, operation, grant).await?;
         Ok(op.into())
@@ -895,9 +895,9 @@ pub(crate) fn shared_sends_allowed(network: &DashNetwork) -> bool {
     !matches!(network, DashNetwork::Mainnet)
 }
 
-/// [`shared_sends_allowed`] for `network`, as an error.
-fn require_shared_send_on(network: &DashNetwork) -> Result<(), AppError> {
-    if shared_sends_allowed(network) {
+/// [`shared_sends_allowed`] for `session`, honoring Settings overrides.
+fn require_shared_send_on(session: &dw_engine::NetworkSession) -> Result<(), AppError> {
+    if session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends) {
         return Ok(());
     }
     Err(AppError::app(
@@ -905,7 +905,7 @@ fn require_shared_send_on(network: &DashNetwork) -> Result<(), AppError> {
         "this version sends shared-masternode transactions on test networks only",
     )
     .with(ErrorData::SharedSendNetwork {
-        network: network.dir_name(),
+        network: session.network().dir_name(),
     }))
 }
 
@@ -916,7 +916,7 @@ async fn require_shared_send(
     state: &AppState,
 ) -> Result<dw_engine::masternodes::Masternodes, AppError> {
     let session = state.session().await?;
-    require_shared_send_on(session.network())?;
+    require_shared_send_on(&session)?;
     Ok(session.masternodes())
 }
 

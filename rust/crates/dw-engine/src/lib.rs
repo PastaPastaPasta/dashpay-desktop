@@ -34,6 +34,7 @@ mod dex_rows;
 mod engine;
 mod error;
 mod events;
+mod experimental;
 #[cfg(test)]
 mod failed_open_tests;
 mod fees;
@@ -124,6 +125,7 @@ pub use events::{
     ConnectStep, ConnectStepStatus, EngineEvent, EventSink, MoveProgressStatus, MoveStage,
     NoticeCode, PlatformChange,
 };
+pub use experimental::{ExperimentalFeature, ExperimentalOverrides};
 pub use fees::{
     CoinSelectionSummary, FEE_TARGETS, FeePolicy, FeeSource, FeeTarget, MAX_BROADCAST_RATE_PER_KB,
     fee_policy,

@@ -119,15 +119,23 @@ commands! {
     /// 1 s to 24 hours, a BCP 47 language tag; `invalid_argument`
     /// otherwise), and gives the main
     /// window the chosen appearance unless `--theme` forced one (U-04 D3).
-    #[facade("NetworkSession::set_retain_block_filters")]
+    #[facade(
+        "NetworkSession::set_retain_block_filters",
+        "NetworkSession::set_experimental_overrides"
+    )]
     fn set_ui_settings(state, settings: UiSettings) -> UiSettings {
         let mut settings = settings;
-        settings.wallet_connect_networks.retain(|n| n == "testnet");
+        settings
+            .wallet_connect_networks
+            .retain(|n| n == "mainnet" || n == "testnet");
         {
             let slot = state.session_slot().await;
             settings::write(&state.data_root, &settings)?;
             if let Some(session) = slot.as_ref() {
                 session.set_retain_block_filters(settings.retain_block_filters);
+                session.set_experimental_overrides(
+                    settings.engine_experimental_overrides(session.network()),
+                );
             }
         }
         if state.launch.theme.is_none() {

@@ -476,6 +476,7 @@ pub struct NetworkSession {
     pub(crate) vault: Vault,
     pub(crate) spv_peers: Vec<SocketAddr>,
     retain_filters: Arc<AtomicBool>,
+    experimental_overrides: RwLock<crate::ExperimentalOverrides>,
     pub(crate) hub: Arc<SessionHub>,
     /// Admission of operations vs close (review M1).
     pub(crate) gate: OpGate,
@@ -1095,6 +1096,7 @@ impl NetworkSession {
             vault,
             spv_peers,
             retain_filters: Arc::default(),
+            experimental_overrides: RwLock::default(),
             hub: Arc::clone(&hub),
             gate: OpGate::default(),
             #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -1551,6 +1553,43 @@ impl NetworkSession {
     /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.
     pub fn set_retain_block_filters(&self, enabled: bool) {
         self.retain_filters.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Replaces this session's active experimental feature overrides.
+    pub fn set_experimental_overrides(&self, overrides: crate::ExperimentalOverrides) {
+        *self
+            .experimental_overrides
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = overrides;
+    }
+
+    /// Returns any explicit override for `feature` on this session.
+    pub(crate) fn experimental_override(&self, feature: crate::ExperimentalFeature) -> Option<bool> {
+        self.experimental_overrides
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(feature)
+    }
+
+    /// Whether `feature` is enabled for this session, applying any explicit
+    /// override over the network's default.
+    pub fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        self.experimental_overrides
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_enabled(feature, &self.network)
+    }
+
+    /// Whether `feature` is enabled for this session against core `network`.
+    pub(crate) fn feature_enabled_core(
+        &self,
+        feature: crate::ExperimentalFeature,
+        network: key_wallet::Network,
+    ) -> bool {
+        self.experimental_overrides
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_enabled_core(feature, network)
     }
 
     /// The configuration dash-spv is started with: storage under

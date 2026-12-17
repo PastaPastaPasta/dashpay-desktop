@@ -86,15 +86,19 @@ pub(super) struct Requests {
     pub paid: bool,
 }
 
-pub(super) fn requests(state: &AppState, network: Network) -> Requests {
+pub(super) fn requests(state: &AppState, dash_network: &dw_engine::DashNetwork) -> Requests {
     #[cfg(test)]
     let forced_off = state.gift_cards.ctx_request_pay_off.load(std::sync::atomic::Ordering::SeqCst);
     #[cfg(not(test))]
     let forced_off = false;
+    let network = dash_network.core_network();
+    let allowed = settings::read(&state.data_root)
+        .experimental_override(&dash_network.dir_name(), "ctxRequestPay")
+        .unwrap_or_else(|| request_pay_allowed(network, mainnet_switch()));
     Requests {
         network,
         transport: state.bip70.guarded_transport(CTX_REQUEST_DOMAINS),
-        paid: !forced_off && request_pay_allowed(network, mainnet_switch()),
+        paid: !forced_off && allowed,
     }
 }
 
@@ -267,7 +271,7 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
         }
         drop_unsent(&context, &mut stored).await?;
         check_ctx_enabled(state, &context.session)?;
-        let r = requests(state, context.session.network().core_network());
+        let r = requests(state, context.session.network());
         let data = context.order_status(&order_id).await?;
         let answered_at = tokio::time::Instant::now();
         let link = current_link(&data, &r, &quoted)?;
@@ -337,7 +341,7 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
         .request
         .clone()
         .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
-    let r = requests(state, context.session.network().core_network());
+    let r = requests(state, context.session.network());
     let data = context.order_status(&stored.view.id).await.map_err(|e| {
         if e.message == super::super::ctx::UNREACHABLE { unreachable() } else { e }
     })?;
@@ -395,7 +399,7 @@ pub(in super::super) async fn ctx_request_broadcast(
         let previous = context.session.invoice_payment(key).await?;
         if previous.is_none() {
             let data = context.order_status(&order_id).await?;
-            let link = current_link(&data, &requests(state, context.session.network().core_network()), &quoted)?;
+            let link = current_link(&data, &requests(state, context.session.network()), &quoted)?;
             if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
                 return Err(changed_request());
             }

@@ -3384,6 +3384,7 @@ pub(crate) async fn pool(
 /// `DashPay::platform_addresses`: the cached balances; `movable_credits`
 /// (and `duffs`, what Home adds) only what an `All` move would take.
 pub(crate) async fn balance(
+    session: &NetworkSession,
     manager: &Manager,
     wallet: &PlatformWallet,
     network: Network,
@@ -3398,7 +3399,7 @@ pub(crate) async fn balance(
         .collect();
     addresses.sort_by(|a, b| b.credits.cmp(&a.credits).then(a.address.cmp(&b.address)));
     let sync = manager.platform_address_sync();
-    let off = address_sends_open(network).is_err();
+    let off = address_sends_open_for(session, network).is_err();
     PlatformAddressBalance {
         credits: cached.values().sum(),
         movable_credits: movable,
@@ -4032,12 +4033,12 @@ pub(crate) async fn quote(
 ) -> Result<MoveToCoreQuote, CreditsError> {
     let network = session.vault.network();
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    held_exit_open(network, &moves)?;
+    held_exit_open_for(session, network, &moves)?;
     sends_active(net.sends_version().await)?;
     let pool = pool(wallet).await?;
     let seen = read(session, net, covered(&pool, &moves), true).await?;
     if !(moves.iter()).any(|m| m.holds() && !m.reached(&seen)) {
-        address_sends_open(network)?;
+        address_sends_open_for(session, network)?;
     }
     // A move, send, cancel, contact payment, top-up or registration's create
     // not settled: the move beside it takes exactly its inputs (C-routes
@@ -4071,7 +4072,7 @@ pub(crate) async fn quote(
             .collect();
         if addresses.len() != inputs.len() || !addresses.iter().all(|a| inputs.contains(a.as_str()))
         {
-            address_sends_open(network)?;
+            address_sends_open_for(session, network)?;
             return Err(CreditsError::MovePending { id: h.id.clone() });
         }
     }
@@ -4168,7 +4169,7 @@ pub(crate) async fn cancel_quote(
 ) -> Result<PlatformCancelQuote, CreditsError> {
     let network = session.vault.network();
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    new_cancel_open(network, &moves, of)?;
+    new_cancel_open_for(session, network, &moves, of)?;
     let pool = pool(wallet).await?;
     let seen = read(session, net, covered(&pool, &moves), true).await?;
     let held = (moves.iter())
@@ -4252,7 +4253,7 @@ pub(crate) async fn cancel(
     grant: &str,
 ) -> Result<PlatformSendOutcome, CreditsError> {
     let network = session.vault.network();
-    held_exit_open(network, &records(session, wallet_id).await?)?;
+    held_exit_open_for(session, network, &records(session, wallet_id).await?)?;
     let address = parse(to.trim()).ok_or(PlatformError::InvalidArgument {
         detail: "not a Platform address of this network".into(),
     })?;
@@ -4498,9 +4499,7 @@ pub(crate) async fn shield(
 /// receive address, a send from them, a move to the Dash wallet, an add
 /// from the Dash wallet and a top-up of an identity from them. On every
 /// network; below the protocol version with address funds
-/// ([`sends_active`]) each is refused on every network all the same. The
-/// paths beside them that stay off on mainnet have flags of their own
-/// ([`off_on_mainnet`]).
+/// ([`sends_active`]) each is refused on every network all the same.
 pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 
 /// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build (on
@@ -4521,23 +4520,13 @@ pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = true;
 /// fails if it is turned on.
 pub(crate) const IDENTITY_TO_PLATFORM_ADDRESSES: &str = "identity_to_platform_addresses";
 
-/// Refused with `feature` on mainnet, before anything is read, written or
-/// redeemed: a path of the Platform addresses that stays off there with
-/// [`PLATFORM_ADDRESS_SENDS`] on.
-pub(crate) fn off_on_mainnet(network: Network, feature: &str) -> Result<(), PlatformError> {
-    if network == Network::Mainnet {
-        return Err(PlatformError::FeatureOff {
-            feature: feature.into(),
-        });
-    }
-    Ok(())
-}
-
-/// Refused on mainnet while [`PLATFORM_ADDRESS_SENDS`] is off, before
-/// anything is read, written or redeemed. What settles, finishes or exits
-/// a move signed before is not refused (`held_exit_open`).
-pub(crate) fn address_sends_open(network: Network) -> Result<(), PlatformError> {
-    if network == Network::Mainnet && !ADDRESS_SENDS_ON_MAINNET {
+/// Refused on mainnet while [`PLATFORM_ADDRESS_SENDS`] is off, or when
+/// Settings overrides `PlatformAddressSends` off on this session.
+pub(crate) fn address_sends_open_for(
+    session: &NetworkSession,
+    network: Network,
+) -> Result<(), PlatformError> {
+    if !session.feature_enabled_core(crate::ExperimentalFeature::PlatformAddressSends, network) {
         return Err(PlatformError::FeatureOff {
             feature: PLATFORM_ADDRESS_SENDS.into(),
         });
@@ -4545,28 +4534,37 @@ pub(crate) fn address_sends_open(network: Network) -> Result<(), PlatformError> 
     Ok(())
 }
 
-/// [`address_sends_open`], or, with the flag off, a record of `moves`
+/// [`address_sends_open_for`], or, with the flag off, a record of `moves`
 /// that holds the addresses: a move signed before, which only its exit
 /// (a move at its very inputs and nonces) or its exact retry may follow.
-fn held_exit_open(network: Network, moves: &[MoveRecord]) -> Result<(), PlatformError> {
-    match address_sends_open(network) {
+fn held_exit_open_for(
+    session: &NetworkSession,
+    network: Network,
+    moves: &[MoveRecord],
+) -> Result<(), PlatformError> {
+    match address_sends_open_for(session, network) {
         Err(_) if moves.iter().any(MoveRecord::holds) => Ok(()),
         open => open,
     }
 }
 
-/// [`address_sends_open`] for a cancel of `of`: with the flag off no new
+/// [`address_sends_open_for`] for a cancel of `of`: with the flag off no new
 /// cancel is offered, only a held cancel of `of` again on its own terms;
 /// the held record waits for its document.
-fn new_cancel_open(network: Network, moves: &[MoveRecord], of: &str) -> Result<(), PlatformError> {
+fn new_cancel_open_for(
+    session: &NetworkSession,
+    network: Network,
+    moves: &[MoveRecord],
+    of: &str,
+) -> Result<(), PlatformError> {
     let resend = (moves.iter()).any(|m| m.cancel_of.as_deref() == Some(of) && m.holds());
-    match address_sends_open(network) {
+    match address_sends_open_for(session, network) {
         Err(_) if resend => Ok(()),
         open => open,
     }
 }
 
-/// [`address_sends_open`], or, with the flag off, a send that `retry_of`
+/// [`address_sends_open_for`], or, with the flag off, a send that `retry_of`
 /// names as the exact retry (the same recipient and amount) of a stored
 /// send that still holds; read from the local store only.
 async fn retry_open(
@@ -4575,7 +4573,7 @@ async fn retry_open(
     (to, amount, retry_of): (&str, WithdrawAmount, Option<&str>),
 ) -> Result<(), CreditsError> {
     let network = session.vault.network();
-    let Err(off) = address_sends_open(network) else {
+    let Err(off) = address_sends_open_for(session, network) else {
         return Ok(());
     };
     let Some(id) = retry_of else {
@@ -4602,7 +4600,7 @@ pub(crate) async fn top_up_quote(
     wallet_id: WalletId,
     (identity, amount): (&str, WithdrawAmount),
 ) -> Result<TopUpFromPlatformQuote, CreditsError> {
-    address_sends_open(session.vault.network())?;
+    address_sends_open_for(session, session.vault.network())?;
     let id = parse_identity(identity)?;
     withdrawal::own(wallet, id).await?;
     let version = net.sends_version().await;
@@ -4672,7 +4670,7 @@ pub(crate) async fn top_up(
     (identity, amount, fee_input): (&str, WithdrawAmount, Option<&PlatformAddressRow>),
     grant: &str,
 ) -> Result<TopUpFromPlatformOutcome, CreditsError> {
-    address_sends_open(session.vault.network())?;
+    address_sends_open_for(session, session.vault.network())?;
     let quoted = fee_input.map(quoted_fee_input).transpose()?;
     let id = parse_identity(identity)?;
     withdrawal::own(wallet, id).await?;
@@ -4705,7 +4703,11 @@ pub(crate) async fn move_to_core(
     (amount, to, exit_of): (WithdrawAmount, &str, Option<&str>),
     grant: &str,
 ) -> Result<MoveToCoreOutcome, CreditsError> {
-    held_exit_open(session.vault.network(), &records(session, wallet_id).await?)?;
+    held_exit_open_for(
+        session,
+        session.vault.network(),
+        &records(session, wallet_id).await?,
+    )?;
     sends_active(net.sends_version().await)?;
     let (record, _) = run(
         net,
@@ -4742,7 +4744,7 @@ pub(crate) async fn send(
     tip: Option<&super::TipBinding>,
 ) -> Result<PlatformSendOutcome, CreditsError> {
     if !(session.platform.send_ops).retries(operation, wallet_id) {
-        address_sends_open(session.vault.network())?;
+        address_sends_open_for(session, session.vault.network())?;
     }
     let op = (session.platform.send_ops).take(operation, wallet_id, grant)?;
     let address = recipient(session.vault.network(), &op.to, &pool(wallet).await?)
@@ -4870,7 +4872,7 @@ pub(crate) async fn run(
     let off = matches!(
         target,
         Target::Core(_) | Target::Platform(..) | Target::Cancel(_)
-    ) && address_sends_open(network).is_err();
+    ) && address_sends_open_for(session, network).is_err();
     let flag = || {
         CreditsError::from(PlatformError::FeatureOff {
             feature: PLATFORM_ADDRESS_SENDS.into(),
@@ -5481,7 +5483,7 @@ pub(crate) async fn receive_address(
     network: Network,
 ) -> Result<PlatformReceiveAddress, PlatformError> {
     // It ships with the send: below address funds, nothing could spend it.
-    address_sends_open(network)?;
+    address_sends_open_for(session, network)?;
     sends_active(net.sends_version().await)?;
     next_receive_address(session, wallet, network).await
 }
@@ -5700,7 +5702,7 @@ pub(super) async fn platform_tip_address(
         });
     }
     let network = session.vault.network();
-    address_sends_open(network)?;
+    address_sends_open_for(session, network)?;
     let _issue = session.address_issue.lock().await;
     retire_handed_out(session, wallet).await?;
     let (address, index) = with_payment_pool(wallet, |pool, source| {

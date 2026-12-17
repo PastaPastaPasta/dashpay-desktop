@@ -20,6 +20,7 @@ use crate::{DashNetwork, NetworkSession, WalletId};
 pub(crate) const FEATURE: &str = "platform_registration";
 
 /// `platform.feature_off{feature: FEATURE}` on mainnet.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn refuse_on_mainnet(network: &DashNetwork) -> Result<(), PlatformError> {
     match network {
         DashNetwork::Mainnet => Err(PlatformError::FeatureOff {
@@ -27,6 +28,26 @@ pub(crate) fn refuse_on_mainnet(network: &DashNetwork) -> Result<(), PlatformErr
         }),
         _ => Ok(()),
     }
+}
+
+/// `platform.feature_off{feature: FEATURE}` when disabled for `session`.
+pub(crate) fn require_enabled(session: &NetworkSession) -> Result<(), PlatformError> {
+    if !session.feature_enabled(crate::ExperimentalFeature::PlatformRegistration) {
+        return Err(PlatformError::FeatureOff {
+            feature: FEATURE.into(),
+        });
+    }
+    Ok(())
+}
+
+/// `platform.feature_off{feature: FEATURE}` when disabled on `lib`.
+pub(crate) fn require_enabled_lib(lib: &impl super::registration_flow::RegistrationLib) -> Result<(), PlatformError> {
+    if !lib.feature_enabled(crate::ExperimentalFeature::PlatformRegistration) {
+        return Err(PlatformError::FeatureOff {
+            feature: FEATURE.into(),
+        });
+    }
+    Ok(())
 }
 
 /// What input 0 keeps for the create's fee, as a multiple of dpp's minimum

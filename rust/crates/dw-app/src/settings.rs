@@ -23,6 +23,13 @@ fn lenient_shortcuts<'de, D: serde::Deserializer<'de>>(
     Ok(BTreeMap::deserialize(value).unwrap_or_default())
 }
 
+fn lenient_experimental_overrides<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, BTreeMap<String, bool>>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(BTreeMap::deserialize(value).unwrap_or_default())
+}
+
 fn lenient_channel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateChannel, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(UpdateChannel::deserialize(value).unwrap_or_default())
@@ -42,6 +49,24 @@ pub const MAX_HOME_SHORTCUTS: usize = 8;
 
 /// The most wallets whose Home bar is kept.
 const MAX_SHORTCUT_WALLETS: usize = 256;
+
+/// Bounds on per-network experimental feature override maps.
+const MAX_OVERRIDE_NETWORKS: usize = 32;
+const MAX_OVERRIDES_PER_NETWORK: usize = 64;
+
+fn is_network_dir_key(s: &str) -> bool {
+    (1..=72).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+}
+
+fn overrides_ok(network: &str, entries: &BTreeMap<String, bool>) -> bool {
+    is_network_dir_key(network)
+        && entries.len() <= MAX_OVERRIDES_PER_NETWORK
+        && entries.keys().all(|k| is_shortcut_key(k, false))
+}
 
 /// A wallet id (lowercase hex) or a shortcut id (`camelCase` letters and
 /// digits), at most 64 bytes.
@@ -122,8 +147,14 @@ pub struct UiSettings {
     /// Networks on which CardsRelay gift cards are on: testnet until the
     /// user turns them off, mainnet only once the user turns them on.
     pub cardsrelay_gift_cards_networks: Vec<String>,
-    /// Networks on which the user enabled experimental WalletConnect.
+    /// Networks on which the user enabled experimental WalletConnect
+    /// (`mainnet`, `testnet`).
     pub wallet_connect_networks: Vec<String>,
+    /// Per-network overrides for experimental and network-gated features:
+    /// network dir name -> (feature key -> enabled). Absent entries follow
+    /// the network's default.
+    #[serde(deserialize_with = "lenient_experimental_overrides")]
+    pub experimental_overrides: BTreeMap<String, BTreeMap<String, bool>>,
     /// Home's shortcut bar as each wallet's user arranged it: wallet id to
     /// shortcut ids in order, at most 8. A wallet not listed shows the
     /// default bar; the renderer skips an id this build does not offer.
@@ -154,6 +185,7 @@ impl Default for UiSettings {
             bitrefill_gift_cards_networks: Vec::new(),
             cardsrelay_gift_cards_networks: vec!["testnet".into()],
             wallet_connect_networks: Vec::new(),
+            experimental_overrides: BTreeMap::new(),
             home_shortcuts: BTreeMap::new(),
         }
     }
@@ -225,6 +257,25 @@ pub enum MasternodesTab {
 }
 
 impl UiSettings {
+    /// Engine-layer experimental overrides active for `network`.
+    pub fn engine_experimental_overrides(
+        &self,
+        network: &dw_engine::DashNetwork,
+    ) -> dw_engine::ExperimentalOverrides {
+        self.experimental_overrides
+            .get(&network.dir_name())
+            .map(dw_engine::ExperimentalOverrides::from_key_map)
+            .unwrap_or_default()
+    }
+
+    /// Explicit override for `feature` on `network_dir`, if set.
+    pub fn experimental_override(&self, network_dir: &str, feature: &str) -> Option<bool> {
+        self.experimental_overrides
+            .get(network_dir)
+            .and_then(|map| map.get(feature))
+            .copied()
+    }
+
     /// Refuses values the renderer must not store.
     pub fn check(&self) -> Result<(), AppError> {
         if !DIGITS.contains(&self.decimal_digits) {
@@ -243,6 +294,16 @@ impl UiSettings {
             .is_some_and(|l| !is_language_tag(l))
         {
             return Err(AppError::invalid_argument("language must be a BCP 47 tag"));
+        }
+        if self.experimental_overrides.len() > MAX_OVERRIDE_NETWORKS
+            || !self
+                .experimental_overrides
+                .iter()
+                .all(|(net, entries)| overrides_ok(net, entries))
+        {
+            return Err(AppError::invalid_argument(
+                "experimental overrides must use valid network and feature keys",
+            ));
         }
         if self.home_shortcuts.len() > MAX_SHORTCUT_WALLETS
             || !self
@@ -277,8 +338,18 @@ impl UiSettings {
         {
             self.language = defaults.language;
         }
-        // WalletConnect is testnet-only: drop mainnet even if edited by hand.
-        self.wallet_connect_networks.retain(|n| n == "testnet");
+        // WalletConnect has CAIP-2 chain definitions for mainnet and testnet.
+        self.wallet_connect_networks
+            .retain(|n| n == "mainnet" || n == "testnet");
+        self.experimental_overrides.retain(|net, entries| {
+            entries.retain(|k, _| is_shortcut_key(k, false));
+            is_network_dir_key(net)
+                && !entries.is_empty()
+                && entries.len() <= MAX_OVERRIDES_PER_NETWORK
+        });
+        if self.experimental_overrides.len() > MAX_OVERRIDE_NETWORKS {
+            self.experimental_overrides.clear();
+        }
         self.home_shortcuts
             .retain(|wallet, ids| shortcuts_ok(wallet, ids));
         if self.home_shortcuts.len() > MAX_SHORTCUT_WALLETS {
@@ -396,7 +467,11 @@ mod tests {
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
             cardsrelay_gift_cards_networks: vec!["mainnet".into()],
-            wallet_connect_networks: vec!["testnet".into()],
+            wallet_connect_networks: vec!["mainnet".into(), "testnet".into()],
+            experimental_overrides: BTreeMap::from([(
+                "mainnet".into(),
+                BTreeMap::from([("protxSending".into(), true), ("shieldedSpends".into(), false)]),
+            )]),
             home_shortcuts: BTreeMap::from([(
                 "ab".repeat(32),
                 vec!["scan".into(), "send".into(), "buyDash".into()],
@@ -695,5 +770,61 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn experimental_overrides_are_checked_on_write_and_sanitized_on_read() {
+        let dir = root();
+        let ok = UiSettings {
+            experimental_overrides: BTreeMap::from([(
+                "mainnet".into(),
+                BTreeMap::from([("protxSending".into(), true), ("ctxRequestPay".into(), true)]),
+            )]),
+            ..Default::default()
+        };
+        assert!(ok.check().is_ok());
+        let engine = ok.engine_experimental_overrides(&dw_engine::DashNetwork::Mainnet);
+        assert_eq!(
+            engine.get(dw_engine::ExperimentalFeature::ProtxSending),
+            Some(true)
+        );
+        assert_eq!(ok.experimental_override("mainnet", "ctxRequestPay"), Some(true));
+        assert_eq!(ok.experimental_override("testnet", "ctxRequestPay"), None);
+
+        let bad_net = UiSettings {
+            experimental_overrides: BTreeMap::from([("../bad".into(), BTreeMap::new())]),
+            ..Default::default()
+        };
+        assert!(bad_net.check().is_err());
+
+        let bad_key = UiSettings {
+            experimental_overrides: BTreeMap::from([(
+                "mainnet".into(),
+                BTreeMap::from([("bad key".into(), true)]),
+            )]),
+            ..Default::default()
+        };
+        assert!(bad_key.check().is_err());
+
+        std::fs::write(
+            path(dir.path()),
+            r#"{"unit":"milliDash","experimentalOverrides":{"mainnet":{"protxSending":true,"bad key":false},"../evil":{"protxSending":true},"testnet":{}}}"#,
+        )
+        .unwrap();
+        let cleaned = read(dir.path());
+        assert_eq!(cleaned.unit, DisplayUnit::MilliDash);
+        assert_eq!(
+            cleaned.experimental_overrides,
+            BTreeMap::from([("mainnet".into(), BTreeMap::from([("protxSending".into(), true)]))])
+        );
+
+        std::fs::write(
+            path(dir.path()),
+            r#"{"unit":"milliDash","experimentalOverrides":[1,2,3]}"#,
+        )
+        .unwrap();
+        let fallback = read(dir.path());
+        assert!(fallback.experimental_overrides.is_empty());
+        assert_eq!(fallback.unit, DisplayUnit::MilliDash);
     }
 }
