@@ -3431,6 +3431,13 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* A name in a sheet's words (a username of up to 63 characters has nowhere to break) wraps inside the sheet
+   rather than run past it. */
+.sheet :is(.verbatim, .pay-payee-name, .contact-row-username) {
+  overflow-wrap: anywhere;
 }
 
 .sheet-close {
