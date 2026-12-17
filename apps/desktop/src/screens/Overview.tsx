@@ -501,6 +501,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                     description={row.subtitle}
                     subtitle=""
                     detail=""
+                    hoveredId={tooltip.hoveredId}
                     amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
                     testId={`breakdown-${row.pool}`}

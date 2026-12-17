@@ -2543,7 +2543,7 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
- :where(:root[data-layout="compact"]) .breakdown-tooltip {
+:where(:root[data-layout="compact"]) .breakdown-tooltip {
   display: none;
   position: absolute;
   inset-block-start: 100%;
@@ -2579,7 +2579,6 @@ select.verbatim,
 .breakdown-cell[data-hovered]:not([data-dismissed]) .breakdown-tooltip,
 .hero-breakdown:not(:has([data-hovered])) .breakdown-cell:focus:not([data-dismissed]) .breakdown-tooltip {
   visibility: visible;
-}
 }
 
 @media (hover: hover) {

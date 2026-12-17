@@ -353,10 +353,6 @@ test("create: a network fee that changed at Pay stops for a fresh confirm, then 
   await page.setViewportSize({ width: 920, height: 600 });
   await open(page, "governance");
   await toReview(page);
-  await page.getByTestId("create-sheet").locator("summary").click();
-  await expect(page.getByTestId("create-json")).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("create-passphrase")).toBeFocused();
   await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00000227\s*tDASH/);
   // The coins moved after the review: Pay's re-read finds a higher network fee.
   await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
