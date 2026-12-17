@@ -260,4 +260,6 @@ export const it: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "Inserisci un importo in {unit}",
   "pay.amountLine.tooLargeToConvert": "Troppo grande da convertire",
   "pay.amountLine.tryAgainSoon": "Riprova tra qualche minuto.",
+  "settings.tabs.currency": "Valuta locale",
+  "settings.currency.off": "No",
 };
