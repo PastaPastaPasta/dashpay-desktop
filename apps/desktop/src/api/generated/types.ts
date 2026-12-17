@@ -1905,7 +1905,7 @@ rateAt: number, source: RateSourceName, };
  * What a file is for: the dialog's title and filter, and the largest file
  * `open_file` reads.
  */
-export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution";
+export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution" | "masternodeKeys";
 
 /**
  * Tools ▸ Repair "Finish transfers". The totals count the unfinished
@@ -2401,6 +2401,19 @@ export type KeyChangeView = { requested: KeyBase,
 current: KeyBase | null, funder: boolean, };
 
 export type KeyCheckName = "matched" | "key_mismatch" | "unchecked";
+
+/**
+ * One imported key's result for one masternode: `line` is its line in the
+ * text, from 1; `proTxHash` only once it is a masternode's (a key written
+ * in its place is never repeated); `roles` are the roles `result` speaks
+ * of; `tracked`: the import started tracking the masternode. Never the key.
+ */
+export type KeyImportLine = { line: number, proTxHash: string | null, result: KeyImportResultName, roles: Array<AttachedKeyRoleName>, tracked: boolean, };
+
+/**
+ * What became of one imported key for one masternode (`mn_import_keys`).
+ */
+export type KeyImportResultName = "added" | "already_added" | "key_exists" | "invalid" | "not_found" | "unknown_masternode" | "no_role" | "unavailable" | "failed";
 
 /**
  * Raw key material for "Import from hdseed, xprv or listdescriptors". A

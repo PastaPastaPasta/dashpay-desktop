@@ -427,10 +427,10 @@ test("link-derived amount, label and message clear when the recipient changes, w
 test("Change on a resolved non-contact user link clears Pay to instead of reopening the card", async ({ page }) => {
   const field = await pay(page);
   const identity = await page.evaluate(() =>
-    window.__dwFixture!.world.dashpay.directory.find((u) => u.username === "mallory")!.identity,
+    window.__dwFixture!.world.dashpay.directory.find((u) => u.username === "marta")!.identity,
   );
-  await field.fill(`dashpay://user?id=${identity}&username=mallory`);
-  await expect(page.getByTestId("pay-found-name")).toHaveText("Mallory");
+  await field.fill(`dashpay://user?id=${identity}&username=marta`);
+  await expect(page.getByTestId("pay-found-name")).toHaveText("Marta");
   await page.getByTestId("pay-found-back").click();
   await expect(page.getByTestId("pay-found")).toHaveCount(0);
   await expect(field).toBeFocused();

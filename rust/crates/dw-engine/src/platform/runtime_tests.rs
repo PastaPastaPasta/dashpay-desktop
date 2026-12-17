@@ -1639,8 +1639,12 @@ fn device_cleanup_runs_when_a_session_opens_without_an_enrollment() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A Touch ID or Windows Hello unlock runs the discovery a locked startup
+/// left unsettled, as a passphrase unlock does, with the vault's scan key:
+/// Platform syncs, the fundings held on it (Shield, Top Up, Add to Platform)
+/// go ahead, and contact work the locked startup queued drains.
 #[test]
-fn device_unlock_drains_known_contacts_after_locked_startup_without_discovery() {
+fn device_unlock_runs_discovery_again_after_locked_startup() {
     let _serial = serial();
     let dir = dw_testutil::private_tempdir();
     let (engine, session) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
@@ -1658,21 +1662,49 @@ fn device_unlock_drains_known_contacts_after_locked_startup_without_discovery() 
     wait_until("locked startup", Duration::from_secs(30), || {
         startup(&session, &id) == StartupStatus::IdentityUnsettled
     });
-    assert_eq!(queued_contact_work(&engine, &session, id), 1);
     engine
         .block_on(session.vault_op(dw_vault::Vault::unlock_device))
         .unwrap();
-    wait_until("receiving account", Duration::from_secs(20), || {
-        let status = session.dashpay_startup(&id).unwrap();
-        status.contact_accounts_pending == 0 && queued_contact_work(&engine, &session, id) == 0
+    wait_until("discovery again", Duration::from_secs(30), || {
+        !matches!(
+            startup(&session, &id),
+            StartupStatus::IdentityUnsettled | StartupStatus::Starting
+        )
     });
-    assert_eq!(startup(&session, &id), StartupStatus::IdentityUnsettled);
-    assert!(!session.platform.lock.borrow().scan_ready);
+    assert_ne!(startup(&session, &id), StartupStatus::DiscoveryFailed);
+    wait_until("receiving account", Duration::from_secs(20), || {
+        queued_contact_work(&engine, &session, id) == 0
+    });
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A passphrase entered over a device session ends the vault's epoch, and
+/// with it the keys a bring-up holds: it counts as a lock and an unlock.
+#[test]
+fn a_passphrase_over_a_device_session_counts_as_a_lock_and_an_unlock() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    engine
+        .block_on(session.vault_op(|vault| device_auth::enroll(vault, PASSPHRASE)))
+        .unwrap();
+    session.lock_vault_sync().unwrap();
+    engine
+        .block_on(session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    let view = *session.platform.lock.borrow();
+    assert!(view.prompt_free);
+    engine
+        .block_on(session.vault_op(|v| v.unlock(PASSPHRASE, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    let after = *session.platform.lock.borrow();
+    assert!(after.prompt_free);
+    assert_eq!(after.locks, view.locks + 1);
     engine.block_on(engine.shutdown()).unwrap();
 }
 
 #[test]
-fn device_unlock_drains_existing_and_new_contact_work_without_scan_authority() {
+fn device_unlock_drains_existing_and_new_contact_work() {
     let _serial = serial();
     let dir = dw_testutil::private_tempdir();
     let (engine, session, id) = started_with_identity(dir.path());
@@ -1693,7 +1725,6 @@ fn device_unlock_drains_existing_and_new_contact_work_without_scan_authority() {
     wait_until("new queued drain", Duration::from_secs(20), || {
         drains_run(&session) > before && queued_contact_work(&engine, &session, id) == 0
     });
-    assert!(!session.platform.lock.borrow().scan_ready);
     engine.block_on(engine.shutdown()).unwrap();
 }
 
