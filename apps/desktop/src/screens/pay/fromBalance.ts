@@ -149,7 +149,8 @@ export function fromRows(i: FromInputs): FromRow[] {
     if (i.payUser) {
       const to = publishedKinds(i.payUser)[0];
       if (to === undefined || kindFrom(source, i.payUser) !== null) return { reason: null };
-      const move = source === "mixed" ? "mixedToShielded" : routeOf(source, to);
+      if (source === "mixed") return { reason: to === "platform" ? t("pay.route.moveFirst.mixedToPlatform") : t("dashpay.tips.payFrom", { balance: LABEL[to] }), next: "mixedToShielded" };
+      const move = routeOf(source, to);
       return { reason: t("dashpay.tips.payFrom", { balance: LABEL[to] }), next: move === "unsupported" ? null : move };
     }
     if (!i.directAddress || i.dest === undefined) return { reason: null };

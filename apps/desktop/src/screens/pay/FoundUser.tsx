@@ -24,6 +24,7 @@ export function FoundUser({
   network,
   hit,
   checking = false,
+  onRetry,
   backLabel,
   sendLine,
   onPay,
@@ -35,6 +36,8 @@ export function FoundUser({
   hit: FoundHit;
   /** Whether they can be paid by username is still being read: the card says so and offers nothing yet. */
   checking?: boolean;
+  /** That read failed: the card says so and offers to read again, before anything else. */
+  onRetry?: () => void;
   /** The label of the button that leaves the card, when it is not Change. */
   backLabel?: string;
   /** What the card says beside Send contact request, when it is not that a payment waits on it. */
@@ -52,7 +55,7 @@ export function FoundUser({
   // be stale: it shows Try again.
   const [requested, setRequested] = useState<{ answer: EligibilityName; at: number } | null>(null);
   const readSince = requested !== null && !eligibility.isError && eligibility.dataUpdatedAt > requested.at;
-  const line = checking ? undefined : foundLine(payee.name, hit.relation, {
+  const line = checking || onRetry ? undefined : foundLine(payee.name, hit.relation, {
     data: requested && !readSince ? requested.answer : eligibility.isError ? undefined : eligibility.data,
     failed: !requested && eligibility.isError && !eligibility.isFetching,
   });
@@ -114,8 +117,12 @@ export function FoundUser({
         </DashButton>
       </section>
       <div className="contacts-hint card-l1 pay-banner" role="status" ref={status} data-testid="pay-found-status">
-        <span data-testid="pay-found-line">{line === undefined ? t("pay.contact.checking") : line.next === "send" && !requested && sendLine ? sendLine : line.text}</span>
-        {button}
+        <span data-testid="pay-found-line">{onRetry ? t("dashpay.tips.failed") : line === undefined ? t("pay.contact.checking") : line.next === "send" && !requested && sendLine ? sendLine : line.text}</span>
+        {onRetry ? (
+          <DashButton variant="tintedBlue" size="small" data-testid="pay-found-reread" onClick={onRetry}>
+            {t("pay.contact.retry")}
+          </DashButton>
+        ) : button}
       </div>
       <Outcome ok={false} text={failed?.text ?? null} testId="pay-found-outcome" />
       <EnableFailure actions={actions} testId="pay-found-enable-outcome" />

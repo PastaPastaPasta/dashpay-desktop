@@ -32,6 +32,12 @@ async function payFrom(page: Page, kind: Kind, who: "bob" | "mallory" = "mallory
   await page.getByTestId("pay-amount").fill("0.01");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
 }
+/** Neither the address nor its start (a shortened form) is anywhere on the page: text, or a field's value. */
+async function addressUnseen(page: Page, address: string) {
+  const start = address.slice(0, 10);
+  await expect(page.locator("body")).not.toContainText(start);
+  expect(await page.evaluate(() => [...document.querySelectorAll("input, textarea")].map(e => (e as HTMLInputElement).value).join("\n"))).not.toContain(start);
+}
 const reviewButton = (kind: Kind) => (kind === "platform" ? "platform-send-go" : kind === "shielded" ? "shielded-go" : "pay-confirm-send");
 
 async function shot(page: Page, theme: Theme, name: string) {
@@ -96,12 +102,12 @@ for (const theme of FUNCTIONAL_THEMES) {
       if (kind === "shielded") await shot(page, theme, "form");
       await payFrom(page, kind, who);
       const address = (await published(page, who))[kind]!;
-      await expect(page.locator("body")).not.toContainText(address);
+      await addressUnseen(page, address);
       await shot(page, theme, "pay-" + kind);
       await page.getByTestId("pay-continue").click();
       await expect(page.getByTestId(reviewButton(kind))).toBeVisible();
       await expect(page.getByRole("dialog")).toContainText("@" + who);
-      await expect(page.locator("body")).not.toContainText(address);
+      await addressUnseen(page, address);
       await shot(page, theme, "review-" + kind);
       // The address they publish is read again just before the payment.
       const reviewed = await page.evaluate(() => window.__dwFixture!.calls.length);
@@ -320,15 +326,58 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, theme, "conflict");
   });
 
-  test(`a profile that cannot be verified is not paid by username · ${theme}`, async ({ page }) => {
+  test(`a profile that cannot be read says so and reads again · ${theme}`, async ({ page }) => {
     await open(page, "contacts", theme);
     await page.evaluate(() => { window.__dwFixture!.world.dashpay.searchOffline = true; });
     await page.getByTestId("send-tip").click();
-    await expect(page.getByTestId("pay-found-line")).not.toHaveText("Checking…");
+    await expect(page.getByTestId("pay-found-line")).toHaveText("Could not verify this profile. Check your connection and try again.");
     await expect(page.getByTestId("pay-recipient-note")).toHaveCount(0);
     await expect(page.getByTestId("pay-amount")).toHaveCount(0);
     await fontsReady(page);
     await shot(page, theme, "offline");
+    await page.evaluate(() => { window.__dwFixture!.world.dashpay.searchOffline = false; });
+    await page.getByTestId("pay-found-reread").click();
+    await expect(page.getByTestId("pay-recipient-note")).toContainText("@bob receives this");
+  });
+
+  test(`a Shielded balance still being scanned does not hold the form back · ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.world.pending.shielded!.ready = false;
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    });
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    // They publish a Dash address too, which the Dash wallet pays now.
+    await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.core);
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
+  test(`your own username, and someone whose request waits, keep their card · ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    // Both publish every kind of address: neither is paid at one from here.
+    await page.evaluate(ids => {
+      const dp = window.__dwFixture!.world.dashpay;
+      const all = dp.tips![ids.mallory];
+      dp.tips![ids.alice] = { ...all };
+      dp.tips![ids.grace] = { ...all };
+      dp.directory.push({ identity: ids.alice, username: "alice", displayName: null, avatarUrl: null, relation: "isSelf", unverified: false });
+    }, IDENTITY);
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByRole("combobox", { name: "Send to" });
+    await field.fill(`dashpay://user?id=${IDENTITY.alice}&username=alice`);
+    await expect(page.getByTestId("pay-found-line")).toHaveText("This is you.");
+    await expect(page.getByTestId("pay-recipient-note")).toHaveCount(0);
+    await page.getByTestId("pay-found-back").click();
+    await field.fill(`dashpay://user?id=${IDENTITY.grace}&username=grace`);
+    await expect(page.getByTestId("pay-found-pay")).toHaveText("Accept and pay");
+    await expect(page.getByTestId("pay-recipient-note")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("dashpay_tip_addresses");
   });
 
   test(`shielded publishing waits for a usable account · ${theme}`, async ({ page }) => {

@@ -130,10 +130,12 @@ export function Pay({
   const lastSearch = useRef("");
   // A found user who publishes a payment address is paid by username: which of those addresses, by its kind.
   const [userKind, setUserKind] = useState<{ identity: string; kind: TipKindName } | null>(null);
+  // Not this wallet's own username, and not someone whose contact request waits here (their card accepts and pays).
+  const byUsername = found !== null && found.relation !== "isSelf" && found.relation !== "pendingIncoming";
   const publishedRead = useQuery({
     queryKey: keys.tipAddresses(walletId, found?.identity ?? "", found?.username ?? null),
     queryFn: () => b.dashpayTipAddresses(walletId, found!.identity, found!.username),
-    enabled: found !== null, retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false,
+    enabled: byUsername, retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false,
   });
   // The request that follows a payment to a username, offered once it is sent.
   const [contactOffer, setContactOffer] = useState<FoundHit | null>(null);
@@ -343,6 +345,7 @@ export function Pay({
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
       clearAddress();
+      setMore([]);
       setFound(hit);
       focusAmountFirst.current = true;
     }
@@ -430,7 +433,7 @@ export function Pay({
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
   // A later read that fails keeps what the last one answered: the address is read again just before the payment.
-  const published = found !== null ? publishedRead.data : undefined;
+  const published = byUsername ? publishedRead.data : undefined;
   // What of it this wallet can pay: a Shielded address only once its own Shielded pool is on.
   const payable = useMemo<Published | null>(
     () => (published ? { core: published.core, platform: published.platform, shielded: shieldedRoute !== null ? published.shielded : null } : null),
@@ -447,7 +450,8 @@ export function Pay({
   );
   // A found user with nothing to pay by username (none published, or not read yet): their card, not the form.
   const card = found !== null && !tip;
-  const userChecking = card && (publishedRead.isPending || (payable !== null && publishedKinds(payable).length > 0));
+  const userChecking = card && byUsername && (publishedRead.isPending || (payable !== null && publishedKinds(payable).length > 0));
+  const userUnread = card && byUsername && publishedRead.isError && published === undefined;
   const address: AddressRecipient | null = targetWalletId !== null
     ? (targetAddress !== null ? { kind: "address", route: "core", address: targetAddress, amount: null, label: null, message: null, memo: null, username: null } : null)
     : userAddress ?? entry.address;
@@ -590,10 +594,17 @@ export function Pay({
     const duffsOf = (r: PoolReading) => (typeof r === "number" ? r : r === "loading" ? undefined : 0);
     const kind = startKind(payable, {
       core: coreRowFigure === undefined ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
-      shielded: spendsOff ? 0 : duffsOf(pools.shielded),
+      // A Shielded balance still being scanned cannot pay yet: the start does not wait for it.
+      shielded: spendsOff || typeof pools.shielded !== "number" ? 0 : pools.shielded,
       platform: live.has("platform") ? duffsOf(pools.platform) : 0,
     });
-    if (kind) setUserKind({ identity: found.identity, kind });
+    if (!kind) return;
+    // The address the form paid is gone: what was filled for it does not carry to another kind of payment.
+    if (userKind?.identity === found.identity) {
+      if (amountOrigin.current === "coreMax") setAmountFrom("none", "");
+      if (kind !== "shielded") setMemo("");
+    }
+    setUserKind({ identity: found.identity, kind });
   });
   useEffect(() => {
     if (started !== null || sheets.held) return;
@@ -662,6 +673,8 @@ export function Pay({
   // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
+  // The username that send paid: their form ends with it, whatever address they publish by then.
+  const shieldedSentUser = useRef<string | null>(null);
   const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
   // The flow is shared with Transfer, which can take it over while Send is hidden: a send from
   // Shielded under way (authorizing at its confirm, or past it) keeps Send from being kept (KeptPage),
@@ -671,13 +684,17 @@ export function Pay({
     if (sentKind !== "send") return;
     if (sentStep === "running" || sentStep === "done") {
       if (sentRequest?.kind === "send" || sentRequest?.kind === "out") shieldedSentTo.current = sentRequest.to ?? null;
-    } else if (sentStep === "confirm" || (sentStep === "refused" && shieldedCanChange(sentError))) shieldedSentTo.current = null;
-    else if (sentStep === "form" && !sentOpen && shieldedSentTo.current !== null) {
-      if (addressNow.current?.address === shieldedSentTo.current) {
+      shieldedSentUser.current = sentRequest?.kind === "send" ? (sentRequest.tip?.identity ?? null) : null;
+    } else if (sentStep === "confirm" || (sentStep === "refused" && shieldedCanChange(sentError))) {
+      shieldedSentTo.current = null;
+      shieldedSentUser.current = null;
+    } else if (sentStep === "form" && !sentOpen && shieldedSentTo.current !== null) {
+      if (addressNow.current?.address === shieldedSentTo.current || (shieldedSentUser.current !== null && found?.identity === shieldedSentUser.current)) {
         clearAddressForm();
         setAmountFrom("none", "");
       }
       shieldedSentTo.current = null;
+      shieldedSentUser.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
@@ -1060,7 +1077,7 @@ export function Pay({
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
         {contact && <ActionLine ok={shownFound?.resolved ?? true} text={lostOpen ? null : (shownFound?.text ?? null)} testId="pay-lock-resolve" />}
         {card && found && owner.kind === "identity" && (
-          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} checking={userChecking} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
+          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} checking={userChecking} onRetry={userUnread ? () => void publishedRead.refetch() : undefined} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}
         {!held && !card && (
           <>
@@ -1091,7 +1108,7 @@ export function Pay({
             {amountUnderFrom && amountFields}
             {platformPay && (
               <section className="pay-section pay-amount-main">
-                <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={() => finished(tip ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
+                <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} onLeave={(paid) => finished(paid && found?.identity === paid.identity ? found : null)} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {coreForm && (
@@ -1309,7 +1326,7 @@ export function Pay({
           }}
         />
       )}
-      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} onSentDone={() => finished(tip && shieldedSentTo.current === tip.address ? found : null)} />
+      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} onSentDone={() => finished(found !== null && shieldedSentUser.current === found.identity ? found : null)} />
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
           chooseSaved(address, name);

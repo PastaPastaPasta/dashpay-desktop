@@ -46,6 +46,13 @@ describe("the From step for a payment to a username", () => {
     });
   });
 
+  it("Mixed, which reaches Platform only through Shielded, says so", () => {
+    const platformOnly = { core: null, platform: "tdash1platform", shielded: null };
+    expect(reasons({ ...address, dest: "platform", payUser: platformOnly }).mixed).toEqual([
+      "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.", "mixedToShielded",
+    ]);
+  });
+
   it("never offers the Dash wallet's resumable payment to a Shielded address", () => {
     const row = fromRows({ ...address, dest: "shielded", payUser: { core: null, platform: null, shielded: "tdash1zshielded" } })[0];
     expect(row.source).toBe("core");

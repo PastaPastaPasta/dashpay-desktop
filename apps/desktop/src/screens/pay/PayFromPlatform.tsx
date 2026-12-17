@@ -94,8 +94,8 @@ function SendSheet({
   onRetry,
   onLeave = leaveFinishedFlow,
 }: {
-  /** Leaves a payment shown as sent (by default, back to where Send was opened from). */
-  onLeave?: () => void;
+  /** Leaves a payment shown as sent (by default, back to where Send was opened from): `paid`, the username it paid. */
+  onLeave?: (paid?: TipRecipient) => void;
   flow: PlatformSendFlow;
   confirmed: Confirmed | null;
   credits: (c: string) => string;
@@ -112,7 +112,7 @@ function SendSheet({
   // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
   const finish = () => {
     close();
-    if (sent && !flow.running) onLeave();
+    if (sent && !flow.running) onLeave(confirmed?.tip);
   };
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
@@ -250,7 +250,7 @@ export const platformSendMayLand = (walletId: string) => landingSends.has(wallet
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
 
-export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; onLeave?: () => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
+export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; onLeave?: (paid?: TipRecipient) => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
   const flow = useModel(sendFor(b, walletId));
