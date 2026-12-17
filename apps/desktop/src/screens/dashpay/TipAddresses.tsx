@@ -188,10 +188,7 @@ function OwnTipSheet({ walletId, identity, onClose }: Props & { onClose: () => v
                     </div>
                     <div className="tip-actions">
                       {address && <DashButton size="small" variant="tintedGray" disabled={busy || read.isFetching} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
-                      {(kind !== "shielded" || !address || (shielded.isSuccess && address !== shielded.data)) && kind !== "platform" && (
-                        <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
-                      )}
-                      {kind === "platform" && (
+                      {(kind !== "shielded" || !address || (shielded.isSuccess && address !== shielded.data)) && (
                         <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
                       )}
                     </div>
