@@ -225,6 +225,44 @@ test("Edit profile's Open Settings, with pictures off, lands on the setting it n
   await expect(page.getByTestId("settings-contact-pictures")).toBeInViewport();
 });
 
+// Cold (Settings not yet opened) and on a slow engine, Open Settings lands with the privacy card on
+// screen in every frame it is drawn, and holds it there while the cards above fill in. Each sample's
+// frame is asked for after the previous paint, so it reads what was painted.
+for (const extra of ["", "&delay=400"])
+  test(`Edit profile's Open Settings lands on the privacy card and holds it (${extra ? "slow engine" : "cold"})`, async ({ page }) => {
+    await openPhone(page, "dashpay-pictures-off", "light", extra);
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-edit").tap();
+    const open = page.getByTestId("edit-profile-open-settings");
+    await open.waitFor();
+    await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__land = [];
+      w.__landRun = true;
+      const loop = () =>
+        requestAnimationFrame(() => {
+          const el = document.querySelector('[data-testid="settings-privacy"]');
+          w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+          if (w.__landRun) setTimeout(loop, 0);
+        });
+      loop();
+    });
+    await open.tap();
+    await expect(page.getByTestId("settings-contact-pictures")).toBeVisible({ timeout: 15_000 });
+    await settle(page);
+    await page.waitForTimeout(1000);
+    const tops = (await page.evaluate(() => {
+      const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+      w.__landRun = false;
+      return w.__land;
+    })).filter((t): t is number => t !== null);
+    const view = page.viewportSize()!.height;
+    const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
+    expect(tops.length).toBeGreaterThan(10);
+    expect(tops.filter((t) => t < bar.y + bar.height - 1 || t > view - 40), `tops ${[...new Set(tops)].join(", ")}`).toEqual([]);
+    expect([...new Set(tops)], "the card never moves once drawn").toEqual([tops[0]]);
+  });
+
 test("a Local currency page open as the window widens out of the phone layout shows General, where a window keeps it", async ({ page }) => {
   await openPhone(page, "funded");
   await fromMore(page, "settings-currency");
