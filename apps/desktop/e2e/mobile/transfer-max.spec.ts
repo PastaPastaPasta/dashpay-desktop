@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { armed } from "../helpers";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Transfer's Max on a phone (#2515): Max reads as on only while the field holds the current maximum for the route and
@@ -296,6 +297,24 @@ test("from the Dash wallet, Max waits for the wallet's coins: the amount is not 
   const pressedAt = (await frames(page)).findIndex((f) => f.startsWith("true|"));
   await framesAfter(page, pressedAt);
   expect((await frames(page)).slice(pressedAt).filter((f) => !f.startsWith("true|"))).toEqual([]);
+});
+
+test("platform → shielded on a PIN wallet: Max, then the balance grows; the PIN step names the field's figure, not the whole new balance", async ({ page }, info) => {
+  await open(page, info.project.name, { extra: "&unlock=pin-nobio" });
+  await route(page, "platform", "shielded");
+  const first = await takeMax(page);
+  await grow(page, "platform");
+  await expect(max(page)).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
+  await settle(page);
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("platform-shield-body")).toHaveAttribute("data-step", "confirm", { timeout: 15_000 });
+  const go = page.getByTestId("platform-shield-go");
+  await armed(go);
+  await go.tap();
+  const summary = page.getByTestId("grant-sheet-summary");
+  await expect(summary).toBeVisible({ timeout: 20_000 });
+  const named = (await summary.innerText()).match(/\d[\d.,\u2009]*/)?.[0] ?? "";
+  expect(duffsOf(named), `the step says ${await summary.innerText()}`).toBe(duffsOf(first));
 });
 
 test("Max on, then the route changes: the new route's Max is off until it is pressed there", async ({ page }, info) => {
