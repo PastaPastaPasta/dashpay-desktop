@@ -93,6 +93,8 @@ export interface ShieldedWorld {
   shield: "applied" | "proofWaiting" | "checking" | "notApplied";
   /** Platform still refuses to apply a resumed lock. */
   resumeNotApplied?: boolean;
+  /** What a resumed shield comes to when it is not applied at once: still waiting on its proof, or unknown. */
+  resumeStays?: "proofWaiting" | "checking";
   /** A lock left waiting for its proof gets it this long after (ms): its pending shield turns proved. */
   proofAfterMs?: number;
   /** When each waiting lock gets its proof (ms since the epoch). */
@@ -1099,7 +1101,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const purpose = checkGrant(ctx.world, grant, walletId, [pending.recipient ? "shieldPayment" : "platformOp"])?.grant.purpose;
     if (pending.recipientUnavailable || (pending.recipient ? purpose?.kind !== "shieldPayment" || purpose.plan !== pending.paymentPlan || purpose.maxDuffs !== 1 : purpose?.kind !== "platformOp" || purpose.maxDuffs < 1)) return raise("platform.grant_invalid", "grant invalid");
     useGrant(ctx.world, grant);
-    s.shield = s.resumeNotApplied ? "notApplied" : "applied";
+    s.shield = s.resumeNotApplied ? "notApplied" : (s.resumeStays ?? "applied");
     return shieldEnd(s, txid, pending.duffs, pending.recipient);
   },
   shield_mixed_quote: ({ walletId }: { walletId: string }, ctx: Ctx): MixedShieldQuote => {
