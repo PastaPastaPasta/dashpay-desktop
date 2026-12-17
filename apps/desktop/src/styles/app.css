@@ -11626,6 +11626,12 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+/* In a window the step is drawn under the sheet's choice: the choice keeps its own height above it
+   (a wizard's body would otherwise give way and its footer land on its rows) and the body scrolls. */
+:root:not([data-layout="compact"]) .sheet-body:has(> .sheet-credential > .cred-step) > :not(.sheet-credential) {
+  flex-shrink: 0;
+}
+
 /* A PIN wallet's credential step on a phone (masternodes/credential.tsx `PinStep`): the sheet's body
    and its actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title,
    Back under the keys; the sheet never gets shorter for it. */

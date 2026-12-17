@@ -323,6 +323,15 @@ for (const size of WINDOWS)
         const panel = page.locator(".sheet").filter({ has: target });
         await rest(page);
         const chosen = await choiceOf(panel);
+        // The parts of the choice whose content spills out of their box (onto what follows them): the
+        // step drawn under the choice adds none (a wizard squeezed by it put its footer on its rows).
+        const spilling = () =>
+          panel.evaluate((s) =>
+            [...s.querySelectorAll<HTMLElement>(":scope > .sheet-body > :not(.sheet-credential), :scope > .sheet-body > :not(.sheet-credential) *")]
+              .filter((e) => e.clientHeight > 0 && getComputedStyle(e).overflowY === "visible" && e.scrollHeight > e.clientHeight + 1)
+              .map((e) => e.dataset.testid ?? e.className.toString()),
+          );
+        const spiltBefore = new Set(await spilling());
         await recordFrames(target, sheet.pad);
         await target.click();
         const step = page.getByTestId(`${sheet.pad}-step`);
@@ -344,6 +353,7 @@ for (const size of WINDOWS)
           expect(f.sheet[3], `bottom at frame ${i + 2}`).toBeGreaterThanOrEqual(was[3]);
         }
         expect(await missedKeys(page, sheet.pad), "keys a click at their centre misses").toEqual([]);
+        expect((await spilling()).filter((e) => !spiltBefore.has(e)), "parts of the choice the step squeezed").toEqual([]);
         // The step says what its PIN approves, as a phone's does, and focus is in it.
         await expect(page.getByTestId(`${sheet.pad}-summary`)).toBeVisible();
         expect(await page.getByTestId(`${sheet.pad}-summary`).innerText()).not.toBe("");
