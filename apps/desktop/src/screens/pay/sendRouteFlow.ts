@@ -14,7 +14,7 @@ import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
 import { shieldedErrorText } from "../../shielded/flow";
-import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT, type NamedRequest } from "../../tools/grant";
 import type { StepSummary } from "../../components/stepSummary";
 import { takenDuffs } from "../../components/ReviewSummary";
 import { sendErrorText } from "./model";
@@ -209,7 +209,9 @@ export class SendRouteFlow extends Model {
   }
 
   /** `named`: what the press that asked named, taken before anything was awaited (by default, now). */
-  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient, named = this.grants.pressed()) {
+  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient, ...said: [named?: NamedRequest]) {
+    // A caller that took what its press named is taken at its word, even when it is nothing.
+    const named = said.length > 0 ? said[0] : this.grants.pressed();
     return this.run("start", null, async () => {
       if (tip) throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };

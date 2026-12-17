@@ -89,14 +89,14 @@ export class MarketplaceTrade extends Model {
 
   /** Lists `name` (or changes its price) at `price` credits. `named`: what the press that asked
    * named, taken before the price was read. */
-  list(name: MarketplaceName, price: string, named?: NamedRequest): Promise<TradeOutcome | null> {
+  list(name: MarketplaceName, price: string, ...said: [named?: NamedRequest]): Promise<TradeOutcome | null> {
     return this.#run(
       "list",
       name.label,
       { kind: "marketplaceWrite" },
       (g) => this.api.marketplaceSetPrice(this.walletId, this.identity, name.label, price, g.id),
       undefined,
-      named,
+      ...said,
     );
   }
 
@@ -130,9 +130,11 @@ export class MarketplaceTrade extends Model {
     write: (grant: AuthGrant) => Promise<MarketplaceName>,
     /** After a refusal: the name's state says the write landed after all, or what changed. */
     explain: () => Promise<{ landed: MarketplaceName } | { text: string } | null> = async () => null,
-    // What the press that starts this named, taken before anything is awaited.
-    named = this.grants.pressed(),
+    // What the press that starts this named, taken before anything is awaited; a caller that took
+    // it itself is taken at its word, even when it is nothing.
+    ...said: [named?: NamedRequest]
   ): Promise<TradeOutcome | null> {
+    const named = said.length > 0 ? said[0] : this.grants.pressed();
     if (this.busy) return null;
     this.running = kind;
     // Buying pays the seller: the passphrase prompt says so (DEC-1058 #8).
