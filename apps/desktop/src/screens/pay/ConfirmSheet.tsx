@@ -26,7 +26,7 @@ import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated
 import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
-import { AmountText, Chip, DashButton } from "../../components/basics";
+import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
@@ -43,6 +43,8 @@ import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { type WalletPayee } from "./wallet";
+import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
 import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import {
@@ -54,6 +56,8 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  notSentOutcome,
+  contactPrepareNotSent,
   isContact,
   keepsPromise,
   mixedSendNotes,
@@ -100,11 +104,14 @@ export function ConfirmSheet({
   onOutcome,
   onSend,
   contact,
+  wallet,
   tip,
   unsigned = false,
 }: {
   tip?: TipRecipient;
   contact?: ConfirmContact;
+  /** Another open wallet in this app that the payment pays directly. */
+  wallet?: WalletPayee;
   /** Advanced's Create unsigned transaction (P15): the sheet reviews a PSBT and sends nothing. */
   unsigned?: boolean;
   confirmed: Confirmed;
@@ -294,6 +301,14 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  // A phone's PIN wallet without its biometric will likely be asked for the PIN on the pad: its room
+  // is held while the wallet's policy is read, so the sheet opens at the height it keeps (B-19). Not
+  // once the policy says payments may go without asking (a signing window may cover this one).
+  const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown && !(policy.isSuccess && policy.data === false);
+  // A phone's PIN wallet with its biometric sends with that prompt: while the policy is read the review is already
+  // drawn as it then stays, Send in its place (not yet pressable, its spinner showing the reading) with no line under
+  // it, the reading also said out of sight, so the sheet keeps one height from opening to the prompt (B-19).
+  const promptAhead = compact && pinWallet && !pinGone && pinBiometric && !!actions.send && (!policyKnown || !waitKnown);
   // A short phone at a large text size: the review is taller than its sheet (#2436). While the pad shows, the
   // review's facts stay on screen above it, the card stuck at the top of the sheet's body with what lies between
   // it and the pad scrolling under it. Where the card (who is paid, the fee, Total) and the whole pad fit, the
@@ -307,7 +322,7 @@ export function ConfirmSheet({
   // and on a timer in case frames stall, until three quarters of a second pass with nothing changed. Nothing runs
   // at rest.
   const credential = useRef<HTMLDivElement>(null);
-  const padShown = compact && pinPad;
+  const padShown = compact && (padAhead || pinPad);
   useLayoutEffect(() => {
     const block = credential.current;
     const body = block?.closest<HTMLElement>(".sheet-body");
@@ -452,6 +467,8 @@ export function ConfirmSheet({
       form.style.removeProperty("--facts-pinned-top");
     };
   }, [padShown]);
+  const aheadEntry = usePinEntry({ disabled: true, active: false, onComplete: async () => false });
+  const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
@@ -537,7 +554,7 @@ export function ConfirmSheet({
     const refused = (e: unknown) => {
       setBusy(false);
       if (!mounted.current) {
-        attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+        attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
@@ -572,7 +589,7 @@ export function ConfirmSheet({
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
         if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-      } else attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+      } else attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
     };
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
@@ -661,7 +678,7 @@ export function ConfirmSheet({
     }
     // Two sentences under the "Payment not sent" heading: the refusals that say "not sent" already
     // must not say it twice (Sol r1 #2).
-    const notSent = (text: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text });
+    const notSent = (text: string, error?: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }) });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
 
     if (tip) {
@@ -686,7 +703,15 @@ export function ConfirmSheet({
       const syncing = shownSync(b)?.caughtUp !== true;
       const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
       if (notice) attempt.notice(notice);
-      else notSent(failureText(e, chain, amountUnit, toContact, syncing));
+      else {
+        // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
+        const said = () => {
+          const text = failureText(e, chain, amountUnit, toContact, syncing);
+          return toContact && isAppError(e) && text === e.message ? null : text;
+        };
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
+        notSent(o.text, o.error);
+      }
       return;
     } finally {
       setCheckingContact(false);
@@ -712,10 +737,10 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? ({ kind: "failed", text: failureText(e, chain, amountUnit) } as const) : never ? ({ kind: "failed", text: t("pay.error.lockedBeforeSend") } as const) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.
@@ -814,6 +839,10 @@ export function ConfirmSheet({
                 </span>
               )}
             </DetailRow>
+          ) : wallet ? (
+            <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-wallet">
+              <ReviewedWalletPayee wallet={wallet} address={recipient.address} testId="pay-confirm-wallet-address" />
+            </DetailRow>
           ) : many && received ? (
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
@@ -834,6 +863,7 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
+          {!isContact(recipient) && wallet && recipient.message && <DetailRow label={t("pay.confirm.note")}>{recipient.message}</DetailRow>}
           {/* Money leaving the wallet: the exact fee and total in DASH, fiat beside them (a phone too). */}
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
             <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
@@ -930,9 +960,20 @@ export function ConfirmSheet({
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
+        {padAhead && (
+          // The pad's room, held while the policy is read: an unseen pad of the real one's size, and
+          // the policy line over it (a screen reader hears only that line).
+          <div className="confirm-pad-ahead" data-testid="pay-confirm-pad-ahead">
+            <div className="confirm-pad-ahead-room" aria-hidden="true" inert>
+              <PinPadView title={t("lock.pin.enter")} testId="pay-confirm-pin-ahead" entry={aheadEntry} disabled />
+            </div>
+            <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
+          </div>
+        )}
         {pinPad && (
           <PinPadView
-            title={t("lock.pin.enter")}
+            // Sending, the pad's own heading says so in its place (B-03): nothing is added under it.
+            title={busy ? busyText : t("lock.pin.enter")}
             testId="pay-confirm-pin"
             entry={pinEntry}
             disabled={pinBlocked}
@@ -943,7 +984,11 @@ export function ConfirmSheet({
             verifying
           />
         )}
-        {!policyKnown ? (
+        {padAhead ? null : promptAhead ? (
+          <VisuallyHidden>
+            <span role="status" data-testid={policyKnown ? undefined : "pay-confirm-policy"}>{policyKnown ? t("pay.confirm.checkingNetwork") : t("pay.confirm.checkingPolicy")}</span>
+          </VisuallyHidden>
+        ) : !policyKnown ? (
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
@@ -998,8 +1043,17 @@ export function ConfirmSheet({
             {watchOnlyNote}
           </p>
         )}
-        {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
-        <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
+        {/* A phone, while it sends: the actions keep their place and the one at work says so with a
+            spinner (B-03); the words are said here for a screen reader, and a PIN step's pad heading
+            says them. The window keeps its one status line in place of the actions (DEC-1058). */}
+        {compact ? (
+          <VisuallyHidden>
+            <span role="status">{busy ? busyText : ""}</span>
+          </VisuallyHidden>
+        ) : (
+          busy && <p className="sheet-text" role="status">{busyText}</p>
+        )}
+        <div className="sheet-actions sheet-actions-fit" style={busy && !compact ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
@@ -1010,16 +1064,18 @@ export function ConfirmSheet({
               variant={actions.unsignedFirst ? "filledBlue" : "tintedBlue"}
               size="large"
               data-testid="pay-confirm-unsigned"
+              busy={creatingUnsigned}
               disabled={busy}
               onClick={() => void createUnsigned()}
             >
-              {t("pay.confirm.createUnsigned")}
+              {creatingUnsigned ? t("pay.confirm.creatingUnsigned") : t("pay.confirm.createUnsigned")}
             </DashButton>
           )}
-          {actions.send && !pinPad && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
-              {busy
-                ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
+          {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
+          {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy || promptAhead ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+              {busy && !creatingUnsigned
+                ? busyText
                 : contact?.acceptsToo
                   ? t("pay.confirm.acceptAndPay")
                   : deviceLock && prompt === "passphrase"
@@ -1048,6 +1104,8 @@ export function ConfirmSheet({
 /** A payment request's rows (BIP70): who asks, from where, its message and its expiry. */
 export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: number }) {
   const t = useT();
+  // A phone names who is paid without a status chip (B2-10): the warning line under the rows says the rest.
+  const compact = useCompact();
   const { merchant } = request;
   return (
     <>
@@ -1055,7 +1113,7 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         {merchant.kind === "verified" ? (
           <span className="request-merchant">
             <span className="confirm-label verbatim" data-testid="pay-confirm-request-name">{merchant.name}</span>
-            <Chip tone="info">{t("pay.request.verified")}</Chip>
+            {!compact && <Chip tone="info">{t("pay.request.verified")}</Chip>}
           </span>
         ) : request.provider !== undefined ? (
           <span className="request-merchant">
@@ -1064,7 +1122,7 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         ) : (
           <span className="request-merchant">
             <span className="confirm-label verbatim">{request.requestHost}</span>
-            <Chip tone="warning">{t("pay.request.unverified")}</Chip>
+            {!compact && <Chip tone="warning">{t("pay.request.unverified")}</Chip>}
           </span>
         )}
       </DetailRow>

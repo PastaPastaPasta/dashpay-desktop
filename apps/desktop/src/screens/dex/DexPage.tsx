@@ -10,7 +10,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { CopyIconButton } from "../../components/copy";
-import { FoldOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
 import { AddressLine } from "../../components/AddressLine";
 import { useCompact } from "../../app/layout";
 import { AmountInput } from "../../components/AmountInput";
@@ -307,6 +307,7 @@ function previewBackend(b: Backend): Backend {
 }
 
 function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummary; network: NetworkInfo; preview?: boolean }) {
+  const compact = useCompact();
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -578,6 +579,21 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   }
 
   // Portal view
+  const startBuy = () => {
+    const firstBuy = defaultBuyAsset(assets);
+    if (firstBuy) setBuyAssetId(firstBuy.id);
+    setBuyAmount("");
+    setBuyRefund("");
+    setBuyActiveOrderId(null);
+    setMode({ kind: "buy", step: "amount" });
+  };
+  const startSell = () => {
+    setPrefillBanner(null);
+    setSellAmount("");
+    setSellAddress("");
+    setMode({ kind: "sell", step: "amount" });
+  };
+
   return (
     <div className="dex-stack" data-testid="dex-portal">
       {catalog.isPending && <LoadingState testId="dex-loading" text={t("dex.portal.loading")} />}
@@ -600,50 +616,48 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         </div>
       )}
 
-      <div className="dex-portal-grid">
-        <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
-          <div className="dex-portal-copy">
-            <h2>{t("dex.portal.buyTitle")}</h2>
-          </div>
-          <DashButton
-            variant="filledBlue"
-            fill
-            data-testid="dex-start-buy"
-            disabled={buyableCount === 0}
-            onClick={() => {
-              const firstBuy = defaultBuyAsset(assets);
-              if (firstBuy) setBuyAssetId(firstBuy.id);
-              setBuyAmount("");
-              setBuyRefund("");
-              setBuyActiveOrderId(null);
-              setMode({ kind: "buy", step: "amount" });
-            }}
-          >
-            {t("dex.portal.buyAction")}
-          </DashButton>
-        </section>
+      {compact ? (
+        // A phone: the two ways as two rows of one group, no title repeating its button.
+        <ul className="ph-group dex-portal-rows" role="list" data-testid="dex-portal-rows">
+          <li>
+            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+              {t("dex.portal.buyAction")}
+            </ActionOnPhone>
+          </li>
+          <li>
+            <ActionOnPhone variant="tintedBlue" icon="send" tone="blue" data-testid="dex-start-sell" disabled={depositPending || assets.length === 0} value={depositPending ? t("pay.confirm.sending") : undefined} onClick={startSell}>
+              {t("dex.portal.sellAction")}
+            </ActionOnPhone>
+          </li>
+        </ul>
+      ) : (
+        <div className="dex-portal-grid">
+          <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
+            <div className="dex-portal-copy">
+              <h2>{t("dex.portal.buyTitle")}</h2>
+            </div>
+            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+              {t("dex.portal.buyAction")}
+            </DashButton>
+          </section>
 
-        <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
-          <div className="dex-portal-copy">
-            <h2>{t("dex.portal.sellTitle")}</h2>
-          </div>
-          <DashButton
-            variant="tintedBlue"
-            fill
-            data-testid="dex-start-sell"
-            disabled={depositPending || assets.length === 0}
-            why={depositPending ? t("pay.confirm.sending") : undefined}
-            onClick={() => {
-              setPrefillBanner(null);
-              setSellAmount("");
-              setSellAddress("");
-              setMode({ kind: "sell", step: "amount" });
-            }}
-          >
-            {t("dex.portal.sellAction")}
-          </DashButton>
-        </section>
-      </div>
+          <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
+            <div className="dex-portal-copy">
+              <h2>{t("dex.portal.sellTitle")}</h2>
+            </div>
+            <DashButton
+              variant="tintedBlue"
+              fill
+              data-testid="dex-start-sell"
+              disabled={depositPending || assets.length === 0}
+              why={depositPending ? t("pay.confirm.sending") : undefined}
+              onClick={startSell}
+            >
+              {t("dex.portal.sellAction")}
+            </DashButton>
+          </section>
+        </div>
+      )}
 
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
       {orders.length > 0 && (
@@ -899,7 +913,10 @@ export function SellFlow({
     if (converted !== null && converted !== amountText) setAmountText(converted);
   }, [converted, amountText, setAmountText]);
   const assetReady = !!asset?.nearAssetId && !asset.halted;
-  const units = useExternalUnits({ unit, shown: dash, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
+  // Typed and parsed in DASH to the duff (`dash`); the captions under the field in the short form.
+  const decimalDigits = useUi((s) => s.prefs.decimalDigits);
+  const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
+  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
@@ -1165,6 +1182,7 @@ export function SellFlow({
             <div className="dex-amount-part">
               <ExternalAmountFields
                 prefix="dex-sell"
+                amountRow
                 shown={dash}
                 maxPending={max.isPending}
                 amount={{
@@ -1445,6 +1463,7 @@ export function BuyFlow({
   const t = useT();
   const b = useBackend();
   const amountId = useId();
+  const compact = useCompact();
   const buyAssets = useMemo(() => assets.filter((a) => a.supportsBuy), [assets]);
   const asset = useMemo(() => resolveCatalogAsset(buyAssets, assetId), [buyAssets, assetId]);
   // The amount waits out typing together with its token, so a new token never quotes an amount typed for the old one.
@@ -1518,6 +1537,18 @@ export function BuyFlow({
 
   const depositCompleted = activeOrder?.status === "completed";
 
+  const buyInput = (
+    <AmountInput
+      id={amountId}
+      className="dex-input"
+      data-testid="dex-buy-amount"
+      unit={compact ? asset?.symbol : undefined}
+      placeholder="0.00"
+      aria-invalid={!!amountProblem}
+      value={amountText}
+      onValue={setAmountText}
+    />
+  );
   return (
     <div className="dex-stack" data-testid="dex-buy-flow">
       <div className="dex-panel-head">
@@ -1557,15 +1588,16 @@ export function BuyFlow({
             {asset && (
               <div className="dex-field-block dex-amount-part">
                 <label className="dex-field-label" htmlFor={amountId}>{t("dex.buy.youPay", { symbol: asset.symbol })}</label>
-                <AmountInput
-                  id={amountId}
-                  className="dex-input"
-                  data-testid="dex-buy-amount"
-                  placeholder="0.00"
-                  aria-invalid={!!amountProblem}
-                  value={amountText}
-                  onValue={setAmountText}
-                />
+                {/* A phone draws the app's one amount row: the amount in its track, its two sides and the
+                    line under it held empty (no Max: the wallet holds none of what pays). */}
+                {compact ? (
+                  <div className="ph-amount-row dex-buy-row">
+                    <span className="ph-amount-track">{buyInput}</span>
+                    <span className="ph-amount-sub" aria-hidden="true" />
+                  </div>
+                ) : (
+                  buyInput
+                )}
                 <div className="dex-field-feedback">
                   {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
                 </div>

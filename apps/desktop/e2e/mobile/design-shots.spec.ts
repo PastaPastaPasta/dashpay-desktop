@@ -136,9 +136,10 @@ const SHOTS: Shot[] = [
     name: "24-toast",
     scenario: "fiat",
     instant: true,
+    // Copying the address says so on its line (D-17): a payment arriving is the toast here.
     go: async (p) => {
-      await p.getByTestId("shortcut-receive").tap();
-      await p.getByTestId("receive-copy-address").tap();
+      await p.getByTestId("hero").waitFor();
+      await p.evaluate(() => window.__dwFixture!.receivePayment(150_000_000));
       await p.getByTestId("toast").first().waitFor();
     },
   },
@@ -209,7 +210,7 @@ const SHOTS: Shot[] = [
     name: "38-spend-buy",
     scenario: "funded",
     extra: "&network=mainnet",
-    go: async (p) => void (await fromMore(p, "explore"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
+    go: async (p) => void (await fromMore(p, "explore-spend"), await p.getByTestId("page-explore").waitFor(), await p.waitForTimeout(600)),
   },
   { name: "39-home-shielded-sync", scenario: "shielded-scanning", go: home },
   {

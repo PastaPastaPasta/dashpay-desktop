@@ -8,8 +8,8 @@ import { fromMore, openPhone } from "./phone";
 async function stores(page: Page, theme: "light" | "dark" = "light") {
   await stubMapTiles(page);
   await openPhone(page, "funded", theme, "&network=mainnet");
-  await fromMore(page, "explore");
-  await page.getByTestId("explore-set-place").tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-location").tap();
   await page.getByTestId("explore-place-input").fill("New");
   await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
   await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();

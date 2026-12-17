@@ -272,7 +272,7 @@ const FORM_SCREENS: Screen[] = [
   }, root: "page-masternodes" },
   // The owner's report: the gift-card Accounts sheet (PiggyCards' sign-up form, CTX's and CardsRelay's email).
   { name: "Gift cards", scenario: "funded", extra: "&network=mainnet&giftCards=on", open: async (page) => {
-    await fromMore(page, "explore");
+    await fromMore(page, "explore-spend");
     await page.getByTestId("page-explore").waitFor();
     await page.getByTestId("explore-scope-all").tap();
     await page.getByTestId("explore-my-cards").tap();

@@ -2,7 +2,8 @@
 // engine parses it, the live estimate of the draft and the refusal it brings, Max, and the footer
 // with the fee line and Review.
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
@@ -12,14 +13,14 @@ import { openActivity, ui, useUi } from "../../app/ui";
 import { useFiat } from "../../fiat/rates";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { AmountText, DashButton, Glyph } from "../../components/basics";
+import { AmountText, DashButton, Glyph, drawsGlyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
 import { SwitchInput } from "../../components/adaptive";
-import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
+import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
-import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
+import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
@@ -344,6 +345,23 @@ export function amountFieldError(duffs: number | null | undefined, invalid: stri
   return duffs !== undefined && duffs <= 0 ? t("pay.error.invalidAmount") : null;
 }
 
+/** `amountFieldError`'s line on a phone's amount row. */
+export function amountFieldLine(duffs: number | null | undefined, unit: string, text = ""): string | null {
+  if (amountFieldError(duffs, "", text) === null) return null;
+  return duffs === null ? t("pay.amountLine.enterInUnit", { unit }) : t("pay.amountLine.enterMoreThanZero");
+}
+
+/** What a phone's amount row says of a refused amount, in the order the row checks them (the fiat entry,
+ * the field, the estimate, Max): one line, its hint under Options. */
+export function amountLineOf(shown: Shown, amount: ReturnType<typeof usePayAmount>, estimate: AmountLine | null, max: { error: string | null; line: AmountLine | null }): AmountLine | null {
+  const { fiat } = amount;
+  if (fiat.error) return { line: fiat.error === ENTRY_TEXT.tooLarge ? t("pay.amountLine.tooLargeToConvert") : t("pay.amountLine.enterInCurrency", { currency: fiat.currency ?? "" }) };
+  const field = amount.error ? amountFieldLine(amount.duffs, shown.name, amount.text) : null;
+  if (field) return { line: field };
+  if (amount.error) return { line: amount.error };
+  return estimate ?? (max.error ? (max.line ?? { line: max.error }) : null);
+}
+
 /** Pay's amount field with its fiat entry (MP-01): the form reads `fiat.error` too, so Review is
  * never open while the field shows one. */
 export function usePayAmount(shown: Shown, initial: string) {
@@ -403,7 +421,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   if (normal && spec) {
     const requested = spec.recipient.amount + spec.more.reduce((sum, recipient) => sum + recipient.amount, 0);
     const shortfall = pendingRefusal(error, requested, pending, hints, shown.withUnit);
-    if (shortfall) refusal = { text: shortfall, field: "amount" };
+    if (shortfall) refusal = { text: shortfall, field: "amount", line: pendingLine(pending, shown.withUnit) };
   }
   // A fully mixed payment refused as an absurd fee: offer Subtract fee with what it would send,
   // from the engine's own estimate of it (MX-FEE); a refusal of that too leaves the reason alone.
@@ -429,8 +447,10 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const data = estimate.isError ? (estimate.error as { data?: { kind?: string; index?: number } | null }).data : null;
   const refusedIndex = data?.kind === "recipient" && typeof data.index === "number" ? data.index : 0;
   const fieldError = (f: "address" | "amount", index = 0) => (refusal?.field === f && refusedIndex === index ? refusal.text : null);
+  /** A phone's line for the amount's refusal (`AmountLine`); `null` with no refusal of it. */
+  const fieldLine = (index = 0): AmountLine | null => (refusal?.field === "amount" && refusedIndex === index ? (refusal.line ?? { line: refusal.text }) : null);
   const ready = !!spec && estimate.isSuccess && !estimate.isFetching && !hold;
-  return { estimate, general, notice, fieldError, ready, offer: subtracted && offer.isSuccess ? offer.data.totalSent : null };
+  return { estimate, general, notice, fieldError, fieldLine, ready, offer: subtracted && offer.isSuccess ? offer.data.totalSent : null };
 }
 
 /** Max (U-03): everything the chosen coins can pay, the fee subtracted from it. */
@@ -447,6 +467,7 @@ export function useMax(
 ) {
   const b = useBackend();
   const [error, setError] = useState<string | null>(null);
+  const [line, setLine] = useState<AmountLine | null>(null);
   const fee = feeMode(advanced);
   const source = coinSource(advanced);
   const pending = usePaymentPending(walletId).confirming;
@@ -457,6 +478,7 @@ export function useMax(
   const clearError = () => {
     seq.current += 1;
     setError(null);
+    setLine(null);
   };
   // The added recipients' total now: an answer for another total is dropped.
   const others = useRef(othersTotal);
@@ -465,6 +487,7 @@ export function useMax(
   accept.current = acceptResult;
   const run = async () => {
     setError(null);
+    setLine(null);
     if (!fee || othersPending) return;
     const asked = others.current;
     const started = ++seq.current;
@@ -476,14 +499,18 @@ export function useMax(
       if (max > asked) {
         set(fieldAmount(shown, max - asked));
       } else {
-        setError((advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null)
-          ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));
+        const shortfall = advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null;
+        setError(shortfall ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));
+        setLine(shortfall ? pendingLine(pending, shown.withUnit) : { line: t(asked > 0 ? "pay.amountLine.moreThanCanSend" : "pay.amountLine.noDash") });
       }
     } catch (e) {
-      if (current()) setError(sendErrorText(e, shown.chain, shown.amountUnit)?.text ?? errorMessage(e));
+      if (!current()) return;
+      const said = sendErrorText(e, shown.chain, shown.amountUnit);
+      setError(said?.text ?? errorMessage(e));
+      setLine(said?.line ?? null);
     }
   };
-  return { run, error, clearError, disabled: !fee || othersPending };
+  return { run, error, line, clearError, disabled: !fee || othersPending };
 }
 
 /** The amount with Max, then Subtract fee (U-03), and the fiat toggle with the other unit under it
@@ -500,11 +527,19 @@ export function AmountFields({
   onSubtractFee,
   inputRef,
   dock = false,
+  maxOn = false,
+  line = null,
+  noticeId,
 }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   max: ReturnType<typeof useMax>;
+  /** The amount is what Max filled in: a phone's Max shows it is on. */
+  maxOn?: boolean;
   error: string | null;
+  /** A phone's line for a refused amount (`amountLineOf`), and the notice its hint is in. */
+  line?: AmountLine | null;
+  noticeId?: string;
   available: number | undefined;
   pending?: number;
   /** The coin source `available` counts. */
@@ -519,6 +554,35 @@ export function AmountFields({
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
   const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
+  const said = fiat.error ?? amount.error ?? error ?? max.error;
+  if (shown.phone)
+    return (
+      <PhoneAmountRow
+        shown={shown}
+        amount={amount}
+        inputRef={inputRef}
+        dock={dock}
+        said={said === null ? null : (line?.line ?? said)}
+        describedBy={line?.hint ? noticeId : undefined}
+        max={{ run: () => void max.run(), disabled: max.disabled, on: maxOn }}
+        onValue={(text) => {
+          max.clearError();
+          fiat.onChange(text);
+        }}
+      >
+        {/* From already says the balance: the available line stays for a screen reader's read of the field. */}
+        {available !== undefined && (
+          <span className="pay-available-line">
+            <span className="pay-available" data-testid="pay-available">
+              {coins === "any"
+                ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
+                : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
+            </span>
+            {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
+          </span>
+        )}
+      </PhoneAmountRow>
+    );
   return (
     <FormField
       label={t("pay.form.amount", { unit: fiat.unitName })}
@@ -567,7 +631,7 @@ export function AmountFields({
             {...p}
             inputRef={inputRef}
             dock={dock}
-            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+            unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
             data-testid="pay-amount"
             value={fiat.value}
             autoComplete="off"
@@ -587,6 +651,160 @@ export function AmountFields({
   );
 }
 
+
+/** A phone's amount on Send, from any source (compact-amount.css, the shared amount row): the amount
+ * and its unit in the track, Max at the end, and under them one line held from the first frame, the
+ * other currency and its switch or in its place what is wrong with the amount, so nothing moves when
+ * either comes or the source changes. `children`: more for a screen reader's read of the line. */
+/** How many times a one-line text's type may step down to fit its line (the steps are compact-money.css's). */
+const FIT_STEPS = 2;
+
+/** A one-line text that never wraps: while it runs past its line, its type steps down a size, as an amount's
+ * digits do, and past the last step scales to its line; back to the first size when the text or the line's width
+ * changes or its glyphs do. Every step is taken before paint: in layout effects, and on a width change or a
+ * glyph change in a ResizeObserver's callback. */
+function useFitLine(text: string | null) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
+  const [width, setWidth] = useState(0);
+  const [drawn, setDrawn] = useState(0);
+  const [sized, setSized] = useState(0);
+  // A step is the step of one text at one width, as its glyphs are then drawn, at one text size: another starts again
+  // at the first size.
+  const key = `${text}\u0000${width}\u0000${drawn}\u0000${sized}`;
+  const [fit, setFit] = useState<{ key: string; step: number; px: number | null }>({ key, step: 0, px: null });
+  const step = fit.key === key ? fit.step : 0;
+  const px = fit.key === key ? fit.px : null;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 0.5) return;
+    if (step < FIT_STEPS) return setFit({ key, step: step + 1, px: null });
+    // Past the last step its type scales to its line, as the amount's digits do at their smallest size: never cut.
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    setFit({ key, step, px: Math.floor(((size * el.clientWidth) / el.scrollWidth) * 10) / 10 });
+  });
+  useEffect(() => {
+    const row = ref.current?.closest(".ph-amount-row");
+    if (!row) return;
+    // Rendered in the callback, before the frame at the new width is painted: never a frame of the old step.
+    const seen = new ResizeObserver((entries) =>
+      flushSync(() => {
+        for (const entry of entries) {
+          if (entry.target === row) setWidth(Math.round(entry.contentRect.width));
+          else setDrawn(Math.round(entry.contentRect.width * 10));
+        }
+      }),
+    );
+    seen.observe(row);
+    // The words at the line's first size, which no step resizes: their width changes only as their glyphs do (a
+    // script's face, Cyrillic say, arriving after the line was fitted), and the line is fitted again before that
+    // frame is painted.
+    if (words.current) seen.observe(words.current);
+    // The text size is set on <html>: the line is fitted again in the change's microtask, before the frame at the new
+    // size is painted (an observer of the line's own boxes may hear of it only a frame later).
+    const html = document.documentElement;
+    const scaleOf = () => html.style.getPropertyValue("--compact-text-scale");
+    let scale = scaleOf();
+    const root = new MutationObserver(() => {
+      if (scaleOf() === scale) return;
+      scale = scaleOf();
+      flushSync(() => setSized((n) => n + 1));
+    });
+    root.observe(html, { attributes: true, attributeFilter: ["style"] });
+    return () => {
+      seen.disconnect();
+      root.disconnect();
+    };
+  }, [text === null]);
+  return { ref, words, step, px };
+}
+
+/** A phone's empty amount: beside a unit written out ("mtDASH") a "0", which the large type holds as it holds
+ * one digit, so the first key never changes the figure's size; else the entry's own placeholder. */
+export const phonePlaceholder = (shown: Shown, fiat: { active: boolean; placeholder: string }) => (!fiat.active && !drawsGlyph(shown.name) ? "0" : fiat.placeholder);
+
+/** A refused amount said on a phone amount row's one line (`.ph-amount-row`): its type steps down to fit, it never
+ * wraps and is never cut (`useFitLine`). */
+export function OneLineRefusal({ said, id, hidden = false }: { said: string; id?: string; hidden?: boolean }) {
+  const fit = useFitLine(said);
+  return (
+    <>
+      <span ref={fit.ref} id={id} className="field-error" aria-hidden={hidden || undefined} data-fit={fit.step || undefined} style={fit.px === null ? undefined : { fontSize: `${fit.px}px` }}>
+        {said}
+      </span>
+      <span ref={fit.words} className="field-error-words" aria-hidden="true">
+        {said}
+      </span>
+    </>
+  );
+}
+
+export function PhoneAmountRow({
+  shown,
+  amount,
+  inputRef,
+  dock = false,
+  said,
+  describedBy,
+  max,
+  onValue,
+  children,
+}: {
+  shown: Shown;
+  amount: ReturnType<typeof usePayAmount>;
+  inputRef?: Ref<HTMLInputElement>;
+  dock?: boolean;
+  /** A refused amount, said on the row's one line: its type steps down to fit, it never wraps. */
+  said: string | null;
+  /** More about it elsewhere on the form (the notice under Options). */
+  describedBy?: string;
+  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null; on?: boolean };
+  /** What a key does to the text: the entry's own change by default. */
+  onValue?: (text: string) => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  const id = useId();
+  const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
+  return (
+    <div className="pay-amount-row ph-amount-row">
+      <label className="form-field ph-amount-track" htmlFor={id}>
+        {t("pay.form.amount", { unit: fiat.unitName })}
+        <AmountInput
+          id={id}
+          inputRef={inputRef}
+          dock={dock}
+          unit={fiat.active ? fiat.currency : drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name}
+          data-testid="pay-amount"
+          value={fiat.value}
+          autoComplete="off"
+          placeholder={phonePlaceholder(shown, fiat)}
+          aria-invalid={!!said}
+          aria-describedby={said ? [`${id}-error`, describedBy].filter(Boolean).join(" ") : `${id}-sub`}
+          onValue={onValue ?? fiat.onChange}
+        />
+      </label>
+      {max && (
+        <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="ph-amount-max" data-testid="pay-max" aria-pressed={max.on} aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+          {t("pay.form.max")}
+          {max.busy !== undefined && <span className="spinner" aria-hidden="true" style={{ visibility: max.busy ? "visible" : "hidden" }} />}
+        </DashButton>
+      )}
+      <div className="ph-amount-sub amount-switch-line" id={said ? undefined : `${id}-sub`}>
+        {said ? (
+          <OneLineRefusal said={said} id={`${id}-error`} />
+        ) : (
+          <>
+            <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
+            <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
+          </>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /** A phone's ⓘ after the available line: the exact amount, and what is still arriving. */
 function AvailableInfo({ shown, available, pending }: { shown: Shown; available: number; pending: number }) {

@@ -2,12 +2,12 @@
 // prepared transaction, so Try again repeats the broadcast), or not sent. Once unknown, a
 // payment never becomes "not sent": a retry's failure stays unknown.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { CompactOnly } from "../../components/adaptive";
-import { AmountText, DashButton, Icon } from "../../components/basics";
+import { AmountText, DashButton, Icon, VisuallyHidden } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";
@@ -118,7 +118,8 @@ export function ResultSheet({
   return (
     <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
       <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
-        <Icon id={ICON[outcome.kind]} size={50} />
+        {/* One mark size for every outcome on a phone, the sent ring's (B-28). */}
+        <Icon id={ICON[outcome.kind]} size={compact ? 64 : 50} />
         {succeeded && <SuccessMark />}
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
@@ -163,18 +164,23 @@ export function ResultSheet({
             </DashButton>
           </div>
         </DetailsPanel>
-      ) : facts}
-      <div className="sheet-actions" style={busy ? { display: "none" } : undefined}>
+      ) : outcome.kind === "failed" && outcome.error ? (
+        <ErrorDetails error={outcome.error} />
+      ) : compact && facts ? <div className="result-facts review-rows">{facts}</div> : facts}
+      {/* A phone's actions stay while a retry runs: Try again says it is sending, in its place (B-03);
+          its sent actions are in reading order, View details over Done (D-60). The window keeps its
+          status line in place of the actions. */}
+      <div className={outcome.kind === "sent" && compact ? "sheet-actions is-reading-order" : "sheet-actions"} style={busy && !compact ? { display: "none" } : undefined}>
         {outcome.kind === "sent" && (
           <>
-            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
-              {t("transfer.outcome.done")}
-            </DashButton>
             <CompactOnly>
               <DashButton variant="tintedBlue" size="large" data-testid="pay-result-view" onClick={() => onDone(true)}>
                 {t("pay.result.view")}
               </DashButton>
             </CompactOnly>
+            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
+              {t("transfer.outcome.done")}
+            </DashButton>
           </>
         )}
         {outcome.kind === "unknown" && (
@@ -183,7 +189,7 @@ export function ResultSheet({
               {t("pay.result.close")}
             </DashButton>
             {(canRetry || busy) && (
-              <DashButton ref={retryButton} variant="filledBlue" size="large" data-testid="pay-result-retry" data-autofocus disabled={busy} onClick={() => void retry()}>
+              <DashButton ref={retryButton} variant="filledBlue" size="large" data-testid="pay-result-retry" data-autofocus busy={busy} disabled={busy} onClick={() => void retry()}>
                 {busy ? t("pay.result.sending") : t("pay.result.retry")}
               </DashButton>
             )}
@@ -200,7 +206,7 @@ export function ResultSheet({
             </DashButton>
           ))}
       </div>
-      {busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
+      {compact ? <VisuallyHidden><span role="status">{busy ? t("pay.result.sendingText") : ""}</span></VisuallyHidden> : busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
     </Sheet>
   );
 }
@@ -228,5 +234,28 @@ export function SendingSheet({ sending, network, onClose }: { sending: Sending; 
         <p className="result-text">{t("pay.result.sendingText")}</p>
       </div>
     </Sheet>
+  );
+}
+
+/** A refusal's code, opened in place under the sentence that says what happened, which it never covers. */
+function ErrorDetails({ error }: { error: string }) {
+  const t = useT();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="disclosure card-l1 result-error-details" data-testid="pay-result-error">
+      <button type="button" className="disclosure-toggle" aria-expanded={open} aria-controls={`${id}-panel`} data-testid="pay-result-error-toggle" onClick={() => setOpen(!open)}>
+        {t("transfer.outcome.details")}
+      </button>
+      {open && (
+        <div id={`${id}-panel`} className="review-rows" data-testid="pay-result-error-panel">
+          <dl className="detail-list result-error">
+            <DetailRow label={t("pay.result.errorCode")} testId="pay-result-error-code">
+              <CopyValue value={error} action={t("pay.result.copyError")} mono ltr />
+            </DetailRow>
+          </dl>
+        </div>
+      )}
+    </div>
   );
 }

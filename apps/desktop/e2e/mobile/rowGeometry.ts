@@ -64,3 +64,7 @@ export const BELL_ROW: RowUnits = { lead: ".contact-avatar", text: ".bell-row-te
 
 /** The history and Activity row template (`tx-row`). */
 export const TX_ROW: RowUnits = { lead: ".tx-row-lead > :first-child, :scope > .tx-row-icon", text: ".tx-row-text", trailing: ".tx-row-trailing" };
+
+/** Spend & buy's list rows (Stores, ATMs, Buy Dash): the logo tile, the name and its lines, the
+ * trailing distance, star slot and chevron. */
+export const EXPLORE_ROW: RowUnits = { lead: ":scope > .explore-logo", text: ".explore-row-text", trailing: ".explore-row-end" };

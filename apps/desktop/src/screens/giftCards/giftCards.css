@@ -345,7 +345,7 @@
   box-sizing: border-box;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-c-button-filled-white-background);
-  border: 1px solid color-mix(in srgb, var(--dw-role-field-stroke) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   overflow: hidden;
 }
 
@@ -358,7 +358,6 @@
 
 .gift-logo-tile.is-fallback {
   background: var(--dw-role-accent-tint);
-  border-color: color-mix(in srgb, var(--dw-role-accent) 22%, transparent);
   color: var(--dw-role-text-link);
   font-weight: 700;
   font-size: 14px;
@@ -366,7 +365,6 @@
 }
 
 .gift-logo-tile.is-fallback[class*="tone-"] {
-  border-color: transparent;
   color: var(--dw-c-white);
 }
 
@@ -1068,12 +1066,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.gift-order-row-currency {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: 500;
 }
 
 .gift-order-row-chevron {

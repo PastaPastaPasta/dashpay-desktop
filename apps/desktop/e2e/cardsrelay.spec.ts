@@ -62,7 +62,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-provider-cardsrelay")).toContainText("CardsRelay");
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "cardsrelay");
-    await expect(page.getByTestId("gift-summary")).toContainText("$24.83 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.83");
 
     await page.getByTestId("gift-quote-submit").click();
     await signInInline(page);
@@ -91,7 +91,7 @@ test("a card sold above face value says so before the quote", async ({ page }) =
   await openGift(page, "fixture premium");
   await page.getByTestId("gift-amount-1000").click();
   await expect(page.getByTestId("gift-fee-row")).toContainText("Provider fee (+1.5%)");
-  await expect(page.getByTestId("gift-summary")).toContainText("$10.15 USD");
+  await expect(page.getByTestId("gift-summary")).toContainText("$10.15");
 });
 
 test("a redemption page opens on its own host and shows the code to enter", async ({ page }) => {

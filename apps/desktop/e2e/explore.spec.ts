@@ -39,7 +39,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
     await download(page);
     await page.getByTestId("explore-privacy").click();
-    await expect(page.getByTestId("explore-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
+    // Who Spend & buy contacts, by name, and what they learn; no host names.
+    const privacy = page.getByTestId("explore-privacy-sheet");
+    for (const who of ["Google Firebase", "CTX", "PiggyCards", "Bitrefill", "CardsRelay", "NEAR Intents", "Maya Protocol", "OpenFreeMap", "IP address"]) await expect(privacy).toContainText(who);
+    await expect(privacy).not.toContainText("googleapis.com");
+    await expect(privacy.locator(".explore-privacy-lines > p")).toHaveCount(5);
+    // The directory's own logos come from three hosts whatever the gift card settings: all named first.
+    await expect(privacy.locator(".explore-privacy-lines > p").first()).toHaveText("Store list: Google Firebase. Logos: Google, CTX and PiggyCards. Each sees your IP address.");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
@@ -245,7 +251,7 @@ for (const theme of THEMES) {
     await openExplore(page, theme);
     await download(page);
     await shot("02-need-place");
-    await page.getByTestId("explore-set-place").click();
+    await page.getByTestId("explore-location").click();
     await page.getByTestId("explore-place-input").fill("New");
     await page.getByTestId("explore-place-results").getByRole("button").first().waitFor();
     await shot("03-place-sheet");

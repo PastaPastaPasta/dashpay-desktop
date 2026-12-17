@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
+import { onePlainCoin } from "./fixtureCoins";
+import { fromMore, giftSignInOnPhone, openActivity, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
 // The figures rule on a phone (format/amount.ts `short`): a list or a row never prints more than
 // four decimals, and never "0.00" for an amount that is not zero (A-07, B-21, C-12). Scanned over
@@ -7,8 +8,9 @@ import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 
-/** `row`: a transaction's figure, never zero; a balance may be. */
-type Figure = { where: string; text: string; row: boolean };
+/** `row`: a transaction's figure, never zero; a balance may be. `exact`: a figure the rule prints
+ * exactly (a payment's own amount and fee on its result): any decimals, still no hyphen-minus. */
+type Figure = { where: string; text: string; row: boolean; exact?: boolean };
 
 async function figures(page: Page, where: string): Promise<Figure[]> {
   const read = (sel: string) => page.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
@@ -22,10 +24,10 @@ const digits = (text: string) => text.replace(/[⁦-⁩⁠  \s+−<-]/g, "")
 
 function check(list: Figure[]) {
   expect(list.length, "figures measured").toBeGreaterThan(0);
-  for (const { where, text, row } of list) {
+  for (const { where, text, row, exact } of list) {
     const d = digits(text);
     const decimals = d.includes(".") ? d.split(".")[1].replace(/\D.*$/, "").length : 0;
-    expect(decimals, `${where}: "${text}"`).toBeLessThanOrEqual(4);
+    if (!exact) expect(decimals, `${where}: "${text}"`).toBeLessThanOrEqual(4);
     expect(text, `${where}: a hyphen-minus`).not.toMatch(/^[⁦]?-/);
     if (row) expect(d, `${where}: "${text}" reads zero`).not.toMatch(/^0\.0+$/);
   }
@@ -49,6 +51,78 @@ test("a contact's activity figures are short (C-12)", async ({ page }) => {
   await page.locator("#contact-detail-name").waitFor();
   await settle(page);
   check(await figures(page, "contact"));
+});
+
+/** Every figure inside the lines `selectors` match (several may share a line): at most four decimals
+ * for Dash, two for a currency, and a minus that is U+2212, never a hyphen. */
+async function lineFigures(page: Page, where: string, selectors: string[]) {
+  const texts = await page.locator(selectors.join(", ")).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
+  expect(texts.length, `${where}: lines measured`).toBeGreaterThan(0);
+  for (const text of texts) {
+    for (const m of text.matchAll(/(\$|€|£)?\d[\d,]*\.(\d+)/g)) expect(m[2].length, `${where}: "${text}"`).toBeLessThanOrEqual(m[1] ? 2 : 4);
+    expect(text, `${where}: a hyphen-minus before a figure`).not.toMatch(/(^|\s)-\s?[$€£\d]/);
+  }
+}
+
+test("CoinJoin's figures are short: what it holds, what Mix may take, the progress", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin", "light", "&coinjoin=on", os(test.info().project.name));
+  await tab(page, "more");
+  await page.getByTestId("more-coinJoin").tap();
+  await page.getByTestId("coinjoin-status").waitFor();
+  await settle(page);
+  // Mix's line states a cap ("up to"): it is exact, its own test is in spend-audit (B-24).
+  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
+});
+
+async function swapSell(page: Page) {
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-sell").tap();
+  await page.getByTestId("dex-sell-external-available").waitFor();
+  await settle(page);
+}
+
+test("Swap's sell caption is short and rounds down: 0.99999810 reads 0.9999, never 1.00", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await swapSell(page);
+  await lineFigures(page, "Swap", ['[data-testid="dex-sell-external-available"]']);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.9999 DASH");
+});
+
+test("Swap's sell caption follows Settings ▸ Decimal places", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-decimals-row").tap();
+  await page.getByTestId("settings-decimals-6").tap();
+  await swapSell(page);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.999998 DASH");
+});
+
+test("Send to another chain: Available is short and rounds down: 0.99999810 reads 0.9999", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("0x00000000000000000000000000000000000000ab");
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-external-available")).toContainText("0.9999 DASH");
+  await lineFigures(page, "Send to another chain", ['[data-testid="pay-external-available"]']);
+});
+
+test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await giftSignInOnPhone(page);
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").tap();
+  await page.getByTestId("gift-summary").waitFor();
+  await lineFigures(page, "gift purchase", ['[data-testid="gift-summary"] dd']);
+  await expect(page.getByTestId("gift-summary")).toContainText("−$");
 });
 
 test("My profile's credit balance: short on its row, the whole amount in its sheet (C-18)", async ({ page }) => {
@@ -219,3 +293,44 @@ for (const r of REVIEWS)
     expect(text, `${r.name}: a figure reads as a bound`).not.toMatch(/<\s?\$?\s?\d/);
     if (r.typed) expect(text, `${r.name}: the amount typed`).toContain(r.typed);
   });
+
+/** The figures under `root` matching `sel`, as shown. */
+async function read(page: Page, sel: string, where: string, extra: Partial<Figure> = {}): Promise<Figure[]> {
+  const texts = await page.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
+  return texts.map((text) => ({ where, text, row: true, ...extra }));
+}
+
+test("Receive's requests state their amount to the duff, in the list and in the request's sheet", async ({ page }) => {
+  await page.addInitScript(() => void (navigator.share = async () => undefined));
+  await openPhone(page, "fiat-testnet-dash-only", "light", "", os(test.info().project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  await page.getByTestId("receive-qr").waitFor();
+  await page.getByTestId("request-fold").tap();
+  await page.getByTestId("request-amount").tap();
+  for (const k of "0.12345678") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await expect(page.getByTestId("request-create")).toBeEnabled();
+  await page.getByTestId("request-create").tap();
+  await page.getByTestId("request-qr").waitFor();
+  await settle(page);
+  const ask = await read(page, "[data-testid='request-ask'] .amount-number", "request sheet", { exact: true });
+  await page.getByTestId("request-sheet").getByRole("button", { name: "Close" }).tap();
+  await page.getByTestId("requests-rows").waitFor();
+  await settle(page);
+  check([...ask, ...(await read(page, "[data-testid='requests-rows'] .request-row-amount .amount-number", "requests", { exact: true }))]);
+});
+
+test("Send's result: its own amount and fee exactly, no hyphen-minus, never a zero", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "", os(test.info().project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("pay-confirm-send").tap();
+  await page.getByTestId("pay-result").waitFor();
+  await settle(page);
+  check(await read(page, "[data-testid='pay-result'] .result-amount .amount-number", "sent", { exact: true }));
+});

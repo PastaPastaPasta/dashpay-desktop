@@ -16,15 +16,18 @@ import { leaveFinishedFlow } from "../../app/navigation";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton, Icon } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { WalletName } from "../../components/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
+import { type WalletPayee } from "./wallet";
+import { ReviewedWalletPayee } from "./WalletPayeeView";
 
-function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
+function Row({ label, testId, children, address, className }: { label: string; testId: string; children: ReactNode; address?: boolean; className?: string }) {
   return (
-    <div className="detail-row">
+    <div className={className ? `detail-row ${className}` : "detail-row"}>
       <dt className="detail-label">{label}</dt>
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
@@ -35,10 +38,11 @@ function Row({ label, testId, children, address }: { label: string; testId: stri
 
 /** A payment the sheet started, from Send to its result: on its way, paid, or stopped. Sending and
  * sent share one footprint, so nothing moves when the payment lands; a stopped one says more. */
-function RouteProgressView({ progress, amount, recipient, refused, starting, resuming, onResume, onClose, onDone }: {
+function RouteProgressView({ progress, amount, recipient, recipientName, refused, starting, resuming, onResume, onClose, onDone }: {
   progress: RouteProgress;
   amount: string;
   recipient: string;
+  recipientName?: string;
   /** Why Resume did not send it. */
   refused: string | null;
   /** Start still runs: the payment can't be left yet. */
@@ -49,8 +53,11 @@ function RouteProgressView({ progress, amount, recipient, refused, starting, res
   onDone: () => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   // A phone keeps the address to one line; the window shows every character, as a payment's review must.
-  const to = useCompact() ? <AddressLine address={recipient} /> : <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
+  const to = recipientName
+    ? <WalletName className="verbatim" name={recipientName} />
+    : compact ? <AddressLine address={recipient} /> : <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
   const sent = progress.kind === "sent";
   const stopped = progress.kind === "stopped" ? progress : null;
   const look = sent ? "result-sent" : stopped?.ended ? "result-failed" : stopped ? "result-unknown" : "";
@@ -107,9 +114,10 @@ export function useRouteSourceBalance(walletId: string, source: PaymentQuote["so
   return undefined;
 }
 
-export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
+export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClose }: {
   tip?: TipRecipient;
   quote: PaymentQuote;
+  wallet?: WalletPayee;
   walletId: string;
   network: NetworkInfo;
   onClose: (started: boolean) => void;
@@ -246,6 +254,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           progress={progress}
           amount={pay.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
+          recipientName={wallet?.name}
           refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
           resuming={flow.busy === "finish"}
@@ -258,13 +267,16 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   }
   return (
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
-      <div className="form-stack">
+      {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
+      <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
-          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!compact}>
-            {compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
+          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
+            {wallet ? (
+              <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
+            ) : compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
-            <bdi dir="ltr">{pay.duffs(quote.amountDuffs)}</bdi>
+            <bdi dir="ltr" data-headline="">{pay.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
             {sourceLabel(quote.source)}
@@ -272,7 +284,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
             <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
-          <Row label={t("pay.confirm.total")} testId="pay-route-total">
+          <Row label={t("pay.confirm.total")} testId="pay-route-total" className="review-summary-total">
             <bdi dir="ltr">{pay.duffs(total)}</bdi>
           </Row>
         </dl>
@@ -301,9 +313,12 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
                 {t("pay.route.refused.show")}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={launching || flow.busy !== null} onClick={close}>
-                {t("pay.route.confirm.back")}
-              </DashButton>
+              // A phone goes back with the sheet's ×, which does the same.
+              !compact && (
+                <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={launching || flow.busy !== null} onClick={close}>
+                  {t("pay.route.confirm.back")}
+                </DashButton>
+              )
             ))}
           <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} disabled={launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
