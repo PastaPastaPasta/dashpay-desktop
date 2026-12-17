@@ -134,20 +134,56 @@ test("a wallet menu closing as the wallet locks goes with it", async ({ page }) 
   expect(await page.evaluate(() => (window as unknown as { __both: boolean }).__both)).toBe(false);
 });
 
-test("a wallet menu closing as the app goes to the background goes at once", async ({ page }) => {
+// Leaving the app ends a held exit in the same call, not a frame later: its timers may not run once away.
+// The shell's word comes through its event channel, so that one is looked at in the next frame.
+const leaving = {
+  "goes to the background": () => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  },
+  "is being left (pagehide)": () => window.dispatchEvent(new Event("pagehide")),
+  "is away, as the shell says": () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "away" }),
+};
+const nextFrame = new Set(["is away, as the shell says"]);
+
+for (const [how, leave] of Object.entries(leaving))
+  test(`a wallet menu closing as the app ${how} goes at once`, async ({ page }) => {
+    await openMenu(page);
+    await holdExit(page);
+    await page.getByTestId("toolbar-wallet-menu-close").tap();
+    await expect(page.locator(`${MENU}[data-closing]`)).toHaveCount(1);
+    const left = await page.evaluate(
+      async ([leave, later]) => {
+        new Function(`return (${leave})()`)();
+        if (later) await new Promise(requestAnimationFrame);
+        return document.querySelectorAll("[data-closing]").length;
+      },
+      [leave.toString(), nextFrame.has(how)] as const,
+    );
+    expect(left).toBe(0);
+  });
+
+test("a wallet menu closing as a sheet opens gives way to it at once", async ({ page }) => {
   await openMenu(page);
   await holdExit(page);
   await page.getByTestId("toolbar-wallet-menu-close").tap();
   await expect(page.locator(`${MENU}[data-closing]`)).toHaveCount(1);
-  const left = await page.evaluate(
+  const seen = await page.evaluate(
     () =>
-      new Promise<number>((r) => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-        document.dispatchEvent(new Event("visibilitychange"));
-        requestAnimationFrame(() => r(document.querySelectorAll("[data-closing]").length));
+      new Promise<{ closing: number; sheet: boolean }[]>((r) => {
+        const frames: { closing: number; sheet: boolean }[] = [];
+        document.querySelector<HTMLElement>('[data-testid="tab-money"]')!.click();
+        const end = performance.now() + 500;
+        const frame = () => {
+          frames.push({ closing: document.querySelectorAll("[data-closing]").length, sheet: !!document.querySelector('.sheet-scrim > [data-testid="money-sheet"]') });
+          if (performance.now() < end) requestAnimationFrame(frame);
+          else r(frames);
+        };
+        requestAnimationFrame(frame);
       }),
   );
-  expect(left).toBe(0);
+  expect(seen.some((f) => f.sheet)).toBe(true);
+  expect(seen.filter((f) => f.closing > 0)).toEqual([]);
 });
 
 test("with reduced motion the wallet menu goes at once", async ({ page }) => {
@@ -197,6 +233,36 @@ test("a contact's page slides out to the end on back, inert, over a list that is
   await expect(page.locator(PANE)).toHaveCount(0);
 });
 
+test("a contact's page closing as the window widens out of the phone layout goes at once", async ({ page }) => {
+  await openContact(page);
+  await holdExit(page);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(`${PANE}[data-closing]`)).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as { __wide: { compact: boolean; closing: boolean; contact: boolean; inert: boolean }[] };
+    w.__wide = [];
+    const frame = () => {
+      const pane = document.querySelector('[data-testid="contacts-pane"]');
+      w.__wide.push({
+        compact: document.documentElement.dataset.layout === "compact",
+        closing: !!pane?.hasAttribute("data-closing"),
+        contact: !!pane?.querySelector('[data-testid="contact-detail"]'),
+        inert: !!pane?.closest("[inert]"),
+      });
+      if (w.__wide.length < 120) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await page.waitForTimeout(300);
+  // In the window layout the pane is the list's own again: no leaving contact, nothing held inert.
+  const wide = (await page.evaluate(() => (window as unknown as { __wide: { compact: boolean; closing: boolean; contact: boolean; inert: boolean }[] }).__wide)).filter((f) => !f.compact);
+  expect(wide.length).toBeGreaterThan(0);
+  expect(wide.filter((f) => f.closing || f.contact || f.inert)).toEqual([]);
+  await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
+});
+
 test("Pay on a contact's page is one slide: the page pushed, the contact's page gone at once", async ({ page }) => {
   await openContact(page);
   await watchClosing(page, PANE);
@@ -231,4 +297,168 @@ test("About's licenses slide out on back too", async ({ page }) => {
   expect((await closings(page))[0]).toMatchObject({ inert: true, animations: ["compact-pane-out"] });
   await expect(page.getByTestId("compact-title")).toHaveText("About");
   await expect(page.getByTestId("settings-licenses")).toHaveCount(0);
+});
+
+const TOAST = '[data-testid="toast"]';
+
+/** A payment comes in, on Home: "Received …", a wallet toast that names an amount and runs out on its own.
+ * The fixture's, so it is the same on every engine (a copy's toast depends on the clipboard). */
+const receive = (page: Page, duffs = 150_000_000) => page.evaluate((d) => void window.__dwFixture!.receivePayment(d), duffs);
+
+async function paymentToast(page: Page) {
+  await openPhone(page);
+  await settle(page);
+  await receive(page);
+  await page.locator(TOAST).waitFor();
+}
+
+test("a toast whose time runs out fades away", async ({ page }) => {
+  await paymentToast(page);
+  await watchClosing(page, TOAST);
+  await expect.poll(async () => (await closings(page)).length, { timeout: 5_000 }).toBe(1);
+  const [first] = await closings(page);
+  expect(first.animations).toContain("compact-toast-out");
+  await expect(page.locator(TOAST)).toHaveCount(0);
+  const [done] = await closings(page);
+  expect(done.gone! - done.at).toBeLessThan(500);
+});
+
+test("a fading toast is hidden from assistive tech and gives way to the next one at once", async ({ page }) => {
+  await paymentToast(page);
+  await holdExit(page);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
+  await expect(page.locator(TOAST)).toHaveAttribute("aria-hidden", "true");
+  await page.evaluate(() => (window as unknown as { __restore: () => void }).__restore());
+  await receive(page, 20_000_000);
+  // The new one shows in its place, not beside it, and is not leaving.
+  await expect(page.locator(TOAST)).toHaveCount(1);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(0);
+  await expect(page.locator(TOAST)).not.toHaveAttribute("aria-hidden", "true");
+});
+
+test("a toast the lock drops goes at once", async ({ page }) => {
+  await paymentToast(page);
+  await watchClosing(page, TOAST);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await expect(page.locator(TOAST)).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("a toast fading as the app goes to the background goes at once", async ({ page }) => {
+  await paymentToast(page);
+  await holdExit(page);
+  await expect(page.locator(`${TOAST}[data-closing]`)).toHaveCount(1, { timeout: 5_000 });
+  const left = await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return document.querySelectorAll('[data-testid="toast"]').length;
+  });
+  expect(left).toBe(0);
+});
+
+test("with reduced motion a toast goes at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await paymentToast(page);
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 5_000 });
+  expect(await closings(page)).toEqual([]);
+});
+
+/** The toast texts the toast host's own state still holds (its hooks), whether drawn or not. */
+const keptToasts = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector(".toast-stack")!;
+    const key = Object.keys(host).find((k) => k.startsWith("__reactFiber$"))!;
+    let fiber = (host as unknown as Record<string, { type: unknown; return: unknown; memoizedState: unknown }>)[key];
+    while (fiber && typeof fiber.type !== "function") fiber = fiber.return as typeof fiber;
+    const kept: string[] = [];
+    for (let hook = fiber?.memoizedState as { memoizedState: unknown; next: unknown } | null; hook; hook = hook.next as typeof hook) {
+      const v = hook.memoizedState as { current?: { text?: string } } | null;
+      if (v && typeof v === "object" && v.current && typeof v.current === "object" && typeof v.current.text === "string") kept.push(v.current.text);
+    }
+    return kept;
+  });
+
+test("a toast's words are not kept once it has gone: after its fade, after the lock drops it", async ({ page }) => {
+  await paymentToast(page);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(100);
+  expect(await keptToasts(page)).toEqual([]);
+  await receive(page, 20_000_000);
+  await page.locator(TOAST).waitFor();
+  expect((await keptToasts(page)).length).toBeGreaterThan(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await page.waitForTimeout(100);
+  expect(await keptToasts(page)).toEqual([]);
+});
+
+// A toast whose time runs out while it cannot be seen goes as main's did: no fade starts that a return would show.
+for (const [how, away, back] of [
+  [
+    "the page is hidden",
+    () => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    () => {
+      delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+  ],
+  ["the page is being left (pagehide)", () => window.dispatchEvent(new Event("pagehide")), () => window.dispatchEvent(new Event("pageshow"))],
+  [
+    "the shell says the app is away",
+    () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "away" }),
+    () => void window.__dwFixture!.shellEvent({ kind: "presence", state: "front" }),
+  ],
+] as const)
+  test(`a toast whose time runs out while ${how} goes at once on the return`, async ({ page }) => {
+    await paymentToast(page);
+    await watchClosing(page, TOAST);
+    await page.evaluate((f) => new Function(`return (${f})()`)(), away.toString());
+    await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+    await page.evaluate((f) => new Function(`return (${f})()`)(), back.toString());
+    await page.waitForTimeout(300);
+    expect(await closings(page)).toEqual([]);
+  });
+
+test("a toast whose time runs out on the lock screen goes at once", async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  // A link the app cannot open: the shell's toast, which shows while locked.
+  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "rejected", reason: { kind: "notALink" } }]));
+  await page.locator(TOAST).waitFor();
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("a toast whose time runs out under a sheet opened since goes at once", async ({ page }) => {
+  await paymentToast(page);
+  await page.getByTestId("tab-money").tap();
+  await expect(page.locator('.sheet-scrim > [data-testid="money-sheet"]')).toHaveCount(1);
+  await watchClosing(page, TOAST);
+  await expect(page.locator(TOAST)).toHaveCount(0, { timeout: 6_000 });
+  await page.waitForTimeout(300);
+  expect(await closings(page)).toEqual([]);
+});
+
+test("after an away and a front in one go, a toast that runs out fades again, with no tap in between", async ({ page }) => {
+  await openPhone(page);
+  await settle(page);
+  await watchClosing(page, TOAST);
+  // The shell's away and front in one task, then a payment with no pointer down: nothing marks the return
+  // but the front itself.
+  await page.evaluate(() => {
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
+  });
+  await receive(page);
+  await page.locator(TOAST).waitFor();
+  await expect.poll(async () => (await closings(page)).length, { timeout: 6_000 }).toBe(1);
 });

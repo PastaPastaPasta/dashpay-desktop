@@ -514,6 +514,18 @@
   }
 }
 
+/* A toast whose time ran out fades back the way it came (components/toast.tsx). */
+[data-layout="compact"] .toast[data-closing] {
+  animation: compact-toast-out 200ms ease-in forwards;
+}
+
+@keyframes compact-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-layout="compact"] :is(.toast, .toast-alert) {
     animation: none;
