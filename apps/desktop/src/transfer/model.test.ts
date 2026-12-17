@@ -1170,6 +1170,47 @@ describe("Max follows the source balance, from every source", () => {
     expect(t.isMax("coreToShielded")).toBe(false);
     expect(t.maxText.coreToShielded).toBeUndefined();
   });
+
+  it("from the Dash wallet: Max holds while its balance and its coins stay, and is forgotten when its coins change", async () => {
+    const { t, quotes, shielded } = model();
+    quotes.shieldQuote.mockResolvedValue(coreMaxQuote(199_998_956));
+    t.start("coreToShielded");
+    await t.max("coreToShielded", 3_000_000_000, (d) => shielded.setText(String(d)), String, "a:0,b:1");
+    // A coin Max does not take (still confirming) arrives: the balance and the coins Max takes stay, and so does Max.
+    t.typed("coreToShielded", 199_998_956, 3_000_000_000, "a:0,b:1");
+    expect(t.holdsMax("coreToShielded", "199998956", 3_000_000_000, "a:0,b:1")).toBe(true);
+    expect(t.isMax("coreToShielded")).toBe(true);
+    // The same balance in other coins: what Max would fill is another figure, so the field's is an amount of its own.
+    expect(t.holdsMax("coreToShielded", "199998956", 3_000_000_000, "a:0,c:2")).toBe(false);
+    t.typed("coreToShielded", 199_998_956, 3_000_000_000, "a:0,c:2");
+    expect(t.isMax("coreToShielded")).toBe(false);
+    expect(t.holdsMax("coreToShielded", "199998956", 3_000_000_000, "a:0,b:1")).toBe(false);
+  });
+
+  it("from Shielded: Max is forgotten when the most one move takes changes", async () => {
+    const { t, quotes } = model();
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, _to: string, c: string) => engineSpendQuote(NOTE_SETS[2], c));
+    t.start("shieldedToCore");
+    const basis = Number(NOTES_BALANCE / 1000n);
+    let filled = 0;
+    await t.max("shieldedToCore", basis, (d) => (filled = d), String, "400000000");
+    t.typed("shieldedToCore", filled, basis, "400000000");
+    expect(t.holdsMax("shieldedToCore", String(filled), basis, "400000000")).toBe(true);
+    t.typed("shieldedToCore", filled, basis, "300000000");
+    expect(t.maxText.shieldedToCore).toBeUndefined();
+    expect(t.holdsMax("shieldedToCore", String(filled), basis, "400000000")).toBe(false);
+  });
+
+  it("Max holds only for the text it filled: an edit, even back to the same digits, forgets it", async () => {
+    const { t, quotes, shielded } = model();
+    quotes.shieldQuote.mockResolvedValue(coreMaxQuote(199_998_956));
+    t.start("coreToShielded");
+    await t.max("coreToShielded", 3_000_000_000, (d) => shielded.setText(String(d)), String);
+    expect(t.holdsMax("coreToShielded", "199998956", 3_000_000_000)).toBe(true);
+    expect(t.holdsMax("coreToShielded", "19999895", 3_000_000_000)).toBe(false);
+    t.edited("coreToShielded");
+    expect(t.holdsMax("coreToShielded", "199998956", 3_000_000_000)).toBe(false);
+  });
 });
 
 describe("offeredAsSource", () => {

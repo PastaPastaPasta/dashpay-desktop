@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { revealRow, useCompact } from "../app/layout";
 import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
@@ -669,8 +669,6 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const shown = useDisplay(network);
   const fmt = useAmount(network);
   const flow = t.flowOf(route);
-  // What Max last filled for (see `maxFor`).
-  const [maxFilledFor, setMaxFilledFor] = useState<string | null>(null);
   useModel(flow);
   const line = useModel(t.lineOf(route));
   const pending = usePendingPlatformFunds(walletId).data;
@@ -690,13 +688,18 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // moves none.
   const coins = isCoreRoute(route) && pools.coreCoins !== undefined ? pools.coreCoins : probe;
   const coreCoinRows = isCoreRoute(route) ? pools.coreCoinRows : undefined;
+  // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
+  const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
+  // What bounds Max's figure beside the source balance: from the Dash wallet the coins a Core Max takes, from Shielded
+  // the most one move takes. Max holds while it and the balance stay as Max read them.
+  const maxBound = coreCoinRows ? coreCoinRows.filter((c) => c.assetLockSpendable).map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`).sort().join(",") : limit === null ? null : String(limit);
   const canMax = !!coins && probe !== null;
   const unavailable = why === null && isCoreRoute(route) ? coreUnavailable(pools) : null;
   // The fee line follows the amount once it is read, and the source balance; nothing is quoted while
   // the route can't run.
   useEffect(() => {
-    if (amount !== undefined) t.typed(route, blocked ? null : amount, probe);
-  }, [t, route, amount, blocked, probe, text]);
+    if (amount !== undefined) t.typed(route, blocked ? null : amount, probe, maxBound);
+  }, [t, route, amount, blocked, probe, maxBound, text]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
   // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.
@@ -751,20 +754,15 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
     void t.max(
       route,
       probe,
-      (duffs) => {
-        flow.setText(fieldAmount(shown, duffs));
-        setMaxFilledFor(maxFor);
-      },
+      (duffs) => flow.setText(fieldAmount(shown, duffs)),
       (duffs) => fieldAmount(shown, duffs),
+      maxBound,
     );
-  // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
-  const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
   const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
-  // Max is on only while the field holds the current maximum: the figure Max filled (the model forgets it once the
-  // amount is edited) for the same route, the same source balance and, from the Dash wallet, the same coins. When
-  // any of them changes the amount stays as it is and Max is off; Max again fills the new maximum.
-  const maxFor = JSON.stringify([route, probe, coins, limit]);
-  const maxOn = maxFilledFor === maxFor && t.maxText[route] !== undefined && t.maxText[route] === flow.text;
+  // Max is on exactly while it holds, as Continue reads it: the field holds what Max filled on this route, for the
+  // source balance and bound it read. An edit, or a change in what Max would fill, leaves the amount as it is and
+  // turns Max off; Max again fills the new maximum.
+  const maxOn = own && t.holdsMax(route, flow.text, probe, maxBound);
   return (
     <form
       ref={form}

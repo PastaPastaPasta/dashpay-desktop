@@ -748,13 +748,21 @@ export class TransferModel extends Model {
   }
 
   private readonly wholeQuote: Record<WholeRouteId, () => Promise<ShieldQuote | PlatformFundQuote | PlatformShieldQuote>>;
-  /** What each Max filled, in duffs, and the source balance it read. */
-  private readonly maxAt: Partial<Record<AmountRouteId, { duffs: number; basis: number }>> = {};
+  /** What each Max filled, in duffs, the source balance it read and what else bounds that figure (`bound`: from the
+   * Dash wallet the coins it takes, from Shielded the most one move takes). */
+  private readonly maxAt: Partial<Record<AmountRouteId, { duffs: number; basis: number; bound: string | null }>> = {};
 
   /** The field of `route` still holds the amount its Max filled: Continue sends a whole-source Max. */
   isMax(route: WholeRouteId): boolean {
     const filled = this.maxText[route];
     return filled !== undefined && filled === this.flowOf(route).text;
+  }
+
+  /** Max holds on `route`: the field holds `text`, what Max filled, for the same source balance (`basis`) and `bound`.
+   * While it holds Continue sends the whole source (`isMax`); once what Max would fill changes, `typed` forgets it. */
+  holdsMax(route: AmountRouteId, text: string, basis: number | null, bound: string | null = null): boolean {
+    const at = this.maxAt[route];
+    return at !== undefined && this.maxText[route] === text && at.basis === basis && at.bound === bound;
   }
 
   /** The amount typed on `route`: what Max filled stays a Core Max until it is edited. */
@@ -1042,26 +1050,26 @@ export class TransferModel extends Model {
   /** The amount typed on `route` (`null`: none, or the route can't run), with the source pool's
    * balance (`basis`): the fee line quotes it, except on a route quoted only on Continue, where
    * typing only clears what Max left. */
-  typed(route: AmountRouteId, amount: number | null, basis?: number | null) {
+  typed(route: AmountRouteId, amount: number | null, basis?: number | null, bound: string | null = null) {
     const line = this.lineOf(route);
-    // Max is the field's figure only for the source balance it read, from any source: another amount or another
-    // balance makes the figure an amount of its own, and Continue sends that figure, never the whole new balance.
+    // Max is the field's figure only for what it read, from any source: another amount, balance or bound makes the
+    // figure an amount of its own, and Continue sends that figure, never the whole new balance.
     const at = this.maxAt[route];
-    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis)) this.edited(route);
+    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis || bound !== at.bound)) this.edited(route);
     if (QUOTE_ON_CONTINUE.has(route) && line.quotedAt(amount, basis)) return;
     line.set(QUOTE_ON_CONTINUE.has(route) ? null : amount, basis);
   }
 
   /** Max on `route`: `probe` is the pool's whole balance in duffs. The field is filled (`fill`, the
    * amount in duffs) only from the last quote that took it; `text` is how the field shows that amount. */
-  async max(route: AmountRouteId, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
+  async max(route: AmountRouteId, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string, bound: string | null = null): Promise<void> {
     const line = this.lineOf(route);
     const got = isWholeRoute(route)
       ? await line.maxWhole(probe, this.wholeQuote[route], (q) => (route === "platformToShielded" ? Number(BigInt((q as PlatformShieldQuote).credits) / CREDITS_PER_DUFF) : (q as ShieldQuote | PlatformFundQuote).duffs))
       : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
     if (text) this.maxText[route] = text(got);
-    this.maxAt[route] = { duffs: got, basis: probe };
+    this.maxAt[route] = { duffs: got, basis: probe, bound };
     fill(got);
   }
 }

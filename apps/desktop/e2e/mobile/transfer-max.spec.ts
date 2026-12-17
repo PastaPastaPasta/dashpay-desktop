@@ -4,7 +4,8 @@ import { openPhone, settle } from "./phone";
 // Transfer's Max on a phone (#2515): Max reads as on only while the field holds the current maximum for the route and
 // its source's balance. When the balance or the route changes, or the amount is edited (even back to the same
 // digits), the amount stays as it is and Max is off; Max again fills the new maximum and is on. What Continue asks for
-// is then the figure in the field, from every source: never the whole new balance.
+// is then the figure in the field, from every source: never the whole new balance. From the Dash wallet and
+// Platform, Max is on exactly while Continue would ask for the whole source.
 test.slow();
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
@@ -147,6 +148,64 @@ for (const [from, to] of ROUTES) {
     await settle(page);
     await expect(max(page)).toHaveAttribute("aria-pressed", "false");
     expect(await takeMax(page)).toBe(first);
+  });
+}
+
+/** The Dash wallet's coins change as the user or the network changes them: a coin still confirming arrives (a Core Max
+ * does not take it), that coin confirms, or the user locks one of the coins Max took. */
+async function coins(page: Page, change: "arrive" | "confirm" | "lock") {
+  await page.evaluate(() => ((window as unknown as { __sent: unknown[] }).__sent.length = 0));
+  await page.evaluate((change) => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    const c = wallet.coins[0];
+    if (change === "arrive") wallet.coins.push({ ...c, outpoint: { ...c.outpoint, vout: 78 }, amount: 30_000_000, spendable: true, confirmations: 0, instantLocked: false, userLocked: false, reserved: false });
+    else if (change === "confirm") wallet.coins = wallet.coins.map((u) => (u.outpoint.vout === 78 ? { ...u, confirmations: 1 } : u));
+    else {
+      const i = wallet.coins.findIndex((u) => u.spendable && !u.userLocked && u.confirmations > 0);
+      wallet.coins[i] = { ...wallet.coins[i], userLocked: true };
+    }
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, balances: null });
+  }, change);
+  // Read: the sheet has the wallet's coins again.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: [string][] }).__sent.some(([c]) => c === "utxos")), { timeout: 15_000 }).toBe(true);
+  await settle(page);
+}
+
+for (const to of ["shielded", "platform"] as const) {
+  test(`core → ${to}: a coin Max does not take arrives; Max stays on, the figure stays and Continue asks for the whole wallet`, async ({ page }, info) => {
+    await open(page, info.project.name);
+    await route(page, "core", to);
+    const first = await takeMax(page);
+    await coins(page, "arrive");
+    await expect(max(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(field(page)).toHaveValue(first);
+    expect(await continueAsks(page), "what Continue asks for while Max holds").toBe("all");
+    const receive = page.getByTestId("transfer-body").locator(".review-summary-amount");
+    await expect(receive).toBeVisible({ timeout: 15_000 });
+    expect(duffsOf(await receive.innerText())).toBeLessThanOrEqual(duffsOf(first));
+  });
+
+  test(`core → ${to}: Max, then a coin still confirming confirms: Max is off, the figure stays and Continue asks for it`, async ({ page }, info) => {
+    await open(page, info.project.name);
+    await route(page, "core", to);
+    await coins(page, "arrive");
+    const first = await takeMax(page);
+    await coins(page, "confirm");
+    await expect(max(page)).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
+    await expect(field(page)).toHaveValue(first);
+    await settle(page);
+    expect(await continueAsks(page), "what Continue asks for").toBe(duffsOf(first));
+  });
+
+  test(`core → ${to}: Max, then a coin it took is locked: Max is off, the figure stays and Continue waits`, async ({ page }, info) => {
+    await open(page, info.project.name);
+    await route(page, "core", to);
+    const first = await takeMax(page);
+    await coins(page, "lock");
+    await expect(max(page)).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
+    await expect(field(page)).toHaveValue(first);
+    await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   });
 }
 
