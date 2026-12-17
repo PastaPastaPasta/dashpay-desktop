@@ -669,8 +669,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const shown = useDisplay(network);
   const fmt = useAmount(network);
   const flow = t.flowOf(route);
-  // What Max last filled: Max reads as on while the field still holds it.
-  const [maxFilled, setMaxFilled] = useState<string | null>(null);
+  // What Max last filled for (see `maxFor`).
+  const [maxFilledFor, setMaxFilledFor] = useState<string | null>(null);
   useModel(flow);
   const line = useModel(t.lineOf(route));
   const pending = usePendingPlatformFunds(walletId).data;
@@ -752,15 +752,19 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       route,
       probe,
       (duffs) => {
-        const filled = fieldAmount(shown, duffs);
-        flow.setText(filled);
-        setMaxFilled(filled);
+        flow.setText(fieldAmount(shown, duffs));
+        setMaxFilledFor(maxFor);
       },
       (duffs) => fieldAmount(shown, duffs),
     );
   // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
   const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
   const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
+  // Max is on only while the field holds the current maximum: the figure Max filled (the model forgets it once the
+  // amount is edited) for the same route, the same source balance and, from the Dash wallet, the same coins. When
+  // any of them changes the amount stays as it is and Max is off; Max again fills the new maximum.
+  const maxFor = JSON.stringify([route, probe, coins, limit]);
+  const maxOn = maxFilledFor === maxFor && t.maxText[route] !== undefined && t.maxText[route] === flow.text;
   return (
     <form
       ref={form}
@@ -818,7 +822,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           size="medium"
           className="ph-amount-max"
           data-testid="transfer-max"
-          aria-pressed={phone ? maxFilled !== null && maxFilled === flow.text : undefined}
+          aria-pressed={phone ? maxOn : undefined}
           aria-busy={line.maxing}
           disabled={maxOff}
           why={why ?? (probe === null || coins === null ? T.loading : null)}
