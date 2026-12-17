@@ -21,7 +21,7 @@ async function typeAmount(page: Page, amount: string) {
   await expect(async () => {
     if (!(await page.getByTestId(key("0")).isVisible())) await page.getByTestId("pay-amount").tap({ timeout: 2_000 }).catch(() => undefined);
     await expect(page.getByTestId(key("0"))).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
+  }, "the keypad opens on a tap of the amount within 20 s").toPass({ intervals: [500, 1_000, 2_000], timeout: 20_000 });
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
