@@ -36,14 +36,18 @@ import { usePayoutNames } from "../history/payoutNames";
 import { useShieldLocks } from "../history/shieldLocks";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
+import { typesSeen, useOfferedTypes } from "../history/activityTypes";
+import { useCoinJoinStatus } from "../coinjoin/queries";
 
 const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE_MS = 250;
 
-const CATEGORIES: { id: string; readonly title: string; categories: TxCategoryName[] }[] = [
+// "Shielded" lists every Shielded record alone: no Core row.
+const CATEGORIES: { id: string; readonly title: string; categories: TxCategoryName[]; shielded?: true }[] = [
   { id: "all", get title() { return tNow("activity.list.categories.all"); }, categories: [] },
   { id: "sent", get title() { return tNow("activity.list.categories.sent"); }, categories: ["sent", "internalTransfer"] },
   { id: "received", get title() { return tNow("activity.list.categories.received"); }, categories: ["received"] },
+  { id: "shielded", get title() { return tNow("activity.list.categories.shielded"); }, categories: [], shielded: true },
   { id: "mixing", get title() { return tNow("activity.list.categories.mixing"); }, categories: ["coinJoin"] },
   { id: "rewards", get title() { return tNow("activity.list.categories.rewards"); }, categories: ["reward"] },
 ];
@@ -65,7 +69,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // A phone shows the list: the table is the desktop's Core view, and its toggle is not drawn there.
   const compact = useCompact();
   const mode: Mode = compact ? "list" : chosenMode;
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sheetTypes, setSheetTypes] = useState<typeof CATEGORIES | null>(null);
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [search, setSearch] = useState("");
   const [date, setDate] = useState<DateChoice>("all");
@@ -101,12 +105,14 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
   const payouts = usePayoutNames(walletId);
+  const shieldedOnly = category.shielded;
   const coreRows = useMemo(() => {
+    if (shieldedOnly) return [];
     const legs = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
     const all = withPayoutNames(legs, payouts.data ?? new Map());
     const routed = routeFilter ? all.filter(keepRow(routeFilter)) : all;
     return tax === "all" ? routed : routed.filter((r) => keepTax(r));
-  }, [history.data, routeFilter, shielded.data, shieldedStatus.data, payouts.data, tax, notes.data]);
+  }, [shieldedOnly, history.data, routeFilter, shielded.data, shieldedStatus.data, payouts.data, tax, notes.data]);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(
@@ -122,31 +128,39 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // The filters only the renderer applies, over the loaded pages while the rest keep loading.
   const localFilter = routeFilter !== null || tax !== "all";
   // Platform-address and Shielded activity join the list with no search text (they have nothing to
-  // search): all of it under "All", Shielded receipts under "Received"; Table mode is the Core columns.
+  // search): all of it under "All", Shielded receipts under "Received", every Shielded record under
+  // "Shielded"; Table mode is the Core columns.
   const listSources = mode === "list" && !text && !localFilter;
   const showAll = listSources && category.id === "all";
   const showReceipts = listSources && category.id === "received";
+  const showShielded = listSources && !!shieldedOnly;
   // Every Platform and Shielded record, which gives an own lock its figure in every view; the list shows them only
-  // under "All" (and Shielded receipts under "Received").
-  const { sources, extra } = useMemo(() => {
+  // under "All" (and Shielded receipts under "Received", every Shielded record under "Shielded").
+  const { sources, extra, pool } = useMemo(() => {
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
     const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
     // A move out of Shielded of several transitions is its one row: not its transitions' receipts too.
     const receipts = moveLegRows(shielded.data).receipts;
     const own = (platform.data ?? []).filter((a) => !receipts.has(a.id));
     const all = withRoutes([...own.map((a, _, every) => platformRow(a, every)), ...pool], routes.list);
-    if (showReceipts) {
-      const received = pool.filter((row) => row.category === "received");
-      return { sources: received, extra: received };
+    if (showReceipts || showShielded) {
+      const picked = showShielded ? pool : pool.filter((row) => row.category === "received");
+      return { sources: picked, extra: picked, pool };
     }
-    return { sources: all, extra: showAll ? all : [] };
-  }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+    return { sources: all, extra: showAll ? all : [], pool };
+  }, [showAll, showReceipts, showShielded, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
+  // A phone offers a type once this wallet is seen to have it (activityTypes.ts); the sheet's list is
+  // taken as it opens, so nothing joins it while it is open.
+  const coinjoin = useCoinJoinStatus(walletId, compact && history.data !== undefined);
+  const loaded = history.data?.pages;
+  const seen = useMemo(() => typesSeen(loaded?.flatMap((p) => p.rows) ?? [], pool, coinjoin.data), [loaded, pool, coinjoin.data]);
+  const offered = useOfferedTypes(seen);
   const shieldLocks = useShieldLocks(walletId);
   // A move's payouts and a route's legs are part of their one row: not rows of their own, nor counted.
   const shownCore = useMemo(() => (showAll ? withoutRouteLegs(withoutMovePayouts(coreRows, shielded.data), routes.list) : coreRows), [showAll, coreRows, shielded.data, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(shownCore, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
-    [shownCore, history.hasNextPage, extra, sources, shieldLocks, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(shownCore, !shieldedOnly && !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }, { sources, competing: shieldLocks.locks, pairUnlinked: shieldLocks.pairUnlinked }),
+    [shownCore, shieldedOnly, history.hasNextPage, extra, sources, shieldLocks, range.dateFrom, range.dateTo, minAmount],
   );
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
   const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
@@ -180,7 +194,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
   const shieldedCount = extraShown.filter((r) => rowSource(r) === "shielded").length;
   type Retryable = { error: unknown; refetch: () => unknown };
-  const optional = showAll || showReceipts
+  const optional = showAll || showReceipts || showShielded
     ? ([
         { query: platform as Retryable, source: showAll ? optionalHistorySource(platform, platformCount) : null },
         { query: shielded as Retryable, source: optionalHistorySource(shielded, shieldedCount) },
@@ -206,7 +220,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const searchOnly = text !== "" && !activityFiltersApplied({ categoryId: category.id, text: "", date, minAmount }) && !localFilter;
   const emptyTitle = compact && historyList.kind === "empty" && searchOnly ? t("components.empty.activitySearch.title", { query: text }) : null;
   const empty = historyList.kind === "empty" && filtered ? EMPTY.activityFiltered : historyEmptyCopy({ arrival: historyList.kind === "arriving" && historyList.why !== "pending" ? historyList.why : "settled", home: false });
-  const coreTotal = history.data?.pages[0]?.totalMatching ?? null;
+  const coreTotal = shieldedOnly ? 0 : (history.data?.pages[0]?.totalMatching ?? null);
   // Every extra row the filters keep counts, loaded or not; Export is the Core history only.
   const total = localFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal - (coreRows.length - shownCore.length) + extraShown.length;
   const ctx = useRowContext(network);
@@ -235,7 +249,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // Load the next page when the end of the list scrolls into view. After a failed page the
   // observer stays off until the user retries, so a persistent error cannot loop.
   const sentinel = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history;
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history;
+  const hasNextPage = !shieldedOnly && history.hasNextPage;
   useLogHistoryFailure(isFetchNextPageError ? history.error : null);
   useEffect(() => {
     const el = sentinel.current;
@@ -251,7 +266,15 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // nothing still explains why Export is off, and still counts the zero, but only once every
   // source has answered: until then the list is still arriving.
   const counted = listShowsCount(historyList, filtered);
-  const exportWhy = exporting ? t("activity.list.exporting") : counted && !coreTotal ? t("activity.list.exportEmpty") : routeFilter ? t("activity.list.exportRemoveRouteFilter") : null;
+  const exportWhy = exporting
+    ? t("activity.list.exporting")
+    : shieldedOnly
+      ? t("activity.list.exportShielded")
+      : counted && !coreTotal
+        ? t("activity.list.exportEmpty")
+        : routeFilter
+          ? t("activity.list.exportRemoveRouteFilter")
+          : null;
   const exportOff = exporting || !coreTotal || routeFilter !== null;
   const stack = usePageStack();
   const onTop = stack[stack.length - 1] === "activity";
@@ -311,7 +334,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               />
             </label>
           )}
-          <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
+          <FilterButton count={active.length} onOpen={() => setSheetTypes(CATEGORIES.filter((c) => offered.has(c.id) || c === category))} />
           <div className="filter-select">
             <span id={`${filterId}-date`}>{t("activity.list.date")}</span>
             <SelectMenu label={t("activity.list.date")} labelledBy={`${filterId}-date`} testId="tx-date" value={date} options={DATE_CHOICES.map((c) => ({ value: c.id, label: c.title }))} onChange={setDate} />
@@ -377,9 +400,9 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           )}
         </div>
       </div>
-      {filtersOpen && (
+      {sheetTypes && (
         <FilterSheet
-          types={CATEGORIES}
+          types={sheetTypes}
           type={category.id}
           onType={(id) => setCategory(CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0])}
           dates={DATE_CHOICES}
@@ -418,7 +441,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           count={historyList.kind === "rows" || historyList.kind === "empty" ? total : null}
           canClear={active.length > 0}
           onClear={resetFilters}
-          onClose={() => setFiltersOpen(false)}
+          onClose={() => setSheetTypes(null)}
         />
       )}
       {exportOpen && (
