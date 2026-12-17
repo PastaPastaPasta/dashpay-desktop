@@ -62,6 +62,9 @@ export interface Credential {
    * the PIN step. Throws what is not the vault's credential refusal. A call made while an earlier one
    * runs never settles (one press, one grant). */
   authorize: (purpose: GrantPurposeSpec) => Promise<AuthGrant | null>;
+  /** `authorize` for several grants from one credential check (one PIN, one passphrase), in the
+   * order of `purposes`: all of them, or `null`. */
+  authorizeSet: (purposes: readonly GrantPurposeSpec[]) => Promise<AuthGrant[] | null>;
   /** A `CredentialField` that can draw the PIN step: the first one mounted draws it. */
   claimStep: (field: StepField) => () => void;
   ownsStep: (field: StepField) => boolean;
@@ -237,19 +240,24 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       setStepOpen(true);
     });
 
-  const authorizeWithPin = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+  /** One grant by `authorize`, several by `authorizeSet`: one credential check either way. */
+  const issue = async (purposes: readonly GrantPurposeSpec[], credential: CredentialSpec): Promise<AuthGrant[]> =>
+    purposes.length === 1 ? [await b.authorize(purposes[0], walletId, credential)] : b.authorizeSet([...purposes], walletId, credential);
+  const revokeAll = (grants: readonly AuthGrant[]) => grants.forEach((grant) => void b.revokeGrant(grant.id).catch(() => null));
+
+  const authorizeWithPin = async (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     // The sheet as it is asked for: the step shows this total whatever the hidden sheet shows later.
     const read = fields.current[0]?.read();
-    before.current = read ? { ...read, line: lineForGrant(read.line, [purpose]) } : NOTHING_BEFORE;
+    before.current = read ? { ...read, line: lineForGrant(read.line, purposes) } : NOTHING_BEFORE;
     left.current = false;
     try {
-      return await authorizeWithPinOnce(purpose);
+      return await authorizeWithPinOnce(purposes);
     } finally {
       setAnswering(false);
     }
   };
 
-  const authorizeWithPinOnce = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+  const authorizeWithPinOnce = async (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     setError(null);
     let asking = prompt === "passphrase";
     // The biometric first where the purpose takes it and the pad was not asked for; else the step.
@@ -282,16 +290,16 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       const typed = isPinCredential(secret);
       secret = null;
       try {
-        const grant = await b.authorize(purpose, walletId, credential);
+        const grants = await issue(purposes, credential);
         verdict?.(true);
         // The sheet said something else while the answer was checked: nothing is sent under it.
         if (stepHolds.current && !stepHolds.current()) left.current = true;
         setStepOpen(false);
         if (left.current) {
-          void b.revokeGrant(grant.id).catch(() => null);
+          revokeAll(grants);
           return null;
         }
-        return grant;
+        return grants;
       } catch (e) {
         const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
         if (hasCode(e, "app.pin_destroyed")) {
@@ -325,25 +333,26 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     }
   };
 
-  const authorize = (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+  const authorizeSet = (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     // A second press while the first one runs does nothing: its call never settles, so it neither
     // authorises nor ends the first press's hold on its sheet.
     if (running.current) return new Promise<never>(() => undefined);
     // A press can wait for a fresh transaction preview while the authorization method changes.
-    if (committedRevision.current !== revision || cachedMethod() !== method) return Promise.resolve(null);
-    return authorizeOnce(purpose);
+    if (purposes.length === 0 || committedRevision.current !== revision || cachedMethod() !== method) return Promise.resolve(null);
+    return authorizeOnce(purposes);
   };
+  const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => (await authorizeSet([purpose]))?.[0] ?? null;
 
-  const authorizeOnce = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+  const authorizeOnce = async (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     running.current = true;
     try {
-      return await (pin ? authorizeWithPin(purpose) : authorizeWithPassphrase(purpose));
+      return await (pin ? authorizeWithPin(purposes) : authorizeWithPassphrase(purposes));
     } finally {
       running.current = false;
     }
   };
 
-  const authorizeWithPassphrase = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+  const authorizeWithPassphrase = async (purposes: readonly GrantPurposeSpec[]): Promise<AuthGrant[] | null> => {
     if (prompt === "passphrase" && !device && passphrase === "") {
       setError(ask);
       return null;
@@ -353,7 +362,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     setPassphrase("");
     setError(null);
     try {
-      return await b.authorize(purpose, walletId, credential);
+      return await issue(purposes, credential);
     } catch (e) {
       // The wallet unlocks with the phone's lock after all: the status is read again.
       if (hasCode(e, "app.device_unlock_required")) void recheck();
@@ -390,6 +399,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     waitSecs,
     attemptsLeft: status?.pinAttemptsLeft ?? null,
     authorize,
+    authorizeSet,
     claimStep,
     ownsStep,
     stepBefore,

@@ -147,6 +147,7 @@ import type {
   JsonValue,
   KeyChangeRequest,
   KeyCheckName,
+  KeyImportLine,
   KeyMaterialInput,
   LaunchInfo,
   Lease,
@@ -4211,6 +4212,31 @@ export function mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: s
 }
 
 /**
+ * Stores many keys at once: `text` holds one a line, `key` or
+ * `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
+ * to the masternode it names or to every one that holds it, for the
+ * roles it has there; the masternode is tracked first. `unlisted`: the
+ * user says what stands beside a WIF is a ProTx hash, so one that is
+ * no masternode the wallet knows is looked up on Platform (a
+ * masternode that left the list); without it such a value is sent
+ * nowhere, as it may be a key, and of two 64-hex values neither is
+ * sent either way. Needs an unlocked vault; no grant. No key is
+ * echoed: a row names its line.
+ */
+export function mnImportKeys(text: string, unlisted: boolean): Promise<Array<KeyImportLine>> {
+  return invoke<Array<KeyImportLine>>("mn_import_keys", { text, unlisted });
+}
+
+/**
+ * Shows the open dialog and imports the chosen key file as
+ * `mn_import_keys` does; `null` when the user cancelled. The file's
+ * text never reaches the renderer.
+ */
+export function mnImportKeysFile(unlisted: boolean): Promise<Array<KeyImportLine> | null> {
+  return invoke<Array<KeyImportLine> | null>("mn_import_keys_file", { unlisted });
+}
+
+/**
  * Deletes the key attached for `role`; `false` when none was.
  */
 export function mnDetachKey(proTxHash: string, role: AttachedKeyRoleName): Promise<boolean> {
@@ -5982,6 +6008,8 @@ export type CommandArgs = {
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
   mn_attach_key: { proTxHash: string; role: AttachedKeyRoleName; key: string };
+  mn_import_keys: { text: string; unlisted: boolean };
+  mn_import_keys_file: { unlisted: boolean };
   mn_detach_key: { proTxHash: string; role: AttachedKeyRoleName };
   mn_keys: { walletId: string; role: MasternodeKeyRoleName; start: number; count: number };
   mn_reveal_key: { walletId: string; role: MasternodeKeyRoleName; index: number; grant: string };
@@ -6609,6 +6637,8 @@ export type CommandResults = {
   mn_untrack: UntrackOutcome;
   mn_set_label: null;
   mn_attach_key: KeyCheckName;
+  mn_import_keys: Array<KeyImportLine>;
+  mn_import_keys_file: Array<KeyImportLine> | null;
   mn_detach_key: boolean;
   mn_keys: Array<MasternodeKeyInfo>;
   mn_reveal_key: RevealedMasternodeKey;
@@ -7238,6 +7268,8 @@ export const COMMANDS: Record<CommandName, string> = {
   mn_untrack: "masternodes",
   mn_set_label: "masternodes",
   mn_attach_key: "masternodes",
+  mn_import_keys: "masternodes",
+  mn_import_keys_file: "masternodes",
   mn_detach_key: "masternodes",
   mn_keys: "masternodes",
   mn_reveal_key: "masternodes",
