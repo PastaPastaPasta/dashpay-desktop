@@ -282,9 +282,16 @@ const STATES: State[] = [
       await page.getByTestId("pay-balance-go").waitFor({ timeout: 20_000 });
       await settle(page);
       const confirm = await measure(page, "pay-balance-body");
-      if (outcome === "unknown") await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.loseReply = true));
+      // A lost reply whose reads fail stays unknown: its sheet holds, hidden, the room of the sent and not-sent words
+      // it could come to, and is measured against English's with English's own held words.
+      if (outcome === "unknown")
+        await page.evaluate(() => {
+          window.__dwFixture!.world.pending.platform!.loseReply = true;
+          window.__dwFixture!.fail("platform_activity", "feature");
+        });
       await authorize(page, page.getByTestId("pay-balance-go"));
       await page.getByTestId("pay-balance-outcome-title").waitFor({ timeout: 20_000 });
+      if (outcome === "unknown") await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", "lost");
       await settle(page);
       return { confirm, result: await measure(page, "pay-balance-body") };
     },
