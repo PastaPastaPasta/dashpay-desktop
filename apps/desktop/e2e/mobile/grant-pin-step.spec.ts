@@ -456,6 +456,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     test.setTimeout(120_000);
     if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
     await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio&safeTop=47&safeBottom=34");
+    await recordGrants(page);
     await flow.go(page);
     await expect(page.getByTestId(`${pad}-keys`)).toBeVisible({ timeout: 20_000 });
     await settle(page);
@@ -470,9 +471,11 @@ for (const [name, flow] of Object.entries(FLOWS)) {
       return rows.length === 1 ? `${text(rows[0].querySelector(".detail-label"))} ${text(rows[0].querySelector(".detail-value"))}` : "";
     });
     if (pressed.id === host) expect(total, "the total the press saw").toBe(pressed.total);
+    // It shows only where the grant caps exactly that figure (checked once the PIN has asked, below).
     const line = page.getByTestId("grant-sheet-line");
-    await expect(line).toHaveText(total);
-    info.annotations.push({ type: "line", description: total || "(none)" });
+    const lineText = ((await line.textContent()) ?? "").replace(/\s+/g, " ").trim();
+    expect(["", total], "the line is the review's total, or nothing").toContain(lineText);
+    info.annotations.push({ type: "line", description: lineText || "(none)" });
     if (total) {
       expect(total).toMatch(/^Total\b.*\d/);
       const figure = total.replace(/^Total(, (about|up to))? /, "");
@@ -496,7 +499,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     if (object) expect(squash(shown), `"${object}" as the review showed it`).toContain(squash(object));
     // The step is named by its sheet's title, that summary and that line.
     const title = await page.getByTestId(host!).locator(".sheet-title").textContent();
-    await expect(page.getByTestId("grant-sheet")).toHaveAttribute("aria-label", [title?.trim(), flat(`${said.head} ${said.tail}`), total].filter(Boolean).join(", ") || "Authorize");
+    await expect(page.getByTestId("grant-sheet")).toHaveAttribute("aria-label", [title?.trim(), flat(`${said.head} ${said.tail}`), lineText].filter(Boolean).join(", ") || "Authorize");
     const place = () =>
       page.getByTestId(host!).evaluate((s) => ({ id: s.dataset.testid, height: Math.round(s.getBoundingClientRect().height), top: Math.round(s.getBoundingClientRect().top), scroll: Math.round(s.querySelector<HTMLElement>(".sheet-body")!.scrollTop) }));
     const during = await place();
@@ -534,6 +537,7 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     else {
       // The question that asked closed on its own confirm (Unfinished's choice): the flow again from the start.
       await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio&safeTop=47&safeBottom=34");
+      await recordGrants(page);
       await flow.go(page);
       asked = await grants(page);
     }
@@ -544,6 +548,15 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     await settle(page);
     await page.waitForTimeout(1_500);
     expect(await grants(page), "one grant for one PIN").toBe(asked + 1);
+    // The line showed the review's total exactly where the grant caps that figure.
+    if (total) {
+      const asks = await grantAsks(page);
+      const last = asks[asks.length - 1].args;
+      // A Platform send's grant names no amount (the engine caps it from its operation).
+      const purposes = last.purposes ?? (last.purpose ? [last.purpose] : []);
+      const cap = purposes.length > 0 ? Math.ceil(purposes.reduce((n, p) => n + capOf(p), 0)) : null;
+      expect(lineText === total, `the line names the review's total exactly when the grant caps it (${total}, cap ${cap} duffs)`).toBe(cap !== null && lineDuffs(total) === cap);
+    }
   });
 }
 
