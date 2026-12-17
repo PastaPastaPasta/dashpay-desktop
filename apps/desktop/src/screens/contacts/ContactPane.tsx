@@ -400,19 +400,22 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
           <h3 id={`${id}-title`} className="contact-pane-heading">
             {t("contacts.activity.title")}
           </h3>
-          <span className="contact-activity-chosen" data-testid="contact-activity-chosen">
-            {filter === "all" ? "" : chosen.title}
-          </span>
+          {/* One button: the choice it shows and its disc, so what looks tappable is. */}
           <button
             type="button"
-            className="filter-button contact-activity-filter-open"
+            className="contact-activity-filter-open"
             data-testid="contact-activity-filter-open"
             data-active={filter !== "all" || undefined}
             aria-haspopup="dialog"
             aria-label={filter === "all" ? t("contacts.activity.filter") : t("contacts.activity.filterOn", { choice: chosen.title })}
             onClick={() => setChoosing(true)}
           >
-            <VectorIcon name="sliders" size={24} />
+            <span className="contact-activity-chosen" data-testid="contact-activity-chosen">
+              {filter === "all" ? "" : chosen.title}
+            </span>
+            <span className="filter-button" data-active={filter !== "all" || undefined}>
+              <VectorIcon name="sliders" size={24} />
+            </span>
           </button>
         </div>
       ) : (

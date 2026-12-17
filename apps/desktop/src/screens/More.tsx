@@ -125,11 +125,8 @@ const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-
 const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
 
 /** A card a screen or more below the top of a phone's Advanced (Network, Connected apps): its search
- * result opens Advanced there. */
-const openAdvancedAt = (testId: string) => () => {
-  navigate("settings", { settingsTab: "advanced" });
-  requestAnimationFrame(() => document.querySelector(`[data-testid="${testId}"]`)?.scrollIntoView({ block: "start" }));
-};
+ * result opens Advanced there, once the card is drawn (settings/settingsFocus.ts). */
+const openAdvancedAt = (testId: string) => () => navigate("settings", { settingsTab: "advanced", settingsFocus: testId });
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (

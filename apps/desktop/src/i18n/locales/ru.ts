@@ -303,5 +303,5 @@ export const ru: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "Повторите попытку через несколько минут.",
   "settings.tabs.currency": "Валюта",
   "settings.currency.off": "Выкл.",
-  "contacts.pane.moreActions": "Другие действия", "contacts.activity.filter": "Показать платежи", "contacts.activity.filterOn": "Показать платежи: {choice}",
+  "contacts.pane.moreActions": "Другие действия",
 };

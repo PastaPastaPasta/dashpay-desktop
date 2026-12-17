@@ -303,5 +303,5 @@ export const ja: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "数分後にもう一度お試しください。",
   "settings.tabs.currency": "現地通貨",
   "settings.currency.off": "オフ",
-  "contacts.pane.moreActions": "その他の操作", "contacts.activity.filter": "支払いを表示", "contacts.activity.filterOn": "支払いを表示：{choice}",
+  "contacts.pane.moreActions": "その他の操作",
 };

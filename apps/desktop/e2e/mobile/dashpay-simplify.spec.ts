@@ -174,6 +174,16 @@ test("the payments' filter: an icon by the heading, which names Sent or Received
   await expect(chosen).toHaveText("Sent");
   await expect(open).toHaveAccessibleName("Show payments: Sent");
   await expect(open).toHaveAttribute("data-active", "true");
+  // The word is part of the one button, inside its hit area: what looks tappable is.
+  const word = (await chosen.boundingBox())!;
+  const button = (await open.boundingBox())!;
+  expect(word.x).toBeGreaterThanOrEqual(button.x - 0.5);
+  expect(word.x + word.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  await chosen.tap();
+  await expect(page.getByTestId("contact-activity-filter-sheet")).toBeVisible();
+  await page.getByTestId("contact-activity-filter-sent").tap();
+  await expect(page.getByTestId("contact-activity-filter-sheet")).toHaveCount(0);
   await expect(page.getByTestId("contact-activity-row").first()).toContainText("Sent");
   await expect(page.getByTestId("contact-activity-row").filter({ hasText: "Received" })).toHaveCount(0);
   await open.tap();
@@ -236,4 +246,58 @@ test("a sign-in link still opens its sheet on a phone, with no profile row in th
   await openPhone(page, "dashpay-registered");
   await deliverConnect(page, "ok");
   await expect(page.getByTestId("connect-sheet")).toBeVisible();
+});
+
+// A search result for a card a screen down a phone's Advanced (Connected apps, Network) lands with
+// the card in view, cold (Settings not yet opened) and on a slow engine, and holds it there while what
+// sits above it fills in. Every drawn frame is sampled after the page's own frame work, from the tap
+// until a second after the page comes to rest: the card's top, once drawn, is on screen and never moves.
+for (const [query, result, card] of [
+  ["Connect an app", "more-find-connect-app", "connected-apps-card"],
+  ["Network", "more-find-network", "settings-network"],
+] as const)
+  for (const extra of ["", "&delay=400"])
+    test(`${query}'s search result lands on its card and holds it (${extra ? "slow engine" : "cold"})`, async ({ page }) => {
+      await openPhone(page, "dashpay-registered", "light", extra);
+      await tab(page, "more");
+      await page.getByTestId("more-search").fill(query);
+      const row = page.getByTestId("more-results").getByTestId(result);
+      await row.waitFor();
+      await page.evaluate((id) => {
+        const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+        w.__land = [];
+        w.__landRun = true;
+        const loop = () =>
+          requestAnimationFrame(() => {
+            const el = document.querySelector(`[data-testid="${id}"]`);
+            w.__land.push(el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().top) : null);
+            if (w.__landRun) setTimeout(loop, 0);
+          });
+        loop();
+      }, card);
+      await row.tap();
+      await expect(page.getByTestId(card)).toBeVisible({ timeout: 15_000 });
+      await settle(page);
+      await page.waitForTimeout(1000);
+      const tops = (await page.evaluate(() => {
+        const w = window as unknown as { __land: (number | null)[]; __landRun: boolean };
+        w.__landRun = false;
+        return w.__land;
+      })).filter((t): t is number => t !== null);
+      const view = page.viewportSize()!.height;
+      const bar = (await page.getByTestId("compact-topbar").boundingBox())!;
+      expect(tops.length).toBeGreaterThan(10);
+      expect(tops.filter((t) => t < bar.y + bar.height - 1 || t > view - 40), `tops ${[...new Set(tops)].join(", ")}`).toEqual([]);
+      expect([...new Set(tops)], "the card never moves once drawn").toEqual([tops[0]]);
+    });
+
+// The filter's sheet is one language: its title and its choices are English in every locale, as the
+// rest of a contact's Activity is (the ⋯'s name is translated).
+test("in German the filter's sheet reads in one language: its title and its choices", async ({ page }) => {
+  await openContact(page, "Bob Builder", "dashpay-registered", "&lang=de");
+  await page.getByTestId("contact-activity-filter-open").tap();
+  const sheet = page.getByTestId("contact-activity-filter-sheet");
+  await expect(sheet.getByRole("heading")).toHaveText("Show payments");
+  await expect(sheet.getByRole("radio")).toHaveText(["All", "Sent", "Received"]);
+  await expect(page.getByTestId("contact-more")).toHaveAccessibleName("Weitere Aktionen");
 });

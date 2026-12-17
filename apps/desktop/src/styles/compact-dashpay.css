@@ -500,8 +500,24 @@
   flex: none;
 }
 
-[data-layout="compact"] .contact-activity-chosen {
+/* The filter's one button: the choice it shows (while on) and its disc, the rest of the row. */
+[data-layout="compact"] .contact-activity-filter-open {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dw-space-s);
+  min-width: 0;
+  min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+[data-layout="compact"] .contact-activity-chosen {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--dw-role-text-link);
@@ -512,7 +528,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 
 [data-layout="compact"] .contact-activity-rows .tx-row {
   min-height: 56px;
