@@ -704,6 +704,11 @@
   line-height: var(--dw-type-subhead-line);
 }
 
+[data-layout="compact"] .mg-reward-nodes.mg-reward-plain .mg-node {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: var(--dw-space-l);
+}
+
 [data-layout="compact"] .mg-node-head {
   display: none;
 }
