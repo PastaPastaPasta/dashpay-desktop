@@ -486,83 +486,181 @@ async function openSort(page: Page) {
   await settle(page);
 }
 
-test("a dropdown is revealed from its trigger's edge as it opens; a row takes a tap only once it shows", async ({ page }) => {
-  await openPhone(page, "dashpay-registered");
-  await tab(page, "contacts");
-  await page.locator(SORT).waitFor();
-  await settle(page);
-  // The reveal held where it starts, as the list is put in the page.
-  await page.evaluate((sel) => {
-    const w = window as unknown as { __holdReveal: MutationObserver };
-    w.__holdReveal = new MutationObserver(() => {
-      const list = document.querySelector(sel);
-      if (list) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 0; }
-    });
-    w.__holdReveal.observe(document.body, { childList: true, subtree: true });
-  }, SORT_LIST);
-  await page.locator(SORT).tap();
-  await page.locator(SORT_LIST).waitFor();
-  const rowsHit = () =>
-    page.locator(SORT_LIST).evaluate((l) =>
-      [...l.querySelectorAll<HTMLElement>('[role="option"]')].map((row) => {
-        const r = row.getBoundingClientRect();
-        return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]') === row;
-      }),
-    );
-  const start = await page.locator(SORT_LIST).evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
-  expect(start.name).toBe("compact-dropdown-in");
-  // From the trigger's edge (the list hangs below it): all of it clipped from below, its top edge open.
-  expect(start.clip).toMatch(/^inset\(-56px -56px 100%/);
-  expect((await rowsHit()).some(Boolean), "a row taken while not yet shown").toBe(false);
-  // Half way, the rows shown take a tap and the ones still under the clip do not.
-  await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().forEach((a) => (a.currentTime = 30)));
-  const half = await page.locator(SORT_LIST).evaluate((l) => {
-    const edge = l.getBoundingClientRect().bottom;
-    const clip = getComputedStyle(l).clipPath;
-    return { clip, edge };
+/** Holds the reveal of the list `sel` at `ms`, from the frame it is put in the page. */
+function holdRevealAt(page: Page, sel: string, ms: number) {
+  return page.evaluate(
+    ({ sel, ms }) => {
+      const w = window as unknown as { __holdReveal?: MutationObserver };
+      w.__holdReveal?.disconnect();
+      w.__holdReveal = new MutationObserver(() => {
+        const list = document.querySelector(sel);
+        if (list) for (const a of list.getAnimations()) { a.pause(); a.currentTime = ms; }
+      });
+      w.__holdReveal.observe(document.body, { childList: true, subtree: true });
+    },
+    { sel, ms },
+  );
+}
+
+/** Lets a reveal held by `holdRevealAt` run to its end. */
+const endReveal = (page: Page, sel: string) =>
+  page.evaluate((sel) => {
+    (window as unknown as { __holdReveal?: MutationObserver }).__holdReveal?.disconnect();
+    document.querySelector(sel)?.getAnimations().forEach((a) => a.finish());
+  }, sel);
+
+/** Points of a grid over the list's box that a tap would not take to the row there (or to the list, between rows). */
+const missed = (page: Page, sel: string) =>
+  page.locator(sel).evaluate((l) => {
+    const box = l.getBoundingClientRect();
+    const rows = [...l.querySelectorAll('[role="option"], [role="menuitem"]')];
+    const out: string[] = [];
+    for (let i = 0; i < 6; i++)
+      for (let j = 0; j < 12; j++) {
+        const x = box.left + 8 + ((box.width - 16) * i) / 5;
+        const y = box.top + 8 + ((box.height - 16) * j) / 11;
+        const hit = document.elementFromPoint(x, y);
+        const row = rows.find((r) => {
+          const b = r.getBoundingClientRect();
+          return x > b.left && x < b.right && y > b.top && y < b.bottom;
+        });
+        if (!(row ? row.contains(hit) : l.contains(hit))) out.push(`${Math.round(x)},${Math.round(y)} → ${hit?.getAttribute("data-testid") ?? hit?.className ?? "nothing"}`);
+      }
+    return out;
   });
-  expect(half.clip).toMatch(/^inset\(-56px -56px calc\(/);
-  const hits = await rowsHit();
-  expect(hits[0], "the first row, shown").toBe(true);
-  await page.evaluate(() => (window as unknown as { __holdReveal: MutationObserver }).__holdReveal.disconnect());
-  await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().forEach((a) => a.finish()));
-  expect((await rowsHit()).every(Boolean)).toBe(true);
+
+/** Transfer at 360 × 640 with text at 1.3 and the OS's insets, its sheet at rest. */
+async function openTransfer(page: Page, info: { project: { name: string } }) {
+  const ios = !info.project.name.startsWith("android");
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openPhone(page, "funded", "light", `&textScale=1.3${ios ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`, ios ? "ios" : "android");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+}
+
+const PICKER = '[data-testid="transfer-picker"]';
+
+test("a dropdown's whole box takes a tap from its first frame; only its paint is revealed, from its trigger's edge", async ({ page }, info) => {
+  await openTransfer(page, info);
+  for (const ms of [0, 15, 30, 75]) {
+    await holdRevealAt(page, PICKER, ms);
+    await page.getByTestId("transfer-from").tap();
+    await page.locator(PICKER).waitFor();
+    const shown = await page.locator(PICKER).evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, size: getComputedStyle(l).maskSize, at: getComputedStyle(l).maskPosition, clip: getComputedStyle(l).clipPath }));
+    expect(shown.name).toBe("compact-dropdown-in");
+    expect(shown.clip).toBe("none");
+    // Hanging below its trigger, it is uncovered downward from its top edge.
+    expect(shown.at).toBe("-56px -56px");
+    if (ms === 0) expect(shown.size).toMatch(/ 56px$/);
+    expect(await missed(page, PICKER), `taps at ${ms} ms`).toEqual([]);
+    await endReveal(page, PICKER);
+    await page.keyboard.press("Escape");
+    await page.locator(PICKER).waitFor({ state: "detached" });
+    await settle(page);
+  }
 });
 
 test("a tap on a dropdown's row as it closes does nothing", async ({ page }) => {
   await openSort(page);
+  const row = (await page.getByTestId("contacts-sort-username").boundingBox())!;
   await holdExit(page);
   await page.keyboard.press("Escape");
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
-  const row = (await page.getByTestId("contacts-sort-username").boundingBox())!;
   await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height / 2);
   await expect(page.locator(SORT)).not.toHaveAttribute("data-value", "username");
 });
 
-test("a dropdown that opens upward is revealed from its trigger's edge too", async ({ page }) => {
+test("a dropdown that opens upward is revealed from its trigger's edge too, its whole box taking a tap from its first frame", async ({ page }) => {
   // A transaction's tax category sits near the foot of its sheet: its list opens over the trigger.
+  const TAX = '[data-testid="tx-tax-select-menu"]';
   await openPhone(page);
   await openActivity(page);
   await settle(page);
   await page.locator("[data-txid]").first().tap();
   await page.getByTestId("tx-detail-facts").waitFor();
   await settle(page);
-  await page.evaluate(() => {
-    new MutationObserver((_, o) => {
-      const list = document.querySelector('[data-testid="tx-tax-select-menu"]');
-      if (!list) return;
-      for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
-      o.disconnect();
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  for (const ms of [0, 15, 30, 75]) {
+    await holdRevealAt(page, TAX, ms);
+    await page.getByTestId("tx-tax-select").tap();
+    const list = page.locator(TAX);
+    await list.waitFor();
+    await expect(list).toHaveAttribute("data-placement", "above");
+    const shown = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, at: getComputedStyle(l).maskPosition }));
+    expect(shown.name).toBe("compact-dropdown-in");
+    // Over its trigger, it is uncovered upward from its bottom edge.
+    expect(shown.at).not.toBe("-56px -56px");
+    expect(shown.at).toMatch(/bottom|100%/);
+    expect(await missed(page, TAX), `taps at ${ms} ms`).toEqual([]);
+    await endReveal(page, TAX);
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    await settle(page);
+  }
+});
+
+test("a dropdown's list closing stays where it was when the pick changes its trigger's width", async ({ page }) => {
+  // The tax category's value is at the row's end: a longer one moves the trigger's start, not the list's.
+  const TAX = '[data-testid="tx-tax-select-menu"]';
+  await openPhone(page);
+  await openActivity(page);
+  await settle(page);
+  await page.locator("[data-txid]").first().tap();
+  await page.getByTestId("tx-detail-facts").waitFor();
+  await settle(page);
   await page.getByTestId("tx-tax-select").tap();
-  const list = page.getByTestId("tx-tax-select-menu");
-  await list.waitFor();
-  await expect(list).toHaveAttribute("data-placement", "above");
-  const during = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
-  expect(during.name).toBe("compact-dropdown-in-above");
-  // From the trigger's edge, under the list: its top still clipped, its bottom open.
-  expect(during.clip).toMatch(/^inset\(calc\(/);
+  await page.locator(TAX).waitFor();
+  await settle(page);
+  const box = () => page.locator(TAX).evaluate((l) => { const r = l.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; });
+  const trigger = () => page.getByTestId("tx-tax-select").evaluate((b) => Math.round(b.getBoundingClientRect().left));
+  const open = await box();
+  const before = await trigger();
+  await holdExit(page);
+  await page.getByRole("option", { name: "Transfer out" }).tap();
+  await expect(page.locator(`${TAX}[data-closing]`)).toHaveCount(1);
+  await expect.poll(trigger).not.toBe(before);
+  for (let n = 0; n < 3; n++) {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+    expect(await box()).toEqual(open);
+  }
+  expect(open[2]).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await endExit(page);
+  await expect(page.locator(TAX)).toHaveCount(0);
+});
+
+test("one list at a time: a list still closing goes as another opens; its rows are not found by test id or role", async ({ page }, info) => {
+  await openTransfer(page, info);
+  await holdExit(page);
+  await page.getByTestId("transfer-from").tap();
+  await page.getByTestId("transfer-picker-shielded").tap();
+  await expect(page.locator(`${PICKER}[data-closing]`)).toHaveCount(1);
+  await expect(page.getByTestId("transfer-picker-shielded")).toHaveCount(0);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await page.getByTestId("transfer-to").tap();
+  await expect(page.locator(PICKER)).toHaveCount(1);
+  expect(await page.evaluate(() => document.querySelectorAll("[data-closing]").length)).toBe(0);
+  await expect(page.getByRole("listbox")).toHaveCount(1);
+  await expect(page.getByTestId("transfer-picker-core")).toHaveCount(1);
+  await page.getByTestId("transfer-picker-core").tap();
+  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "core");
+});
+
+test("Transfer's swap and Max stay out of sight until its list has closed", async ({ page }, info) => {
+  await openTransfer(page, info);
+  const shown = () => page.evaluate(() => [".transfer-swap", ".ph-amount-max"].map((sel) => getComputedStyle(document.querySelector(sel)!).visibility));
+  expect(await shown()).toEqual(["visible", "visible"]);
+  await page.getByTestId("transfer-from").tap();
+  await page.locator(PICKER).waitFor();
+  await settle(page);
+  expect(await shown()).toEqual(["hidden", "hidden"]);
+  await holdExit(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(`${PICKER}[data-closing]`)).toHaveCount(1);
+  expect(await shown()).toEqual(["hidden", "hidden"]);
+  await endExit(page);
+  await expect(page.locator(PICKER)).toHaveCount(0);
+  expect(await shown()).toEqual(["visible", "visible"]);
 });
 
 test("a dropdown's pick applies at the tap; the list then closes in place, inert, and nothing under it moves", async ({ page }) => {
@@ -640,27 +738,24 @@ for (const [how, leave] of Object.entries({
     await expect(page.locator(SORT_LIST)).toHaveCount(0);
   });
 
-test("a dropdown's list closing is not counted in its sheet's scroll extent", async ({ page }, info) => {
-  // Transfer fits itself to its content: picking Mixing changes that content as the list closes.
-  const ios = !info.project.name.startsWith("android");
-  await page.setViewportSize({ width: 360, height: 640 });
-  await openPhone(page, "funded", "light", `&textScale=1.3${ios ? "&safeTop=47&safeBottom=34" : "&safeTop=24&safeBottom=16"}`, ios ? "ios" : "android");
-  await page.getByTestId("shortcut-transfer").tap();
-  await page.getByTestId("amount-keypad").waitFor();
-  await settle(page);
-  await page.getByTestId("transfer-to").tap();
-  await page.getByTestId("transfer-picker-mixing").waitFor();
-  await settle(page);
-  const extent = () => page.getByTestId("transfer-to").evaluate((t) => t.closest(".sheet-body")!.scrollHeight);
-  await holdExit(page);
-  await page.getByTestId("transfer-picker-mixing").tap();
-  await expect(page.locator('[data-testid="transfer-picker"][data-closing]')).toHaveCount(1);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const during = await extent();
-  await endExit(page);
-  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
-  await settle(page);
-  expect(during).toBe(await extent());
+test("a sheet that fits itself comes to rest where it would with the list gone at once", async ({ page }, info) => {
+  // Transfer refits as picking Mixing changes its content while the list closes: it must end where main's does,
+  // which reduced motion shows (the list goes in one frame there).
+  const rest = async () => {
+    await openTransfer(page, info);
+    await page.getByTestId("transfer-to").tap();
+    await page.getByTestId("transfer-picker-mixing").tap();
+    await page.locator(PICKER).waitFor({ state: "detached" });
+    await settle(page);
+    return page.getByTestId("transfer-to").evaluate((t) => {
+      const body = t.closest(".sheet-body")!;
+      const sheet = t.closest(".sheet")!.getBoundingClientRect();
+      return [body.scrollHeight, Math.round(body.scrollTop), Math.round(sheet.top), Math.round(sheet.height)];
+    });
+  };
+  const animated = await rest();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(animated).toEqual(await rest());
 });
 
 test("a sheet closed as its dropdown's list closes takes the list with it; a sliding copy shows none", async ({ page }) => {
@@ -698,7 +793,7 @@ test("a sheet closed as its dropdown's list closes takes the list with it; a sli
   expect(await page.evaluate(() => (window as unknown as { __copies: boolean[] }).__copies)).toEqual([false]);
 });
 
-test("a dropdown's list goes with its trigger as it closes, and at once when the trigger is cut off", async ({ page }) => {
+test("a dropdown's list closing goes at once when what it hangs from moves", async ({ page }) => {
   // A transaction's tax category in a short window: its sheet scrolls, and the tap brings the trigger into view.
   await page.setViewportSize({ width: 360, height: 420 });
   await openPhone(page);
@@ -711,21 +806,15 @@ test("a dropdown's list goes with its trigger as it closes, and at once when the
   const list = page.getByTestId("tx-tax-select-menu");
   await list.waitFor();
   await settle(page);
-  const gap = () => page.evaluate(() => {
-    const l = document.querySelector('[data-testid="tx-tax-select-menu"]')!.getBoundingClientRect();
-    const t = document.querySelector('[data-testid="tx-tax-select"]')!.getBoundingClientRect();
-    return [Math.round(l.top - t.top), Math.round(l.left - t.left)];
-  });
-  const open = await gap();
   const body = page.locator('[data-testid="tx-tax-select"]').locator("xpath=ancestor::*[contains(@class,'sheet-body')][1]");
   expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(40);
   await holdExit(page);
   await page.keyboard.press("Escape");
   await expect(page.locator('[data-testid="tx-tax-select-menu"][data-closing]')).toHaveCount(1);
-  await body.evaluate((b) => void (b.scrollTop -= 10));
+  // Still, it stays.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  expect(await gap()).toEqual(open);
-  await body.evaluate((b) => void (b.scrollTop = 0));
+  await expect(page.locator('[data-testid="tx-tax-select-menu"][data-closing]')).toHaveCount(1);
+  await body.evaluate((b) => void (b.scrollTop -= 10));
   await expect(list).toHaveCount(0);
 });
 

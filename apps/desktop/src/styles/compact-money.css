@@ -2184,15 +2184,15 @@
 }
 
 /* From's menu opens over the line the swap sits on: the swap steps out of sight rather than show
-   half a button under it. */
-[data-layout="compact"] .transfer-ends:has(> .transfer-end-menu-from[data-open]) > .transfer-swap {
+   half a button under it, while the menu shows (open, or closing). */
+[data-layout="compact"] .transfer-ends:has(> .transfer-end-menu-from > .dropdown-menu) > .transfer-swap {
   visibility: hidden;
 }
 
 /* A menu open over the sheet: Max, at the sheet's edge past the menu's, steps out of sight rather than show its
    last letter beside the menu (B2-23). The check sits at each choice's end, after its words, on every phone, so the
-   icons keep one column. */
-[data-layout="compact"] [data-testid="transfer-body"]:has(.transfer-end-menu[data-open]) .ph-amount-max {
+   icons keep one column. Open or closing, while the menu shows. */
+[data-layout="compact"] [data-testid="transfer-body"]:has(.transfer-end-menu > .dropdown-menu) .ph-amount-max {
   visibility: hidden;
 }
 

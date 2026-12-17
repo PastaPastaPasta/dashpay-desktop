@@ -1650,15 +1650,25 @@
 }
 
 /* It is revealed from its trigger's edge as it fades in, and covered back to that edge as it closes
-   (components/Dropdown.tsx). A clip, not a scale: no box around it (a sheet that fits itself to its content)
-   sees it change size in any frame. The clip leaves room for its shadow, which fades with it, so nothing pops
-   at the end. A tap reaches only the rows already shown: the clip is also where it can be hit. */
+   (components/Dropdown.tsx). A mask, not a scale: no box around it (a sheet that fits itself to its content)
+   sees it change size in any frame. A mask, not a clip: only its paint is revealed, and its whole box takes a
+   tap from its first frame, as a list shown at once does. The mask reaches 56px past it for its shadow, which
+   fades with it, so nothing pops at the end. */
 [data-layout="compact"] .dropdown-menu {
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-clip: no-clip;
+  mask-clip: no-clip;
+  -webkit-mask-origin: border-box;
+  mask-origin: border-box;
+  -webkit-mask-position: -56px -56px;
+  mask-position: -56px -56px;
   animation: compact-dropdown-in 150ms var(--compact-ease);
 }
 
 [data-layout="compact"] .dropdown-menu[data-placement="above"] {
-  animation-name: compact-dropdown-in-above;
+  -webkit-mask-position: left -56px bottom -56px;
+  mask-position: left -56px bottom -56px;
 }
 
 [data-layout="compact"] .dropdown-menu[data-closing] {
@@ -1666,51 +1676,37 @@
   pointer-events: none;
 }
 
-[data-layout="compact"] .dropdown-menu[data-placement="above"][data-closing] {
-  animation-name: compact-dropdown-out-above;
-}
-
 @keyframes compact-dropdown-in {
   from {
     opacity: 0;
-    clip-path: inset(-56px -56px 100% -56px);
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: calc(100% + 112px) 56px;
+    mask-size: calc(100% + 112px) 56px;
   }
 
   to {
-    clip-path: inset(-56px);
-  }
-}
-
-@keyframes compact-dropdown-in-above {
-  from {
-    opacity: 0;
-    clip-path: inset(100% -56px -56px -56px);
-  }
-
-  to {
-    clip-path: inset(-56px);
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: calc(100% + 112px) calc(100% + 112px);
+    mask-size: calc(100% + 112px) calc(100% + 112px);
   }
 }
 
 @keyframes compact-dropdown-out {
   from {
-    clip-path: inset(-56px);
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: calc(100% + 112px) calc(100% + 112px);
+    mask-size: calc(100% + 112px) calc(100% + 112px);
   }
 
   to {
     opacity: 0;
-    clip-path: inset(-56px -56px 100% -56px);
-  }
-}
-
-@keyframes compact-dropdown-out-above {
-  from {
-    clip-path: inset(-56px);
-  }
-
-  to {
-    opacity: 0;
-    clip-path: inset(100% -56px -56px -56px);
+    -webkit-mask-image: linear-gradient(black, black);
+    mask-image: linear-gradient(black, black);
+    -webkit-mask-size: calc(100% + 112px) 56px;
+    mask-size: calc(100% + 112px) 56px;
   }
 }
 

@@ -4,10 +4,10 @@
 // a name move through the values and bring the one reached into view. A tap outside, a resize, or
 // a scroll that leaves the trigger cut off or covered closes it; the list moves with its trigger, so
 // any other scroll (a long locale's taller sheet, a value brought into view) leaves it open.
-// On a phone the list is revealed from its trigger's edge as it opens, a row taking a tap only once it shows,
-// and covered back to that edge as it closes (`useClosing`), inert from its first closing frame; it goes in
-// one frame when its trigger goes away (a scroll that cuts it off, a resize) and inside a sheet that holds a
-// secret.
+// On a phone the list is revealed from its trigger's edge as it opens, its whole box taking taps from its first
+// frame as a list shown at once would, and covered back to that edge as it closes (`useClosing`), inert from
+// its first closing frame and held where it was; it goes in one frame when its trigger goes away (a scroll, a
+// resize), when another list opens, and inside a sheet that holds a secret.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { device } from "../app/device";
@@ -29,6 +29,9 @@ export interface DropdownOption<T> {
 export type TriggerProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children" | "type"> & { [data: `data-${string}`]: string | undefined };
 
 const TYPEAHEAD_MS = 600;
+
+/** The lists closing now: each ends at once when another opens. */
+const closingLists = new Set<() => void>();
 const GAP = 4;
 
 function clipOf(el: HTMLElement): { top: number; bottom: number } {
@@ -140,6 +143,8 @@ export function Dropdown<T>({
 
   useLayoutEffect(() => {
     if (!open || !list.current || !button.current) return;
+    // One list at a time: one still closing goes as another opens.
+    for (const end of [...closingLists]) end();
     typed.current = { text: "", at: 0 };
     setPlace(placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight));
     const all = items();
@@ -147,33 +152,39 @@ export function Dropdown<T>({
     start.current = "chosen";
   }, [open]);
 
-  // Closing, the list is held out of the flow of what holds it: a sheet that fits itself to its content
-  // (Transfer) refits as the pick changes that content, and must see what main showed, no list. It still
-  // goes with its trigger (a scroll, a keypad moving the sheet), and goes at once, as an open list does,
-  // when the window changes size or the trigger is cut off.
+  // Closing, the list is held at its own box, out of the flow of what holds it: a sheet that fits itself to its
+  // content (Transfer) refits as the pick changes that content, and must see what main showed, no list. It goes
+  // at once, as an open list does, when the window changes size, or when what it hangs from moves (a scroll, a
+  // keypad moving the sheet, a refit): it is never anywhere the open list was not. A trigger that only changes
+  // its width (a new value) does not move it.
   useLayoutEffect(() => {
     const el = list.current;
-    if (!el || !exit.closing || !button.current || !root.current) return;
+    if (!el || !exit.closing || !button.current) return;
+    const holder = el.offsetParent ?? document.documentElement;
+    const where = () => {
+      const h = holder.getBoundingClientRect();
+      const b = button.current?.getBoundingClientRect();
+      return b ? [h.left, h.top, h.right, place.above ? b.top : b.bottom] : null;
+    };
+    const from = where();
     const at = el.getBoundingClientRect();
-    const from = button.current.getBoundingClientRect();
     Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, minWidth: "0", maxWidth: "none", margin: "0" });
     const moved = el.getBoundingClientRect();
     el.style.top = `${2 * at.top - moved.top}px`;
     el.style.left = `${2 * at.left - moved.left}px`;
     const gone = () => exit.end();
-    let frame = requestAnimationFrame(function follow() {
-      if (!button.current || !root.current) return;
-      const now = button.current.getBoundingClientRect();
-      const clip = clipOf(root.current);
-      if (now.top < clip.top || now.bottom > clip.bottom) return gone();
-      el.style.translate = `${now.left - from.left}px ${now.top - from.top}px`;
-      frame = requestAnimationFrame(follow);
+    let frame = requestAnimationFrame(function still() {
+      const now = where();
+      if (!from || !now || now.some((v, k) => Math.abs(v - from[k]) > 0.5)) return gone();
+      frame = requestAnimationFrame(still);
     });
     window.addEventListener("resize", gone);
+    closingLists.add(gone);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", gone);
-      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin", "translate"]) el.style.removeProperty(p);
+      closingLists.delete(gone);
+      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin"]) el.style.removeProperty(p);
     };
   }, [exit.closing]);
 
@@ -308,6 +319,7 @@ export function Dropdown<T>({
           className="dropdown-menu"
           data-closing={exit.closing || undefined}
           inert={exit.closing}
+          aria-hidden={exit.closing || undefined}
           onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
           data-testid={testId}
           data-align={align}
@@ -326,7 +338,7 @@ export function Dropdown<T>({
                 aria-selected={menu ? undefined : chosen}
                 aria-disabled={o.disabled || undefined}
                 data-value={String(o.value)}
-                data-testid={o.testId}
+                data-testid={exit.closing ? undefined : o.testId}
                 {...pressProps}
                 onClick={() => pick(o)}
               >
