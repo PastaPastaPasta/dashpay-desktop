@@ -38,8 +38,7 @@ type ActiveOrder = {
 };
 
 function openGiftCardSettings() {
-  navigate("settings", { settingsTab: generalMoreTab() });
-  requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
+  navigate("settings", { settingsTab: generalMoreTab(), settingsFocus: "settings-gift-cards" });
 }
 
 function problem(error: unknown, fallback: string): string {
