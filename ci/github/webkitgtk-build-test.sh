@@ -82,6 +82,14 @@ if out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1)
 fi
 grep -q 'bundles usr/lib/libjavascriptcoregtk-4.1.so.0 with build-id' <<< "$out" || fail "the error does not name the library: $out"
 cp -L "$lib/libjavascriptcoregtk-4.1.so.0" "$appdir/lib/"
+# A WebKitGTK file the pinned build does not install (one left from 22.04's) fails.
+elf "$appdir/lib/webkit2gtk-4.1/WebKitOldProcess"
+if out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1); then
+  fail "check-appimage passed with a WebKitGTK file the pinned build lacks: $out"
+fi
+grep -q 'bundles usr/lib/webkit2gtk-4.1/WebKitOldProcess, which the pinned build does not install' <<< "$out" ||
+  fail "the error does not name the stray file: $out"
+rm "$appdir/lib/webkit2gtk-4.1/WebKitOldProcess"
 # A missing helper process fails.
 rm "$appdir/lib/webkit2gtk-4.1/WebKitNetworkProcess"
 if out=$("$script" check-appimage "$work/fake.AppImage" "$work/pinned.tar" 2>&1); then

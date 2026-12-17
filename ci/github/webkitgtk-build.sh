@@ -16,7 +16,8 @@
 # tarball is built on 22.04 itself, with 22.04's gcc-12, in a release job of its own (no Actions
 # cache, as in every release job). Features whose libraries 22.04 lacks or has too old stay off:
 # speech synthesis (flite), JPEG XL, AVIF and libbacktrace. The app's web view loads only its own
-# files and PNGs re-encoded in Rust, so no page it shows uses them.
+# files and PNGs re-encoded in Rust, so no page it shows uses them. GObject introspection and the
+# WebDriver are off too: the AppImage bundles neither, and they lengthen the build.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -89,7 +90,14 @@ case "${1:-}" in
     status=0
     while IFS= read -r -d '' f; do
       name=$(basename "$f")
-      [[ -n "${pinned[$name]:-}" ]] || continue
+      if [[ -z "${pinned[$name]:-}" ]]; then
+        case "$f" in
+          */webkit2gtk-4.1/* | */libwebkit2gtk-4.1.* | */libjavascriptcoregtk-4.1.*)
+            echo "::error::webkitgtk-build: $(basename "$appimage") bundles ${f#"$work/squashfs-root/"}, which the pinned build does not install" >&2
+            status=1 ;;
+        esac
+        continue
+      fi
       id=$(build_id "$f")
       if [[ "$id" != "${pinned[$name]}" ]]; then
         echo "::error::webkitgtk-build: $(basename "$appimage") bundles ${f#"$work/squashfs-root/"} with build-id ${id:-none}, not the pinned build's ${pinned[$name]}" >&2
@@ -123,20 +131,32 @@ case "${1:-}" in
     outtar=${2:?$usage}
     [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] ||
       { echo "::error::webkitgtk-build: builds only on Linux x86_64 (the ubuntu-22.04 runner)" >&2; exit 1; }
-    ldd --version | head -n 1 | grep -q ' 2\.35$' ||
-      { echo "::error::webkitgtk-build: build on glibc 2.35 (ubuntu-22.04) so the floor holds, not $(ldd --version | head -n 1)" >&2; exit 1; }
+    [[ "$(getconf GNU_LIBC_VERSION)" == "glibc 2.35" ]] ||
+      { echo "::error::webkitgtk-build: build on glibc 2.35 (ubuntu-22.04) so the floor holds, not $(getconf GNU_LIBC_VERSION)" >&2; exit 1; }
     sudo=()
     [[ $EUID -eq 0 ]] || sudo=(sudo)
     export DEBIAN_FRONTEND=noninteractive
-    # apt-get build-dep needs the deb-src lines 22.04 ships commented out.
-    sources=${DW_APT_SOURCES_LIST:-/etc/apt/sources.list}
-    "${sudo[@]}" sed -i 's/^# *deb-src /deb-src /' "$sources"
-    grep -q '^deb-src ' "$sources" || { echo "::error::webkitgtk-build: no deb-src line in $sources" >&2; exit 1; }
+    # apt-get build-dep needs the Ubuntu archive's deb-src lines, which 22.04 ships commented out.
+    sources=/etc/apt/sources.list
+    "${sudo[@]}" sed -i -E 's@^# *(deb-src .*(archive|security)\.ubuntu\.com/ubuntu)@\1@' "$sources"
+    grep -q '^deb-src .*ubuntu\.com/ubuntu' "$sources" || { echo "::error::webkitgtk-build: no Ubuntu deb-src line in $sources" >&2; exit 1; }
+    # As in linux-host-deps.sh: packages.microsoft.com, a source the runner image adds, has answered
+    # 403, and apt-get update fails on any source it cannot read. Nothing here comes from it.
+    for part in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+      if [[ -f "$part" ]] && grep -q 'packages[.]microsoft[.]com' "$part"; then "${sudo[@]}" rm -f "$part"; fi
+    done
     apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-    "${sudo[@]}" apt-get "${apt_opts[@]}" update -qq
-    "${sudo[@]}" apt-get "${apt_opts[@]}" build-dep -y -qq webkit2gtk
-    "${sudo[@]}" apt-get "${apt_opts[@]}" install -y -qq --no-install-recommends \
-      gcc-12 g++-12 cmake ninja-build ruby perl curl xz-utils pkg-config patch
+    for attempt in 1 2 3; do
+      if "${sudo[@]}" timeout 300 apt-get "${apt_opts[@]}" update -qq &&
+        "${sudo[@]}" timeout 1200 apt-get "${apt_opts[@]}" build-dep -y -qq webkit2gtk &&
+        "${sudo[@]}" timeout 600 apt-get "${apt_opts[@]}" install -y -qq --no-install-recommends \
+          gcc-12 g++-12 cmake ninja-build ruby perl curl xz-utils pkg-config patch; then
+        break
+      fi
+      [[ $attempt -lt 3 ]] || { echo "::error::webkitgtk-build: apt failed three times" >&2; exit 1; }
+      echo "webkitgtk-build: apt attempt $attempt failed; retrying" >&2
+      sleep 30
+    done
 
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -150,7 +170,7 @@ case "${1:-}" in
       -DCMAKE_BUILD_TYPE=Release -DPORT=GTK -DUSE_GTK4=OFF \
       -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
       -DCMAKE_INSTALL_LIBEXECDIR=lib/x86_64-linux-gnu -DCMAKE_INSTALL_SYSCONFDIR=/etc \
-      -DENABLE_MINIBROWSER=OFF -DENABLE_DOCUMENTATION=OFF \
+      -DENABLE_MINIBROWSER=OFF -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF -DENABLE_WEBDRIVER=OFF \
       -DENABLE_SPEECH_SYNTHESIS=OFF -DUSE_JPEGXL=OFF -DUSE_AVIF=OFF -DUSE_LIBBACKTRACE=OFF
     jobs=${DW_WEBKIT_JOBS:-$(nproc)}
     echo "webkitgtk-build: building WebKitGTK $WEBKITGTK_VERSION with $(g++-12 --version | head -n 1), -j$jobs"
@@ -158,7 +178,7 @@ case "${1:-}" in
     DESTDIR="$work/stage" cmake --install "$work/build" > /dev/null
     "$0" check-stage "$work/stage"
     mkdir -p "$(dirname "$outtar")"
-    tar -cf "$outtar" -C "$work/stage" .
+    tar -cf "$outtar" -C "$work/stage" usr
     echo "webkitgtk-build: WebKitGTK $WEBKITGTK_VERSION packed in $outtar ($(du -h "$outtar" | cut -f1))"
     ;;
 
