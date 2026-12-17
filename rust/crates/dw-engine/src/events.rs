@@ -725,6 +725,8 @@ pub(crate) struct SessionHub {
     /// The running shielded pass's tree progress (`checked`, `total`), from
     /// its latest batch; cleared when the pass ends.
     shielded_scan: Mutex<Option<(u64, u64)>>,
+    /// The batches shielded passes committed to the tree, this session.
+    shielded_batches: std::sync::atomic::AtomicU64,
     /// The wallets a shielded pass has synced this session: the first one
     /// establishes the account, which hosts hear even when it found nothing.
     shielded_synced: Mutex<HashSet<WalletId>>,
@@ -1061,6 +1063,19 @@ impl SessionHub {
             })
     }
 
+    /// The batches shielded passes committed to the tree this session: a
+    /// scan made progress, which a stop throws away, when it grew.
+    pub(crate) fn shielded_batches(&self) -> u64 {
+        self.shielded_batches
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Tests: the running pass committed a batch.
+    #[cfg(test)]
+    pub(crate) fn note_shielded_batch(&self) {
+        (self.shielded_batches).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// No pass runs: its tree progress no longer reads.
     pub(crate) fn end_shielded_scan(&self) {
         *lock(&self.shielded_scan) = None;
@@ -1207,6 +1222,7 @@ impl SessionHub {
             header_tip: Mutex::new(None),
             final_sends: Mutex::new(Vec::new()),
             shielded_scan: Mutex::new(None),
+            shielded_batches: std::sync::atomic::AtomicU64::new(0),
             shielded_synced: Mutex::new(HashSet::new()),
             shielded_failed: Mutex::default(),
             shielded_ready: Mutex::new(HashSet::new()),
@@ -4018,6 +4034,7 @@ impl PlatformEventHandler for SessionHub {
     /// pass's first batch tells the established wallets' hosts a pass runs
     /// (the others read their status until established).
     fn on_shielded_tree_progress(&self, leaves_committed: u64, total_target: u64) {
+        (self.shielded_batches).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let started = (lock(&self.shielded_scan))
             .replace((leaves_committed, total_target))
             .is_none();

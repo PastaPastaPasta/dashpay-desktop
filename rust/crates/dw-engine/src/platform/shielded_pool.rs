@@ -5250,12 +5250,13 @@ where
     let gates = PoolGates {
         signing: false,
         keyset: false,
+        asks: false,
     };
     run_on_pool(session, wallet_id, gates, body).await
 }
 
-/// [`on_pool`] for a quote of a spend or of a move into the pool:
-/// `platform.unavailable` while the library cannot spend from the key set
+/// [`on_pool`] for a quote of a move into the pool (a shield), a tip address,
+/// Max or an unshield to Platform: `platform.unavailable` while the library cannot spend from the key set
 /// ([`session_keyset_spends`]), after the wallet's check and before the
 /// coordinator opens, so the refusal waits for no pass.
 pub(crate) async fn on_pool_keyset<T, F, Fut>(
@@ -5271,6 +5272,31 @@ where
     let gates = PoolGates {
         signing: false,
         keyset: true,
+        asks: false,
+    };
+    run_on_pool(session, wallet_id, gates, body).await
+}
+
+/// [`on_pool_keyset`] for a quote the user waits on that reads the notes (a
+/// send, an unshield, a move, a token transfer, a contact payout): it takes
+/// a background pass's turn as a spend does ([`SpendWaits`]), as a pass holds
+/// the note store through its scan. Not Max, nor the reads the renderer
+/// refetches on every Shielded event (a pass's first batch sends one): they
+/// would stop the passes that event came from.
+pub(crate) async fn on_pool_notes<T, F, Fut>(
+    session: &Arc<NetworkSession>,
+    wallet_id: WalletId,
+    body: F,
+) -> Result<T, ShieldedError>
+where
+    T: Send + 'static,
+    F: FnOnce(Arc<NetworkSession>, PwShielded) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<T, ShieldedError>> + Send + 'static,
+{
+    let gates = PoolGates {
+        signing: false,
+        keyset: true,
+        asks: true,
     };
     run_on_pool(session, wallet_id, gates, body).await
 }
@@ -5294,6 +5320,7 @@ where
     let gates = PoolGates {
         signing: true,
         keyset: false,
+        asks: false,
     };
     run_on_pool(session, wallet_id, gates, body).await
 }
@@ -5313,22 +5340,29 @@ where
     let gates = PoolGates {
         signing: true,
         keyset: true,
+        asks: false,
     };
     run_on_pool(session, wallet_id, gates, body).await
 }
 
 /// What [`run_on_pool`] admits a call under: `signing`, the session's
-/// close preflight; `keyset`, the spends-off refusal before the open.
+/// close preflight; `keyset`, the spends-off refusal before the open;
+/// `asks`, a background pass's turn ([`SpendWaits`]).
 #[derive(Clone, Copy)]
 struct PoolGates {
     signing: bool,
     keyset: bool,
+    asks: bool,
 }
 
 async fn run_on_pool<T, F, Fut>(
     session: &Arc<NetworkSession>,
     wallet_id: WalletId,
-    PoolGates { signing, keyset }: PoolGates,
+    PoolGates {
+        signing,
+        keyset,
+        asks,
+    }: PoolGates,
     body: F,
 ) -> Result<T, ShieldedError>
 where
@@ -5356,6 +5390,7 @@ where
         if keyset {
             session_keyset_closed(&session)?;
         }
+        let _asks = asks.then(|| SpendWaits::enter(&session));
         let lib = PwShielded::open(&session, wallet_id).await?;
         body(Arc::clone(&session), lib).await
     }))
@@ -7870,27 +7905,32 @@ const BIND_PASS_WAIT: Duration = Duration::from_secs(5);
 /// earlier move's own pass, which the spend waits out.
 const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
 
-/// The background passes a waiting spend may take the turn of (#2295), per
-/// session ([`super::runtime::PlatformRuntime::shielded_pass_preempt`]).
+/// The background passes a waiting spend or quote may take the turn of
+/// (#2295), per session ([`super::runtime::PlatformRuntime::shielded_pass_preempt`]).
 #[derive(Default)]
 pub(crate) struct PassPreempt {
     /// The preemptible passes in flight: more than one while passes overlap
     /// before the library's slot.
     active: Vec<Arc<super::trust::Preempt>>,
-    /// Spends waiting in [`hold_passes`], and how many of them ask the
-    /// passes for their turn (none while a move's refresh is asked for).
+    /// Spends waiting in [`hold_passes`] and quotes in [`on_pool_notes`],
+    /// and how many of them ask the passes for their turn (none while a
+    /// move's refresh is asked for).
     waiting: usize,
     asking: usize,
-    /// A spend ended a wait of a preemptible pass: background passes run
-    /// their waits out until one of them takes the library's slot, so a run
-    /// of spends cannot starve the sync.
+    /// A spend or a quote ended a quorum wait of a preemptible pass, or a
+    /// scan that had committed a batch (a stop throws its notes away):
+    /// background passes run to their end until one of them takes the
+    /// library's slot, so a run of spends or quotes cannot starve the sync.
+    /// A scan stopped before its first batch owes none: it lost nothing, and
+    /// the next pass that meets the same stalled node is stopped too.
     owed_a_full_pass: bool,
 }
 
-/// A spend waiting in [`hold_passes`]: while it waits, a preemptible pass's
-/// wait for a quorum SPV has not verified ends ([`super::trust::Preempt`]).
-/// Not while a move's background refresh is asked for (#1877): the spend
-/// waits that out as before.
+/// A spend waiting in [`hold_passes`], or a quote in [`on_pool_notes`] for
+/// as long as it runs: meanwhile, a preemptible pass's wait for a quorum SPV has not
+/// verified ends ([`super::trust::Preempt`]), and so does its library scan
+/// ([`PassTurn::scan`]). Not while a move's background refresh is asked
+/// for (#1877): the call waits that out as before.
 struct SpendWaits<'a> {
     session: &'a NetworkSession,
     asks: bool,
@@ -7922,10 +7962,19 @@ impl Drop for SpendWaits<'_> {
     }
 }
 
-/// Tests: the spends waiting in [`hold_passes`].
+/// Tests: the spends waiting in [`hold_passes`] and the quotes in
+/// [`on_pool_notes`].
 #[cfg(test)]
 pub(crate) fn spends_waiting(session: &NetworkSession) -> usize {
     super::runtime::guard(&session.platform.shielded_pass_preempt).waiting
+}
+
+/// Tests: the preemptible passes in flight.
+#[cfg(test)]
+pub(crate) fn preemptible_passes(session: &NetworkSession) -> usize {
+    super::runtime::guard(&session.platform.shielded_pass_preempt)
+        .active
+        .len()
 }
 
 /// A pass's preemptible read phases (#2295). Only a background pass
@@ -7971,6 +8020,29 @@ impl<'a> PassTurn<'a> {
         match &self.preempt {
             Some(preempt) => super::trust::Preempt::scope(Arc::clone(preempt), fut).await,
             None => fut.await,
+        }
+    }
+
+    /// The library's scan, which holds the note store from its start to its
+    /// end, network reads included (a node that does not answer holds it for
+    /// minutes): stopped once a call asks for the turn, as the pass's quorum
+    /// waits end. Upstream's stop ends the scan at its next batch; one that
+    /// had committed a batch owes a full pass (`owed_a_full_pass`).
+    async fn scan<F: Future + Unpin>(&self, mut scan: F, stop: impl FnOnce()) -> F::Output {
+        let Some(preempt) = &self.preempt else {
+            return scan.await;
+        };
+        let batches = self.session.hub.shielded_batches();
+        tokio::select! {
+            biased;
+            out = &mut scan => out,
+            () = preempt.asked() => {
+                if self.session.hub.shielded_batches() != batches {
+                    preempt.cut_a_progressing_scan();
+                }
+                stop();
+                scan.await
+            }
         }
     }
 }
@@ -8437,9 +8509,25 @@ async fn pass(
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let force = !matches!(trigger, PassTrigger::Periodic(_));
     turn.takes_the_slot(manager);
+    let scan = Box::pin(async {
+        #[cfg(test)]
+        {
+            let stand_in = super::runtime::guard(&session.platform.scan_stand_in).take();
+            if let Some(stand_in) = stand_in {
+                stand_in().await;
+                return ShieldedSyncPassSummary::default();
+            }
+        }
+        manager.shielded_sync().sync_now(force).await
+    });
+    let stop = || {
+        #[cfg(test)]
+        session.platform.scan_stopped.notify_one();
+        manager.shielded_sync().stop();
+    };
     let summary = turn
         .scope(async {
-            let summary = manager.shielded_sync().sync_now(force).await;
+            let summary = turn.scan(scan, stop).await;
             #[cfg(test)]
             run_probe(session, PassPhase::Sync).await;
             summary
