@@ -109,10 +109,18 @@ function optIns(text: string): string[] {
   });
 }
 
-/** Ways to render a sheet that the tag reader would not see: an alias, `createElement`, the component kept
- * under another name. */
+/** Ways to render a sheet that the tag reader would not see: an alias (on one line or over several),
+ * `createElement` or the JSX runtime's `jsx`, the component kept or taken apart under another name, and a
+ * namespace's `x.Sheet`. */
+const UNSEEN = [
+  /\bSheet\s+as\s+\w/g,
+  /\b(?:createElement|jsx|jsxs|jsxDEV)\(\s*Sheet\b/g,
+  /(?<![=!<>])=\s*Sheet\b(?![\w.<(])/g,
+  /\{[^{}]*\bSheet\s*:\s*\w[^{}]*\}\s*=/g,
+  /\b\w+\.Sheet\b/g,
+];
 function renderedUnseen(text: string): string[] {
-  return [/\bSheet as \w/g, /createElement\(\s*Sheet\b/g, /=\s*Sheet\s*[;,)]/g].flatMap((re) => [...text.matchAll(re)].map((m) => m[0]));
+  return UNSEEN.flatMap((re) => [...text.matchAll(re)].map((m) => m[0]));
 }
 
 describe("sheets that slide out on a phone", () => {
@@ -146,6 +154,12 @@ describe("sheets that slide out on a phone", () => {
     expect(renderedUnseen('import { Sheet as S } from "./sheet";')).toHaveLength(1);
     expect(renderedUnseen("createElement(Sheet, { slideOut: true })")).toHaveLength(1);
     expect(renderedUnseen("const Panel = Sheet;")).toHaveLength(1);
+    expect(renderedUnseen("import {\n  Sheet\n    as Panel,\n} from './sheet';")).toHaveLength(1);
+    expect(renderedUnseen("const Panel = Sheet\nexport { Panel }")).toHaveLength(1);
+    expect(renderedUnseen("jsx(Sheet, { slideOut: true })")).toHaveLength(1);
+    expect(renderedUnseen("<ui.Sheet slideOut />")).toHaveLength(1);
+    expect(renderedUnseen("const { Sheet: Panel } = parts;")).toHaveLength(1);
+    expect(renderedUnseen("if (kind === Sheet) return;\nconst x = <Sheet title=\"x\" />;")).toEqual([]);
     expect(renderedUnseen('import { QuestionSheet, Sheet } from "./sheet";\n<Sheet title="x">')).toEqual([]);
   });
 
