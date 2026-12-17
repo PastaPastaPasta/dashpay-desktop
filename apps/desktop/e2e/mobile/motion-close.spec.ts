@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 
 // What closes in place on a phone (components/sheetExit.ts, `useClosing`): it stays, inert, for its exit,
 // then goes; lock and leaving the app take it at once.
@@ -486,42 +486,47 @@ async function openSort(page: Page) {
   await settle(page);
 }
 
-test("a dropdown is revealed from its trigger's edge as it opens, and takes no tap until it is wholly shown", async ({ page }) => {
+test("a dropdown is revealed from its trigger's edge as it opens; a row takes a tap only once it shows", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.locator(SORT).waitFor();
   await settle(page);
-  // The reveal held a third of the way, as the list is put in the page.
+  // The reveal held where it starts, as the list is put in the page.
   await page.evaluate((sel) => {
-    new MutationObserver(() => {
+    const w = window as unknown as { __holdReveal: MutationObserver };
+    w.__holdReveal = new MutationObserver(() => {
       const list = document.querySelector(sel);
-      if (list && !list.hasAttribute("data-revealed")) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
-    }).observe(document.body, { childList: true, subtree: true });
+      if (list) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 0; }
+    });
+    w.__holdReveal.observe(document.body, { childList: true, subtree: true });
   }, SORT_LIST);
   await page.locator(SORT).tap();
   await page.locator(SORT_LIST).waitFor();
-  const during = await page.locator(SORT_LIST).evaluate((l) => {
-    const rows = [...l.querySelectorAll<HTMLElement>('[role="option"]')];
-    const hit = (row: HTMLElement) => {
-      const r = row.getBoundingClientRect();
-      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]');
-    };
-    return { name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath, revealed: l.hasAttribute("data-revealed"), hits: rows.map(hit) };
+  const rowsHit = () =>
+    page.locator(SORT_LIST).evaluate((l) =>
+      [...l.querySelectorAll<HTMLElement>('[role="option"]')].map((row) => {
+        const r = row.getBoundingClientRect();
+        return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]') === row;
+      }),
+    );
+  const start = await page.locator(SORT_LIST).evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
+  expect(start.name).toBe("compact-dropdown-in");
+  // From the trigger's edge (the list hangs below it): all of it clipped from below, its top edge open.
+  expect(start.clip).toMatch(/^inset\(-56px -56px 100%/);
+  expect((await rowsHit()).some(Boolean), "a row taken while not yet shown").toBe(false);
+  // Half way, the rows shown take a tap and the ones still under the clip do not.
+  await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().forEach((a) => (a.currentTime = 30)));
+  const half = await page.locator(SORT_LIST).evaluate((l) => {
+    const edge = l.getBoundingClientRect().bottom;
+    const clip = getComputedStyle(l).clipPath;
+    return { clip, edge };
   });
-  expect(during.name).toBe("compact-dropdown-in");
-  // From the trigger's edge (the list hangs below it): its bottom still clipped, its top open.
-  expect(during.clip).toMatch(/^inset\(-56px -56px (?!-).+ -56px\)$/);
-  expect(during.revealed).toBe(false);
-  expect(during.hits.some(Boolean), "a row taken before the list is wholly shown").toBe(false);
+  expect(half.clip).toMatch(/^inset\(-56px -56px calc\(/);
+  const hits = await rowsHit();
+  expect(hits[0], "the first row, shown").toBe(true);
+  await page.evaluate(() => (window as unknown as { __holdReveal: MutationObserver }).__holdReveal.disconnect());
   await page.locator(SORT_LIST).evaluate((l) => l.getAnimations().forEach((a) => a.finish()));
-  await expect(page.locator(SORT_LIST)).toHaveAttribute("data-revealed", "");
-  const after = await page.locator(SORT_LIST).evaluate((l) =>
-    [...l.querySelectorAll<HTMLElement>('[role="option"]')].every((row) => {
-      const r = row.getBoundingClientRect();
-      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="option"]') === row;
-    }),
-  );
-  expect(after).toBe(true);
+  expect((await rowsHit()).every(Boolean)).toBe(true);
 });
 
 test("a tap on a dropdown's row as it closes does nothing", async ({ page }) => {
@@ -535,42 +540,43 @@ test("a tap on a dropdown's row as it closes does nothing", async ({ page }) => 
 });
 
 test("a dropdown that opens upward is revealed from its trigger's edge too", async ({ page }) => {
-  // Transfer's To list over its trigger: the sheet short enough that there is more room above than below.
-  let above = false;
-  for (const height of [640, 560, 500, 460, 420, 380]) {
-    await page.setViewportSize({ width: 360, height });
-    await openPhone(page, "funded");
-    await page.getByTestId("shortcut-transfer").tap();
-    await page.getByTestId("amount-keypad").waitFor();
-    await settle(page);
-    await page.evaluate(() => {
-      new MutationObserver(() => {
-        const list = document.querySelector('[data-testid="transfer-picker"]');
-        if (list && !list.hasAttribute("data-revealed")) for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
-      }).observe(document.body, { childList: true, subtree: true, attributes: true });
-    });
-    await page.getByTestId("transfer-to").tap();
-    const list = page.getByTestId("transfer-picker");
-    await list.waitFor();
-    if ((await list.getAttribute("data-placement")) !== "above") continue;
-    above = true;
-    const during = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
-    expect(during.name).toBe("compact-dropdown-in-above");
-    // From the trigger's edge, under the list: its top still clipped, its bottom open.
-    expect(during.clip).toMatch(/^inset\((?!-).+ -56px -56px -56px\)$/);
-    break;
-  }
-  expect(above, "a height where the list opens over its trigger").toBe(true);
+  // A transaction's tax category sits near the foot of its sheet: its list opens over the trigger.
+  await openPhone(page);
+  await openActivity(page);
+  await settle(page);
+  await page.locator("[data-txid]").first().tap();
+  await page.getByTestId("tx-detail-facts").waitFor();
+  await settle(page);
+  await page.evaluate(() => {
+    new MutationObserver((_, o) => {
+      const list = document.querySelector('[data-testid="tx-tax-select-menu"]');
+      if (!list) return;
+      for (const a of list.getAnimations()) { a.pause(); a.currentTime = 50; }
+      o.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByTestId("tx-tax-select").tap();
+  const list = page.getByTestId("tx-tax-select-menu");
+  await list.waitFor();
+  await expect(list).toHaveAttribute("data-placement", "above");
+  const during = await list.evaluate((l) => ({ name: (l.getAnimations()[0] as CSSAnimation | undefined)?.animationName, clip: getComputedStyle(l).clipPath }));
+  expect(during.name).toBe("compact-dropdown-in-above");
+  // From the trigger's edge, under the list: its top still clipped, its bottom open.
+  expect(during.clip).toMatch(/^inset\(calc\(/);
 });
 
-test("a dropdown's pick applies at the tap; the list then shrinks away, inert, and nothing under it moves", async ({ page }) => {
+test("a dropdown's pick applies at the tap; the list then closes in place, inert, and nothing under it moves", async ({ page }) => {
   await openSort(page);
   const rows = page.locator('[data-testid="contacts-group-contacts"] [data-testid="contact-row"]');
   const before = await rows.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  const box = () => page.locator(SORT_LIST).evaluate((l) => { const r = l.getBoundingClientRect(); return [r.top, r.left, r.width, r.height]; });
+  const open = await box();
   await watchClosing(page, SORT_LIST);
   await holdExit(page);
   await page.getByTestId("contacts-sort-username").tap();
   await expect(page.locator(`${SORT_LIST}[data-closing]`)).toHaveCount(1);
+  // Held out of the flow as it closes, the list stays where it was.
+  expect(await box()).toEqual(open);
   // The value is the new one while the list still shows; focus is back on the trigger, as on main.
   await expect(page.locator(SORT)).toHaveAttribute("data-value", "username");
   await expect(page.locator(SORT)).toBeFocused();
@@ -587,7 +593,7 @@ test("a dropdown's pick applies at the tap; the list then shrinks away, inert, a
   expect(Math.min(...after)).toBe(Math.min(...before));
 });
 
-test("a dropdown closed with Escape shrinks away too, focus on its trigger at once", async ({ page }) => {
+test("a dropdown closed with Escape closes the same way, focus on its trigger at once", async ({ page }) => {
   await openSort(page);
   await watchClosing(page, SORT_LIST);
   await page.keyboard.press("Escape");

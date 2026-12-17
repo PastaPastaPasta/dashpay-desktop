@@ -4,7 +4,7 @@
 // a name move through the values and bring the one reached into view. A tap outside, a resize, or
 // a scroll that leaves the trigger cut off or covered closes it; the list moves with its trigger, so
 // any other scroll (a long locale's taller sheet, a value brought into view) leaves it open.
-// On a phone the list is revealed from its trigger's edge as it opens, taking no tap until it is wholly shown,
+// On a phone the list is revealed from its trigger's edge as it opens, a row taking a tap only once it shows,
 // and covered back to that edge as it closes (`useClosing`), inert from its first closing frame; it goes in
 // one frame when its trigger goes away (a scroll that cuts it off, a resize) and inside a sheet that holds a
 // secret.
@@ -113,8 +113,6 @@ export function Dropdown<T>({
   const list = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: "", at: 0 });
   const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
-  // Wholly shown: its reveal has run (or there is none to run).
-  const [revealed, setRevealed] = useState(false);
   const start = useRef<"chosen" | "last" | "none">("chosen");
   const pressed = useRef(false);
   // Closed because its trigger went away: the list goes with it, at once.
@@ -143,12 +141,25 @@ export function Dropdown<T>({
   useLayoutEffect(() => {
     if (!open || !list.current || !button.current) return;
     typed.current = { text: "", at: 0 };
-    setRevealed(!list.current.getAnimations().some((a) => (a as CSSAnimation).animationName?.startsWith("compact-dropdown-in")));
     setPlace(placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight));
     const all = items();
     if (start.current !== "none") focus(start.current === "last" ? all.at(-1) : (all.find((el) => el.getAttribute("aria-selected") === "true") ?? all[0]));
     start.current = "chosen";
   }, [open]);
+
+  // Closing, the list is held where it is, out of the flow of what holds it: a sheet that fits itself to its
+  // content (Transfer) refits as the pick changes that content, and must see what main showed, no list.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const held = ["position", "top", "left", "right", "bottom", "width", "height", "margin"];
+    if (!exit.closing) return void held.forEach((p) => el.style.removeProperty(p));
+    const at = el.getBoundingClientRect();
+    Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, margin: "0" });
+    const moved = el.getBoundingClientRect();
+    el.style.top = `${2 * at.top - moved.top}px`;
+    el.style.left = `${2 * at.left - moved.left}px`;
+  }, [exit.closing]);
 
   useBackHandler(open, close);
 
@@ -281,12 +292,7 @@ export function Dropdown<T>({
           className="dropdown-menu"
           data-closing={exit.closing || undefined}
           inert={exit.closing}
-          data-revealed={revealed || undefined}
-          onAnimationEnd={(e) => {
-            if (e.target !== e.currentTarget) return;
-            if (exit.closing) exit.end();
-            else if (e.animationName.startsWith("compact-dropdown-in")) setRevealed(true);
-          }}
+          onAnimationEnd={(e) => exit.closing && e.target === e.currentTarget && exit.end()}
           data-testid={testId}
           data-align={align}
           data-placement={place.above ? "above" : "below"}

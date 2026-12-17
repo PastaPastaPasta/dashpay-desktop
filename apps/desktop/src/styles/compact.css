@@ -1638,17 +1638,13 @@
 /* It is revealed from its trigger's edge as it fades in, and covered back to that edge as it closes
    (components/Dropdown.tsx). A clip, not a scale: no box around it (a sheet that fits itself to its content)
    sees it change size in any frame. The clip leaves room for its shadow, which fades with it, so nothing pops
-   at the end. It takes no tap until it is wholly shown. */
+   at the end. A tap reaches only the rows already shown: the clip is also where it can be hit. */
 [data-layout="compact"] .dropdown-menu {
   animation: compact-dropdown-in 150ms var(--compact-ease);
 }
 
 [data-layout="compact"] .dropdown-menu[data-placement="above"] {
   animation-name: compact-dropdown-in-above;
-}
-
-[data-layout="compact"] .dropdown-menu:not([data-revealed]) {
-  pointer-events: none;
 }
 
 [data-layout="compact"] .dropdown-menu[data-closing] {
