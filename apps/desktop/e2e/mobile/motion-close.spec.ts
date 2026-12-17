@@ -446,3 +446,20 @@ test("a toast whose time runs out under a sheet opened since goes at once", asyn
   await page.waitForTimeout(300);
   expect(await closings(page)).toEqual([]);
 });
+
+test("after an away and a front in one go, a toast that runs out fades again, with no tap in between", async ({ page }) => {
+  await openPhone(page);
+  await page.getByTestId("shortcut-receive").tap();
+  await page.getByTestId("receive-copy-address").waitFor();
+  await settle(page);
+  await watchClosing(page, TOAST);
+  // The shell's away and front in one task, then a copy by a click with no pointer down: nothing marks the
+  // return but the front itself.
+  await page.evaluate(() => {
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
+  });
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="receive-copy-address"]')!.click());
+  await page.locator(TOAST).waitFor();
+  await expect.poll(async () => (await closings(page)).length, { timeout: 6_000 }).toBe(1);
+});

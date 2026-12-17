@@ -298,7 +298,8 @@ export function startVaultLockGuard(
       // every listener has heard the event, so the return cover has marked the app covered before it renders.
       queueMicrotask(appLeft);
     }
-    if (event.kind === "presence" && event.state === "front") appBack();
+    // Queued as the "away" is, so an "away" and a "front" in one task end in that order.
+    if (event.kind === "presence" && event.state === "front") queueMicrotask(appBack);
     if (event.kind === "command" && event.command.kind === "lock" && !ui.get().switching) {
       void lockNow("manual");
     }
