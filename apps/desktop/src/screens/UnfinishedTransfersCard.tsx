@@ -528,7 +528,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                     </bdi>
                   )}{" "}
                   <span className="chip" data-testid="unfinished-row-state">
-                    {offHere ? C.sheet.testNetworksOnly : C.sheet.state[lock.state]}
+                    {offHere ? (network.kind === "mainnet" ? C.sheet.testNetworksOnly : tr("settings.experimental.disabledShort")) : C.sheet.state[lock.state]}
                   </span>
                 </span>
                 <CopyValue value={lock.txid} action={tr("home.unfinished.copyTxid")} mono truncate />

@@ -71,7 +71,7 @@ pub(super) fn request_pay_allowed(network: Network, mainnet_on: bool) -> bool {
     network != Network::Mainnet || mainnet_on
 }
 
-fn mainnet_switch() -> bool {
+pub(super) fn mainnet_switch() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| {
         option_env!("DW_CTX_REQUEST_PAY_MAINNET") == Some("1") || std::env::var(MAINNET_SWITCH).as_deref() == Ok("1")
     });

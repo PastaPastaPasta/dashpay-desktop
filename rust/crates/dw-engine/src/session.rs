@@ -1556,11 +1556,28 @@ impl NetworkSession {
     }
 
     /// Replaces this session's active experimental feature overrides.
-    pub fn set_experimental_overrides(&self, overrides: crate::ExperimentalOverrides) {
-        *self
+    /// While the vault is locked for mixing (`vault.mixing_continues()`), the
+    /// active `CoinJoinConversions` policy is preserved so mixing behavior
+    /// cannot change without unlocking.
+    pub fn set_experimental_overrides(&self, mut overrides: crate::ExperimentalOverrides) {
+        let mut guard = self
             .experimental_overrides
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = overrides;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.vault.mixing_continues() {
+            let current = guard.is_enabled(
+                crate::ExperimentalFeature::CoinJoinConversions,
+                &self.network,
+            );
+            if overrides.is_enabled(
+                crate::ExperimentalFeature::CoinJoinConversions,
+                &self.network,
+            ) != current
+            {
+                overrides.set(crate::ExperimentalFeature::CoinJoinConversions, current);
+            }
+        }
+        *guard = overrides;
     }
 
     /// Returns any explicit override for `feature` on this session.

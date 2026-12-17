@@ -58,7 +58,12 @@ export const sharedSendsOn = (
 export const setupOff = (
   network: Pick<NetworkInfo, "kind"> & { dirName?: string },
   prefs?: Pick<UiSettings, "experimentalOverrides">,
-) => (sharedSendsOn(network, prefs) ? null : t("masternodes.shared.mainnetOff"));
+) =>
+  sharedSendsOn(network, prefs)
+    ? null
+    : network.kind === "mainnet"
+      ? t("masternodes.shared.mainnetOff")
+      : t("settings.experimental.disabledInSettings");
 
 /** A setup step a session sheet shows: its primary Join, Lock or Approve, or the coordinator's Change
  * fee (a draft nobody has joined) and Unlock (while signing). */
@@ -633,6 +638,7 @@ interface SharedErrorData {
   needed?: number | null;
   available?: number;
   fee?: number;
+  network?: string;
 }
 
 /** A shared call's refusal as one sentence (§3.8), never echoing pasted text. */
@@ -673,7 +679,9 @@ export function sharedErrorText(e: unknown, ctx: { network: string; session?: Sh
     case "app.file_too_large":
       return t("masternodes.shared.error.too_large");
     case "app.shared_send_off":
-      return t("masternodes.shared.error.mainnet_send_off");
+      return data.kind === "sharedSendNetwork" && data.network && data.network !== "mainnet"
+        ? t("settings.experimental.disabledInSettings")
+        : t("masternodes.shared.error.mainnet_send_off");
     case "app.shared_send_unsupported":
       return t("masternodes.shared.error.send_unsupported");
     case "masternodes.shared_actor_fee":

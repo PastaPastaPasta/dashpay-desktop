@@ -694,6 +694,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     defaultOff: "Default: off",
     overridden: "Overridden",
     restoreDefaults: "Restore defaults",
+    disabledInSettings: "Disabled in Settings for this network.",
+    disabledShort: "Disabled in Settings",
     features: {
       protxSending: "Masternode registration and key-change sends",
       sharedMasternodeSends: "Shared masternode transactions",

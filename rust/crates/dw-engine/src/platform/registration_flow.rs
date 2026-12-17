@@ -2827,7 +2827,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         if let Err(off) = registration_platform::require_enabled_lib(self.lib) {
             // This build signs nothing there; a plan stored elsewhere holds.
             return Ok(match plan {
-                None => Step::Fail(off.code(), false),
+                None => Step::Fail(off.code(), true),
                 Some(_) => Step::Park(RegistrationWait::PaymentUnknown),
             });
         }

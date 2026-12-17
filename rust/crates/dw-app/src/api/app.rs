@@ -120,6 +120,7 @@ commands! {
     /// otherwise), and gives the main
     /// window the chosen appearance unless `--theme` forced one (U-04 D3).
     #[facade(
+        "NetworkSession::vault",
         "NetworkSession::set_retain_block_filters",
         "NetworkSession::set_experimental_overrides"
     )]
@@ -130,6 +131,20 @@ commands! {
             .retain(|n| n == "mainnet" || n == "testnet");
         {
             let slot = state.session_slot().await;
+            if let Some(session) = slot.as_ref()
+                && session.vault().mixing_continues()
+            {
+                let next = settings.engine_experimental_overrides(session.network());
+                let next_cj = next.is_enabled(
+                    dw_engine::ExperimentalFeature::CoinJoinConversions,
+                    session.network(),
+                );
+                let current_cj =
+                    session.feature_enabled(dw_engine::ExperimentalFeature::CoinJoinConversions);
+                if next_cj != current_cj {
+                    return Err(AppError::from(dw_engine::CoinJoinFailure::VaultLocked));
+                }
+            }
             settings::write(&state.data_root, &settings)?;
             if let Some(session) = slot.as_ref() {
                 session.set_retain_block_filters(settings.retain_block_filters);

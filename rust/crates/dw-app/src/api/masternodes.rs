@@ -904,11 +904,12 @@ fn require_shared_send_on(session: &dw_engine::NetworkSession) -> Result<(), App
     if session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends) {
         return Ok(());
     }
-    Err(AppError::app(
-        AppCode::SharedSendOff,
-        "this version sends shared-masternode transactions on test networks only",
-    )
-    .with(ErrorData::SharedSendNetwork {
+    let msg = if matches!(session.network(), dw_engine::DashNetwork::Mainnet) {
+        "this version sends shared-masternode transactions on test networks only"
+    } else {
+        "shared-masternode sends are disabled in Settings for this network"
+    };
+    Err(AppError::app(AppCode::SharedSendOff, msg).with(ErrorData::SharedSendNetwork {
         network: session.network().dir_name(),
     }))
 }

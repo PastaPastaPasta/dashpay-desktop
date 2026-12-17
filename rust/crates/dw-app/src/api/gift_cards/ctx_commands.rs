@@ -2586,7 +2586,10 @@ mod tests {
     fn ctx_request_pay_honors_settings_override() {
         let demo = crate::ipc_tests::Demo::new();
         let state = demo.state();
-        assert!(!request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert_eq!(
+            request::requests(&state, &DashNetwork::Mainnet).paid,
+            request::mainnet_switch()
+        );
         assert!(request::requests(&state, &DashNetwork::Testnet).paid);
 
         let mut ui = settings::read(&state.data_root);

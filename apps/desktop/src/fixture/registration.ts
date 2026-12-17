@@ -956,6 +956,13 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       else Object.assign(row, { phase: "proofWaiting", waiting: runningWait("proofWaiting") });
       break;
     case "platformCreate": {
+      if (!row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) {
+        const failure: RegistrationFailure = { phase: row.phase, code: "platform.feature_off", retryable: true, needed: null, available: null };
+        Object.assign(row, { phase: "failed", failure });
+        end(ctx, walletId, dp, row, d);
+        settleStatus(dp);
+        break;
+      }
       const outcome = dp.platformCreates?.shift() ?? "registered";
       const plan = dp.platformPlans?.[row.draft];
       const p = world.pending.platform;
@@ -1002,6 +1009,13 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       // change returns to the balance. Unknown waits; executed without the identity is refunded; its
       // notes spent with no identity (two or more notes) is consumed, with no refund claimed.
       const s = world.pending.shielded;
+      if (!row.fundsCommitted && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) {
+        const failure: RegistrationFailure = { phase: row.phase, code: "platform.feature_off", retryable: true, needed: null, available: null };
+        Object.assign(row, { phase: "failed", failure });
+        end(ctx, walletId, dp, row, d);
+        settleStatus(dp);
+        break;
+      }
       if (!row.fundsCommitted && shieldedSpendsOff(world)) {
         row.waiting = "network";
         break;

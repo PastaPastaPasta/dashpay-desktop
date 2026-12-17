@@ -23,11 +23,33 @@ fn lenient_shortcuts<'de, D: serde::Deserializer<'de>>(
     Ok(BTreeMap::deserialize(value).unwrap_or_default())
 }
 
-fn lenient_experimental_overrides<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<BTreeMap<String, BTreeMap<String, bool>>, D::Error> {
-    let value = serde_json::Value::deserialize(d)?;
-    Ok(BTreeMap::deserialize(value).unwrap_or_default())
+fn parse_experimental_overrides_raw(raw: &str) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let Ok(networks) = serde_json::from_str::<BTreeMap<String, &RawValue>>(raw) else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for (net, bucket_raw) in networks {
+        let Ok(entries_raw) = serde_json::from_str::<BTreeMap<String, &RawValue>>(bucket_raw.get())
+        else {
+            continue;
+        };
+        let mut entries = BTreeMap::new();
+        for (key, val_raw) in entries_raw {
+            match val_raw.get() {
+                "true" => {
+                    entries.insert(key, true);
+                }
+                "false" => {
+                    entries.insert(key, false);
+                }
+                _ => {}
+            }
+        }
+        if !entries.is_empty() {
+            out.insert(net, entries);
+        }
+    }
+    out
 }
 
 fn lenient_channel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateChannel, D::Error> {
@@ -153,7 +175,6 @@ pub struct UiSettings {
     /// Per-network overrides for experimental and network-gated features:
     /// network dir name -> (feature key -> enabled). Absent entries follow
     /// the network's default.
-    #[serde(deserialize_with = "lenient_experimental_overrides")]
     pub experimental_overrides: BTreeMap<String, BTreeMap<String, bool>>,
     /// Home's shortcut bar as each wallet's user arranged it: wallet id to
     /// shortcut ids in order, at most 8. A wallet not listed shows the
@@ -399,10 +420,16 @@ fn from_file(text: &str) -> serde_json::Result<UiSettings> {
             .map(|s| MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default())
             .unwrap_or_default()
     });
+    let experimental_overrides = fields
+        .remove("experimentalOverrides")
+        .map(|raw| parse_experimental_overrides_raw(raw.get()));
     let mut settings: UiSettings = serde_json::from_str(&serde_json::to_string(&fields)?)?;
     settings.language = language;
     if let Some(item) = masternodes_item {
         settings.masternodes_item = item;
+    }
+    if let Some(overrides) = experimental_overrides {
+        settings.experimental_overrides = overrides;
     }
     Ok(settings)
 }
@@ -838,5 +865,25 @@ mod tests {
         let fallback = read(dir.path());
         assert!(fallback.experimental_overrides.is_empty());
         assert_eq!(fallback.unit, DisplayUnit::MilliDash);
+
+        // IPC deserialization stays strict and rejects malformed override maps.
+        assert!(
+            serde_json::from_str::<UiSettings>(
+                r#"{"experimentalOverrides":{"mainnet":{"shieldedSpends":false},"testnet":{"protxSending":"bad"}}}"#,
+            )
+            .is_err()
+        );
+
+        // Deeply nested malformed experimentalOverrides on disk cannot reset unrelated settings
+        // such as autoLockSecs.
+        let deep = format!(
+            r#"{{"autoLockSecs":300,"experimentalOverrides":{}{}}}"#,
+            "[".repeat(300),
+            "]".repeat(300),
+        );
+        std::fs::write(path(dir.path()), deep).unwrap();
+        let isolated = read(dir.path());
+        assert_eq!(isolated.auto_lock_secs, Some(300));
+        assert!(isolated.experimental_overrides.is_empty());
     }
 }

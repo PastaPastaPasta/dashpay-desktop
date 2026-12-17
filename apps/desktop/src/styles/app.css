@@ -6355,7 +6355,7 @@ select.verbatim,
 }
 
 .settings-experimental-meta.is-overridden {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
