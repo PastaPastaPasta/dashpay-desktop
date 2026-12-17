@@ -30,3 +30,13 @@ export async function longBob(page: Page) {
     c.usernames = [n];
   }, LONG_NAME);
 }
+
+/** Grace, whose contact request waits, shown by that username. */
+export async function longGrace(page: Page) {
+  await page.evaluate((n) => {
+    const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "grace")!;
+    c.summary = { ...c.summary, username: n, displayName: null };
+    c.profile = null;
+    c.usernames = [n];
+  }, LONG_NAME);
+}

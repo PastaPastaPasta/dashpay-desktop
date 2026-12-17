@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl } from "./helpers";
-import { LONG_NAME, longBob, sheetOverruns } from "./sheetFits";
+import { LONG_NAME, longBob, longGrace, sheetOverruns } from "./sheetFits";
 
 // In a window, as on a phone: a contact shown by a 63-character username keeps it inside every pay sheet that names it.
 
@@ -36,6 +36,20 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
     await page.getByTestId("pay-confirm-send").click();
     await page.getByTestId("pay-result").waitFor();
     await fits(page, "result", false);
+  });
+  test(`accepting a contact request with the payment in a ${width} × ${height} window: the question keeps the name inside`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await longGrace(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-contacts").click();
+    await page.getByTestId("pay-picker-row").filter({ hasText: LONG_NAME.slice(0, 12) }).first().click();
+    await page.getByTestId("pay-amount").fill("0.02");
+    await page.getByTestId("pay-fee-line").waitFor();
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
+    await page.getByTestId("pay-confirm-accept").waitFor();
+    await fits(page, "accept review");
   });
   for (const end of ["sent", "notSent", "pending"] as const)
     test(`from the Platform balance, ${end}, in a ${width} × ${height} window: the confirm and the result keep the name inside`, async ({ page }) => {
