@@ -216,9 +216,9 @@ function HeldLine({ text, unitName, walletId, awaiting }: { text: string; unitNa
 /** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
  * stays the live region for assistive tech, and of the History header's percent): while this
  * wallet syncs, how far it is, with a bar, once that has lasted a second; else the caption's line. A tap opens the sync sheet. */
-function HeroSyncPill({ line: now, running, percent, network }: { line: string; running: boolean; percent: number | null; network?: string }) {
+function HeroSyncPill({ walletId, line: now, running, percent, network }: { walletId: string; line: string; running: boolean; percent: number | null; network?: string }) {
   const tr = useT();
-  const line = useLateSyncing(now, now === HERO_SYNC.syncing || now === HERO_SYNC.unknownSyncing);
+  const line = useLateSyncing(now, now === HERO_SYNC.syncing || now === HERO_SYNC.unknownSyncing, useBackend(), walletId);
   if (!line) return null;
   const progress = running && line === HERO_SYNC.syncing && percent !== null;
   return (
@@ -428,7 +428,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           {syncLine}
         </span>
       </div>
-      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} network={network.kind === "mainnet" ? undefined : network.kind === "devnet" ? network.dirName : tr(`network.${network.kind}`)} />
+      <HeroSyncPill walletId={walletId} line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} network={network.kind === "mainnet" ? undefined : network.kind === "devnet" ? network.dirName : tr(`network.${network.kind}`)} />
       {(home && digits) || balancesPending ? (
         <button
           type="button"
