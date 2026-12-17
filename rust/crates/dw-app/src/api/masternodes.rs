@@ -6,7 +6,9 @@
 
 use zeroize::Zeroizing;
 
-use dw_engine::{DashNetwork, EngineError};
+#[cfg(test)]
+use dw_engine::DashNetwork;
+use dw_engine::EngineError;
 use dw_engine::platform::WithdrawAmount;
 use crate::api::vault::GrantPurposeSpec;
 
