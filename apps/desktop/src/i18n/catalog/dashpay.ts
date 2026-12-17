@@ -2,25 +2,35 @@ import type { Tree } from "../core";
 
 export const dashpay = {
   tips: {
-    title: "Tip addresses", send: "Send tip", to: "Tip {name}", core: "Dash", platform: "Platform", shielded: "Shielded",
+    title: "Public payment addresses", send: "Send tip", core: "Dash", platform: "Platform", shielded: "Shielded",
     public: "Published addresses are visible to everyone.",
     reuse: "Payments to this public address can be linked.",
-    removal: "Anyone who saved it can still send tips.",
-    publishTitle: "Publish {kind} tip address?", removeTitle: "Remove {kind} tip address?",
+    removal: "Anyone who saved it can still pay it.",
+    publishTitle: "Publish {kind} payment address?", removeTitle: "Remove {kind} payment address?",
     publish: "Publish", replace: "Replace", remove: "Remove", back: "Back", refresh: "Refresh",
-    loading: "Checking tip addresses…", saved: "Tip addresses updated.",
+    loading: "Checking published addresses…", saved: "Published addresses updated.",
     wait: "Unlock and finish syncing to publish.",
     checkReceive: "Address changed. Review the new address and try again.",
     conflict: "Your profile changed. Check the latest addresses and try again.",
     emptyProfile: "Add a name or message to your profile before removing its last address.",
-    unsupported: "Tip addresses require Platform protocol version 14 or later.",
+    unsupported: "Public payment addresses require Platform protocol version 14 or later.",
     failed: "Could not verify this profile. Check your connection and try again.",
-    shieldedOnly: "Use your Shielded balance for a Shielded tip. You can move funds there first in Transfer.",
-    directOnly: "Use Dash wallet or Mixed for a Core tip so the address can be checked just before payment.",
-    spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before sending another tip.",
-    changed: "Could not verify this tip address again. Reopen the profile and check the address before sending.",
-    none: "This user hasn’t published a tip address.", choose: "Choose where to send your tip.",
-    pay: "Tip to {kind}", paying: { core: "Dash tip to {name}", platform: "Platform tip to {name}", shielded: "Shielded tip to {name}" },
+    /** Send to a username: `balance` is the balance that pays them ("Shielded balance", "Dash wallet"). */
+    payFrom: "This username is paid from your {balance}. Move funds there first.",
+    spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before paying this username again.",
+    changed: "Could not confirm where this username receives payments. Choose the recipient again.",
+    /** Under Send to, once a username is the recipient: where they receive it. */
+    receives: {
+      core: "{name} receives this at a public Dash address. Payments to it can be linked.",
+      platform: "{name} receives this at a public Platform address. Payments to it can be linked.",
+      shielded: "{name} receives this privately in Shielded.",
+    },
+    /** After a payment to a username: the contact request that makes the next one a contact payment. */
+    offer: {
+      title: "Send a contact request?",
+      text: "Contacts pay each other privately, at a new address every time.",
+      later: "Not now",
+    },
   },
   /** The DashPay card on Home and the Join page, by state. `username` is "@" and the name. */
   card: {
@@ -285,7 +295,7 @@ export const dashpay = {
       privacy: {
         question: "How private is DashPay?",
         answer:
-          "DashPay contacts exchange payment details privately. Your username, profile and contact requests are public. Anyone can see tip addresses you publish on your profile. Reusing a Core or Platform tip address can link payments to you. A shielded tip address is public too, but it doesn’t reveal your balance or the amounts you receive.",
+          "DashPay contacts exchange payment details privately. Your username, profile and contact requests are public. Anyone can see payment addresses you publish on your profile. Reusing a public Core or Platform address can link payments to you. A published Shielded address is public too, but it doesn’t reveal your balance or the amounts you receive.",
       },
       privateRequests: {
         question: "When will contact requests become private?",
@@ -295,17 +305,17 @@ export const dashpay = {
       bitcoin: {
         question: "How does this compare to Bitcoin in terms of privacy?",
         answer:
-          "Reusing a Bitcoin address can link payments to its owner. The same applies to a public Core tip address on DashPay. When you pay a DashPay contact, your wallets exchange payment details privately and use fresh addresses. Transparent payments can still be traced on the blockchain.",
+          "Reusing a Bitcoin address can link payments to its owner. The same applies to a public Core payment address on DashPay. When you pay a DashPay contact, your wallets exchange payment details privately and use fresh addresses. Transparent payments can still be traced on the blockchain.",
       },
       ethereum: {
         question: "How does this compare to Ethereum accounts in terms of privacy?",
         answer:
-          "An Ethereum name can point to a reusable address with a public balance and payment history. A DashPay username identifies a profile. You choose whether to publish tip addresses there. Addresses exchanged privately with contacts stay off your profile.",
+          "An Ethereum name can point to a reusable address with a public balance and payment history. A DashPay username identifies a profile. You choose whether to publish payment addresses there. Addresses exchanged privately with contacts stay off your profile.",
       },
       nameServices: {
         question: "What about Unstoppable Domains and similar name services?",
         answer:
-          "Name services such as Unstoppable Domains can map a name to a public payment address. Your DashPay profile can also list public tip addresses. You can remove them at any time, but anyone who saved an address can still use it.",
+          "Name services such as Unstoppable Domains can map a name to a public payment address. Your DashPay profile can also list public payment addresses. You can remove them at any time, but anyone who saved an address can still use it.",
       },
       lostPhrase: {
         question: "What if I lose my recovery phrase?",

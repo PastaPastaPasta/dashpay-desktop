@@ -1,5 +1,5 @@
 import { AddressLine } from "../../components/AddressLine";
-import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
@@ -51,6 +51,8 @@ type Props = {
   disabled: boolean;
   addressError: string | null;
   shieldedHint: boolean;
+  /** Said under the field about the picked recipient (a username: where they receive the payment). */
+  note?: ReactNode;
   onText: (text: string) => void;
   onValidation: (text: string, problem: string | null) => void;
   onAddress: (address: AddressRecipient, input: string) => void;
@@ -69,7 +71,7 @@ type Props = {
 
 export function RecipientField({
   walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, wallets = [], wallet = null, walletChecking = false, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onWallet, onFound, onAddressBook, onMyself, onSaved, onClear,
+  addressError, shieldedHint, note, onText, onValidation, onAddress, onExternal, scanner, onContact, onWallet, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
@@ -597,7 +599,7 @@ export function RecipientField({
             <span className="field-error">{error}</span>
             {problem?.join && !addressError && !open && !disabled && joinButton}
           </>
-        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
+        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : note ? <span className="field-hint" data-testid="pay-recipient-note">{note}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (

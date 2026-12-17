@@ -23,6 +23,36 @@ const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
 const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 1e8, mixedAvailable: 1e8, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
 
+describe("the From step for a payment to a username", () => {
+  const address = { ...base, directAddress: true };
+  const reasons = (i: FromInputs) => Object.fromEntries(fromRows(i).map((r) => [r.source, [r.reason, r.next ?? null]]));
+
+  it("every balance whose own kind of address they publish pays, whatever is picked now", () => {
+    const published = { core: "yCore", platform: "tdash1platform", shielded: "tdash1zshielded" };
+    for (const dest of ["core", "shielded", "platform"] as const)
+      expect(reasons({ ...address, dest, payUser: published })).toEqual({ core: [null, null], mixed: [null, null], shielded: [null, null], platform: [null, null] });
+  });
+
+  it("a balance that cannot pay them in one payment names the balance that does, and the move into it", () => {
+    const shieldedOnly = { core: null, platform: null, shielded: "tdash1zshielded" };
+    const why = "This username is paid from your Shielded balance. Move funds there first.";
+    expect(reasons({ ...address, dest: "shielded", payUser: shieldedOnly })).toEqual({
+      core: [why, "coreToShielded"], mixed: [why, "mixedToShielded"], shielded: [null, null], platform: [why, "platformToShielded"],
+    });
+    const coreOnly = { core: "yCore", platform: null, shielded: null };
+    const toCore = "This username is paid from your Dash wallet. Move funds there first.";
+    expect(reasons({ ...address, dest: "core", payUser: coreOnly })).toEqual({
+      core: [null, null], mixed: [null, null], shielded: [toCore, "shieldedToCore"], platform: [toCore, "platformToCore"],
+    });
+  });
+
+  it("never offers the Dash wallet's resumable payment to a Shielded address", () => {
+    const row = fromRows({ ...address, dest: "shielded", payUser: { core: null, platform: null, shielded: "tdash1zshielded" } })[0];
+    expect(row.source).toBe("core");
+    expect(row.reason).not.toBeNull();
+  });
+});
+
 describe("the From step (C-funding P16)", () => {
   it("shows the hand-picked coins in the Dash wallet row under coin control, the plain pool otherwise", () => {
     expect(fromRows({ ...base, coreDuffs: coreRowDuffs(true, 1e8, 5e8) })[0]).toMatchObject({ source: "core", balance: "1 tDASH" });

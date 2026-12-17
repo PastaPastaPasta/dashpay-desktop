@@ -17,7 +17,7 @@ import { device as host } from "../../app/device";
 import { elementOnScreen, padOnScreen, PinPadView, usePinEntry } from "../../components/PinPad";
 import { PinGone, useBiometricKey } from "../../components/passphrase";
 import { useCompact } from "../../app/layout";
-import { verifyTip, type TipRecipient } from "../../dashpay/tips";
+import { tipName, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
@@ -838,6 +838,10 @@ export function ConfirmSheet({
                   </span>
                 </span>
               )}
+            </DetailRow>
+          ) : tip ? (
+            <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-user">
+              <span className="confirm-label verbatim">{tipName(tip)}</span>
             </DetailRow>
           ) : wallet ? (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-wallet">
