@@ -905,7 +905,7 @@ impl NetworkSession {
             StartupStatus::Ready | StartupStatus::NoIdentity
         );
         if !settled && (refused || locked_since) {
-            startup.startup = if refused && lock.scan_ready && !locked_since {
+            startup.startup = if refused && lock.prompt_free && !locked_since {
                 // The vault served no key although it needs no prompt:
                 // nothing an unlock would change.
                 StartupStatus::DiscoveryFailed
@@ -1073,7 +1073,7 @@ impl NetworkSession {
             .platform
             .startup_of(&id)
             .is_some_and(|s| s.startup == StartupStatus::IdentityUnsettled);
-        if unsettled && lock.scan_ready {
+        if unsettled {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
