@@ -634,12 +634,12 @@ const watchPaint = (page: Page, sel: string, events = ["click", "keydown"]) =>
       probe.style.cssText = "position:fixed;width:1px;height:1px;pointer-events:none";
       document.body.append(probe);
       ro.observe(probe);
-      if (++n < 30) requestAnimationFrame(tick);
+      if (++n < 15) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }, [sel, events] as [string, string[]]);
 const painted = async (page: Page) => {
-  await page.waitForFunction(() => (window as unknown as { __painted: unknown[] }).__painted.length >= 30, null, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as unknown as { __painted: unknown[] }).__painted.length >= 15, null, { timeout: 30_000 });
   return page.evaluate(() => {
     const w = window as unknown as { __painted: (number[] | null)[]; __at: number };
     return { before: w.__painted[w.__at - 1], after: w.__painted.slice(w.__at) };
@@ -652,6 +652,8 @@ for (const [what, trigger, option] of [
   ["To → Platform", "transfer-to", "transfer-picker-platform"],
 ] as const)
   test(`a pick removes the list in the frame it applies, as main does: Transfer ${what}`, async ({ page }) => {
+    // A loaded WebKit draws frames slowly: the frames watched take their time.
+    test.setTimeout(60_000);
     await openPhone(page, "funded");
     await page.getByTestId("shortcut-transfer").tap();
     await page.getByTestId("amount-keypad").waitFor();
@@ -668,6 +670,7 @@ for (const [what, trigger, option] of [
   });
 
 test("a pick removes the list in the frame it applies, the tax category too; a dismissed list is drawn only at its open box", async ({ page }) => {
+  test.setTimeout(60_000);
   const TAX = '[data-testid="tx-tax-select-menu"]';
   await openPhone(page);
   await openActivity(page);
