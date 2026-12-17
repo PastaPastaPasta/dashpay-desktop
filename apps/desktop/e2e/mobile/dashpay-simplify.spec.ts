@@ -301,3 +301,43 @@ test("in German the filter's sheet reads in one language: its title and its choi
   await expect(sheet.getByRole("radio")).toHaveText(["All", "Sent", "Received"]);
   await expect(page.getByTestId("contact-more")).toHaveAccessibleName("Weitere Aktionen");
 });
+
+// The landing ends: once the card rests, the page asks for no more frames (whole-pixel scrolling in
+// WebKit at text ×1.3 cannot keep a correction alive), and on a screen too tall for the card to reach
+// the top it rests where the page ends instead of pulling against it.
+for (const [query, result, card, width, height, scale] of [
+  ["Network", "more-find-network", "settings-network", 360, 640, "1.3"],
+  ["Connect an app", "more-find-connect-app", "connected-apps-card", 360, 640, "1.3"],
+  ["Connect an app", "more-find-connect-app", "connected-apps-card", 360, 1600, "1"],
+] as const)
+  test(`${query}'s landing ends and its card rests (${width}×${height}, text ×${scale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+    await tab(page, "more");
+    await page.getByTestId("more-search").fill(query);
+    await page.evaluate(() => {
+      const w = window as unknown as { __rafs: number };
+      w.__rafs = 0;
+      const own = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        w.__rafs++;
+        return own(cb);
+      };
+    });
+    await page.getByTestId("more-results").getByTestId(result).tap();
+    await expect(page.getByTestId(card)).toBeVisible();
+    await settle(page);
+    const rested = await page.getByTestId(card).evaluate((el) => el.getBoundingClientRect().top);
+    // A second and a half after rest, then half a second counted.
+    await page.waitForTimeout(1500);
+    const before = await page.evaluate(() => (window as unknown as { __rafs: number }).__rafs);
+    const scrollTops: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      scrollTops.push(await page.getByTestId(card).evaluate((el) => Math.round(el.getBoundingClientRect().top)));
+      await page.waitForTimeout(50);
+    }
+    const after = await page.evaluate(() => (window as unknown as { __rafs: number }).__rafs);
+    expect(after - before, "frames asked for after rest").toBeLessThanOrEqual(2);
+    expect([...new Set(scrollTops)]).toEqual([Math.round(rested)]);
+    expect(rested).toBeLessThan(height - 40);
+  });

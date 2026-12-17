@@ -1,7 +1,9 @@
 // Settings opened at one card (`settingsFocus`, the card's test id), as More's search asks. The card is
 // brought to the top of the page in the frame it is first drawn, before that frame shows, and held
 // there while what sits above it fills in (a read arriving late), until the page has been still for a
-// second, the user touches it, or four seconds pass. Then the focus is cleared.
+// second, the user touches it, or four seconds pass. Then the focus is cleared. Positions compare in
+// whole pixels (WebKit scrolls by whole pixels), and a card the page cannot scroll further (the last
+// card on a tall screen) rests where it is.
 
 import { useLayoutEffect } from "react";
 import { ui, useUi } from "../../app/ui";
@@ -26,6 +28,7 @@ export function useSettingsFocus() {
     let frame = 0;
     let pinned: number | null = null;
     let still = 0;
+    let stuckAt: number | null = null;
     let over = false;
     const finish = () => {
       if (over) return;
@@ -41,11 +44,14 @@ export function useSettingsFocus() {
         el.scrollIntoView({ block: "start" });
         pinned = el.getBoundingClientRect().top;
       } else if (el && pinned !== null) {
-        const drift = el.getBoundingClientRect().top - pinned;
+        const top = Math.round(el.getBoundingClientRect().top);
+        const drift = top - Math.round(pinned);
         const scroller = scrollerOf(el);
-        if (Math.abs(drift) > 0.5 && scroller) {
-          scroller.scrollTop += drift;
-          still = 0;
+        if (drift !== 0 && scroller && top !== stuckAt) {
+          const before = scroller.scrollTop;
+          scroller.scrollTop = before + drift;
+          if (scroller.scrollTop === before) stuckAt = top;
+          else still = 0;
         } else still++;
       }
       if (still > STILL_FRAMES || performance.now() - start > MAX_MS) return finish();
