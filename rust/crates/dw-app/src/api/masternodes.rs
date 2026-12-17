@@ -176,11 +176,12 @@ commands! {
     /// `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
     /// to the masternode it names or to every one that holds it, for the
     /// roles it has there; the masternode is tracked first. `unlisted`: the
-    /// user says every second value is a ProTx hash, so one that is no
-    /// masternode the wallet knows is looked up on Platform (a masternode
-    /// that left the list); without it such a value is sent nowhere, as it
-    /// may be a key. Needs an unlocked vault; no grant. No key is echoed: a
-    /// row names its line.
+    /// user says what stands beside a WIF is a ProTx hash, so one that is
+    /// no masternode the wallet knows is looked up on Platform (a
+    /// masternode that left the list); without it such a value is sent
+    /// nowhere, as it may be a key, and of two 64-hex values neither is
+    /// sent either way. Needs an unlocked vault; no grant. No key is
+    /// echoed: a row names its line.
     #[facade("Masternodes::import_keys")]
     fn mn_import_keys(state, text: String, unlisted: bool) -> Vec<KeyImportLine> {
         let text = Zeroizing::new(text);

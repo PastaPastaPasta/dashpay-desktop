@@ -776,9 +776,9 @@ export interface Backend {
   /** Needs an unlocked vault; the key is never echoed. */
   mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName>;
   mnDetachKey(proTxHash: string, role: AttachedKeyRoleName): Promise<boolean>;
-  /** Many keys at once, one a line (`key` or `key:proTxHash`). `unlisted`: the user says every second value
-   * is a ProTx hash, so one the wallet doesn't know as a masternode is looked up on Platform. Needs an
-   * unlocked vault; no key is echoed. */
+  /** Many keys at once, one a line (`key` or `key:proTxHash`). `unlisted`: the user says what stands beside a
+   * WIF is a ProTx hash, so one the wallet doesn't know as a masternode is looked up on Platform; of two 64-hex
+   * values neither is. Needs an unlocked vault; no key is echoed. */
   mnImportKeys(text: string, unlisted: boolean): Promise<KeyImportLine[]>;
   /** The same from a file the app reads itself; `null` when the user cancelled. */
   mnImportKeysFile(unlisted: boolean): Promise<KeyImportLine[] | null>;

@@ -691,7 +691,7 @@ export const masternodes = {
       file: "Choose a file",
       /** Off: a line's ProTx hash is looked up only when it is a masternode the wallet already knows. */
       unlisted: "Include masternodes that left the masternode list",
-      unlistedHelp: "Looks up the ProTx hash beside each WIF key on Platform. Tick this only if no line holds two keys. A key in 64 hex characters is never looked up this way.",
+      unlistedHelp: "Looks up the ProTx hash beside each WIF key on Platform. Tick this only if no line holds two keys. A line of two 64-hex values is never looked up this way.",
       submit: "Import keys",
       busy: "Checking each key…",
       locked: "Unlock to import keys.",

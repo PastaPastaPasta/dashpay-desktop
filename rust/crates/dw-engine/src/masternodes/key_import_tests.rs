@@ -306,7 +306,7 @@ fn line_of(text: &str) -> Line {
 /// A line's hash is read from Platform by id only when the session knows it
 /// as a masternode. Of two 64-hex values the one it knows is the hash; a
 /// hash it doesn't know leaves the line unsettled, for Platform's key index,
-/// unless the caller vouches for it (`unlisted`).
+/// unless it stands beside a WIF and the caller vouches for it (`unlisted`).
 #[test]
 fn a_hash_is_settled_only_by_what_the_session_knows_or_the_callers_word() {
     let (key, hash) = (hex_key(9), display_hex(&HASH));
