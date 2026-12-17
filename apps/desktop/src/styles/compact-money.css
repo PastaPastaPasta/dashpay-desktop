@@ -1749,6 +1749,39 @@
   line-height: var(--dw-type-headline-line);
 }
 
+/* The username copies on a tap, as the address does: the line keeps its box (the icon sits within its height, the
+   text stays centred under the code), and the tap reaches past it. */
+[data-layout="compact"] .receive-username-copy {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+  align-self: center;
+  padding: 0;
+  padding-inline-start: calc(20px + var(--dw-space-xs));
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+}
+
+[data-layout="compact"] .receive-username-copy::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--dw-type-headline-line) - var(--compact-tap)) / 2) calc(-1 * var(--dw-space-s));
+}
+
+[data-layout="compact"] .receive-username-copy .receive-copy-glyph {
+  width: 20px;
+  height: 20px;
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .receive-username-copy .receive-copy-glyph.is-copied {
+  color: var(--dw-role-success-text);
+}
+
 /* The address: one line and a copy icon, the whole of it the copy button. The text is centred on
    the code above it: the start pads as much as the icon and its gap take at the end (B-20). */
 [data-layout="compact"] .receive-address-copy {
