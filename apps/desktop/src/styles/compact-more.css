@@ -1258,6 +1258,16 @@
   border-top: 1px solid var(--dw-role-separator);
 }
 
+/* Connected apps' loading note takes the box of the line its answer may draw ("No connected apps"):
+   the card keeps one height while the list is read, so its read moves nothing on the page. */
+[data-layout="compact"] .page-settings [data-testid="connected-apps-loading"] {
+  margin: 0;
+  padding: var(--dw-space-s) 0;
+  border-top: 1px solid var(--dw-role-separator);
+  font-size: inherit;
+  line-height: inherit;
+}
+
 /* Advanced ▸ Network: one row that names the network; the row says what its group's title would. */
 [data-layout="compact"] .page-settings .settings-card[data-testid="settings-network"] {
   margin-top: var(--dw-space-xxl);

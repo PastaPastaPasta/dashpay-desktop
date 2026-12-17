@@ -6,7 +6,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage, hasCode } from "../../api/backend";
-import { useBackend, useDashPayShell, useLockStatus } from "../../api/queries";
+import { useBackend, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton, Icon, VisuallyHidden } from "../../components/basics";
@@ -40,9 +40,6 @@ import { RequestButtons } from "./RequestButtons";
 import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
 import { CompactOnly } from "../../components/adaptive";
-import { headerModel } from "../../dashpay/profile";
-import { profileAvatarKey } from "../../dashpay/profileQueries";
-import { Avatar } from "./Avatar";
 import { SelectMenu } from "../../components/SelectMenu";
 import { currentPage } from "../../app/currentPage";
 
@@ -337,9 +334,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const solo = (display.kind === "empty" || display.kind === "search") && !prefill && !add && !selected;
   return (
     <>
-      <CompactOnly>
-        <OwnProfileRow walletId={walletId} />
-      </CompactOnly>
       <div className="tx-filter-bar">
         <label className="search-field" data-testid="contacts-search">
           <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
@@ -431,27 +425,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       <GrantSheet grants={actions.grants} />
       <ContactActionTopUp actions={actions} network={network} />
     </>
-  );
-}
-
-/** The user's own profile over their contacts, as iOS has it: a tap opens My Profile. */
-function OwnProfileRow({ walletId }: { walletId: string }) {
-  const t = useT();
-  const { main } = useDashPayShell(walletId);
-  if (!main) return null;
-  const h = headerModel(main);
-  return (
-    <button type="button" className="contacts-own card-l1" data-testid="contacts-own-profile" aria-label={`${h.title}, ${t("contacts.ownProfile")}`} onClick={() => navigate("profile")}>
-      <Avatar letters={h.initials} identity={main.identity} own avatarKey={profileAvatarKey(main.profile)} />
-      <span className="contacts-own-text">
-        <span className="contacts-own-name verbatim">{h.title}</span>
-        {h.names === "named" && h.title !== h.username && (
-          <span className="contacts-own-sub">
-            <bdi dir="ltr">{h.username}</bdi>
-          </span>
-        )}
-      </span>
-    </button>
   );
 }
 
