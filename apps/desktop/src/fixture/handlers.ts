@@ -1130,7 +1130,7 @@ export const HANDLERS: Handlers = {
     useGrant(world, grantId);
     const phrase = world.phrases[walletId];
     if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
-    return { phrase, bip39Passphrase: "", check: issuePhraseCheck(world, phrase, walletId) };
+    return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
   },
   recover_with_mnemonic: ({ walletId, mnemonic, newPassphrase }, ctx) => {
     const { world } = ctx;

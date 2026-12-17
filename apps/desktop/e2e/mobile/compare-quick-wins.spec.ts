@@ -5,14 +5,14 @@ import { openActivity, openPhone, settle, tab } from "./phone";
 // Small fixes from the side-by-side with the official phone wallets (Home's backup card, the top
 // bar's bell, the money sheet's Swap, Activity's filter note).
 
-test("A04: Home's backup card asks for the backup file it opens", async ({ page }) => {
+test("A04: a phrase wallet's Home asks for no backup file, its reminder long due; the phrase restores its funds", async ({ page }) => {
   await page.addInitScript((walletId) => localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [walletId]: { fundedAt: 1 } })), FIXTURE_WALLET_ID);
   await openPhone(page, "funded");
-  const card = page.getByTestId("home-backup-reminder");
-  await expect(card).toContainText("Save a backup file and keep it with your recovery phrase.");
-  await expect(card).not.toContainText("Write down your recovery phrase");
-  await page.getByTestId("home-backup-reminder-open").tap();
-  await expect(page.getByTestId("settings-backup")).toBeVisible();
+  await page.getByTestId("hero").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
+  await expect(page.getByTestId("shortcut-file-backup")).toHaveCount(0);
+  await expect(page.getByTestId("shortcut-phrase-backup")).toHaveCount(0);
 });
 
 test("A13, A34: the bell and the profile button are on Home only, not on Activity or More; Notifications stays reachable", async ({ page }) => {
@@ -92,10 +92,9 @@ for (const theme of ["light", "dark"] as const)
   for (const notice of [false, true])
     for (const hidden of [false, true])
   test(`L03 ${theme}${notice ? ", with a notice" : ""}: at its top, Home's scroller paints the band's colour where a pull past the top would show it, and nowhere else${hidden ? " (balances hidden)" : ""}`, async ({ page }) => {
-    // A notice under the action card: the backup reminder, due long ago.
-    if (notice) await page.addInitScript((walletId) => localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [walletId]: { fundedAt: 1 } })), FIXTURE_WALLET_ID);
-    await openPhone(page, notice ? "funded" : "fiat-testnet-dash-only", theme);
-    if (notice) await page.getByTestId("home-backup-reminder").waitFor();
+    // A notice under the action card: history that could not all be read.
+    await openPhone(page, notice ? "history-gap" : "fiat-testnet-dash-only", theme);
+    if (notice) await page.getByTestId("history-gap-notice").waitFor();
     await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling");
     if (hidden) await page.getByTestId("compact-discreet").tap();
     await settle(page);

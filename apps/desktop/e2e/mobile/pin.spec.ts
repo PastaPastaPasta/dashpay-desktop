@@ -452,27 +452,22 @@ test.describe("onboarding", () => {
     expect(await world<boolean>(page, "phone.pin")).toBe(true);
     // Face ID is turned on once the wallet is added.
     await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
-    // One quiet row on Home; the same entry in Security.
-    const row = page.getByTestId("home-phrase-backup");
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText("Back up your wallet");
+    // Back up takes Send's place on Home; the same entry in Security.
+    const tile = page.getByTestId("shortcut-phrase-backup");
+    await expect(tile).toHaveCount(1);
+    await expect(tile).toHaveText("Back up");
     await fromMore(page, "settings-security");
     await expect(page.getByTestId("settings-backup-phrase")).toHaveText("Back up your wallet");
     await expect(page.getByTestId("settings-security-recovery-phrase")).toHaveCount(0);
   });
 
-  test("Back up your wallet: the PIN, the phrase, its check; then the row goes and Security shows the phrase again", async ({ page }) => {
+  test("Back up: the PIN, the phrase, its check; then the tile goes, Send is back and Security shows the phrase again", async ({ page }) => {
     await openPhone(page, "empty-activity", "light", "&backup=pending");
-    const row = page.getByTestId("home-phrase-backup");
+    const row = page.getByTestId("shortcut-phrase-backup");
     await expect(row).toBeVisible();
-    // Its badge is the key, as onboarding's backup offer draws it, in the accent tint at 32.
-    const badge = row.locator(".vbadge");
-    await expect(badge).toHaveClass(/is-tint/);
-    await expect(badge).toHaveClass(/is-accent/);
-    expect(await badge.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(32);
-    await expect(badge.locator("svg path")).toHaveAttribute("d", "M11.5 12h9m-3 0v3m3-3v2.5");
-    await expect(badge.locator("svg circle")).toHaveCount(1);
-    await page.getByTestId("home-phrase-backup-action").tap();
+    await expect(page.locator(".shortcut-item").nth(1)).toHaveAttribute("data-testid", "shortcut-phrase-backup");
+    await expect(page.getByTestId("shortcut-send")).toHaveCount(0);
+    await page.getByTestId("shortcut-phrase-backup").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     const words = await page.getByTestId("recovery-words").locator(".phrase-word").allTextContents();
     expect(words.length).toBeGreaterThanOrEqual(12);
@@ -491,53 +486,31 @@ test.describe("onboarding", () => {
     }
     await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
     await expect(row).toHaveCount(0);
+    await expect(page.locator(".shortcut-item").nth(1)).toHaveAttribute("data-testid", "shortcut-send");
     await fromMore(page, "settings-security");
     await expect(page.getByTestId("settings-security-recovery-phrase")).toBeVisible();
     await expect(page.getByTestId("settings-backup-phrase")).toHaveCount(0);
   });
 
-  test("a funded wallet never backed up: its row is only put off, and returns a day later", async ({ page }) => {
-    await openPhone(page, "funded", "light", "&backup=pending");
-    const row = page.getByTestId("home-phrase-backup");
-    await expect(row).toBeVisible();
-    await page.getByTestId("home-phrase-backup-dismiss").tap();
-    await expect(row).toHaveCount(0);
-    const backHome = async () => {
-      await openActivity(page);
+  test("the Back up tile has nothing to put it off, funded or empty, and stays until the phrase is backed up", async ({ page }) => {
+    for (const scenario of ["funded", "empty-activity"]) {
+      await openPhone(page, scenario, "light", "&backup=pending");
+      const tile = page.getByTestId("shortcut-phrase-backup");
+      await expect(tile).toBeVisible();
+      await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
+      await expect(page.getByTestId("home-phrase-backup-dismiss")).toHaveCount(0);
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        f.now = new Date(f.now.getTime() + 30 * 86_400_000);
+      });
+      await tab(page, "activity");
       await tab(page, "home");
-      await page.getByTestId("hero").waitFor();
-    };
-    await backHome();
-    await expect(row).toHaveCount(0);
-    await page.evaluate(() => {
-      const f = window.__dwFixture!;
-      f.now = new Date(f.now.getTime() + 86_400_000);
-    });
-    await backHome();
-    await expect(row).toBeVisible();
-    await expect(row).toHaveCount(1);
+      await expect(tile).toBeVisible();
+    }
   });
 
-  test("an empty wallet's row, dismissed, stays away", async ({ page }) => {
-    await openPhone(page, "empty-activity", "light", "&backup=pending");
-    const row = page.getByTestId("home-phrase-backup");
-    await expect(row).toBeVisible();
-    await page.getByTestId("home-phrase-backup-dismiss").tap();
-    await expect(row).toHaveCount(0);
-    await page.evaluate(() => {
-      const f = window.__dwFixture!;
-      f.now = new Date(f.now.getTime() + 30 * 86_400_000);
-    });
-    // Its Activity is empty: there is no list to wait for.
-    await tab(page, "activity");
-    await expect(page.getByTestId("hero")).toHaveCount(0);
-    await tab(page, "home");
-    await page.getByTestId("hero").waitFor();
-    await expect(row).toHaveCount(0);
-  });
-
-  test("a backed-up wallet has no row; nor has a watch-only one, whatever its record says", async ({ page }) => {
-    const row = page.getByTestId("home-phrase-backup");
+  test("a backed-up wallet has no tile; nor has a watch-only one, whatever its record says", async ({ page }) => {
+    const row = page.getByTestId("shortcut-phrase-backup");
     await openPhone(page, "funded");
     await page.getByTestId("hero").waitFor();
     await expect(row).toHaveCount(0);
@@ -556,19 +529,16 @@ test.describe("onboarding", () => {
     await expect(row).toHaveCount(0);
   });
 
-  test("closing the backup before its check leaves the row; a put-off row stays in Security", async ({ page }) => {
+  test("closing the backup before its check leaves the tile; Security has the same backup", async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
-    const row = page.getByTestId("home-phrase-backup");
+    const row = page.getByTestId("shortcut-phrase-backup");
     await expect(row).toBeVisible();
-    await page.getByTestId("home-phrase-backup-action").tap();
+    await page.getByTestId("shortcut-phrase-backup").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await page.getByTestId("recovery-words").waitFor();
     await page.getByTestId("recovery-phrase").locator(".sheet-close").tap();
     await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
     await expect(row).toBeVisible();
-    // Put off, the row goes for now; Security's entry is the same backup.
-    await page.getByTestId("home-phrase-backup-dismiss").tap();
-    await expect(row).toHaveCount(0);
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-backup-phrase").tap();
     await expect(page.getByTestId("recovery-passphrase-pin-keys")).toBeVisible();
@@ -590,7 +560,7 @@ test.describe("onboarding", () => {
       await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${words[n - 1].trim()}$`) }).first().tap();
     }
     await onboarded(page);
-    await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
+    await expect(page.getByTestId("shortcut-phrase-backup")).toHaveCount(0);
   });
 
   test("Confirm PIN: a mismatch asks again, a second one starts over at Set a PIN", async ({ page }) => {
@@ -627,7 +597,7 @@ test.describe("onboarding", () => {
     expect(c.taps).toBe(15);
     await expect.poll(() => world<number>(page, "phone.prompts")).toBe(before + 1);
     await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
-    await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
+    await expect(page.getByTestId("shortcut-phrase-backup")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["cancel"]));
     await lock(page);
     await enterPin(page, "lock-pin", PIN);
@@ -791,7 +761,7 @@ test.describe("credential prompts", () => {
     await expect(page.getByTestId("phrase-copy-confirm")).toHaveCount(0);
     // Back up your wallet, from Home.
     await openPhone(page, "empty-activity", "light", "&backup=pending");
-    await page.getByTestId("home-phrase-backup-action").tap();
+    await page.getByTestId("shortcut-phrase-backup").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await expect(words("recovery-words")).toBeVisible();
     await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
