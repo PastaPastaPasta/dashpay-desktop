@@ -11,7 +11,7 @@ import { layoutClass, useCompact } from "../app/layout";
 import { fileBackedUp } from "../app/backupReminder";
 import { phraseNotBackedUp, usePhraseBackups } from "../app/phraseBackup";
 import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
-import { available, backupTileSlot, moveShortcut, moveShortcutTo, movesSlot, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
+import { available, backupTileSlot, keepsTile, moveShortcut, moveShortcutTo, placeShortcut, selectedSlot, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
 import { DashButton, GlyphIcon, Icon, VisuallyHidden } from "../components/basics";
 import { VectorIcon, type VectorName } from "../components/icons/vector";
@@ -365,11 +365,15 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   const t = useT();
   const backend = useBackend();
   const launch = useLaunch();
-  const asked = Math.min(initialSlot, bar.length - 1);
-  const [slot, setSlot] = useState(asked === held ? (held === 0 ? 1 : held - 1) : asked);
+  const [picked, setSlot] = useState(Math.min(initialSlot, bar.length - 1));
+  // The tile's slot moves with the bar (the defaults, Send placed): the selection is never on it.
+  const slot = tile ? selectedSlot(picked, held) : picked;
+  // A change that would move or replace what the tile covers is refused here, not only by a disabled button.
+  const allowed = (next: readonly ShortcutId[]) => !tile || keepsTile(bar, next);
   const offered = available(ctx);
   const wallets = useWallets();
   const save = (next: ShortcutId[] | null) => {
+    if (!allowed(next ?? shownShortcuts(undefined, ctx))) return;
     const known = wallets.data?.map((w) => w.walletId) ?? [];
     const map = withShortcuts(ui.get().prefs.homeShortcuts ?? {}, walletId, next, known);
     void savePrefs(backend, launch, { homeShortcuts: map }).catch(() => showToast(t("home.shortcuts.editor.failed")));
@@ -378,7 +382,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   const compact = useCompact();
   const { dragging, props: drag } = useSlotDrag(bar.length, (from, over) => {
     const to = over;
-    if (to === from || (held >= 0 && movesSlot(from, to, held))) return;
+    if (to === from || !allowed(moveShortcutTo(bar, from, to))) return;
     device.haptic("light");
     save(moveShortcutTo(bar, from, to));
     setSlot(to);
@@ -425,13 +429,13 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
         )}
       </div>
       <div className="shortcut-move">
-        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0 || slot - 1 === held} onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0 || !allowed(moveShortcut(bar, slot, -1))} onClick={() => {
           save(moveShortcut(bar, slot, -1));
           setSlot(slot - 1);
         }}>
           {t("home.shortcuts.editor.moveLeft")}
         </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-right" disabled={slot >= bar.length - 1 || slot + 1 === held} onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-right" disabled={slot >= bar.length - 1 || !allowed(moveShortcut(bar, slot, 1))} onClick={() => {
           save(moveShortcut(bar, slot, 1));
           setSlot(slot + 1);
         }}>
@@ -450,7 +454,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
                 type="button"
                 className="shortcut-choice"
                 data-testid={`shortcut-choice-${id}`}
-                disabled={held >= 0 && at === held}
+                disabled={!allowed(placeShortcut(bar, slot, id))}
                 aria-current={at === slot || undefined}
                 onClick={() => {
                   device.haptic("selection");
@@ -480,7 +484,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
         <DashButton variant="filledBlue" data-testid="shortcut-editor-done" onClick={onClose}>
           {t("home.shortcuts.editor.done")}
         </DashButton>
-        <DashButton variant="tintedGray" data-testid="shortcut-editor-reset" disabled={isDefault} onClick={() => save(null)}>
+        <DashButton variant="tintedGray" data-testid="shortcut-editor-reset" disabled={isDefault || !allowed(shownShortcuts(undefined, ctx))} onClick={() => save(null)}>
           {t("home.shortcuts.editor.reset")}
         </DashButton>
       </div>

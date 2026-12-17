@@ -119,20 +119,27 @@ export function moveShortcutTo(bar: readonly ShortcutId[], from: number, to: num
   return next;
 }
 
-/** Where a phone's Back up tile goes while the wallet has a backup to make: over Send, wherever the user put
- * it, else over the last slot that is not Receive. Receive and the rest stay where they are; what it covers
- * stays in the Money button or the editor. The bar always has `SHORTCUT_SLOTS` shortcuts, each once
- * (`shownShortcuts` fills a short or emptied choice from the defaults), so one of them is never Receive. */
+/** Where a phone's Back up tile goes while the wallet has a backup to make: over the user's own Back up
+ * shortcut (one "Back up" on Home), else over Send, wherever the user put it, else over the last slot that is
+ * not Receive. Receive and the rest stay where they are; Send stays in the Money button. The bar always has
+ * `SHORTCUT_SLOTS` shortcuts, each once (`shownShortcuts` fills a short or emptied choice from the
+ * defaults), so one of them is never Receive. */
 export function backupTileSlot(bar: readonly ShortcutId[]): number {
-  const send = bar.indexOf("send");
-  if (send >= 0) return send;
+  for (const id of ["backup", "send"] as const) if (bar.includes(id)) return bar.indexOf(id);
   for (let i = bar.length - 1; i >= 0; i--) if (bar[i] !== "receive") return i;
   return -1;
 }
 
-/** Whether moving the shortcut at `from` to `to` would move the one at `held` (a drag takes the ones between
- * along). */
-export const movesSlot = (from: number, to: number, held: number): boolean => held >= Math.min(from, to) && held <= Math.max(from, to);
+/** Whether the editor's change from `bar` to `next` keeps what the Back up tile covers where it was saved: the
+ * same slot, the same shortcut under it. Any change that would move it, replace it or send the tile elsewhere
+ * is refused. */
+export function keepsTile(bar: readonly ShortcutId[], next: readonly ShortcutId[]): boolean {
+  const at = backupTileSlot(bar);
+  return backupTileSlot(next) === at && next[at] === bar[at];
+}
+
+/** The editor's selected slot while the tile holds `held`: never the held slot (a slot next to it instead). */
+export const selectedSlot = (slot: number, held: number): number => (slot !== held || held < 0 ? slot : held === 0 ? 1 : held - 1);
 
 /** How many wallets' bars the settings keep (dw-app `MAX_SHORTCUT_WALLETS`). */
 export const MAX_SHORTCUT_WALLETS = 256;

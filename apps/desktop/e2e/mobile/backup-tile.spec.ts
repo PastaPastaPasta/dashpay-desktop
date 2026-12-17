@@ -110,12 +110,14 @@ const BARS: { name: string; bar?: string[]; shown: string[]; back: string }[] = 
   { name: "a bar with Send last", bar: ["receive", "scan", "transfer", "send"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-send" },
   { name: "a bar with no Send", bar: ["receive", "scan", "transfer", "activity"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-activity" },
   { name: "a bar with no Send and Receive last", bar: ["scan", "transfer", "activity", "receive"], shown: ["shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup", "shortcut-receive"], back: "shortcut-activity" },
+  // The user's own Back up shortcut: the tile takes its place, so Home shows one Back up.
+  { name: "a bar with the Back up shortcut", bar: ["scan", "backup", "receive", "send"], shown: ["shortcut-scan", "shortcut-phrase-backup", "shortcut-receive", "shortcut-send"], back: "shortcut-backup" },
   // Saved before this change, with Gift cards' old id (now Stores).
   { name: "a bar saved before this change", bar: ["explore", "send", "receive", "scan"], shown: ["shortcut-stores", "shortcut-phrase-backup", "shortcut-receive", "shortcut-scan"], back: "shortcut-send" },
 ];
 
 for (const b of BARS)
-  test(`${b.name}: the tile takes Send's place (else the last that is not Receive), and once the phrase is backed up that shortcut is back and nothing else on Home moved`, async ({ page }) => {
+  test(`${b.name}: the tile takes Back up's or Send's place (else the last that is not Receive), and once the phrase is backed up that shortcut is back and nothing else on Home moved`, async ({ page }) => {
     await openPhone(page, "funded", "light", "&backup=pending");
     if (b.bar) await relaunchWith(page, { bar: b.bar });
     await tile(page).waitFor();
@@ -152,9 +154,7 @@ test("the editor shows the tile in Send's slot and changes only the others; Send
   await openPhone(page, "funded", "light", "&backup=pending");
   await tile(page).waitFor();
   // The bar's Edit button, by keyboard: it opens the editor at the first slot.
-  await page.getByTestId("shortcut-edit").focus();
-  await page.keyboard.press("Enter");
-  await page.getByTestId("shortcut-editor").waitFor();
+  await openEditor(page);
   const held = page.getByTestId("shortcut-slot-1");
   await expect(held).toBeDisabled();
   await expect(held).toContainText("Back up");
@@ -218,3 +218,43 @@ for (const [kind, summary] of Object.entries(FILE_KINDS))
     await expect(file).toHaveCount(0);
     expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
   });
+
+/** Opens the editor from the bar's Edit button, by keyboard (it opens at the first slot). */
+async function openEditor(page: Page) {
+  await page.getByTestId("shortcut-edit").focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("shortcut-editor").waitFor();
+}
+
+const savedBar = (page: Page) => page.evaluate(() => Object.values(window.__dwFixture!.world.settings.ui.homeShortcuts ?? {})[0]);
+
+test("the editor cannot move Send from under the tile with the defaults, nor replace it after", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&backup=pending");
+  await relaunchWith(page, { bar: ["receive", "scan", "transfer", "send"] });
+  await tile(page).waitFor();
+  await openEditor(page);
+  await page.getByTestId("shortcut-slot-1").tap();
+  // The defaults would put Send, and the tile, in slot 2.
+  await expect(page.getByTestId("shortcut-editor-reset")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-slot-3")).toBeDisabled();
+  await page.getByTestId("shortcut-choice-activity").tap();
+  await expect.poll(() => savedBar(page)).toEqual(["receive", "activity", "transfer", "send"]);
+  await expect(page.getByTestId("shortcut-slot-1")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("shortcut-editor-done").tap();
+  expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-activity", "shortcut-transfer", "shortcut-phrase-backup"]);
+});
+
+test("on a bar with no Send, the editor cannot place Send or Back up, which would move the tile", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&backup=pending");
+  await relaunchWith(page, { bar: ["receive", "scan", "transfer", "activity"] });
+  await tile(page).waitFor();
+  await openEditor(page);
+  await page.getByTestId("shortcut-slot-1").tap();
+  await expect(page.getByTestId("shortcut-choice-send")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-choice-backup")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-choice-activity")).toBeDisabled();
+  await page.getByTestId("shortcut-choice-swap").tap();
+  await expect.poll(() => savedBar(page)).toEqual(["receive", "swap", "transfer", "activity"]);
+  await page.getByTestId("shortcut-editor-done").tap();
+  expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-swap", "shortcut-transfer", "shortcut-phrase-backup"]);
+});
