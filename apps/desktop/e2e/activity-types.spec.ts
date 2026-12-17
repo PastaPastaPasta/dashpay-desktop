@@ -164,6 +164,7 @@ for (const [name, apply] of [
     await expectHidden(page);
     await page.getByTestId("tx-show-shielded").click();
     await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await expect(page.getByTestId("tx-search").locator("input")).toBeFocused();
     await expect(page.getByTestId("tx-mode-list")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("tx-search").locator("input")).toHaveValue("");
     await expect(page.getByTestId("tx-category-shielded")).toHaveAttribute("aria-pressed", "true");
@@ -193,6 +194,59 @@ test("Shielded with a tax category on a wallet of many pages ends its loading at
   const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length);
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length)).toBe(calls);
+});
+
+const pageReads = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "history_page").length);
+
+test("All's failed next page is not Shielded's: no error line and no read while Shielded shows; All's first page is back as it was", async ({ page }) => {
+  await activity(page, "large");
+  const firstPage = () => page.locator("[data-txid]").evaluateAll((rows) => rows.slice(0, 200).map((r) => r.getAttribute("data-txid")));
+  const before = await firstPage();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", "none"));
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(page.locator(".tx-more-error")).toBeVisible();
+  const reads = await pageReads(page);
+  await page.getByTestId("tx-category-shielded").click();
+  await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+  await expect(page.locator(".tx-more-error")).toHaveCount(0);
+  await expect(page.getByTestId("tx-loading-more")).toHaveCount(0);
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
+  expect(await pageReads(page)).toBe(reads);
+  await page.getByTestId("tx-category-all").click();
+  await expect(page.locator("[data-txid]").first()).toBeVisible();
+  expect(await firstPage()).toEqual(before);
+});
+
+test("back on All from Shielded, All's pages are as they were, read again by nothing", async ({ page }) => {
+  await activity(page, "large");
+  const reads = await pageReads(page);
+  const first = await page.locator("[data-txid]").first().getAttribute("data-txid");
+  await page.getByTestId("tx-category-shielded").click();
+  await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+  await page.getByTestId("tx-category-all").click();
+  await expect(page.locator("[data-txid]").first()).toHaveAttribute("data-txid", first!);
+  await page.waitForTimeout(800);
+  expect(await pageReads(page)).toBe(reads);
+});
+
+test("All's next page still loading is not Shielded's: no loading line, and its late answer adds nothing", async ({ page }) => {
+  await activity(page, "large");
+  await page.evaluate(() => {
+    (window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("history_page");
+  });
+  await page.locator(".tx-sentinel").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("tx-loading-more")).toBeVisible();
+  const reads = await pageReads(page);
+  await page.getByTestId("tx-category-shielded").click();
+  await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+  await expect(page.getByTestId("tx-loading-more")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await page.waitForTimeout(800);
+  await expect(page.locator("[data-txid]")).toHaveCount(3);
+  await expect(page.getByTestId("tx-loading-more")).toHaveCount(0);
+  await expect(page.locator(".tx-more-error")).toHaveCount(0);
+  expect(await pageReads(page)).toBe(reads);
 });
 
 test("the card keeps main's empty card's width and place at the smallest window", async ({ page }) => {

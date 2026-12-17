@@ -186,6 +186,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     setSearch("");
     setTax("all");
     ui.set({ activityFilter: null });
+    focusWhenIdle(searchRef);
   };
   const clearFilters = () => {
     resetFilters();
@@ -258,7 +259,10 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // Load the next page when the end of the list scrolls into view. After a failed page the
   // observer stays off until the user retries, so a persistent error cannot loop.
   const sentinel = useRef<HTMLDivElement>(null);
-  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history;
+  // "Shielded" reads no Core page: All's next-page reading and failure are not its list's.
+  const isFetchingNextPage = !shieldedOnly && history.isFetchingNextPage;
+  const isFetchNextPageError = !shieldedOnly && history.isFetchNextPageError;
+  const { fetchNextPage } = history;
   useLogHistoryFailure(isFetchNextPageError ? history.error : null);
   useEffect(() => {
     const el = sentinel.current;

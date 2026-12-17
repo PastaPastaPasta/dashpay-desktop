@@ -219,6 +219,7 @@ for (const [name, apply] of [
     expect(fit).toEqual({ over: 0, page: 0, button: 0 });
     await card.getByTestId("tx-show-shielded").tap();
     await expect(page.locator('[data-txid^="shielded:"]')).toHaveCount(3);
+    await expect(page.getByTestId("tx-search")).toBeFocused();
     await expect(page.getByTestId("tx-search")).toHaveValue("");
     await expect(page.getByTestId("tx-active-type")).toHaveText("Shielded");
     await expect(page.getByTestId("tx-active-tax")).toHaveCount(0);
