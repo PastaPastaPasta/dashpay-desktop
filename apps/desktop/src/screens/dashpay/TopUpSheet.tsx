@@ -569,7 +569,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                   </DashButton>
                 )}
                 {row && (
-                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row, { head: t("components.pinStep.finish", { amount: discreet ? shown.masked() : `${shown.exact(row.duffs)} ${shown.name}` }), tail: "" })}>
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}

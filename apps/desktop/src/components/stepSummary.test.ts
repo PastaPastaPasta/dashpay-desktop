@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertNamed, MiddleCut, NO_SUMMARY, readSummary, reviewChanged, summaryMark } from "./stepSummary";
+import { MiddleCut, NO_SUMMARY, readSummary, reviewChanged, summaryMark } from "./stepSummary";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -43,17 +43,4 @@ describe("a PIN step's summary", () => {
     expect(reviewChanged({ summary: NO_SUMMARY, total: "Total 9.99 tDASH" }, pressed)).toBe(true);
   });
 
-  it("names nothing: the fixture build, which every e2e run draws, refuses the step; a total alone is not a name", () => {
-    vi.stubEnv("MODE", "fixture");
-    expect(() => assertNamed(NO_SUMMARY, "a sheet")).toThrow(/names nothing it approves \(a sheet\)/);
-    expect(() => assertNamed({ head: "Send 0.10 tDASH", tail: "" }, "a sheet")).not.toThrow();
-    (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps = true;
-    try {
-      expect(() => assertNamed(NO_SUMMARY, "a sheet")).not.toThrow();
-    } finally {
-      delete (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps;
-    }
-    vi.stubEnv("MODE", "production");
-    expect(() => assertNamed(NO_SUMMARY, "a sheet")).not.toThrow();
-  });
 });

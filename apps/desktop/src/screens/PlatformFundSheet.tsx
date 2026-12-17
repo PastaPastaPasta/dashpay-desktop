@@ -18,6 +18,7 @@ import { useModel } from "../onboarding/model";
 import { preparingText } from "../transfer/preparing";
 import { endedBeforeApply, finishAfter, fundCanChange, fundErrorText, FUND_COPY as C, type PlatformFundFlow } from "../platform/fund";
 import { coreMaxNotes } from "../transfer/model";
+import { namedElsewhere } from "../tools/grant";
 import { platformHoldText } from "../api/platformHold";
 
 /** Formats for the sheet: Dash in the display unit with its full decimals, masked in discreet mode. */
@@ -153,9 +154,7 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
       onDone={() => flow.close()}
     />;
   }
-  const r = flow.request;
-  // A Max's lock is what the drain credited, known from its pending row; an amount's is the amount.
-  const duffs = r?.kind === "add" && !r.all ? r.duffs : pending?.find((p) => p.txid === o.txid)?.duffs;
+  const duffs = lockDuffs(flow, pending, o.txid);
   const ended = s.kind === "notApplied" ? endedBeforeApply(s.error, duffs === undefined ? null : fmt.duffs(duffs)) : null;
   const { title, text } = s.kind === "consumptionUnknown"
     ? C.done.checking
@@ -170,7 +169,7 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
       <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text", id: `${outcomeId}-text` } : undefined} />
       <div className="sheet-actions">
         {ended && (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" arm onClick={() => void flow.resume(o.txid)}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" arm onClick={() => finishNamed(flow, o.txid, duffs, fmt, tr)}>
             {C.approvalEnded.finish}
           </DashButton>
         )}
@@ -182,10 +181,24 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
   );
 }
 
+/** What `txid`'s lock holds: a Max's is what the drain credited, known from its pending row; an
+ * amount's is the amount. */
+function lockDuffs(flow: PlatformFundFlow, pending: readonly PendingPlatformFund[] | null | undefined, txid: string): number | undefined {
+  const r = flow.request;
+  return r?.kind === "add" && !r.all ? r.duffs : pending?.find((p) => p.txid === txid)?.duffs;
+}
+
+/** Finish on an outcome: its PIN step names the lock it finishes, when its amount is known. */
+function finishNamed(flow: PlatformFundFlow, txid: string, duffs: number | undefined, fmt: Formats, tr: ReturnType<typeof useT>) {
+  if (duffs !== undefined) flow.grants.name(namedElsewhere({ head: tr("components.pinStep.finish", { amount: fmt.duffs(duffs) }), tail: "" }));
+  void flow.resume(txid);
+}
+
 /** The steps of an add after its form (Transfer's, TransferSheet.tsx): the quote's confirmation,
  * progress and outcome, and Finish for a lock its approval left unapplied. */
 export function FundBody({ flow, walletId, network }: { flow: PlatformFundFlow; walletId: string; network: NetworkInfo }) {
   useModel(flow);
+  const tr = useT();
   const fmt = useFormats(network);
   const pending = usePendingPlatformFunds(walletId).data;
   const { step } = flow;
@@ -204,7 +217,7 @@ export function FundBody({ flow, walletId, network }: { flow: PlatformFundFlow; 
           {!failed && <p className="form-problem" role="alert" data-testid="platform-fund-refusal">{refusal}</p>}
           <div className="sheet-actions">
             {retry && (
-              <DashButton variant="filledBlue" size="large" data-testid="platform-fund-refused-finish" arm onClick={() => void flow.resume(retry.txid)}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-fund-refused-finish" arm onClick={() => finishNamed(flow, retry.txid, lockDuffs(flow, pending, retry.txid), fmt, tr)}>
                 {retry.action === "finish" ? C.approvalEnded.finish : C.approvalEnded.checkAgain}
               </DashButton>
             )}

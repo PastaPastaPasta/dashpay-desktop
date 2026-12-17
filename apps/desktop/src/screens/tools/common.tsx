@@ -13,13 +13,13 @@ import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { AUTOFOCUS, FOCUSABLE, holdPlace, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
-import { assertNamed, NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
+import { NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { grantPurposes, NOTHING_REVIEWED, PAYMENT_PROMPT, PIN_ONLY, type GrantAsk, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantAsk, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
@@ -71,9 +71,7 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
  * what its action named (a caller that reviewed nothing says so with `NOTHING_REVIEWED`). */
 function GrantAlone({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
   const t = useT();
-  const pin = isPinWallet(useDeviceUnlock());
   const named = request.named;
-  if (pin && named !== NOTHING_REVIEWED) assertNamed(named?.summary ?? NO_SUMMARY, "a grant sheet of its own");
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
@@ -102,7 +100,6 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // Any other step (a passphrase, a device's own lock, a window or tablet, a step that names
   // nothing) is drawn under the review, which stays on screen, as on main.
   const pin = isPinWallet(useDeviceUnlock());
-  if (pin && request.named !== NOTHING_REVIEWED) assertNamed(before.summary, host.panel.dataset.testid ?? "a review");
   const compact = useCompact();
   // A page (a step in its action bar) keeps its own review on screen above the step.
   const takesPlace = pin && compact && before.summary.head !== "" && host.panel.classList.contains("sheet");

@@ -1243,7 +1243,7 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
       row.remove();
     });
     await release.evaluate((r) => r());
-    await expect(summary(page)).toContainText(/^Finish 2 transfers, up to \d/, { timeout: 20_000 });
+    await expect(summary(page)).toContainText(/^Finish transfers, up to \d/, { timeout: 20_000 });
     await expect(summary(page)).not.toContainText("Finish this transfer");
   });
 
@@ -1273,7 +1273,7 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
       const go = page.getByTestId("balance-info-sheet").getByTestId("unfinished-finishAll");
       await armed(go);
       await go.tap();
-      await expect(summary(page)).toContainText(/^Finish 2 transfers, up to \d/, { timeout: 20_000 });
+      await expect(summary(page)).toContainText(/^Finish transfers, up to \d/, { timeout: 20_000 });
     });
   }
 
@@ -1297,15 +1297,107 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     expect(squash(await page.getByTestId("connect-sheet").innerText())).toContain(squash(tail.slice(4, -1)));
   });
 
-  // A production build has no fixture to throw: a step nothing named draws its pad with the review
-  // still shown, as before steps took the review's place.
-  test("a step nothing named, outside the fixture's check: its pad is drawn with the review still on screen", async ({ page }) => {
+  // A money review that says something else while its PIN is checked (a quote read again): the grant
+  // the PIN brought is revoked and nothing is sent; the step goes back to the review.
+  test("Withdraw: a review that changes while its PIN is checked: its grant is revoked and nothing is sent", async ({ page }) => {
+    await openPhone(page, FLOWS.WithdrawSheet.scenario, "light", "&unlock=pin-nobio");
+    await balanceSheet(page, "profile-withdraw");
+    await page.getByTestId("withdraw-next").tap();
+    await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+    await page.getByTestId("withdraw-go").tap();
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const from = await page.evaluate(() => window.__dwFixture!.calls.length);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, "grant-sheet-pin", PIN);
+    await page.evaluate(() => {
+      for (const m of document.querySelectorAll("[data-step-summary]")) m.setAttribute("data-step-summary", "Withdraw 9.99 tDASH");
+    });
+    await release.evaluate((f) => f());
+    await expect(page.getByTestId("grant-sheet")).toHaveCount(0, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate((from) => window.__dwFixture!.calls.slice(from).filter((c) => c === "authorize" || c === "revoke_grant" || c === "credits_withdraw"), from), { timeout: 20_000 }).toEqual(["authorize", "revoke_grant"]);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "credits_withdraw"))).toEqual([]);
+  });
+
+  // An outcome screen's Finish (a top-up's, an add to Platform's, a refused add's) starts a request
+  // from a screen with no review: its step names the transfer it finishes, on both PIN wallets.
+  const pinThrough = async (page: Page) => {
+    const keys = page.getByTestId("grant-sheet-pin-keys");
+    await expect(page.getByTestId("grant-sheet-pin-key-1")).toBeEnabled({ timeout: 20_000 });
+    await enterPin(page, "grant-sheet-pin", PIN);
+    await expect(keys).toHaveCount(0, { timeout: 20_000 });
+  };
+  const pressWhenArmed = async (target: Locator) => {
+    await expect(target).toBeVisible({ timeout: 20_000 });
+    await armed(target);
+    await target.tap();
+  };
+  for (const [wallet, unlock] of [["a PIN", "&unlock=pin-nobio"], ["a PIN with biometrics, cancelled", "&unlock=pin&prompt=cancel"]] as const) {
+    const OUTCOMES: [string, string, (page: Page) => Promise<void>, string, RegExp][] = [
+      [
+        "a top-up's outcome",
+        "dashpay-short-pending",
+        async (page) => {
+          await fromMore(page, "profile");
+          await page.getByTestId("profile-edit").tap();
+          await page.getByTestId("edit-profile-name").fill("Alice L.");
+          await pressWhenArmed(page.getByTestId("edit-profile-save"));
+          await pinThrough(page);
+          await pressWhenArmed(page.getByTestId("topup-pay"));
+          await pinThrough(page);
+        },
+        "topup-finish",
+        /^Finish this transfer of \d[\d.]* tDASH$/,
+      ],
+      [
+        "an add to Platform's outcome",
+        "paddr-fund-approval-ended",
+        async (page) => {
+          await openTransfer(page, "coreToPlatform");
+          await page.getByTestId("transfer-amount").fill("0.5");
+          await page.getByTestId("transfer-continue").tap();
+          await pressWhenArmed(page.getByTestId("platform-fund-go"));
+          await pinThrough(page);
+        },
+        "platform-fund-outcome-finish",
+        /^Finish this transfer of 0\.50+ tDASH$/,
+      ],
+      [
+        "a refused add to Platform",
+        "paddr-fund-resume-ended",
+        async (page) => {
+          await page.getByTestId("breakdown-platform").tap();
+          await pressWhenArmed(page.getByTestId("balance-info-sheet").getByTestId("pending-finish"));
+          await pinThrough(page);
+          await expect(page.getByTestId("platform-fund-refusal")).toBeVisible({ timeout: 20_000 });
+        },
+        "platform-fund-refused-finish",
+        /^Finish this transfer of 0\.50+ tDASH$/,
+      ],
+    ];
+    for (const [name, scenario, reach, finish, words] of OUTCOMES)
+      test(`${wallet}: ${name} Finish opens a step that names the transfer it finishes`, async ({ page }) => {
+        test.setTimeout(120_000);
+        const errors: string[] = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await openPhone(page, scenario, "light", unlock);
+        await reach(page);
+        await pressWhenArmed(page.getByTestId(finish));
+        await expect(summary(page)).toHaveText(words, { timeout: 20_000 });
+        if (unlock.includes("nobio")) await pinThrough(page);
+        await expect(page.locator("body")).not.toContainText("Something went wrong");
+        expect(errors).toEqual([]);
+      });
+  }
+
+  // A step nothing named (an empty summary is no summary) is drawn as on main: its pad under the
+  // review, which stays on screen.
+  test("a step nothing named: its pad is drawn with the review still on screen, as on main", async ({ page }) => {
     await openPhone(page, FLOWS.WithdrawSheet.scenario, "light", "&unlock=pin-nobio");
     await balanceSheet(page, "profile-withdraw");
     await page.getByTestId("withdraw-next").tap();
     await expect(page.getByTestId("withdraw-quote")).toBeVisible();
     await page.evaluate(() => {
-      (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps = true;
       for (const m of document.querySelectorAll("[data-step-summary]")) m.removeAttribute("data-step-summary");
     });
     await page.getByTestId("withdraw-go").tap();

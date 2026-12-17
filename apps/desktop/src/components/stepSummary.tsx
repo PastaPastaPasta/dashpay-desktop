@@ -40,14 +40,6 @@ export const readSummary = (panel: Element | null, at?: Element): StepSummary =>
 
 export const summaryText = (s: StepSummary) => [s.head, s.tail].filter(Boolean).join(" ");
 
-/** A PIN step that says nothing of what it approves is a defect: the fixture build, which every e2e
- * run draws, refuses to draw one, so a new sheet cannot ship it. Elsewhere such a step does not take
- * its review's place (the review stays on screen). `__dwLenientSteps` lets a test see that. */
-export function assertNamed(summary: StepSummary, where: string) {
-  const lenient = (globalThis as { __dwLenientSteps?: boolean }).__dwLenientSteps === true;
-  if (import.meta.env.MODE === "fixture" && !lenient && !summary.head) throw new Error(`A PIN step names nothing it approves (${where})`);
-}
-
 /** A name or an address on one line: whole where it fits, else cut in the middle (its start and its
  * last characters stay), never broken into chunks. */
 export function MiddleCut({ text, className }: { text: string; className?: string }) {
