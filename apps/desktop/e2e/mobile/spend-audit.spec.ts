@@ -755,7 +755,6 @@ for (const place of ["page"] as const)
         if (place === "page" && wallet === "odd") {
           // At rest the page states the most it can mix; the cap ("up to") is written to the duff.
           await expect(line).toHaveText("Mixes until 12.00 tDASH is mixed. Moves up to 12.34567891 tDASH into CoinJoin, plus fees.");
-          await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
         }
         await field.tap();
         await settle(page);
@@ -912,19 +911,19 @@ for (const place of ["page"] as const)
       expect(typing[0].h).toBe(first[0].h);
     });
 
-test("B-24: while mixing, the stop note is in the line's place, no blank band above it", async ({ page }) => {
+test("B-24: while mixing, the line's cell keeps its room and says nothing", async ({ page }) => {
   await coinJoin(page);
   await page.getByTestId("coinjoin-explainer-open").tap();
   await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
+  const cell = page.locator(".mix-amount-slot");
+  await settle(page);
+  const rest = await boxOf(cell);
   await page.getByTestId("mix-amount-start").tap();
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
-  const cell = page.locator(".mix-amount-slot");
-  const note = cell.getByTestId("coinjoin-stop-leaves");
-  await expect(note).toBeVisible();
   await expect(page.getByTestId("mix-amount-line")).toHaveText("");
-  const c = await boxOf(cell);
-  const n = await boxOf(note);
-  expect(Math.abs(n.top - c.top), "the note starts at the cell's top").toBeLessThanOrEqual(1);
+  await settle(page);
+  expect((await boxOf(cell)).height).toBe(rest.height);
+  expect(await cell.innerText()).toBe("");
 });
 
 test("B2-09: Mix's amount re-fits when its room narrows after it is drawn (Transfer, μDASH, text size 1.3)", async ({ page }) => {
@@ -1284,7 +1283,7 @@ test("B-53: what CoinJoin holds is its figure on one line, what it is under it, 
   await expect(page.getByTestId("coinjoin-in-amount")).toHaveText(/^\d[\d.,]* tDASH in CoinJoin$/);
 });
 
-test("B-52, B-91: running, the title stands alone on the centre line and the off sentence gives way; the explainer closes by its × alone", async ({ page }) => {
+test("B-52, B-91: running, the title stands alone on the centre line over its progress; the explainer closes by its × alone", async ({ page }) => {
   await coinJoin(page);
   await page.getByTestId("coinjoin-explainer-open").tap();
   const explainer = page.getByTestId("coinjoin-explainer");
@@ -1295,7 +1294,7 @@ test("B-52, B-91: running, the title stands alone on the centre line and the off
   await page.getByTestId("mix-amount-start").tap();
   // The explainer was seen above: the press starts mixing at once.
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
-  await expect(page.getByTestId("coinjoin-what")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-facts-room")).toHaveCount(0);
   const m = await page.getByTestId("coinjoin-status").evaluate((s) => {
     const title = s.querySelector('[data-testid="coinjoin-status-title"]')!;
     const range = document.createRange();
