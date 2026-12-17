@@ -999,16 +999,21 @@ for (const theme of THEMES) {
   test(`visual pay-username-move-first ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();
+    const statusReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
+    const before = await statusReads();
     await page.evaluate(() => {
       const f = window.__dwFixture!;
       const id = "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm";
       f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null, platform: null };
       f.world.pending.shielded!.balance = "0";
       f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
-      f.shellCommand({ kind: "navigate", route: "pay" });
     });
+    // Send opens once the emptied Shielded balance has been read, so its tile never shows the balance it had.
+    await expect.poll(statusReads).toBeGreaterThan(before);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
     await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
     await page.getByTestId("pay-from-core-next").waitFor();
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
     await page.mouse.move(0, 0);
     await shoot(page, "pay-username-move-first", theme);
   });
