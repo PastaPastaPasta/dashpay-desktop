@@ -9972,6 +9972,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .pay-balance-outcome-kept {
   visibility: hidden;
+  overflow: hidden;
 }
 
 /* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
