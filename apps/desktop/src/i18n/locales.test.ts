@@ -95,6 +95,8 @@ describe("shipped locales", () => {
     "pay.confirm.details",
     // Send from a balance's result, whose titles these are: its sentences too, so it reads in one language.
     "pay.contact.from.unknown", "pay.contact.from.notSent",
+    // A result's lines: who it went to, and what a payment whose outcome is unknown says.
+    "pay.result.to", "pay.error.broadcastUnknown", "pay.result.unknownText",
   ];
 
   it("reads every key a payment screen's row label can draw, both sides of a choice", () => {
@@ -117,6 +119,7 @@ describe("shipped locales", () => {
     "pay.result.title.unknown": ["screens/pay/fromBalance.ts"],
     "pay.contact.from.unknown": ["screens/pay/fromBalance.ts"],
     "pay.contact.from.notSent": ["screens/pay/fromBalance.ts"],
+    "pay.error.broadcastUnknown": ["screens/pay/model.ts"],
   };
   const sources = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
