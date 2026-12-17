@@ -147,12 +147,10 @@ export const home = {
     walletConnect: "WalletConnect",
     activity: "Activity",
     lock: "Lock",
-    /** A phone's first tile while the wallet's recovery phrase was never backed up: it opens the phrase and its
-     * check. One line in the tile's box, as short as the other titles. */
-    phraseBackup: "Back up",
-    /** A phone's first tile while a wallet whose funds a phrase alone does not restore (a seed with no phrase, a
-     * Dash Core wallet's address ranges) has no backup file yet: it opens Settings ▸ Backups. One line, as short. */
-    fileBackup: "Save file",
+    /** A phone's first tile while the wallet has a backup to make: its recovery phrase was never backed up (the
+     * tile opens the phrase and its check), or its funds need a backup file (it opens Settings ▸ Backups). The
+     * verb "back up", never a word for "copy" or "file": one line in the tile, which gives it its full width. */
+    backupTile: "Back up",
     /** The bar's own button, and its long press, open the editor. */
     edit: "Edit shortcuts",
     /** What each destination does, in the editor's list. */

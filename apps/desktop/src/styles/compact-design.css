@@ -759,6 +759,12 @@
   line-height: var(--ph-footnote-line);
 }
 
+/* The Back up tile's title takes the tile's whole width, its box unchanged: "back up" is a longer word than
+   the other titles in some languages, and is never cut. */
+[data-layout="compact"] .shortcut-item.is-backup-tile {
+  padding-inline: 0;
+}
+
 /* The user's first shortcut back where the Back up tile was, once the phrase is backed up: it fades in,
    the one thing on Home that moves. */
 [data-layout="compact"] .shortcut-item[data-returning] {

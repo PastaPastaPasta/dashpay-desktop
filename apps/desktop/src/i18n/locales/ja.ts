@@ -260,5 +260,5 @@ export const ja: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "{unit}で金額を入力",
   "pay.amountLine.tooLargeToConvert": "金額が大きすぎて換算できません",
   "pay.amountLine.tryAgainSoon": "数分後にもう一度お試しください。",
-  "home.shortcuts.phraseBackup": "控え", "home.shortcuts.fileBackup": "ファイル",
+  "home.shortcuts.backupTile": "Backup",
 };

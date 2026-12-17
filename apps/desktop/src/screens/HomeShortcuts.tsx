@@ -215,10 +215,7 @@ function EditGlyph() {
  * Settings ▸ Backups. The tile covers the user's own first shortcut until the backup is made. */
 type SystemTile = "phrase" | "file";
 
-const TILES: Record<SystemTile, { testId: string; title: "home.shortcuts.phraseBackup" | "home.shortcuts.fileBackup" }> = {
-  phrase: { testId: "shortcut-phrase-backup", title: "home.shortcuts.phraseBackup" },
-  file: { testId: "shortcut-file-backup", title: "home.shortcuts.fileBackup" },
-};
+const TILE_TEST_IDS: Record<SystemTile, string> = { phrase: "shortcut-phrase-backup", file: "shortcut-file-backup" };
 
 function useSystemTile(walletId: string): SystemTile | null {
   const compact = useCompact();
@@ -274,13 +271,13 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
               key={tile}
               type="button"
               className="shortcut-item is-backup-tile"
-              data-testid={TILES[tile].testId}
+              data-testid={TILE_TEST_IDS[tile]}
               data-slot={slot}
               {...press(slot)}
               onClick={() => (tile === "phrase" ? ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true }) : navigate("settings", { settingsTab: "backups" }))}
             >
               <ShortcutIcon id="backup" />
-              <span className="shortcut-title">{t(TILES[tile].title)}</span>
+              <span className="shortcut-title">{t("home.shortcuts.backupTile")}</span>
             </button>
           ) : (
             <button
@@ -398,10 +395,10 @@ function ShortcutEditor({ walletId, ctx, bar, tile, initialSlot, onClose }: { wa
               disabled
               className="shortcut-slot is-backup-tile"
               data-testid="shortcut-slot-0"
-              aria-label={t("home.shortcuts.editor.slot", { position: 1, name: t(TILES[tile].title) })}
+              aria-label={t("home.shortcuts.editor.slot", { position: 1, name: t("home.shortcuts.backupTile") })}
             >
               <ShortcutIcon id="backup" />
-              <span className="shortcut-title">{t(TILES[tile].title)}</span>
+              <span className="shortcut-title">{t("home.shortcuts.backupTile")}</span>
             </button>
           ) : (
           <button

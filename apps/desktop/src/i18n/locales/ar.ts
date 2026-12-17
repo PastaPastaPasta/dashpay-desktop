@@ -260,5 +260,5 @@ export const ar: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "أدخل مبلغًا بـ {unit}",
   "pay.amountLine.tooLargeToConvert": "أكبر من أن يُحوَّل",
   "pay.amountLine.tryAgainSoon": "حاول مرة أخرى بعد بضع دقائق.",
-  "home.shortcuts.phraseBackup": "نسخة", "home.shortcuts.fileBackup": "ملف",
+  "home.shortcuts.backupTile": "نسخ احتياطي",
 };

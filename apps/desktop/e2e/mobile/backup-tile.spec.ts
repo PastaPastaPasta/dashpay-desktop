@@ -62,7 +62,7 @@ async function asFileWallet(page: Page, kind: "no phrase" | "Dash Core address r
 
 for (const kind of ["phrase", "file"] as const)
   for (const lang of LANGS)
-  test(`the ${kind === "phrase" ? "Back up" : "Save file"} tile's title is one line in the tile's box at 360×640 and text ×1.3 (${lang})`, async ({ page }, info) => {
+  test(`the ${kind} Back up tile's title is one line in the tile's box at 360×640 and text ×1.3 (${lang})`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : ""}&textScale=1.3${lang === "en" ? "" : `&lang=${lang}`}`, os(info.project.name));
     if (kind === "file") await asFileWallet(page);
@@ -103,6 +103,12 @@ test("the tile opens the phrase; once it is backed up the user's first shortcut 
   await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
   await expect(page.getByTestId("shortcut-receive")).toHaveCount(0);
   await expect(tile(page)).toHaveText("Back up");
+  // Receive, under the tile, is in the Money button meanwhile.
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  await page.getByTestId("receive-qr").waitFor();
+  await page.getByTestId("compact-back").tap();
+  await tile(page).waitFor();
   await settle(page);
   const before = await homeBoxes(page);
   await backUp(page);
@@ -166,11 +172,11 @@ test("a wallet with an extra word: the phrase says the word is needed too, and t
 });
 
 for (const kind of ["no phrase", "Dash Core address ranges", "raised lookahead"] as const)
-  test(`a wallet whose funds a phrase does not restore (${kind}): a Save file tile opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
+  test(`a wallet whose funds a phrase does not restore (${kind}): a Back up tile opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
     await openPhone(page, "funded");
     await asFileWallet(page, kind);
     const file = page.getByTestId("shortcut-file-backup");
-    await expect(file).toHaveText("Save file");
+    await expect(file).toHaveText("Back up");
     await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-file-backup");
     await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
     await file.tap();

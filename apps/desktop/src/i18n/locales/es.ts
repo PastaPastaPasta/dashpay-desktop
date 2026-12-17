@@ -260,5 +260,5 @@ export const es: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "Introduce un importe en {unit}",
   "pay.amountLine.tooLargeToConvert": "Demasiado grande para convertir",
   "pay.amountLine.tryAgainSoon": "Vuelve a intentarlo en unos minutos.",
-  "home.shortcuts.phraseBackup": "Copia", "home.shortcuts.fileBackup": "Archivo",
+  "home.shortcuts.backupTile": "Respaldo",
 };

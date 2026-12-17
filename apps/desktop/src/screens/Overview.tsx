@@ -909,7 +909,7 @@ function BackupReminder({ walletId }: { walletId: string }) {
   // A phrase never backed up has its own row (PhraseBackupRow); this one is the backup file's.
   const phraseDue = phraseNotBackedUp(usePhraseBackups(), wallet);
   const compact = useCompact();
-  // A phone's bar has a Save file tile for a wallet that needs the file to restore its funds (HomeShortcuts);
+  // A phone's bar has a Back up tile for a wallet that needs the file to restore its funds (HomeShortcuts);
   // any other wallet's file backup is in Settings ▸ Backups.
   const due = !compact && !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
