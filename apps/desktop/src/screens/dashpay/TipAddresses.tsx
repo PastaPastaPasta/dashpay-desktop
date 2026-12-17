@@ -55,7 +55,7 @@ export function TipButton(props: Props) {
   );
 }
 
-function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: () => void }) {
+export function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: () => void }) {
   const b = useBackend();
   const t = useT();
   const own = username === undefined;

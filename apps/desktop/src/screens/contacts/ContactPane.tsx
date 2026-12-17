@@ -2,7 +2,7 @@
 // `dashpay://user` link), else the selected contact's pane (its actions, payment activity and
 // private details), else a prompt to pick one.
 
-import { TipButton } from "../dashpay/TipAddresses";
+import { TipButton, TipSheet } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
@@ -11,7 +11,7 @@ import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext, type RowContext } from "../../components/history";
-import { CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
+import { ChoiceSheet, CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
@@ -30,6 +30,10 @@ import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afte
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
 import { usePushedPane } from "../../components/PushedPane";
+import { TopBarEnd } from "../../components/compactShell";
+import { Dropdown } from "../../components/Dropdown";
+import { VectorIcon } from "../../components/icons/vector";
+import { usePageStack } from "../../app/navigation";
 
 /** What the selected contact's pane acts with (DP2-09 D16): the identity's actions, and whether
  * it has its DashPay keys (`undefined` while unknown). */
@@ -43,6 +47,7 @@ export interface PaneContext {
 
 export function ContactPane({ adding, selected, pane }: { adding: ReactNode; selected: ContactSummaryInfo | null; pane: PaneContext | null }) {
   const t = useT();
+  const compact = useCompact();
   let slot;
   if (adding) slot = adding;
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
@@ -71,11 +76,44 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   return (
     <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
       {pushed.closing ? shownSlot.current : slot}
+      {compact && !adding && selected && pane && selected.relation === "contact" && !pushed.closing && (
+        <ContactMore walletId={pane.walletId} identity={selected.contact} username={selected.username} />
+      )}
     </aside>
   );
 }
 
 const closePane = () => ui.set({ contact: null, addContact: null, contactPrefill: null });
+
+/** A phone's ⋯ in a contact's top bar: what the page does besides Pay (Send tip), in the shared menu. */
+function ContactMore({ walletId, identity, username }: { walletId: string; identity: string; username: string | null }) {
+  const t = useT();
+  const top = usePageStack().at(-1);
+  const [open, setOpen] = useState(false);
+  const [tip, setTip] = useState(false);
+  if (top !== "contacts") return null;
+  const send = t("dashpay.tips.send");
+  return (
+    <>
+      <TopBarEnd>
+        <Dropdown<string | null>
+          role="menu"
+          open={open}
+          onOpenChange={setOpen}
+          value={null}
+          options={[{ value: "tip", text: send, content: send, testId: "contact-more-tip" }]}
+          onPick={(v) => v === "tip" && setTip(true)}
+          label={t("contacts.pane.moreActions")}
+          trigger={<VectorIcon name="more" size={24} />}
+          triggerProps={{ className: "compact-icon-button", "data-testid": "contact-more", "aria-label": t("contacts.pane.moreActions") }}
+          align="end"
+          className="contact-more"
+        />
+      </TopBarEnd>
+      {tip && <TipSheet key={walletId + identity} walletId={walletId} identity={identity} username={username} onClose={() => setTip(false)} />}
+    </>
+  );
+}
 
 /** The selected contact: its row's facts at once, then what its detail adds (DP2-09 D1). */
 function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: PaneContext }) {
@@ -261,7 +299,8 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
       </div>
       <div className="contact-pane-action-slot">
         {buttons}
-        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} />}
+        {/* A phone keeps Send tip in the top bar's ⋯: Pay is the page's one button. */}
+        {c.relation === "contact" && !compact && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} />}
       </div>
     </div>
   );
@@ -345,6 +384,8 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   const t = useT();
   const id = useId();
   const [filter, setFilter] = useState<ActivityFilterName>("all");
+  const [choosing, setChoosing] = useState(false);
+  const chosen = ACTIVITY_FILTERS.find((f) => f.id === filter) ?? ACTIVITY_FILTERS[0];
   const activity = useContactActivity(pane.walletId, pane.identity, contact, filter);
   const ctx = useRowContext(pane.network);
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
@@ -353,16 +394,51 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   if (compact && filter === "all" && activity.isSuccess && items.length === 0 && !activity.hasNextPage) return null;
   return (
     <section className="contact-pane-section" aria-labelledby={`${id}-title`} data-testid="contact-activity">
-      <h3 id={`${id}-title`} className="contact-pane-heading">
-        {t("contacts.activity.title")}
-      </h3>
-      <div className="segmented" role="group" aria-label={t("contacts.activity.filter")} data-testid="contact-activity-filter">
-        {ACTIVITY_FILTERS.map((f) => (
-          <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-            {f.title}
+      {compact ? (
+        // A phone's filter is an icon by the heading, which names the payments shown while it is on.
+        <div className="contact-activity-head">
+          <h3 id={`${id}-title`} className="contact-pane-heading">
+            {t("contacts.activity.title")}
+          </h3>
+          <span className="contact-activity-chosen" data-testid="contact-activity-chosen">
+            {filter === "all" ? "" : chosen.title}
+          </span>
+          <button
+            type="button"
+            className="filter-button contact-activity-filter-open"
+            data-testid="contact-activity-filter-open"
+            data-active={filter !== "all" || undefined}
+            aria-haspopup="dialog"
+            aria-label={filter === "all" ? t("contacts.activity.filter") : t("contacts.activity.filterOn", { choice: chosen.title })}
+            onClick={() => setChoosing(true)}
+          >
+            <VectorIcon name="sliders" size={24} />
           </button>
-        ))}
-      </div>
+        </div>
+      ) : (
+        <>
+          <h3 id={`${id}-title`} className="contact-pane-heading">
+            {t("contacts.activity.title")}
+          </h3>
+          <div className="segmented" role="group" aria-label={t("contacts.activity.filter")} data-testid="contact-activity-filter">
+            {ACTIVITY_FILTERS.map((f) => (
+              <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                {f.title}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {choosing && (
+        <ChoiceSheet
+          title={t("contacts.activity.filter")}
+          choices={ACTIVITY_FILTERS.map((f) => ({ value: f.id, label: f.title, testId: `contact-activity-filter-${f.id}` }))}
+          current={filter}
+          onPick={setFilter}
+          testId="contact-activity-filter-sheet"
+          onClose={() => setChoosing(false)}
+        />
+      )}
       {activity.isPending && <p className="placeholder-note">{t("contacts.activity.loading")}</p>}
       {activity.isError && (
         <p className="form-problem" role="alert">

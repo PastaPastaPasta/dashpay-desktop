@@ -142,8 +142,9 @@ export function CompactTopBar({
                 <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
-            {/* More and Activity carry no bell: Home has it, and More's search finds Notifications. */}
-            {top !== "more" && top !== "activity" && (
+            {/* More, Activity and DashPay carry no bell: Home has it, More's search finds Notifications, and
+             * DashPay's tab badge and its Contact requests list say what a request would. */}
+            {top !== "more" && top !== "activity" && top !== "contacts" && (
               <span className="toolbar-bell">
                 <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
                   <VectorIcon name="bell" size={24} />

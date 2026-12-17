@@ -1,0 +1,239 @@
+import { expect, test, type Page } from "./base";
+import { deliverConnect } from "../connect";
+import { fromMore, openPhone, settle, tab } from "./phone";
+
+// The DashPay tab on a phone keeps one way to each place: no profile card and no bell over the
+// contacts (the avatar and More's card open My Profile; the tab's badge and Contact requests say
+// what the bell would). A contact's page has one button, Pay; Send tip is in its top bar's ⋯, and
+// its payments' filter is an icon by the heading, which names what is shown while it is on.
+// My Profile leaves connecting an app to Settings ▸ Advanced ▸ Connected apps.
+
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
+const MORE_ACTIONS: Record<(typeof LANGS)[number], string> = {
+  en: "More actions", es: "Más acciones", "pt-BR": "Mais ações", de: "Weitere Aktionen", fr: "Plus d’actions", it: "Altre azioni",
+  ru: "Другие действия", tr: "Diğer işlemler", "zh-Hans": "更多操作", ja: "その他の操作", ko: "추가 작업", ar: "إجراءات أخرى",
+};
+/** A DPNS label's longest: 63 characters, hyphens allowed. */
+const LONG = "a-very-long-dashpay-username-that-runs-to-sixty-three-chars-xyz";
+
+async function openContact(page: Page, name: string, scenario = "dashpay-registered", extra = "") {
+  await openPhone(page, scenario, "light", extra);
+  await tab(page, "contacts");
+  await page.getByTestId("contact-row").filter({ hasText: name }).first().tap();
+  await expect(page.locator(".pushed-pane")).toBeVisible();
+  await settle(page);
+}
+
+test("the DashPay tab: the avatar, the title and +, then search; no profile card and no bell", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await expect(page.getByTestId("compact-bell")).toBeVisible();
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-groups").waitFor();
+  await expect(page.getByTestId("compact-bell")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-own-profile")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-add")).toBeVisible();
+  await page.getByTestId("compact-profile").tap();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+});
+
+test("two wallets: the bar shows the wallet switcher, and My Profile is still one tap from More's card", async ({ page }) => {
+  await openPhone(page, "dashpay-two-wallets");
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-groups").waitFor();
+  await expect(page.getByTestId("compact-profile")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-own-profile")).toHaveCount(0);
+  await tab(page, "more");
+  await page.getByTestId("more-profile").tap();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+});
+
+test("a waiting contact request is still announced without the bell: the tab's badge and Contact requests (N)", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await expect(page.getByTestId("tab-contacts-badge")).toHaveText("2");
+  await tab(page, "contacts");
+  await expect(page.getByTestId("compact-bell")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-group-requests")).toContainText("Contact requests (2)");
+  await expect(page.getByTestId("contacts-group-requests").getByTestId("contact-row")).toHaveCount(2);
+});
+
+test("the tab's top stays put while the contacts and their requests arrive late", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "&hold=dashpay_contacts");
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-add").waitFor();
+  await settle(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __top: string[]; __topRun: boolean };
+    w.__top = [];
+    w.__topRun = true;
+    const ids = ["contacts-add", "contacts-search", "contacts-sort"];
+    const sample = () => {
+      const title = document.querySelector('[data-testid="page-contacts"] h1');
+      const boxes = [title, ...ids.map((id) => document.querySelector(`[data-testid="${id}"]`))].map((e) => {
+        const r = e?.getBoundingClientRect();
+        return r ? `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}` : "none";
+      });
+      w.__top.push(boxes.join("|"));
+      if (w.__topRun) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  // Held, the list has not come: the top is drawn alone, sampled for a few frames.
+  await expect(page.getByTestId("contacts-group-requests")).toHaveCount(0);
+  await page.waitForFunction(() => (window as unknown as { __top: string[] }).__top.length >= 3);
+  await page.evaluate(() => window.__dwFixture!.release("dashpay_contacts"));
+  await expect(page.getByTestId("contacts-group-requests")).toBeVisible();
+  await settle(page);
+  const after = await page.evaluate(() => (window as unknown as { __top: string[] }).__top.length);
+  await page.waitForFunction((n) => (window as unknown as { __top: string[] }).__top.length >= n + 3, after);
+  const frames = await page.evaluate(() => {
+    const w = window as unknown as { __top: string[]; __topRun: boolean };
+    w.__topRun = false;
+    return w.__top;
+  });
+  expect(frames.length).toBeGreaterThan(2);
+  expect(frames[0]).not.toContain("none");
+  expect([...new Set(frames)]).toEqual([frames[0]]);
+});
+
+test("a contact's page: Pay is its one button, and Send tip is in the top bar's ⋯", async ({ page }) => {
+  await openContact(page, "Bob Builder");
+  const actions = page.getByTestId("contact-pane-actions");
+  await expect(actions.getByRole("button")).toHaveCount(1);
+  await expect(actions.getByTestId("contact-pay")).toBeVisible();
+  await expect(page.getByTestId("send-tip")).toHaveCount(0);
+  const more = page.getByTestId("contact-more");
+  await expect(more).toHaveAccessibleName("More actions");
+  const box = (await more.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  await more.tap();
+  await page.getByTestId("contact-more-tip").tap();
+  await expect(page.getByTestId("tip-sheet")).toBeVisible();
+  await page.getByTestId("tip-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+  // Back on the list, the ⋯ goes with the page.
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("contacts-groups")).toBeVisible();
+  await expect(page.getByTestId("contact-more")).toHaveCount(0);
+});
+
+test("a contact request's page has no ⋯: Send tip is for contacts", async ({ page }) => {
+  await openContact(page, "heidi");
+  await expect(page.getByTestId("contact-accept")).toBeVisible();
+  await expect(page.getByTestId("contact-more")).toHaveCount(0);
+});
+
+// Every language at the smallest phone and the largest text, with a 63-character name: the ⋯ keeps
+// its name and its 44 pt, on screen, and the bar keeps one line once the name has moved into it.
+for (const lang of LANGS)
+  test(`${lang}: the ⋯ is named, 44 pt and on screen beside a 63-character name, 360×640 at text ×1.3`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPhone(page, "dashpay-registered", "light", `&lang=${lang}&textScale=1.3`);
+    await page.evaluate((name) => {
+      const bob = window.__dwFixture!.world.dashpay!.contacts.find((c) => c.summary.username === "bob")!;
+      bob.summary.username = name;
+      bob.summary.displayName = null;
+    }, LONG);
+    await tab(page, "contacts");
+    await page.getByTestId("contact-row").filter({ hasText: LONG }).first().tap();
+    await expect(page.locator(".pushed-pane")).toBeVisible();
+    await settle(page);
+    const bar = page.getByTestId("compact-topbar");
+    const barHeight = (await bar.boundingBox())!.height;
+    // Scrolled down, the bar names the contact.
+    await page.getByTestId("contact-activity").evaluate((el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 4 && getComputedStyle(p).overflowY !== "visible") p.scrollTop = p.scrollHeight;
+    });
+    await expect(page.getByTestId("compact-title")).toContainText(LONG.slice(0, 8));
+    await settle(page);
+    const more = page.getByTestId("contact-more");
+    await expect(more).toHaveAccessibleName(MORE_ACTIONS[lang]);
+    const box = (await more.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    expect((await bar.boundingBox())!.height).toBe(barHeight);
+    const title = await page.getByTestId("compact-title").evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { height: el.getBoundingClientRect().height, line: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3 };
+    });
+    expect(title.height).toBeLessThan(title.line * 1.6);
+  });
+
+test("the payments' filter: an icon by the heading, which names Sent or Received while it is on", async ({ page }) => {
+  await openContact(page, "Bob Builder");
+  const open = page.getByTestId("contact-activity-filter-open");
+  const chosen = page.getByTestId("contact-activity-chosen");
+  await expect(open).toHaveAccessibleName("Show payments");
+  await expect(chosen).toHaveText("");
+  await expect(page.getByTestId("contact-activity-filter")).toHaveCount(0);
+  const box = (await open.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  await open.tap();
+  await page.getByTestId("contact-activity-filter-sent").tap();
+  await expect(page.getByTestId("contact-activity-filter-sheet")).toHaveCount(0);
+  await expect(chosen).toHaveText("Sent");
+  await expect(open).toHaveAccessibleName("Show payments: Sent");
+  await expect(open).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("contact-activity-row").first()).toContainText("Sent");
+  await expect(page.getByTestId("contact-activity-row").filter({ hasText: "Received" })).toHaveCount(0);
+  await open.tap();
+  await page.getByTestId("contact-activity-filter-all").tap();
+  await expect(chosen).toHaveText("");
+  await expect(open).toHaveAccessibleName("Show payments");
+  // The filter lasts the visit, as main's did: the page opened again shows every payment.
+  await open.tap();
+  await page.getByTestId("contact-activity-filter-received").tap();
+  await expect(chosen).toHaveText("Received");
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(".pushed-pane")).toHaveCount(0);
+  await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+  await expect(page.getByTestId("contact-activity-chosen")).toHaveText("");
+});
+
+// Turning the filter on or off moves nothing: the heading's row keeps its height and place, and the
+// name it shows is whole, in every language at the smallest phone and the largest text.
+for (const lang of LANGS)
+  test(`${lang}: the filter's heading row holds still and says its choice whole, 360×640 at text ×1.3`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openContact(page, "Bob Builder", "dashpay-registered", `&lang=${lang}&textScale=1.3`);
+    const head = page.locator(".contact-activity-head");
+    const measure = async () => {
+      await settle(page);
+      const r = (await head.boundingBox())!;
+      const whole = await page.getByTestId("contact-activity-chosen").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
+      const button = (await page.getByTestId("contact-activity-filter-open").boundingBox())!;
+      return { top: Math.round(r.y * 10) / 10, height: Math.round(r.height * 10) / 10, whole, inside: button.x >= 0 && button.x + button.width <= 360 };
+    };
+    const all = await measure();
+    expect(all.inside).toBe(true);
+    for (const choice of ["sent", "received", "all"] as const) {
+      await page.getByTestId("contact-activity-filter-open").tap();
+      await page.getByTestId(`contact-activity-filter-${choice}`).tap();
+      await expect(page.getByTestId("contact-activity-filter-sheet")).toHaveCount(0);
+      expect(await measure(), choice).toEqual(all);
+    }
+  });
+
+test("My Profile has no Connect an app; More's search finds it on Connected apps, whose button opens it", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-rows").waitFor();
+  await expect(page.getByTestId("profile-connect-app")).toHaveCount(0);
+  await expect(page.getByTestId("profile-tokens-row")).toBeVisible();
+  await expect(page.getByTestId("profile-tips")).toBeVisible();
+  await tab(page, "more");
+  await page.getByTestId("more-search").fill("Connect an app");
+  const results = page.getByTestId("more-results");
+  await expect(results.getByTestId("more-find-connect-app")).toHaveCount(1);
+  await results.getByTestId("more-find-connect-app").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Advanced");
+  await expect(page.getByTestId("connected-apps-card")).toBeInViewport();
+  await page.getByTestId("connected-apps-connect").tap();
+  await expect(page.getByTestId("connect-app-sheet")).toBeVisible();
+});
+
+test("a sign-in link still opens its sheet on a phone, with no profile row in the way", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await deliverConnect(page, "ok");
+  await expect(page.getByTestId("connect-sheet")).toBeVisible();
+});
