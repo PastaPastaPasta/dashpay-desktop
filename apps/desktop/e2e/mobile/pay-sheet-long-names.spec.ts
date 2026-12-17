@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { LONG_NAME, longBob, longGrace, sheetOverruns } from "../sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, sheetOverruns } from "../sheetFits";
 import { openPhone, settle, tab } from "./phone";
 
 // A contact shown by a username of 63 characters, which has nowhere to break: every pay sheet that names it, its title
@@ -23,11 +23,30 @@ async function typeAmount(page: Page, amount: string) {
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
-/** Nothing past the sheet; the name drawn whole in it (`where` names a place it shows). */
-async function fits(page: Page, where: string) {
+/** Nothing past the sheet; where the sheet names the payee (`named`), the name drawn whole in it (`where` names a
+ * place it shows). */
+async function fits(page: Page, where: string, named = true) {
   await settle(page);
   expect(await sheetOverruns(page), where).toEqual([]);
-  expect(await page.locator(".sheet").last().innerText(), where).toContain(LONG_NAME);
+  if (named) expect(await page.locator(".sheet").last().innerText(), where).toContain(LONG_NAME);
+}
+
+/** Send to someone found by that username, paid from `from` (the From list's row). */
+async function payUsername(page: Page, width: number, height: number, scale: string, project: string, from: "core" | "shielded" | "platform") {
+  await page.setViewportSize({ width, height });
+  await openPhone(page, "dashpay-registered", "light", scale === "1" ? "" : `&textScale=${scale}`, os(project));
+  await longMallory(page);
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").fill(LONG_MALLORY_LINK);
+  await page.getByTestId("pay-recipient-note").waitFor();
+  await page.getByTestId("pay-from-fold").tap();
+  const list = page.getByRole("dialog", { name: "From" });
+  await page.getByTestId("pay-from-" + from).tap();
+  // Picking the row already picked leaves the list open.
+  if (!(await list.waitFor({ state: "detached", timeout: 2_000 }).then(() => true, () => false))) await list.getByRole("button", { name: "Close" }).tap();
+  await expect(list).toHaveCount(0);
+  await typeAmount(page, "0.01");
+  await page.getByTestId("pay-continue").tap();
 }
 
 for (const [width, height] of [[360, 640], [390, 844]] as const)
@@ -57,6 +76,28 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
       await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
       await fits(page, "accept review");
     });
+    test(`paying a username from the Dash wallet at ${width} × ${height}, text ${scale}: the review, the result and the contact request offered after keep the name inside`, async ({ page }, info) => {
+      await payUsername(page, width, height, scale, info.project.name, "core");
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await fits(page, "review");
+      await send.tap();
+      await page.getByTestId("pay-result-sent").waitFor();
+      await fits(page, "result");
+      await page.getByTestId("pay-result-close").tap();
+      await page.getByTestId("pay-contact-offer").waitFor();
+      await fits(page, "offer");
+    });
+    for (const [from, go, outcome] of [["shielded", "shielded-go", "shielded-outcome-title"], ["platform", "platform-send-go", "platform-send-outcome-title"]] as const)
+      test(`paying a username from the ${from} balance at ${width} × ${height}, text ${scale}: the review keeps the name inside, and the result too`, async ({ page }, info) => {
+        await payUsername(page, width, height, scale, info.project.name, from);
+        await expect(page.getByTestId(go)).toBeEnabled({ timeout: 15_000 });
+        await fits(page, "review");
+        await authorize(page, page.getByTestId(go));
+        await page.getByTestId(outcome).waitFor();
+        // That result names no one.
+        await fits(page, "result", false);
+      });
     for (const end of ["sent", "notSent", "pending"] as const)
       test(`from the Platform balance, ${end}, at ${width} × ${height}, text ${scale}: the confirm and the result keep the name inside`, async ({ page }, info) => {
         await openPay(page, width, height, scale, info.project.name);

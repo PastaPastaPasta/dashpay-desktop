@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { IDENTITY } from "../src/fixture/dashpay";
 
 /** What of an open sheet runs past its sides: its body scrolling sideways, and every drawn element outside it. */
 export function sheetOverruns(page: Page) {
@@ -40,3 +41,15 @@ export async function longGrace(page: Page) {
     c.usernames = [n];
   }, LONG_NAME);
 }
+
+/** Mallory, who is no contact and publishes an address of each kind, found by that username: paid by username. */
+export async function longMallory(page: Page) {
+  await page.evaluate(([id, n]) => {
+    const u = window.__dwFixture!.world.dashpay!.directory.find((x) => x.identity === id)!;
+    u.username = n;
+    u.displayName = null;
+  }, [IDENTITY.mallory, LONG_NAME] as const);
+}
+
+/** A link to Mallory by that username. */
+export const LONG_MALLORY_LINK = `dashpay://user?id=${IDENTITY.mallory}&username=${LONG_NAME}`;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl } from "./helpers";
-import { LONG_NAME, longBob, longGrace, sheetOverruns } from "./sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, sheetOverruns } from "./sheetFits";
 
 // In a window, as on a phone: a contact shown by a 63-character username keeps it inside every pay sheet that names it.
 
@@ -14,6 +14,20 @@ async function openPay(page: Page, width: number, height: number) {
   await page.getByTestId("contact-row").filter({ hasText: LONG_NAME.slice(0, 12) }).first().click();
   await page.getByTestId("contact-pay").click();
   await page.getByTestId("pay-from").waitFor();
+}
+
+/** Send to someone found by that username, paid from `from`. */
+async function payUsername(page: Page, width: number, height: number, from: "core" | "shielded" | "platform") {
+  await page.setViewportSize({ width, height });
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await longMallory(page);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByRole("combobox", { name: "Send to" }).fill(LONG_MALLORY_LINK);
+  await page.getByTestId("pay-recipient-note").waitFor();
+  await page.getByTestId("pay-from-" + from).getByRole("radio").check();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
 }
 
 /** Nothing past the sheet; where the sheet names the payee (`named`), the name drawn whole. A window's result for a
@@ -51,6 +65,27 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
     await page.getByTestId("pay-confirm-accept").waitFor();
     await fits(page, "accept review");
   });
+  test(`paying a username from the Dash wallet in a ${width} × ${height} window: the review and the contact request offered after keep the name inside`, async ({ page }) => {
+    await payUsername(page, width, height, "core");
+    await page.getByTestId("pay-confirm-passphrase").waitFor();
+    await fits(page, "review");
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await page.getByTestId("pay-result-sent").waitFor();
+    await fits(page, "result", false);
+    await page.getByTestId("pay-result-close").click();
+    await page.getByTestId("pay-contact-offer").waitFor();
+    await fits(page, "offer");
+  });
+  for (const [from, go, outcome] of [["shielded", "shielded-go", "shielded-outcome-title"], ["platform", "platform-send-go", "platform-send-outcome-title"]] as const)
+    test(`paying a username from the ${from} balance in a ${width} × ${height} window: the review keeps the name inside, and the result too`, async ({ page }) => {
+      await payUsername(page, width, height, from);
+      await expect(page.getByTestId(go)).toBeEnabled({ timeout: 15_000 });
+      await fits(page, "review");
+      await authorize(page, page.getByTestId(go));
+      await page.getByTestId(outcome).waitFor();
+      await fits(page, "result", false);
+    });
   for (const end of ["sent", "notSent", "pending"] as const)
     test(`from the Platform balance, ${end}, in a ${width} × ${height} window: the confirm and the result keep the name inside`, async ({ page }) => {
       await openPay(page, width, height);
