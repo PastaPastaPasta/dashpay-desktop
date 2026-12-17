@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { acknowledge, amountFieldError, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments, usePaySheets } from "./form";
+import { acknowledge, amountFieldError, amountFieldLine, amountLineOf, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments, usePaySheets } from "./form";
 import type { Outcome, PayNotice } from "./model";
+import { ENTRY_TEXT } from "../../fiat/entry";
 import type { DraftApi } from "./useDraft";
 
 const KEY = payFormKey("w");
@@ -144,4 +145,27 @@ it("releases the sheets of three interrupted Sell Reviews with identical terms",
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+describe("a phone's line for the amount the renderer refuses (funds ruling)", () => {
+  it("says an amount of 0 or less needs more, and text that is no amount needs the unit", () => {
+    expect(amountFieldLine(-100_000_000, "tDASH", "-1")).toBe("Enter more than 0");
+    expect(amountFieldLine(0, "tDASH", "00")).toBeNull();
+    expect(amountFieldLine(null, "tDASH", "1.2.3")).toBe("Enter an amount in tDASH");
+    expect(amountFieldLine(25_000_000, "tDASH", "0.25")).toBeNull();
+    expect(amountFieldLine(undefined, "tDASH", "")).toBeNull();
+  });
+
+  it("says the fiat entry's refusals in a line, and the estimate's or Max's after the field's", () => {
+    const shown = { name: "tDASH" } as Parameters<typeof amountLineOf>[0];
+    const amount = (fiat: string | null, error: string | null = null, duffs: number | null | undefined = undefined) =>
+      ({ fiat: { error: fiat, currency: "USD" }, error, duffs, text: "" }) as unknown as Parameters<typeof amountLineOf>[1];
+    const noMax = { error: null, line: null };
+    expect(amountLineOf(shown, amount(ENTRY_TEXT.invalid("USD")), null, noMax)).toEqual({ line: "Enter an amount in USD" });
+    expect(amountLineOf(shown, amount(ENTRY_TEXT.tooLarge), null, noMax)).toEqual({ line: "Too large to convert" });
+    expect(amountLineOf(shown, amount(null, "x", null), null, noMax)).toEqual({ line: "Enter an amount in tDASH" });
+    expect(amountLineOf(shown, amount(null), { line: "Too small to send" }, { error: "No spendable Dash is available.", line: { line: "No Dash to send" } })).toEqual({ line: "Too small to send" });
+    expect(amountLineOf(shown, amount(null), null, { error: "No spendable Dash is available.", line: { line: "No Dash to send" } })).toEqual({ line: "No Dash to send" });
+    expect(amountLineOf(shown, amount(null), null, noMax)).toBeNull();
+  });
 });

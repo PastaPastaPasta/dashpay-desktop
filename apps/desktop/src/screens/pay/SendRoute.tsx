@@ -25,9 +25,9 @@ import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, t
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 
-function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
+function Row({ label, testId, children, address, className }: { label: string; testId: string; children: ReactNode; address?: boolean; className?: string }) {
   return (
-    <div className="detail-row">
+    <div className={className ? `detail-row ${className}` : "detail-row"}>
       <dt className="detail-label">{label}</dt>
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
@@ -267,15 +267,16 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   }
   return (
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
-      <div className="form-stack">
+      {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
+      <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
             {wallet ? (
               <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
-            ) : compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
+            ) : compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
-            <bdi dir="ltr">{pay.duffs(quote.amountDuffs)}</bdi>
+            <bdi dir="ltr" data-headline="">{pay.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
             {sourceLabel(quote.source)}
@@ -283,7 +284,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
             <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
-          <Row label={t("pay.confirm.total")} testId="pay-route-total">
+          <Row label={t("pay.confirm.total")} testId="pay-route-total" className="review-summary-total">
             <bdi dir="ltr">{pay.duffs(total)}</bdi>
           </Row>
         </dl>
@@ -312,9 +313,12 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
                 {t("pay.route.refused.show")}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={launching || flow.busy !== null} onClick={close}>
-                {t("pay.route.confirm.back")}
-              </DashButton>
+              // A phone goes back with the sheet's ×, which does the same.
+              !compact && (
+                <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={launching || flow.busy !== null} onClick={close}>
+                  {t("pay.route.confirm.back")}
+                </DashButton>
+              )
             ))}
           <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} disabled={launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}

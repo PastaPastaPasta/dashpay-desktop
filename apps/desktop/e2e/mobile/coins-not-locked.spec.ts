@@ -37,5 +37,8 @@ test("what is still confirming reads without padding zeros", async ({ page }) =>
   await page.getByTestId("pay-amount").tap();
   while ((await page.getByTestId("pay-amount").inputValue()) !== "") await page.getByTestId("amount-key-delete").tap();
   for (const k of (max + 0.1).toFixed(2)) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
-  await expect(page.locator(".field-error")).toHaveText(/^0\.20 tDASH is still confirming\./);
+  // The row says it in one line, its figure without padding zeros; the full sentence is Review's description.
+  await expect(page.locator(".field-error")).toHaveText("0.20 tDASH pending");
+  await expect(page.locator("#pay-reason")).toHaveText(/^0\.20 tDASH is still confirming\./);
+  await expect(page.getByTestId("pay-amount-notice")).toHaveText("Try again in a few minutes.");
 });

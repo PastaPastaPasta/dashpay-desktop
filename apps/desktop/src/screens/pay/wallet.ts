@@ -77,7 +77,12 @@ export function walletMatches(wallets: readonly WalletPayee[], query: string): W
 /** Subtitle shown on the picked wallet chip and confirm row: "My wallet", "Watch-only" for a wallet
  * this app cannot spend from, and `@username` when set. */
 export function walletChipSubtitle(wallet: Pick<WalletPayee, "sub" | "watchOnly">): string {
-  return [t("pay.recipient.myWallet"), wallet.watchOnly ? t("pay.recipient.watchOnly") : null, wallet.sub].filter(Boolean).join(" · ");
+  return walletSubtitleParts(wallet).join(" · ");
+}
+
+/** The subtitle's parts, each drawn whole: a phone breaks the subtitle only between them. */
+export function walletSubtitleParts(wallet: Pick<WalletPayee, "sub" | "watchOnly">): string[] {
+  return [t("pay.recipient.myWallet"), wallet.watchOnly ? t("pay.recipient.watchOnly") : null, wallet.sub].filter((p): p is string => !!p);
 }
 
 /** Optional quiet right-side label in the picker row (never a blocker: watch-only wallets can receive). */

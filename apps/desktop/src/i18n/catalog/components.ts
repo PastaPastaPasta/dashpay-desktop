@@ -58,7 +58,7 @@ export const components = {
     /** The picker before the system says which camera the preview uses. */
     default: "Default camera",
     starting: "Starting the camera…",
-    tryAgain: "Try Again",
+    tryAgain: "Try again",
     /** A phone whose shell opens the app's page in the OS settings, where the camera is turned back on. */
     openSettings: "Open Settings",
     denied: "DashPay Desktop is not allowed to use the camera.",

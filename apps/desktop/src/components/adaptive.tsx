@@ -17,6 +17,7 @@ import { DashButton } from "./button";
 import { VectorIcon, type VectorName } from "./icons/vector";
 import { SearchField } from "./SearchField";
 import { Sheet } from "./sheet";
+import type { Ref } from "react";
 
 export function CompactOnly({ children }: { children: ReactNode }) {
   return useCompact() ? children : null;
@@ -403,9 +404,12 @@ export function FoldOnPhone({
   disabled = false,
   icon,
   tone,
+  rowRef,
   children,
 }: {
   title: string;
+  /** The row itself, for focus to come back to. */
+  rowRef?: Ref<HTMLElement>;
   /** What is chosen now, on the row's end. */
   value?: ReactNode;
   /** A line under the row's title (what the options hold). */
@@ -426,6 +430,7 @@ export function FoldOnPhone({
   return (
     <>
       <button
+        ref={rowRef as Ref<HTMLButtonElement> | undefined}
         type="button"
         className="fold-row ph-item ph-row"
         data-testid={testId}
