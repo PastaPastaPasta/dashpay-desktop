@@ -59,25 +59,31 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
       {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => (markExplainerSeen(walletId), setExplainer(false))} />}
       <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
         {/* A change under way shows in the icon's place, so the title stays alone on the centre line. */}
-        {view.busy ? (
-          <span className="coinjoin-status-icon coinjoin-status-busy" aria-hidden="true">
-            <span className="spinner coinjoin-spinner" />
-          </span>
-        ) : (
-          <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
-        )}
+        <span className="coinjoin-status-mark">
+          {view.busy ? (
+            <span className="coinjoin-status-icon coinjoin-status-busy" aria-hidden="true">
+              <span className="spinner coinjoin-spinner" />
+            </span>
+          ) : (
+            <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
+          )}
+        </span>
         <div className="coinjoin-card-body">
           <div className="coinjoin-card-live">
             <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
               {view.state === "loading" ? t("coinjoin.loading") : off || view.title === CoinJoinText.notStarted ? t("coinjoin.page.off") : view.title}
             </h2>
-            {/* What mixing is, while it is off; running, its progress says the rest. */}
-            {!running && (
-              <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
-                {t("coinjoin.page.what")}
-              </p>
-            )}
             {running && <ViewFacts view={view} testId="coinjoin-status" />}
+            {/* Not running, the room its progress takes: starting a mix moves nothing under the card. */}
+            {!running && (off || !view.line) && (
+              <div className="coinjoin-facts-room" aria-hidden="true" data-testid="coinjoin-facts-room">
+                <div className="coinjoin-progress-row">
+                  <progress className="coinjoin-progress" max={100} value={0} />
+                  <span>{"\u00a0"}</span>
+                </div>
+                <p className="coinjoin-mixed">{"\u00a0"}</p>
+              </div>
+            )}
             {!running && !off && view.line && (
               <p className="coinjoin-line" data-testid="coinjoin-status-line">
                 {view.line}
@@ -115,16 +121,11 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
             keepIdleAction={stop !== null}
             saysStarted={false}
             caveat={
-              running && (
+              running && lockNote && (
                 <div className="coinjoin-caveats">
-                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-stop-leaves">
-                    {t("coinjoin.page.stopLeaves")}
+                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+                    {lockNote}
                   </p>
-                  {lockNote && (
-                    <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
-                      {lockNote}
-                    </p>
-                  )}
                 </div>
               )
             }
