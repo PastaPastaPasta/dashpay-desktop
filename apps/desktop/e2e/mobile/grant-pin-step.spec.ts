@@ -1276,7 +1276,7 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
         // A cancelled biometric leaves its step on its button, the PIN a tap away.
         await expect(summary(page)).toContainText(said, { timeout: 20_000 });
       });
-    test(`Platform's Finish all on ${wallet} wallet: its step opens and names how many and the most it approves`, async ({ page }) => {
+    test(`Platform's Finish all on ${wallet} wallet: its step opens and names the most it approves`, async ({ page }) => {
       await openPhone(page, "paddr-recovery-restored", "light", unlock);
       await page.evaluate(() => {
         const r = window.__dwFixture!.world.pending.recovery;
