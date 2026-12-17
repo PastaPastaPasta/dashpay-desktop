@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Home's balance on a phone: CoinJoin's money is one Mixing row while the mixer runs and part of

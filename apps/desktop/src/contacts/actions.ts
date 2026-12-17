@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import { identityShortfall } from "../dashpay/topup";
 import { Model } from "../onboarding/model";
 import { AddText, eligibilityLine } from "./add";
-import { NOTHING_REVIEWED, type GrantModel } from "../tools/grant";
+import { nothingReviewed, type GrantModel } from "../tools/grant";
 
 export type ActionApi = Pick<
   Backend,
@@ -191,7 +191,7 @@ export class ContactActions extends Model {
   async #withPlatformGrant<T>(action: GrantAction, run: (grant: AuthGrant) => Promise<T>): Promise<T | null> {
     const since = this.grants.epoch;
     const { maxDuffs, maxCredits } = await this.api.grantRequest(this.walletId, this.identity, action);
-    const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits }, this.walletId, run, since, undefined, NOTHING_REVIEWED);
+    const got = await this.grants.withGrant({ kind: "platformOp", maxDuffs, maxCredits }, this.walletId, run, since, undefined, nothingReviewed(`contact-${action.kind}`));
     return got?.value ?? null;
   }
 

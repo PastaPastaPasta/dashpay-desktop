@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { common } from "../../src/i18n/catalog/common";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { fromMore, openPhone } from "./phone";

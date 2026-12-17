@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";

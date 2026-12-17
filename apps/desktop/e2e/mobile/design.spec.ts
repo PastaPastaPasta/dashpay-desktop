@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 import { openShortcutEditor, settle, tab } from "./phone";
 

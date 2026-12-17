@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { stubMapTiles } from "../helpers";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab, tapPin } from "./phone";

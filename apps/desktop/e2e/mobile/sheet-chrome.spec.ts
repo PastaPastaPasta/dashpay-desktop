@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
 import { expectIdentifiersOneLine, firstHeight, footerState, grabbersShown, identifierLines, osOf, sheetFades, targetMisses, targetSize, watchFirstHeight } from "./sheetGeometry";
 import { failOnResizeLoops } from "../resizeLoops";

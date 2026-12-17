@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 
 // The figures rule on a phone (format/amount.ts `short`): a list or a row never prints more than

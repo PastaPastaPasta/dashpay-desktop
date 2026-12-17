@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Sync progress on a phone (re-audit C2-08, A2-06): the sheet says what the wallet waits on and when

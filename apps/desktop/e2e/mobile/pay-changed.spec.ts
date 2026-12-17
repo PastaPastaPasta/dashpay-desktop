@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { confirmSend, openPhone } from "./phone";
 
 // The signed plan says more than the review showed (here: its coins became fully mixed meanwhile): nothing is

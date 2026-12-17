@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator } from "./base";
 import { fixtureUrl } from "../helpers";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";

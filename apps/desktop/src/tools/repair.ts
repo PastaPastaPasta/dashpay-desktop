@@ -16,7 +16,7 @@ import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { finishGrant } from "../dashpay/wizard";
-import { NOTHING_REVIEWED, type GrantModel } from "./grant";
+import { nothingReviewed, type GrantModel } from "./grant";
 
 export const RepairText = {
   get resetChainData() {
@@ -450,7 +450,7 @@ export class RepairModel extends Model {
         (grant) => this.api.resolveStuckFunding(this.walletId, "step" in t ? t.step : fundingStep(t), grant.id),
         since,
         undefined,
-        NOTHING_REVIEWED,
+        nothingReviewed("repair-stuck"),
       );
       if (!sent) return { kind: "idle" };
       if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, this.spendsOff()) };
@@ -473,7 +473,7 @@ export class RepairModel extends Model {
         (grant) => this.api.finishAssetLocks(this.walletId, grant.id),
         since,
         undefined,
-        NOTHING_REVIEWED,
+        nothingReviewed("repair-finish-transfers"),
       );
       return report ? { kind: "done", text: REG_COPY.finished(report.value) } : { kind: "idle" };
     });

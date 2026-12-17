@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { SIGN_LINKS } from "../../src/fixture/sign";
 import { TOKEN } from "../../src/fixture/tokens";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
@@ -9,6 +9,7 @@ import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad, expectSummaryFits } from "./geometry";
 import { expectTappable } from "./reach";
 import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
+import { UNNAMED_EXPECTED } from "./unnamed";
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
 // sheet's place: on a PIN wallet without its biometric, for every sheet that hosts one, the pad and
@@ -1392,7 +1393,7 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
 
   // A step nothing named (an empty summary is no summary) is drawn as on main: its pad under the
   // review, which stays on screen.
-  test("a step nothing named: its pad is drawn with the review still on screen, as on main", async ({ page }) => {
+  test("a step nothing named: its pad is drawn with the review still on screen, as on main, and the run records it", async ({ page }, info) => {
     await openPhone(page, FLOWS.WithdrawSheet.scenario, "light", "&unlock=pin-nobio");
     await balanceSheet(page, "profile-withdraw");
     await page.getByTestId("withdraw-next").tap();
@@ -1405,5 +1406,10 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
     await expect(page.getByTestId("grant-sheet-summary")).toHaveCount(0);
     await expect(page.getByTestId("withdraw-quote")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toHaveAttribute("data-named");
+    // Recorded for the specs' check (./unnamed.ts), which this test expects.
+    const recorded = await page.evaluate(() => (globalThis as { __dwUnnamedSteps?: string[] }).__dwUnnamedSteps ?? []);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatch(/^platformOp@/);
+    info.annotations.push({ type: UNNAMED_EXPECTED, description: recorded[0] });
   });
 });

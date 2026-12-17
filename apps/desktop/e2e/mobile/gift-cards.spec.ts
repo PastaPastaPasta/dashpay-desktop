@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 
 // An unpaid CTX order reached the pay step only while the app stayed open; a phone's OS ends a

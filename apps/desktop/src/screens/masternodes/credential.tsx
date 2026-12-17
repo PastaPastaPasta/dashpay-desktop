@@ -24,7 +24,7 @@ import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
 import { lineForGrant, NO_PLACE, NO_STEP_LINE, PinStepLine, reviewAtAction, SheetStep, sheetPlace, stepInPlace, type SheetPlace, type StepLine } from "../../components/sheet";
-import { NO_SUMMARY, PinStepSummary, reviewHolds, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
+import { NO_SUMMARY, PinStepSummary, reviewHolds, summaryText, useNoteUnnamed, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -402,6 +402,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
  * to the sheet, dropping what was typed. Closing the sheet is allowed while no PIN is being checked. */
 function PinStep({ c, testId, before }: { c: Credential; testId: string; before: BeforeStep }) {
   const { place } = before;
+  useNoteUnnamed(before.summary, `masternode@${testId}`, true);
   // A step that names nothing is drawn in the sheet's body, under its review, which stays on screen.
   const named = before.summary.head !== "";
   const t = useT();

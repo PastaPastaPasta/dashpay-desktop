@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // While DashPay starts (the masternode list still syncing), no screen says a negative it does not

@@ -5,7 +5,7 @@ import type { ConsoleOutput, GrantPurposeSpec, LockStatus } from "../api/generat
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, status, summary, WALLET_A, WALLET_B } from "../onboarding/testWorld";
 import { ConsoleModel, ConsoleText, FONT_SIZES, HISTORY_LIMIT } from "./console";
-import { GrantModel, needsPassphrase, NOTHING_REVIEWED } from "./grant";
+import { GrantModel, needsPassphrase, nothingReviewed } from "./grant";
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 100_000_000 } as const;
@@ -100,7 +100,7 @@ describe("Console (QT-145)", () => {
     await model.load([summary(WALLET_A, "Main")]);
     const running = model.run(`sendtoaddress ${PAYEE} 1`);
     await untilPrompt(grants);
-    expect(grants.pending).toEqual({ purpose: SPEND, walletId: WALLET_A, named: NOTHING_REVIEWED });
+    expect(grants.pending).toEqual({ purpose: SPEND, walletId: WALLET_A, named: nothingReviewed("console") });
     // A wrong passphrase keeps the line waiting; the lock model counts it.
     expect(await grants.submit("nope")).toBe(false);
     expect(grants.lock.message).toMatch(/Wrong passphrase/);

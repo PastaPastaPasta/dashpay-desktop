@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, keyboardHeight, openPhone, overlayBox, raiseKeyboard, settle, tab } from "./phone";
 
 // The overlay gate: on every main screen, at 360 (Android), 390 (iOS) and SE, every control is

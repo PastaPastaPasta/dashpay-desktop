@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { PREFIX_END_PHRASE, SPANISH_PHRASE } from "../../src/fixture/vault";
 import { openPhone } from "./phone";
 

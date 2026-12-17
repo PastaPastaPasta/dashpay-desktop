@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Settings on a phone as the OS draws its own: grouped rows with a glyph, a value and a chevron,

@@ -61,7 +61,7 @@ export interface GrantRequest {
 /** A request's review as the action that started it found it. `own`: it is the review the step
  * takes the place of (a press in it), so that review must keep saying it while the step shows; else
  * it was said elsewhere (a question that closed, a row of another sheet, the flow's own words). */
-export type NamedRequest = ReviewAtPress & { own: boolean };
+export type NamedRequest = ReviewAtPress & { own: boolean; caller?: string };
 
 /** A request named by words said elsewhere than in the review its step takes the place of: a
  * question that closed, a row of another sheet, the flow's own words for one of several requests. */
@@ -73,9 +73,9 @@ export const namedElsewhere = (summary: ReviewAtPress["summary"]): NamedRequest 
   own: false,
 });
 
-/** A request whose action reviewed nothing (a console line, a repair, a scan): its step says what
- * the purpose asks, as a sheet of its own. */
-export const NOTHING_REVIEWED: NamedRequest = namedElsewhere({ head: "", tail: "" });
+/** A request whose action reviewed nothing (a console line, a repair, a scan), `caller` naming it:
+ * its step says what the purpose asks, as a sheet of its own, as on main. */
+export const nothingReviewed = (caller: string): NamedRequest => ({ ...namedElsewhere({ head: "", tail: "" }), caller });
 
 /** Action presses so far, anywhere: what a press named holds only until the next one. */
 let presses = 0;

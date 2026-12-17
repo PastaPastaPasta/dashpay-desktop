@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Receive ▸ Request an amount on a phone: the amount on the app's keypad, up as the sheet opens; one

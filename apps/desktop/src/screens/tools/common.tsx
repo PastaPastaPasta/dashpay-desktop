@@ -13,7 +13,7 @@ import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { AUTOFOCUS, FOCUSABLE, holdPlace, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
-import { NO_SUMMARY, PinStepSummary, summaryText, useReviewHeld, type StepSummary } from "../../components/stepSummary";
+import { NO_SUMMARY, PinStepSummary, summaryText, useNoteUnnamed, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -68,10 +68,11 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
 }
 
 /** A request asked away from any review it could take the place of: a sheet of its own, saying
- * what its action named (a caller that reviewed nothing says so with `NOTHING_REVIEWED`). */
+ * what its action named (a caller that reviewed nothing says so with `nothingReviewed`). */
 function GrantAlone({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
   const t = useT();
   const named = request.named;
+  useNoteUnnamed(named?.summary ?? NO_SUMMARY, named?.caller ? `nothing-reviewed:${named.caller}` : `${request.purpose.kind}@grant-sheet`, isPinWallet(useDeviceUnlock()));
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
@@ -100,6 +101,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // Any other step (a passphrase, a device's own lock, a window or tablet, a step that names
   // nothing) is drawn under the review, which stays on screen, as on main.
   const pin = isPinWallet(useDeviceUnlock());
+  useNoteUnnamed(before.summary, request.named?.caller ? `nothing-reviewed:${request.named.caller}` : `${request.purpose.kind}@${host.panel.dataset.testid ?? "page"}`, pin);
   const compact = useCompact();
   // A page (a step in its action bar) keeps its own review on screen above the step.
   const takesPlace = pin && compact && before.summary.head !== "" && host.panel.classList.contains("sheet");

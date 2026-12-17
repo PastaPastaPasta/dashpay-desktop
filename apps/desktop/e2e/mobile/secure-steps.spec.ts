@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { backUpNow, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";

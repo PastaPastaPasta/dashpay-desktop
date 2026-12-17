@@ -40,6 +40,21 @@ export const readSummary = (panel: Element | null, at?: Element): StepSummary =>
 
 export const summaryText = (s: StepSummary) => [s.head, s.tail].filter(Boolean).join(" ");
 
+/** A fixture build records each PIN step that opens saying nothing of what it approves
+ * (`window.__dwUnnamedSteps`, `who`: its request's purpose and where it opened): the phone specs
+ * fail on any that is not on their allow list (e2e/mobile/unnamed.ts), so a path that loses its
+ * words fails the day it appears. Such a step is drawn as on main. */
+export function useNoteUnnamed(summary: StepSummary, who: string, pin: boolean) {
+  const noted = useRef(false);
+  useEffect(() => {
+    if (import.meta.env.MODE !== "fixture" || !pin || summary.head || noted.current) return;
+    noted.current = true;
+    const w = globalThis as { __dwUnnamedSteps?: string[]; __dwNoteUnnamed?: (who: string) => void };
+    (w.__dwUnnamedSteps ??= []).push(who);
+    w.__dwNoteUnnamed?.(who);
+  });
+}
+
 /** A name or an address on one line: whole where it fits, else cut in the middle (its start and its
  * last characters stay), never broken into chunks. */
 export function MiddleCut({ text, className }: { text: string; className?: string }) {
