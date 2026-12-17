@@ -77,6 +77,17 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
     await page.getByTestId("pay-contact-offer").waitFor();
     await fits(page, "offer");
   });
+  test(`the contact request sent from the offer after paying a username in a ${width} × ${height} window: its line keeps the name inside`, async ({ page }) => {
+    await payUsername(page, width, height, "core");
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await page.getByTestId("pay-result-sent").waitFor();
+    await page.getByTestId("pay-result-close").click();
+    await page.getByTestId("pay-contact-offer").waitFor();
+    await authorize(page, page.getByTestId("pay-found-send"));
+    await expect(page.getByTestId("pay-found-line")).toContainText("Contact request sent.");
+    await fits(page, "offer, request sent");
+  });
   for (const [from, go, outcome] of [["shielded", "shielded-go", "shielded-outcome-title"], ["platform", "platform-send-go", "platform-send-outcome-title"]] as const)
     test(`paying a username from the ${from} balance in a ${width} × ${height} window: the review keeps the name inside, and the result too`, async ({ page }) => {
       await payUsername(page, width, height, from);

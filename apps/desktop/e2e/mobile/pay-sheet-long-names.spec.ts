@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, sheetOverruns } from "../sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, reachedByScroll, sheetOverruns } from "../sheetFits";
 import { openPhone, settle, tab } from "./phone";
 
 // A contact shown by a username of 63 characters, which has nowhere to break: every pay sheet that names it, its title
@@ -88,6 +88,18 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
       await page.getByTestId("pay-contact-offer").waitFor();
       await fits(page, "offer");
     });
+    test(`the contact request sent from the offer after paying a username at ${width} × ${height}, text ${scale}: its line keeps the name inside`, async ({ page }, info) => {
+      await payUsername(page, width, height, scale, info.project.name, "core");
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await page.getByTestId("pay-result-sent").waitFor();
+      await page.getByTestId("pay-result-close").tap();
+      await page.getByTestId("pay-contact-offer").waitFor();
+      await authorize(page, page.getByTestId("pay-found-send"));
+      await expect(page.getByTestId("pay-found-line")).toContainText("Contact request sent.");
+      await fits(page, "offer, request sent");
+    });
     for (const [from, go, outcome] of [["shielded", "shielded-go", "shielded-outcome-title"], ["platform", "platform-send-go", "platform-send-outcome-title"]] as const)
       test(`paying a username from the ${from} balance at ${width} × ${height}, text ${scale}: the review keeps the name inside, and the result too`, async ({ page }, info) => {
         await payUsername(page, width, height, scale, info.project.name, from);
@@ -107,6 +119,12 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
         await page.getByTestId("pay-continue").tap();
         await page.getByTestId("pay-balance-go").waitFor();
         await fits(page, "confirm");
+        // At 360 × 640, text 1.3 the confirm is taller than the screen: its body scrolls to Cancel and Send.
+        if (width === 360 && scale === "1.3")
+          expect(await reachedByScroll(page, ["pay-balance-cancel", "pay-balance-go"])).toEqual({
+            "pay-balance-cancel": { scrolls: true, hit: true },
+            "pay-balance-go": { scrolls: true, hit: true },
+          });
         await page.evaluate((e) => (window.__dwFixture!.world.pending.platform!.nextPayout = e), end);
         await authorize(page, page.getByTestId("pay-balance-go"));
         await page.getByTestId("pay-balance-outcome-title").waitFor();

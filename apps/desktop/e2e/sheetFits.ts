@@ -53,3 +53,24 @@ export async function longMallory(page: Page) {
 
 /** A link to Mallory by that username. */
 export const LONG_MALLORY_LINK = `dashpay://user?id=${IDENTITY.mallory}&username=${LONG_NAME}`;
+
+/** For each control (by test id) in a sheet taller than the screen: the box that scrolls it (one whose overflow
+ * scrolls and whose content is taller than it), and whether, scrolled to the end, a hit-test at the control's
+ * centre lands on it. Read in the page: Playwright's own viewport check misreads a scrolled sheet on WebKit. */
+export async function reachedByScroll(page: Page, ids: string[]) {
+  return page.evaluate(async (ids) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const out: Record<string, { scrolls: boolean; hit: boolean }> = {};
+    for (const id of ids) {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+      let box: HTMLElement | null = el.parentElement;
+      while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement;
+      if (box) box.scrollTop = box.scrollHeight;
+      await frame();
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      out[id] = { scrolls: box !== null && box.closest(".sheet") !== null, hit: at !== null && el.contains(at) };
+    }
+    return out;
+  }, ids);
+}
