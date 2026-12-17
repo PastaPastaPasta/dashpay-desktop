@@ -748,8 +748,8 @@ export class TransferModel extends Model {
   }
 
   private readonly wholeQuote: Record<WholeRouteId, () => Promise<ShieldQuote | PlatformFundQuote | PlatformShieldQuote>>;
-  /** What each Core Max filled, in duffs, and the source balance it read. */
-  private readonly maxAt: Partial<Record<CoreRouteId, { duffs: number; basis: number }>> = {};
+  /** What each Max filled, in duffs, and the source balance it read. */
+  private readonly maxAt: Partial<Record<AmountRouteId, { duffs: number; basis: number }>> = {};
 
   /** The field of `route` still holds the amount its Max filled: Continue sends a whole-source Max. */
   isMax(route: WholeRouteId): boolean {
@@ -770,7 +770,7 @@ export class TransferModel extends Model {
   /** The amount on `route` was edited: it is no longer Max's. */
   edited(route: AmountRouteId) {
     delete this.maxText[route];
-    if (isCoreRoute(route)) delete this.maxAt[route];
+    delete this.maxAt[route];
   }
 
   /** The route whose flow the sheet opened (its form edits that flow's amount). */
@@ -1044,9 +1044,9 @@ export class TransferModel extends Model {
    * typing only clears what Max left. */
   typed(route: AmountRouteId, amount: number | null, basis?: number | null) {
     const line = this.lineOf(route);
-    // A Core Max is the field's figure only for the balance it read: another amount or another
-    // balance makes the figure an amount of its own.
-    const at = isCoreRoute(route) ? this.maxAt[route] : undefined;
+    // Max is the field's figure only for the source balance it read, from any source: another amount or another
+    // balance makes the figure an amount of its own, and Continue sends that figure, never the whole new balance.
+    const at = this.maxAt[route];
     if (at && amount !== null && (amount !== at.duffs || basis !== at.basis)) this.edited(route);
     if (QUOTE_ON_CONTINUE.has(route) && line.quotedAt(amount, basis)) return;
     line.set(QUOTE_ON_CONTINUE.has(route) ? null : amount, basis);
@@ -1061,7 +1061,7 @@ export class TransferModel extends Model {
       : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
     if (text) this.maxText[route] = text(got);
-    if (isCoreRoute(route)) this.maxAt[route] = { duffs: got, basis: probe };
+    this.maxAt[route] = { duffs: got, basis: probe };
     fill(got);
   }
 }

@@ -1126,6 +1126,52 @@ describe("Platform → Shielded's Max", () => {
   });
 });
 
+describe("Max follows the source balance, from every source", () => {
+  const platformQuote = { credits: "396000123", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "402000123", inputs: [], grant: { maxDuffs: 0, maxCredits: "402000123" } };
+
+  it.each([500_000, 300_000])("from Platform: the balance changes to %i after Max, and Continue sends the figure shown, not the whole new balance", async (basis) => {
+    const { t, quotes, platformShield } = model();
+    quotes.platformShieldQuote.mockResolvedValue(platformQuote);
+    t.start("platformToShielded");
+    let filled = 0;
+    await t.max("platformToShielded", 400_000, (d) => {
+      filled = d;
+      platformShield.setText(String(d));
+    }, String);
+    t.typed("platformToShielded", filled, 400_000);
+    expect(t.platformAmount(filled)).toEqual({ kind: "all" });
+    expect(t.maxText.platformToShielded).toBe(String(filled));
+    t.typed("platformToShielded", filled, basis);
+    expect(t.isMax("platformToShielded")).toBe(false);
+    expect(t.maxText.platformToShielded).toBeUndefined();
+    expect(t.platformAmount(filled)).toEqual({ kind: "credits", credits: String(BigInt(filled) * 1000n) });
+  });
+
+  it.each(["shieldedToCore", "shieldedToPlatform"] as const)("from Shielded (%s): the balance changes after Max, and Max's figure is forgotten", async (route) => {
+    const { t, quotes } = model();
+    quotes.shieldedMoveQuote.mockImplementation(async (_w: string, _to: string, c: string) => engineSpendQuote(NOTE_SETS[2], c));
+    t.start(route);
+    let filled = 0;
+    await t.max(route, Number(NOTES_BALANCE / 1000n), (d) => (filled = d), String);
+    t.typed(route, filled, Number(NOTES_BALANCE / 1000n));
+    expect(t.maxText[route]).toBe(String(filled));
+    t.typed(route, filled, Number(NOTES_BALANCE / 1000n) + 50_000_000);
+    expect(t.maxText[route]).toBeUndefined();
+  });
+
+  it("from the Dash wallet, as before: the balance changes after Max, and Continue sends the figure shown", async () => {
+    const { t, quotes, shielded } = model();
+    quotes.shieldQuote.mockResolvedValue(coreMaxQuote(199_998_956));
+    t.start("coreToShielded");
+    await t.max("coreToShielded", 3_000_000_000, (d) => shielded.setText(String(d)), String);
+    t.typed("coreToShielded", 199_998_956, 3_000_000_000);
+    expect(t.isMax("coreToShielded")).toBe(true);
+    t.typed("coreToShielded", 199_998_956, 3_050_000_000);
+    expect(t.isMax("coreToShielded")).toBe(false);
+    expect(t.maxText.coreToShielded).toBeUndefined();
+  });
+});
+
 describe("offeredAsSource", () => {
   const platform = { duffs: 0, dust: false, dustText: "", block: null, waitingText: "" };
 
