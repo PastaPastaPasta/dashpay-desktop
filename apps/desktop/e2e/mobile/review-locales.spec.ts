@@ -12,6 +12,7 @@ import { openPhone, settle } from "./phone";
 const LANGS = ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const SECOND = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
 
@@ -208,6 +209,26 @@ const STATES: State[] = [
       return { review: await measure(page, "pay-route-sheet") };
     },
   },
+  // A payment from the Dash wallet to a Shielded address whose proof is still being made: Send's own result says it
+  // is pending, and what to check before sending again.
+  {
+    name: "route-pending",
+    scenario: "shielded-empty",
+    run: async (page) => {
+      await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.shield = "proofWaiting"));
+      await sendForm(page);
+      await page.getByTestId("pay-address").fill(SHIELDED);
+      await page.getByTestId("compact-title").tap();
+      await typeAmount(page, "0.1");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+      await page.getByTestId("pay-continue").tap();
+      await expect(page.getByTestId("pay-route-sheet")).toBeVisible();
+      await authorize(page, page.getByTestId("pay-route-go"));
+      await page.getByTestId("pay-route-sheet").locator('p.sheet-text[role="status"]').waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { result: await measure(page, "pay-route-sheet") };
+    },
+  },
   {
     name: "pending",
     scenario: "two-step-ready",
@@ -275,14 +296,17 @@ const STATES: State[] = [
         const s = f.world.pending.shielded!;
         const txid = "c0ffee02".repeat(8);
         s.pendingShields = [...s.pendingShields, { txid, duffs: 50_000_000, recipient: to, paymentPlan: `resume:${txid}:${to}:50000000`, proved: true, consumptionUnknown: false } as never];
-        if (end === "pending") s.shield = "proofWaiting";
+        if (end === "pending") s.resumeStays = "checking";
         f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
       }, [ADDRESS, end] as const);
       await page.getByTestId("breakdown-shielded").tap();
       await authorize(page, page.getByTestId("pending-finish"));
-      await page.getByTestId("shielded-outcome-title").waitFor({ timeout: 20_000 });
+      const outcome = page.getByTestId("transfer-sheet").locator(".transfer-outcome");
+      await outcome.locator(".transfer-outcome-title").waitFor({ timeout: 20_000 });
       await settle(page);
-      return { result: await measure(page, "shielded-outcome-title") };
+      // Sent is marked a success; pending is not.
+      expect(await outcome.getAttribute("data-result-success")).toBe(end === "sent" ? "true" : null);
+      return { result: await measure(page, "transfer-sheet") };
     },
   })),
 ];

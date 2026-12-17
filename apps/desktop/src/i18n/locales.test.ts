@@ -97,6 +97,10 @@ describe("shipped locales", () => {
     "pay.contact.from.unknown", "pay.contact.from.notSent",
     // A result's lines: who it went to, and what a payment whose outcome is unknown says.
     "pay.result.to", "pay.error.broadcastUnknown", "pay.result.unknownText",
+    // A payment left pending, its title and what to check first; an unfinished payment's chip; a merchant request's
+    // expiry; a contact request's question and row on the review that accepts it.
+    "pay.route.pendingTitle", "pay.route.pendingNote", "pay.route.pending.chip", "pay.request.expiresIn",
+    "pay.confirm.acceptQuestion", "pay.confirm.acceptedWith",
   ];
 
   it("reads every key a payment screen's row label can draw, both sides of a choice", () => {
@@ -120,6 +124,8 @@ describe("shipped locales", () => {
     "pay.contact.from.unknown": ["screens/pay/fromBalance.ts"],
     "pay.contact.from.notSent": ["screens/pay/fromBalance.ts"],
     "pay.error.broadcastUnknown": ["screens/pay/model.ts"],
+    "pay.route.pendingTitle": ["screens/ShieldedSheet.tsx"],
+    "pay.request.expiresIn": ["screens/pay/paymentRequest.ts"],
   };
   const sources = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -136,6 +142,22 @@ describe("shipped locales", () => {
     const stray = own.flatMap((key) =>
       files.filter(([file, text]) => text.includes(`"${key}"`) && !PAYMENT_SCREENS.includes(file) && !(READERS[key] ?? []).includes(file)).map(([file]) => `${key} in ${file}`));
     expect(stray).toEqual([]);
+  });
+
+  // A sentence that names another screen's element names it as each locale draws it: the element's own translation,
+  // or its English while it has none. The day that element is translated, the sentence fails here and follows it.
+  const NAMES: Record<string, string[]> = {
+    "pay.result.unknownText": ["routes.activity"],
+    "pay.result.show": ["routes.activity"],
+    "pay.route.pendingNote": ["onboarding.unfinished.sheet.pendingTitle", "routes.home"],
+  };
+  const text = (m: unknown) => (typeof m === "string" ? m : undefined);
+  it("names in English each screen element a payment sentence names", () => {
+    for (const [key, names] of Object.entries(NAMES)) for (const name of names) expect(text(flatten(en).get(key)), `${key} names ${name}`).toContain(text(flatten(en).get(name)));
+  });
+  it.each(SHIPPED_LOCALES)("names each screen element a payment sentence names as $tag draws it", ({ overrides }) => {
+    for (const [key, names] of Object.entries(NAMES))
+      for (const name of names) expect(text(overrides[key]), `${key} names ${name}`).toContain(text(overrides[name]) ?? text(flatten(en).get(name)));
   });
 
   it.each(SHIPPED_LOCALES)("draws no two row labels of one payment screen's list alike in $tag", ({ overrides }) => {
