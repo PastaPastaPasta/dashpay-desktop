@@ -305,6 +305,42 @@ describe("a payment from a balance's flow", () => {
     expect([flow.unresolved, flow.checking]).toEqual([null, false]);
   });
 
+  it("a lost reply's result takes how it settled while it is still shown, from the same reads, and drops it with the sheet", async () => {
+    let rows: Promise<PlatformActivity[] | null> = Promise.reject(new Error("offline"));
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => rows);
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled]).toEqual(["lost", null]);
+    expect(await flow.recheck()).toBeNull();
+    rows = Promise.resolve([payout({ state: "pending", mayLand: true })]);
+    expect(await flow.recheck()).toBeNull();
+    expect(flow.settled).toBeNull();
+    rows = Promise.resolve([payout({})]);
+    expect(await flow.recheck()).toBe("sent");
+    expect([flow.step, flow.settled]).toEqual(["lost", "sent"]);
+    flow.reset();
+    expect([flow.step, flow.settled]).toEqual(["confirm", null]);
+    const failed = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await failed.pay(QUOTE, null, []);
+    expect(await failed.recheck()).toBe("notSent");
+    expect(failed.settled).toBe("notSent");
+    // Settled after its sheet closed: nothing is shown, so nothing is kept.
+    const later = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({})]));
+    await later.pay(QUOTE, null, []);
+    later.reset();
+    expect(await later.recheck()).toBe("sent");
+    expect(later.settled).toBeNull();
+  });
+
+  it("a reply lost again after an earlier one settled shows unknown, never the earlier settlement", async () => {
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await flow.pay(QUOTE, null, []);
+    expect(await flow.recheck()).toBe("notSent");
+    expect([flow.step, flow.settled, flow.unresolved]).toEqual(["lost", "notSent", null]);
+    // Paid again from there, with no reset in between: this reply is lost too and nothing has settled it.
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled, flow.unresolved !== null]).toEqual(["lost", null, true]);
+  });
+
   it("no payment starts while a lost reply is unsettled", async () => {
     const contactPay = vi.fn(() => Promise.reject(appError("internal")));
     const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");

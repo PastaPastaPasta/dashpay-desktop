@@ -325,17 +325,22 @@ export function BalancePaySheet({
   const t = useT();
   const sync = useShownSync(useBackend());
   const { amount, credit } = useMaskedAmounts(shown);
-  const { step, outcome } = flow;
+  const { step, outcome, settled } = flow;
   // A prompt still open when the sheet goes (a lock) is cancelled: the flow is not left running.
   useEffect(() => () => flow.grants.cancel(), [flow]);
-  const close = () => onClose((step === "done" && outcome !== null && outcome.state !== "notSent") || step === "lost");
-  const state = step === "lost" ? "pending" : outcome?.state;
+  // A lost reply shows what the read after it settled, once it has; until then, that it is unknown.
+  const lost = step === "lost";
+  const state = lost ? (settled ?? "pending") : outcome?.state;
+  const close = () => onClose((step === "done" || lost) && state !== undefined && state !== "notSent");
   // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
   const finish = () => {
     close();
     if (state === "sent") leaveFinishedFlow();
   };
   const text = state ? outcomeText(state, name) : null;
+  // A lost reply's result holds the room of the longest words it can come to (unknown, sent, not sent) from its
+  // first frame, so settling changes only the words.
+  const kept = lost ? (["pending", "sent", "notSent"] as const).filter((s) => s !== state).map((s) => outcomeText(s, name)) : [];
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
@@ -386,14 +391,24 @@ export function BalancePaySheet({
             </div>
           )}
           {(step === "done" || step === "lost") && state && text && (
-            <div role="status" data-result-success={state === "sent" || undefined}>
-              <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={step === "lost" ? "lost" : state}>
-                {text.title}
-              </p>
-              <p className="sheet-text" data-testid="pay-balance-outcome-text">
-                {text.text}
-              </p>
-              {state === "sent" && (
+            <div data-result-success={(state === "sent" && !lost) || undefined}>
+              <div role="status" className="pay-balance-outcome-words">
+                <div>
+                  <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={lost && settled === null ? "lost" : state}>
+                    {text.title}
+                  </p>
+                  <p className="sheet-text" data-testid="pay-balance-outcome-text">
+                    {text.text}
+                  </p>
+                </div>
+                {kept.map((k, i) => (
+                  <div key={i} className="pay-balance-outcome-kept" aria-hidden="true">
+                    <p className="topup-title">{k.title}</p>
+                    <p className="sheet-text">{k.text}</p>
+                  </div>
+                ))}
+              </div>
+              {state === "sent" && !lost && (
                 <DetailsPanel testId="pay-balance-details" summary={t("transfer.outcome.details")}>
                   <div className="transfer-outcome-details">
                     <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
@@ -406,7 +421,7 @@ export function BalancePaySheet({
                 </DetailsPanel>
               )}
               <div className="sheet-actions">
-                {state === "pending" && (
+                {(state === "pending" || lost) && (
                   <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
                     close();
                     openActivity();
@@ -414,7 +429,7 @@ export function BalancePaySheet({
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={finish}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" && !lost ? "" : undefined} onClick={finish}>
                   {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>
