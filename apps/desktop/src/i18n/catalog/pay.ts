@@ -692,6 +692,7 @@ export const pay = {
       toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
       mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.",
       actionShielded: "Move to Shielded",
+      actionCore: "Move to Dash wallet",
       actionPlatform: "Move to Platform",
     },
     memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
