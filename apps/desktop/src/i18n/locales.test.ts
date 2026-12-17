@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -85,14 +85,16 @@ describe("shipped locales", () => {
   };
   const rowLabels = [...new Set(PAYMENT_SCREENS.flatMap((file) => rowLabelKeys(readFileSync(resolve(import.meta.dirname, "..", file), "utf8"))))];
   // What these screens draw every time besides their rows: the titles, the actions (Send's words for every way a
-  // wallet unlocks, with the method it names) and Details.
+  // wallet unlocks) and Details.
   const everyTime = [
     "pay.confirm.title", "pay.request.title", "pay.result.title.sent", "pay.result.title.failed", "pay.result.title.unknown",
     "pay.route.pending.title", "pay.route.pendingTitle",
-    "pay.confirm.send", "pay.confirm.sending", "pay.confirm.acceptAndPay", "lock.device.sendWith", "settings.security.deviceSend",
-    "lock.method.face", "lock.method.fingerprint", "lock.method.biometrics", "lock.method.passcode", "lock.method.screenLock",
-    "lock.pin.enter", "pay.result.close", "pay.result.retry", "pay.result.view", "pay.result.show", "pay.result.copyTxid",
-    "pay.route.card.finish", "pay.confirm.details",
+    "pay.confirm.question", "pay.request.review", "pay.result.sendingTitle",
+    "pay.confirm.send", "pay.confirm.acceptAndPay", "lock.device.sendWith", "settings.security.deviceSend",
+    "pay.result.close", "pay.result.retry", "pay.result.view", "pay.result.show",
+    "pay.confirm.details",
+    // Send from a balance's result, whose titles these are: its sentences too, so it reads in one language.
+    "pay.contact.from.unknown", "pay.contact.from.notSent",
   ];
 
   it("reads every key a payment screen's row label can draw, both sides of a choice", () => {
@@ -102,6 +104,64 @@ describe("shipped locales", () => {
 
   it.each(SHIPPED_LOCALES)("translates every row label and everything drawn every time on a phone's payment screens in $tag", ({ overrides }) => {
     expect([...rowLabels, ...everyTime].filter((key) => !overrides[key])).toEqual([]);
+  });
+
+  // Where else a key these screens translate is read: each reader is a screen the phone spec measures in every locale.
+  // A new reader of one of these keys fails here until it is measured too.
+  const READERS: Record<string, string[]> = {
+    "pay.confirm.send": ["screens/pay/PayFromBalance.tsx"],
+    "pay.result.close": ["screens/pay/PayFromBalance.tsx"],
+    "pay.result.show": ["screens/pay/PayFromBalance.tsx"],
+    "pay.result.title.sent": ["screens/pay/fromBalance.ts", "screens/ShieldedSheet.tsx"],
+    "pay.result.title.failed": ["screens/pay/fromBalance.ts"],
+    "pay.result.title.unknown": ["screens/pay/fromBalance.ts"],
+    "pay.route.pendingTitle": ["screens/ShieldedSheet.tsx"],
+    "pay.contact.from.unknown": ["screens/pay/fromBalance.ts"],
+    "pay.contact.from.notSent": ["screens/pay/fromBalance.ts"],
+  };
+  const sources = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const path = `${dir}/${e.name}`;
+      if (e.isDirectory()) return e.name === "i18n" || e.name === "fixture" ? [] : sources(path);
+      return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [path] : [];
+    });
+
+  it("reads the keys these screens translate only on the payment screens and the readers the phone spec measures", () => {
+    const root = resolve(import.meta.dirname, "..");
+    const files = sources(root).map((path) => [path.slice(root.length + 1), readFileSync(path, "utf8")] as const);
+    // The payment screens' own keys (other namespaces' row labels, such as a transfer's, were translated before).
+    const own = [...rowLabels.filter((key) => key.startsWith("pay.")), ...everyTime];
+    const stray = own.flatMap((key) =>
+      files.filter(([file, text]) => text.includes(`"${key}"`) && !PAYMENT_SCREENS.includes(file) && !(READERS[key] ?? []).includes(file)).map(([file]) => `${key} in ${file}`));
+    expect(stray).toEqual([]);
+  });
+
+  it.each(SHIPPED_LOCALES)("draws no two row labels of one payment screen's list alike in $tag", ({ overrides }) => {
+    const said = (key: string) => {
+      const m = overrides[key];
+      return typeof m === "string" ? m : m && typeof m === "object" && "other" in m ? String(m.other) : undefined;
+    };
+    for (const file of PAYMENT_SCREENS) {
+      const keys = [...new Set(rowLabelKeys(readFileSync(resolve(import.meta.dirname, "..", file), "utf8")))];
+      const byText = new Map<string, string[]>();
+      for (const key of keys) {
+        const text = said(key);
+        if (text) byText.set(text, [...(byText.get(text) ?? []), key]);
+      }
+      // A contact's or a wallet's note and a merchant's memo are never in one review.
+      const apart = (same: string[]) => same.length === 2 && same.includes("pay.confirm.note") && same.includes("pay.request.memo");
+      expect([...byText.values()].filter((same) => same.length > 1 && !apart(same)), file).toEqual([]);
+    }
+  });
+
+  // The lock screen's unlock line, onboarding and Security name the unlock method inside English sentences; a method
+  // name translated alone would mix two languages there. They stay as on main until whole phrases are translated.
+  it.each(SHIPPED_LOCALES)("leaves the unlock method's sentences and names as main in $tag", ({ overrides }) => {
+    const sentences = ["lock.device.screenWith", "lock.device.confirmNote", "settings.security.protectedBy.device", "onboarding.device.useWith", "lock.pin.useBiometric"];
+    const names = [...flatten(en).keys()].filter((key) => key.startsWith("lock.method."));
+    expect(names.length).toBeGreaterThan(3);
+    for (const key of sentences) expect(flatten(en).has(key), key).toBe(true);
+    expect([...sentences, ...names].filter((key) => overrides[key] !== undefined)).toEqual([]);
   });
 
   it.each(SHIPPED_LOCALES)("translates the lock-screen device unlock unsupported message in $tag", ({ overrides }) => {

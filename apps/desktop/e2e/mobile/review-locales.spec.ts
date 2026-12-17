@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { authorize } from "../helpers";
+import { grows, measure, type Measured } from "../reviewMeasure";
 import { openPhone, settle } from "./phone";
 
 // The payment screens read in one language on a phone, and no translation grows them: in every shipped locale each
@@ -12,55 +14,6 @@ const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const SECOND = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const key = (k: string) => `amount-key-${k === "." ? "point" : k}`;
-
-type Row = { key: string; label: string; labelLines: number; valueLines: number; valueFont: number; shown: number | null; h: number };
-type Button = { id: string; top: number; h: number; lines: number; font: number; text: string };
-type Sheet = { h: number; titleLines: number; rows: Row[]; buttons: Button[] } | null;
-type Measured = Record<string, Sheet>;
-
-async function measure(page: Page, rootId: string): Promise<Sheet> {
-  return page.evaluate((id) => {
-    const root = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    if (!root) return null;
-    const sheet = (root.closest(".sheet") ?? root) as HTMLElement;
-    const shown = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
-    };
-    const lines = (el: Element) => {
-      const half = parseFloat(getComputedStyle(el).fontSize) / 2;
-      const bottoms: number[] = [];
-      const r = document.createRange();
-      r.selectNodeContents(el);
-      for (const b of r.getClientRects()) if (b.width > 0 && b.height > 0 && !bottoms.some((y) => Math.abs(y - b.bottom) < half)) bottoms.push(b.bottom);
-      return bottoms.length;
-    };
-    const texts = (top: Element) => [top, ...top.querySelectorAll("*")].filter((el) => shown(el) && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== ""));
-    const half = (n: number) => Math.round(n * 2) / 2;
-    const rows = [...root.querySelectorAll(".detail-row")].filter(shown).map((row, i) => {
-      const label = row.querySelector(".detail-label");
-      const value = row.querySelector(".detail-value");
-      const line = row.querySelector(".address-line");
-      const head = line?.querySelector<HTMLElement>(".address-line-head");
-      const values = value ? texts(value) : [];
-      return {
-        key: row.getAttribute("data-testid") ?? `row${i}`,
-        label: label?.textContent?.trim() ?? "",
-        labelLines: label ? lines(label) : 0,
-        valueLines: value ? lines(value) : 0,
-        valueFont: Math.min(99, ...values.map((e) => parseFloat(getComputedStyle(e).fontSize))),
-        shown: head ? ((head.dataset.cut ?? head.textContent ?? "") + (line!.querySelector(".address-line-tail")?.textContent ?? "")).replace("…", "").length : null,
-        h: half(row.getBoundingClientRect().height),
-      };
-    });
-    const buttons = [...sheet.querySelectorAll(".dash-button")].filter((b) => shown(b) && !b.closest(".detail-row")).map((b, i) => {
-      const r = b.getBoundingClientRect();
-      return { id: b.getAttribute("data-testid") ?? `button${i}`, top: half(r.top), h: half(r.height), lines: lines(b), font: parseFloat(getComputedStyle(b).fontSize), text: b.textContent!.trim() };
-    });
-    const title = sheet.querySelector(".sheet-title");
-    return { h: half(sheet.getBoundingClientRect().height), titleLines: title ? lines(title) : 0, rows, buttons };
-  }, rootId);
-}
 
 async function typeAmount(page: Page, amount: string) {
   await page.getByTestId("pay-amount").tap().catch(() => undefined);
@@ -289,41 +242,51 @@ const STATES: State[] = [
       return { result: await measure(page, "pay-result") };
     },
   })),
+  // Send from a balance (a contact paid from Platform): its confirm and its results read these screens' words.
+  ...(["sent", "unknown"] as const).map((outcome): State => ({
+    name: `balance-${outcome}`,
+    scenario: "dashpay-registered",
+    run: async (page) => {
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await page.getByTestId("pay-from-fold").tap();
+      await page.getByTestId("pay-from-platform").tap();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-balance-go").waitFor({ timeout: 20_000 });
+      await settle(page);
+      const confirm = await measure(page, "pay-balance-body");
+      if (outcome === "unknown") await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.loseReply = true));
+      await authorize(page, page.getByTestId("pay-balance-go"));
+      await page.getByTestId("pay-balance-outcome-title").waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { confirm, result: await measure(page, "pay-balance-body") };
+    },
+  })),
+  // A Shielded payment left unfinished, finished from Home's Balances sheet: Shielded's sheet titles it as the payment
+  // it is, sent or still pending.
+  ...(["sent", "pending"] as const).map((end): State => ({
+    name: `resume-${end}`,
+    scenario: "funded",
+    run: async (page) => {
+      await page.evaluate(([to, end]) => {
+        const f = window.__dwFixture!;
+        const s = f.world.pending.shielded!;
+        const txid = "c0ffee02".repeat(8);
+        s.pendingShields = [...s.pendingShields, { txid, duffs: 50_000_000, recipient: to, paymentPlan: `resume:${txid}:${to}:50000000`, proved: true, consumptionUnknown: false } as never];
+        if (end === "pending") s.shield = "proofWaiting";
+        f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
+      }, [ADDRESS, end] as const);
+      await page.getByTestId("breakdown-shielded").tap();
+      await authorize(page, page.getByTestId("pending-finish"));
+      await page.getByTestId("shielded-outcome-title").waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { result: await measure(page, "shielded-outcome-title") };
+    },
+  })),
 ];
 
-
-/** What `lang` does to `sheet` that English does not, on the same screen. */
-function grows(where: string, en: Sheet, sheet: Sheet): string[] {
-  if (!en || !sheet) return en === sheet ? [] : [`${where}: drawn in one language only`];
-  const out: string[] = [];
-  if (sheet.h > en.h + 0.5) out.push(`${where}: the sheet ${en.h} → ${sheet.h} px`);
-  if (sheet.titleLines > en.titleLines) out.push(`${where}: the title ${en.titleLines} → ${sheet.titleLines} lines`);
-  const enRows = new Map(en.rows.map((r) => [r.key, r]));
-  for (const r of sheet.rows) {
-    const e = enRows.get(r.key);
-    if (!e) {
-      out.push(`${where}: row ${r.key} not drawn in English`);
-      continue;
-    }
-    const at = `${where}: ${r.key} "${r.label}"`;
-    if (r.h > e.h + 0.5) out.push(`${at} row ${e.h} → ${r.h} px`);
-    if (r.labelLines > e.labelLines) out.push(`${at} label ${e.labelLines} → ${r.labelLines} lines`);
-    if (r.valueLines > e.valueLines) out.push(`${at} value ${e.valueLines} → ${r.valueLines} lines`);
-    if (r.valueFont < e.valueFont - 0.01) out.push(`${at} value ${e.valueFont} → ${r.valueFont} px`);
-    if (r.shown !== null && e.shown !== null && r.shown < e.shown) out.push(`${at} ${e.shown} → ${r.shown} characters shown`);
-  }
-  const enButtons = new Map(en.buttons.map((b) => [b.id, b]));
-  for (const b of sheet.buttons) {
-    const e = enButtons.get(b.id);
-    if (!e) continue;
-    const at = `${where}: button ${b.id} "${b.text}"`;
-    // Never lower or another size; higher only where a shorter sentence above it takes fewer lines than English's.
-    if (b.top > e.top + 0.5 || Math.abs(b.h - e.h) > 0.5) out.push(`${at} at ${b.top}+${b.h}, English ${e.top}+${e.h}`);
-    if (b.lines > 1) out.push(`${at} ${b.lines} lines`);
-    if (b.font < e.font - 0.01) out.push(`${at} ${e.font} → ${b.font} px`);
-  }
-  return out;
-}
 
 async function measureAll(page: Page, project: string, state: State, lang: string, width: number, height: number, scale: string): Promise<Measured> {
   await page.setViewportSize({ width, height });
