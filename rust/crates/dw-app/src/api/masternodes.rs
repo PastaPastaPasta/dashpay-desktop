@@ -891,11 +891,13 @@ fn withdrawal_purpose(network: dashcore::Network, request: &MnWithdrawalRequest)
 /// maintenance starts and the abandon calls (`abandon_shared_session`,
 /// `resend_shared_abandon`, the unreadable abandon) send nothing of a share
 /// and are never gated.
+#[cfg(test)]
 pub(crate) fn shared_sends_allowed(network: &DashNetwork) -> bool {
     !matches!(network, DashNetwork::Mainnet)
 }
 
-/// [`shared_sends_allowed`] for `session`, honoring Settings overrides.
+/// Checks whether shared-masternode sends are allowed for `session`, honoring
+/// Settings overrides.
 fn require_shared_send_on(session: &dw_engine::NetworkSession) -> Result<(), AppError> {
     if session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends) {
         return Ok(());
@@ -909,9 +911,9 @@ fn require_shared_send_on(session: &dw_engine::NetworkSession) -> Result<(), App
     }))
 }
 
-/// [`shared_sends_allowed`] for the open session's network, returning that
-/// session's [`dw_engine::masternodes::Masternodes`] so the check and the call
-/// use the same session.
+/// Checks whether shared-masternode sends are allowed for the open session's
+/// network, returning that session's [`dw_engine::masternodes::Masternodes`]
+/// so the check and the call use the same session.
 async fn require_shared_send(
     state: &AppState,
 ) -> Result<dw_engine::masternodes::Masternodes, AppError> {
