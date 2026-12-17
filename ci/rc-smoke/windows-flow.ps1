@@ -315,7 +315,7 @@ Step 'restore-wallet' {
     if (Present '^Unlock wallet$') { SetText 'secure:0' $pass; Press '^Unlock$' 30 'ControlType.Button' }
     [void](WaitFor '^Restore a wallet$' 60)
     SetText 'edit:0' $fixture.phrase
-    Press '^Advanced options$' 60
+    Press '^Advanced options(:| \(|$)' 60
     Press '^A block height$' 30 'ControlType.RadioButton'
     SetText 'edit:Block height' ([string]$fixture.scanHeight)
     Press '^Restore wallet$' 30 'ControlType.Button'

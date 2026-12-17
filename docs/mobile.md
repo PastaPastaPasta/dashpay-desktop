@@ -323,6 +323,11 @@ one call into `cargo rustc --lib --crate-type cdylib` (Android) or
 Rust task (`buildSrc/…/BuildTask.kt`) puts it on `PATH` too, for builds that
 Android Studio starts. A build that misses it compiles only the rlib and
 packages whatever `libdw_app.so` is left in `target/`.
+With `DW_MOBILE_CARGO_ONCE` set to a file (`ci/github/android-release-build.sh`),
+the wrapper skips a library build that already succeeded in that run with the
+same arguments: `tauri android build` builds the library, then Gradle's Rust
+task asks for it again, and build scripts that rewrite the Kotlin files they
+watch would make cargo recompile and link it a second time.
 `android-check.sh` needs no library and calls cargo directly.
 
 Measured on strixbox (2026-12-11), `cargo build --release -p dw-app` after

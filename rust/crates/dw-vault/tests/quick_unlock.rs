@@ -277,6 +277,34 @@ fn device_eligibility_uses_the_sealed_policy_without_prompting() {
     assert!(!vault.status().legacy_quick_unlock);
 }
 
+#[test]
+fn device_session_issues_the_identity_scan_and_no_other_credential_free_grant() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    vault.lock();
+    vault.unlock_device().unwrap();
+    assert!(vault.status().device_unlocked);
+    let w = Some(&wallet(1));
+    let grant = vault
+        .authorize(GrantPurpose::IdentityScan, w, Credential::None)
+        .unwrap();
+    let token = vault
+        .redeem_grant(&grant.id, GrantKind::IdentityScan, w)
+        .unwrap();
+    vault.scan_key(&wallet(1), &token).unwrap();
+    assert_eq!(
+        vault.authorize(spend(1), w, Credential::None).map(drop),
+        Err(VaultError::CredentialRequired)
+    );
+    assert_eq!(
+        vault
+            .authorize_set(&[GrantPurpose::IdentityScan, spend(1)], w, Credential::None)
+            .map(drop),
+        Err(VaultError::CredentialRequired)
+    );
+}
+
 const OWNER_PURPOSES: [GrantPurpose; 3] = [
     GrantPurpose::Governance,
     GrantPurpose::MasternodeOp { max_duffs: 0 },
@@ -400,11 +428,7 @@ fn device_unlock_preserves_backups_but_never_grants_ambient_authority() {
     assert_eq!(&payload[..], b"{}");
     assert_eq!(&recovered.seed[..], &secret(1).seed[..]);
     assert_eq!(&recovered.mnemonic[..], &secret(1).mnemonic[..]);
-    for purpose in [
-        GrantPurpose::IdentityScan,
-        GrantPurpose::RevealSecret,
-        spend(1),
-    ] {
+    for purpose in [GrantPurpose::RevealSecret, spend(1)] {
         assert!(
             vault
                 .authorize(purpose, Some(&wallet(1)), Credential::None)
