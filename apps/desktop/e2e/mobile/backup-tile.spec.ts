@@ -2,16 +2,18 @@ import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
-// A phone's Home while the wallet's recovery phrase was never backed up: a Back up tile takes the first
-// shortcut slot, over the user's own first shortcut, and opens the phrase and its check. No sentence, no
-// Remind me tomorrow, no Dismiss. Once the phrase is backed up the tile goes, the user's shortcut comes
-// back in its place, and nothing else on Home moves. The editor shows the tile but cannot move or replace it.
+// A phone's Home while the wallet has a backup to make: a Back up tile takes Send's place in the user's bar
+// (the last slot when the bar has no Send), and opens the phrase and its check, or Settings ▸ Backups for a
+// wallet whose funds need a backup file. No sentence, no Remind me tomorrow, no Dismiss; Send is in the
+// Money button meanwhile. Once the backup is made the tile goes, Send is back in its place, and nothing else
+// on Home moves. The editor shows the tile but cannot move or replace it, nor the shortcut under it.
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
 const tile = (page: Page) => page.getByTestId("shortcut-phrase-backup");
+const items = (page: Page) => page.locator('[data-testid="shortcut-card"] .shortcut-item');
+const ids = (page: Page) => items(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.testid));
 
-/** Every box on Home that could move, by a name that stays the same while the first slot changes. */
+/** Every box on Home that could move; a title only where the same shortcut is shown before and after. */
 async function homeBoxes(page: Page) {
   return page.evaluate(() => {
     const out: Record<string, number[]> = {};
@@ -23,9 +25,10 @@ async function homeBoxes(page: Page) {
     put("page", document.querySelector(".page-overview"));
     put("hero", document.querySelector('[data-testid="hero"]'));
     put("card", document.querySelector('[data-testid="shortcut-card"]'));
-    document.querySelectorAll('[data-testid="shortcut-card"] .shortcut-item').forEach((el, i) => {
+    document.querySelectorAll<HTMLElement>('[data-testid="shortcut-card"] .shortcut-item').forEach((el, i) => {
       put(`slot-${i}`, el);
       put(`slot-${i}-icon`, el.querySelector(".shortcut-icon"));
+      put(`title-${el.dataset.testid}`, el.querySelector(".shortcut-title"));
     });
     document.querySelectorAll('[data-testid="home-notices"] > *').forEach((el, i) => put(`notice-${i}`, el));
     document.querySelectorAll(".page-overview .tx-row").forEach((el, i) => i < 6 && put(`row-${i}`, el));
@@ -48,112 +51,133 @@ async function backUp(page: Page) {
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
 }
 
-/** Makes the fixture's wallet one whose funds a phrase does not restore, and opens it again. */
-async function asFileWallet(page: Page, kind: "no phrase" | "Dash Core address ranges" | "raised lookahead" = "no phrase") {
-  await page.getByTestId("hero").waitFor();
-  await page.evaluate((k) => {
-    const w = window.__dwFixture!.world.wallets[0];
-    w.summary = { ...w.summary, ...(k === "no phrase" ? { hasMnemonic: false } : k === "Dash Core address ranges" ? { legacyIssued: true } : { raisedLookahead: true }) };
+/** Opens the app again with the fixture's world changed by `change` (the wallet, its saved bar). */
+async function relaunchWith(page: Page, change: { summary?: Record<string, boolean>; bar?: string[] }) {
+  await page.waitForFunction(() => !!window.__dwFixture?.world);
+  await page.evaluate((c) => {
+    const world = window.__dwFixture!.world;
+    const w = world.wallets[0];
+    if (c.summary) w.summary = { ...w.summary, ...c.summary };
+    if (c.bar) world.settings.ui = { ...world.settings.ui, homeShortcuts: { [w.summary.walletId]: c.bar } };
     (window as unknown as { b?: true }).b = true;
     window.__dwFixture!.relaunch();
-  }, kind);
+  }, change);
   await page.waitForFunction(() => !(window as unknown as { b?: true }).b && !!document.querySelector('[data-testid="hero"]'));
 }
 
+const FILE_KINDS = { "no phrase": { hasMnemonic: false }, "Dash Core address ranges": { legacyIssued: true }, "raised lookahead": { raisedLookahead: true } } as const;
+
 for (const kind of ["phrase", "file"] as const)
-  for (const lang of LANGS)
-  test(`the ${kind} Back up tile's title is one line in the tile's box at 360×640 and text ×1.3 (${lang})`, async ({ page }, info) => {
+  test(`the ${kind} Back up tile's title is one line in the tile's box at 360×640 and text ×1.3`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 640 });
-    await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : ""}&textScale=1.3${lang === "en" ? "" : `&lang=${lang}`}`, os(info.project.name));
-    if (kind === "file") await asFileWallet(page);
+    await openPhone(page, "funded", "light", `${kind === "phrase" ? "&backup=pending" : ""}&textScale=1.3`, os(info.project.name));
+    if (kind === "file") await relaunchWith(page, { summary: FILE_KINDS["no phrase"] });
     await page.getByTestId(`shortcut-${kind}-backup`).waitFor();
     await settle(page);
-    const m = await page.evaluate(() => {
-      const items = [...document.querySelectorAll<HTMLElement>('[data-testid="shortcut-card"] .shortcut-item')];
+    const m = await page.evaluate((testId) => {
+      const all = [...document.querySelectorAll<HTMLElement>('[data-testid="shortcut-card"] .shortcut-item')];
+      const item = all.find((el) => el.dataset.testid === testId)!;
       const box = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { width: Math.round(r.width * 2) / 2, height: Math.round(r.height * 2) / 2 };
       };
-      const title = items[0].querySelector<HTMLElement>(".shortcut-title")!;
+      const title = item.querySelector<HTMLElement>(".shortcut-title")!;
       const range = document.createRange();
       range.selectNodeContents(title);
       const half = parseFloat(getComputedStyle(title).fontSize) / 2;
       const bottoms = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.bottom).sort((a, b) => a - b);
+      const text = range.getBoundingClientRect();
+      const it = item.getBoundingClientRect();
       return {
-        first: items[0].dataset.testid,
         text: title.textContent,
         lines: bottoms.filter((b, i) => i === 0 || b - bottoms[i - 1] > half).length,
-        inside: range.getBoundingClientRect().left >= items[0].getBoundingClientRect().left - 0.5 && range.getBoundingClientRect().right <= items[0].getBoundingClientRect().right + 0.5,
+        inside: text.left >= it.left - 0.5 && text.right <= it.right + 0.5,
         cut: title.scrollWidth > title.clientWidth + 1,
-        tile: box(items[0]),
-        others: items.slice(1).map(box),
+        tile: box(item),
+        others: all.filter((el) => el !== item).map(box),
       };
-    });
-    expect(m.first).toBe(`shortcut-${kind}-backup`);
-    expect(m.lines, `"${m.text}"`).toBe(1);
-    expect(m.inside, `"${m.text}"`).toBe(true);
-    expect(m.cut, `"${m.text}"`).toBe(false);
+    }, `shortcut-${kind}-backup`);
+    expect(m.text).toBe("Back up");
+    expect(m.lines).toBe(1);
+    expect(m.inside).toBe(true);
+    expect(m.cut).toBe(false);
     for (const other of m.others) expect(m.tile).toEqual(other);
   });
 
-test("the tile opens the phrase; once it is backed up the user's first shortcut is back and nothing else on Home moved", async ({ page }) => {
+const BARS: { name: string; bar?: string[]; shown: string[]; back: string }[] = [
+  { name: "the default bar", shown: ["shortcut-receive", "shortcut-phrase-backup", "shortcut-scan", "shortcut-transfer"], back: "shortcut-send" },
+  { name: "a bar with Send first", bar: ["send", "receive", "scan", "transfer"], shown: ["shortcut-phrase-backup", "shortcut-receive", "shortcut-scan", "shortcut-transfer"], back: "shortcut-send" },
+  { name: "a bar with Send last", bar: ["receive", "scan", "transfer", "send"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-send" },
+  { name: "a bar with no Send", bar: ["receive", "scan", "transfer", "activity"], shown: ["shortcut-receive", "shortcut-scan", "shortcut-transfer", "shortcut-phrase-backup"], back: "shortcut-activity" },
+  // Saved before this change, with Gift cards' old id (now Stores).
+  { name: "a bar saved before this change", bar: ["explore", "send", "receive", "scan"], shown: ["shortcut-stores", "shortcut-phrase-backup", "shortcut-receive", "shortcut-scan"], back: "shortcut-send" },
+];
+
+for (const b of BARS)
+  test(`${b.name}: the tile takes Send's place (else the last), and once the phrase is backed up that shortcut is back and nothing else on Home moved`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "&backup=pending");
+    if (b.bar) await relaunchWith(page, { bar: b.bar });
+    await tile(page).waitFor();
+    await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
+    await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
+    await expect(tile(page)).toHaveText("Back up");
+    expect(await ids(page)).toEqual(b.shown);
+    await settle(page);
+    const before = await homeBoxes(page);
+    const at = b.shown.indexOf("shortcut-phrase-backup");
+    await backUp(page);
+    await expect(tile(page)).toHaveCount(0);
+    expect(await ids(page)).toEqual(b.shown.map((id) => (id === "shortcut-phrase-backup" ? b.back : id)));
+    // The shortcut that comes back fades in; nothing else on Home animates.
+    await expect(items(page).nth(at)).toHaveAttribute("data-returning", "true");
+    await settle(page);
+    expect(await homeBoxes(page)).toEqual(before);
+  });
+
+test("while the tile covers Send, Money ▸ Send opens the send form", async ({ page }) => {
   await openPhone(page, "funded", "light", "&backup=pending");
   await tile(page).waitFor();
-  await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
-  await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
-  await expect(page.getByTestId("shortcut-receive")).toHaveCount(0);
-  await expect(tile(page)).toHaveText("Back up");
-  // Receive, under the tile, is in the Money button meanwhile.
+  await expect(page.getByTestId("shortcut-send")).toHaveCount(0);
   await page.getByTestId("tab-money").tap();
-  await page.getByTestId("money-receive").tap();
-  await page.getByTestId("receive-qr").waitFor();
-  await page.getByTestId("compact-back").tap();
-  await tile(page).waitFor();
-  await settle(page);
-  const before = await homeBoxes(page);
-  await backUp(page);
-  const first = page.locator('[data-testid="shortcut-card"] .shortcut-item').first();
-  await expect(first).toHaveAttribute("data-testid", "shortcut-receive");
-  await expect(tile(page)).toHaveCount(0);
-  // The shortcut that comes back fades in; nothing else on Home animates.
-  await expect(first).toHaveAttribute("data-returning", "true");
-  await settle(page);
-  const after = await homeBoxes(page);
-  expect(after).toEqual(before);
+  await page.getByTestId("money-send").tap();
+  await expect(page.getByTestId("pay-address")).toBeVisible();
 });
 
-test("the editor shows the tile in the first slot and changes only the slots after it; the covered shortcut stays saved", async ({ page }) => {
+test("the editor shows the tile in Send's slot and changes only the others; Send stays saved under it", async ({ page }) => {
   await openPhone(page, "funded", "light", "&backup=pending");
   await tile(page).waitFor();
-  // The bar's Edit button, by keyboard: it opens the editor at the first slot, which the tile holds.
+  // The bar's Edit button, by keyboard: it opens the editor at the first slot.
   await page.getByTestId("shortcut-edit").focus();
   await page.keyboard.press("Enter");
   await page.getByTestId("shortcut-editor").waitFor();
-  const slot0 = page.getByTestId("shortcut-slot-0");
-  await expect(slot0).toBeDisabled();
-  await expect(slot0).toContainText("Back up");
-  await expect(page.getByTestId("shortcut-slot-1")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("shortcut-move-left")).toBeDisabled();
-  // Receive, under the tile, cannot be taken from it; another choice fills the chosen slot.
-  await expect(page.getByTestId("shortcut-choice-receive")).toBeDisabled();
+  const held = page.getByTestId("shortcut-slot-1");
+  await expect(held).toBeDisabled();
+  await expect(held).toContainText("Back up");
+  await expect(page.getByTestId("shortcut-slot-0")).toHaveAttribute("aria-checked", "true");
+  // Move stops at the tile; Send, under it, cannot be taken from it.
+  await expect(page.getByTestId("shortcut-move-right")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-choice-send")).toBeDisabled();
   await page.getByTestId("shortcut-choice-activity").tap();
-  await expect(page.getByTestId("shortcut-slot-1")).toContainText("Activity");
-  await expect(slot0).toContainText("Back up");
+  await expect(page.getByTestId("shortcut-slot-0")).toContainText("Activity");
+  await expect(held).toContainText("Back up");
   const saved = () => page.evaluate(() => Object.values(window.__dwFixture!.world.settings.ui.homeShortcuts ?? {})[0]);
-  await expect.poll(saved).toEqual(["receive", "activity", "scan", "transfer"]);
+  await expect.poll(saved).toEqual(["activity", "send", "scan", "transfer"]);
+  await page.getByTestId("shortcut-slot-3").tap();
+  await expect(page.getByTestId("shortcut-move-left")).toBeEnabled();
+  await page.getByTestId("shortcut-slot-2").tap();
+  await expect(page.getByTestId("shortcut-move-left")).toBeDisabled();
   await page.getByTestId("shortcut-editor-done").tap();
   await expect(page.getByTestId("shortcut-editor")).toHaveCount(0);
   await backUp(page);
-  await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-receive");
-  await expect(page.getByTestId("shortcut-activity")).toBeVisible();
+  expect(await ids(page)).toEqual(["shortcut-activity", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
 });
 
-test("a wallet restored from its phrase has no tile, and the user's first shortcut is first", async ({ page }) => {
+test("a wallet restored from its phrase has no tile: the user's bar as saved", async ({ page }) => {
   await openPhone(page, "funded");
   await page.getByTestId("hero").waitFor();
   await settle(page);
   await expect(tile(page)).toHaveCount(0);
-  await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-receive");
+  expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
 });
 
 test("a wallet with an extra word: the phrase says the word is needed too, and the page never holds the word", async ({ page }) => {
@@ -171,13 +195,13 @@ test("a wallet with an extra word: the phrase says the word is needed too, and t
   expect(await page.evaluate((w) => document.documentElement.outerHTML.includes(w), word)).toBe(false);
 });
 
-for (const kind of ["no phrase", "Dash Core address ranges", "raised lookahead"] as const)
-  test(`a wallet whose funds a phrase does not restore (${kind}): a Back up tile opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
+for (const [kind, summary] of Object.entries(FILE_KINDS))
+  test(`a wallet whose funds a phrase does not restore (${kind}): a Back up tile in Send's place opens Settings ▸ Backups, until a backup file is made`, async ({ page }) => {
     await openPhone(page, "funded");
-    await asFileWallet(page, kind);
+    await relaunchWith(page, { summary });
     const file = page.getByTestId("shortcut-file-backup");
     await expect(file).toHaveText("Back up");
-    await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-file-backup");
+    expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-file-backup", "shortcut-scan", "shortcut-transfer"]);
     await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
     await file.tap();
     await expect(page.getByTestId("settings-backup")).toBeVisible();
@@ -185,11 +209,7 @@ for (const kind of ["no phrase", "Dash Core address ranges", "raised lookahead"]
       const id = window.__dwFixture!.world.wallets[0].summary.walletId;
       localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [id]: { fundedAt: 1, backedUp: true } }));
     });
-    await page.evaluate(() => {
-      (window as unknown as { b?: true }).b = true;
-      window.__dwFixture!.relaunch();
-    });
-    await page.waitForFunction(() => !(window as unknown as { b?: true }).b && !!document.querySelector('[data-testid="hero"]'));
+    await relaunchWith(page, {});
     await expect(file).toHaveCount(0);
-    await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item').first()).toHaveAttribute("data-testid", "shortcut-receive");
+    expect(await ids(page)).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
   });

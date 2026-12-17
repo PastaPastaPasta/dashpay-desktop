@@ -119,6 +119,17 @@ export function moveShortcutTo(bar: readonly ShortcutId[], from: number, to: num
   return next;
 }
 
+/** Where a phone's Back up tile goes while the wallet has a backup to make: over Send, wherever the user put
+ * it, else over the last slot. Receive and the rest stay where they are; Send stays in the Money button. */
+export function backupTileSlot(bar: readonly ShortcutId[]): number {
+  const send = bar.indexOf("send");
+  return send >= 0 ? send : bar.length - 1;
+}
+
+/** Whether moving the shortcut at `from` to `to` would move the one at `held` (a drag takes the ones between
+ * along). */
+export const movesSlot = (from: number, to: number, held: number): boolean => held >= Math.min(from, to) && held <= Math.max(from, to);
+
 /** How many wallets' bars the settings keep (dw-app `MAX_SHORTCUT_WALLETS`). */
 export const MAX_SHORTCUT_WALLETS = 256;
 

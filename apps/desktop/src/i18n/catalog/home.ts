@@ -147,9 +147,9 @@ export const home = {
     walletConnect: "WalletConnect",
     activity: "Activity",
     lock: "Lock",
-    /** A phone's first tile while the wallet has a backup to make: its recovery phrase was never backed up (the
-     * tile opens the phrase and its check), or its funds need a backup file (it opens Settings ▸ Backups). The
-     * verb "back up", never a word for "copy" or "file": one line in the tile, which gives it its full width. */
+    /** A phone's tile, over Send, while the wallet has a backup to make: its recovery phrase was never backed up
+     * (the tile opens the phrase and its check), or its funds need a backup file (it opens Settings ▸ Backups).
+     * The verb "back up", never a word for "copy" or "file"; one line, as short as the other titles. */
     backupTile: "Back up",
     /** The bar's own button, and its long press, open the editor. */
     edit: "Edit shortcuts",

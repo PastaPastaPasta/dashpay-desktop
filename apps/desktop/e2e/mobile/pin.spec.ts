@@ -452,7 +452,7 @@ test.describe("onboarding", () => {
     expect(await world<boolean>(page, "phone.pin")).toBe(true);
     // Face ID is turned on once the wallet is added.
     await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
-    // Back up takes Home's first shortcut; the same entry in Security.
+    // Back up takes Send's place on Home; the same entry in Security.
     const tile = page.getByTestId("shortcut-phrase-backup");
     await expect(tile).toHaveCount(1);
     await expect(tile).toHaveText("Back up");
@@ -461,12 +461,12 @@ test.describe("onboarding", () => {
     await expect(page.getByTestId("settings-security-recovery-phrase")).toHaveCount(0);
   });
 
-  test("Back up: the PIN, the phrase, its check; then the tile goes, the first shortcut is back and Security shows the phrase again", async ({ page }) => {
+  test("Back up: the PIN, the phrase, its check; then the tile goes, Send is back and Security shows the phrase again", async ({ page }) => {
     await openPhone(page, "empty-activity", "light", "&backup=pending");
     const row = page.getByTestId("shortcut-phrase-backup");
     await expect(row).toBeVisible();
-    await expect(page.locator(".shortcut-item").first()).toHaveAttribute("data-testid", "shortcut-phrase-backup");
-    await expect(page.getByTestId("shortcut-receive")).toHaveCount(0);
+    await expect(page.locator(".shortcut-item").nth(1)).toHaveAttribute("data-testid", "shortcut-phrase-backup");
+    await expect(page.getByTestId("shortcut-send")).toHaveCount(0);
     await page.getByTestId("shortcut-phrase-backup").tap();
     await enterPin(page, "recovery-passphrase-pin", PIN);
     const words = await page.getByTestId("recovery-words").locator(".phrase-word").allTextContents();
@@ -486,7 +486,7 @@ test.describe("onboarding", () => {
     }
     await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
     await expect(row).toHaveCount(0);
-    await expect(page.locator(".shortcut-item").first()).toHaveAttribute("data-testid", "shortcut-receive");
+    await expect(page.locator(".shortcut-item").nth(1)).toHaveAttribute("data-testid", "shortcut-send");
     await fromMore(page, "settings-security");
     await expect(page.getByTestId("settings-security-recovery-phrase")).toBeVisible();
     await expect(page.getByTestId("settings-backup-phrase")).toHaveCount(0);

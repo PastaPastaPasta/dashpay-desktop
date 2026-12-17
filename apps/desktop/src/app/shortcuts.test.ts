@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
+import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext, backupTileSlot, movesSlot } from "./shortcuts";
 
 const base: ShortcutContext = { compact: false, walletConnect: false, joined: false, canLock: false, shielded: false };
 const phone: ShortcutContext = { ...base, compact: true };
@@ -73,5 +73,21 @@ describe("moveShortcutTo", () => {
     expect(moveShortcutTo(bar, 3, 0)).toEqual(["transfer", "receive", "send", "scan"]);
     expect(moveShortcutTo(bar, 1, 1)).toEqual([...bar]);
     expect(moveShortcutTo(bar, 1, 9)).toEqual([...bar]);
+  });
+});
+
+describe("a phone's Back up tile", () => {
+  it("covers Send wherever the user put it, else the last slot, never Receive", () => {
+    expect(backupTileSlot(["receive", "send", "scan", "transfer"])).toBe(1);
+    expect(backupTileSlot(["send", "receive", "scan", "transfer"])).toBe(0);
+    expect(backupTileSlot(["receive", "scan", "transfer", "send"])).toBe(3);
+    expect(backupTileSlot(["receive", "scan", "transfer", "activity"])).toBe(3);
+  });
+
+  it("stops a move that would take the shortcut under it along", () => {
+    expect(movesSlot(0, 3, 1)).toBe(true);
+    expect(movesSlot(3, 2, 1)).toBe(false);
+    expect(movesSlot(2, 1, 1)).toBe(true);
+    expect(movesSlot(0, 0, 1)).toBe(false);
   });
 });

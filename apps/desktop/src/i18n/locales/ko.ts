@@ -260,5 +260,4 @@ export const ko: Record<string, Message> = {
   "pay.amountLine.enterInUnit": "{unit} 금액을 입력하세요",
   "pay.amountLine.tooLargeToConvert": "너무 커서 환산할 수 없습니다",
   "pay.amountLine.tryAgainSoon": "몇 분 후에 다시 시도하세요.",
-  "home.shortcuts.backupTile": "백업",
 };
