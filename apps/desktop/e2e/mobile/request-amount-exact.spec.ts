@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Receive ▸ Request an amount on a phone: the amount stays as typed. "1.5" reads 1.5 in every frame from the first key
