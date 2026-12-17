@@ -3281,7 +3281,7 @@ assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == 
     "no other job may see the candidate key"
 assert "persist-credentials: false" in feed_job
 assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
-assert "    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
+assert "    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
 assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \
     "publish must stop when the candidate feed fails"
 assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and publish must both get the feed"
@@ -3290,7 +3290,8 @@ assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'da
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
 # It names each job instead of failure(), which the flatpak job (an ancestor through checksums) would trip.
 assert ("    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && "
-        "needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && "
+        "needs.script-tests.result == 'success' && needs.script-tests-macos.result == 'success' && "
+        "needs.dashpay-desktop-rc-feed.result != 'failure' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"
 PY
 check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \
