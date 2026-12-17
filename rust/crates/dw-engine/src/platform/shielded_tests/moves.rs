@@ -282,14 +282,25 @@ fn max_says_what_later_moves_would_move() {
     let one = 6 * (DASH / 10) - wfee(6);
     let lib = wallet_of((0..66).map(|n| note(n, DASH / 10)).collect());
     let own = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS_OWN_KEY);
-    assert_eq!((own.whole, own.whole_every, own.rest), (5 * one, false, 6 * one));
-    let send = most_of(&fx, &lib, moves::ShieldedSpendKind::Send, moves::MAX_TRANSITIONS);
+    assert_eq!(
+        (own.whole, own.whole_every, own.rest),
+        (5 * one, false, 6 * one)
+    );
+    let send = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Send,
+        moves::MAX_TRANSITIONS,
+    );
     assert_eq!(send.rest, 0);
 
     let max = moves::MAX_TRANSITIONS as u64;
     let lib = wallet_of((0..6 * max + 6).map(|n| note(n, DASH / 10)).collect());
     let most = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS);
-    assert_eq!((most.whole, most.whole_every, most.rest), (max * one, false, one));
+    assert_eq!(
+        (most.whole, most.whole_every, most.rest),
+        (max * one, false, one)
+    );
 
     // Notes worth less than their fee move in no move: nothing is left for
     // a later one.
@@ -1733,7 +1744,10 @@ fn later_moves_never_count_a_notes_change() {
     let own = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS_OWN_KEY);
     assert_eq!((own.whole, own.rest), (cap + 4 * one, 7 * one));
     let most = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS);
-    assert_eq!((most.whole, most.whole_every, most.rest), (cap + 11 * one, false, 0));
+    assert_eq!(
+        (most.whole, most.whole_every, most.rest),
+        (cap + 11 * one, false, 0)
+    );
 }
 
 /// A move whose lease will hold its own key (a locked vault opened for the

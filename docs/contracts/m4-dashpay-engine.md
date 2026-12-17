@@ -3154,6 +3154,7 @@ pub struct ShieldedSpendQuote {
     pub total_credits: u64,
     pub expected_duffs: Option<u64>,
     pub grant: GrantRequest,
+    pub transitions: u32,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
