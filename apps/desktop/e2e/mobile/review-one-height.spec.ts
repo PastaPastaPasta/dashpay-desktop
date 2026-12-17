@@ -33,10 +33,12 @@ for (const [width, height] of SIZES)
         const w = window as unknown as { __heights: number[]; __release: () => void };
         w.__release = window.__dwFixture!.hold("payment_authentication" as never);
         w.__heights = [];
+        const moving = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
+        let openingAnimationHasRegistered = false;
         const tick = () => {
           const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]');
-          const moving = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
-          if (s && !moving) w.__heights.push(Math.round(s.getBoundingClientRect().height * 2) / 2);
+          if (s && moving()) openingAnimationHasRegistered = true;
+          if (s && openingAnimationHasRegistered && !moving()) w.__heights.push(Math.round(s.getBoundingClientRect().height * 2) / 2);
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);

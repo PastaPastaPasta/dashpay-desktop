@@ -3,7 +3,7 @@ import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { openPhone, raiseKeyboard, settle } from "./phone";
 import { box, expectSameBox } from "./stateGeometry";
 import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
-import { expectOneReviewLayout, reviewLayout } from "./reviewGeometry";
+import { expectOneReviewLayout, expectRowReads, reviewLayout } from "./reviewGeometry";
 
 // Send on a phone (audit B): the recipient field draws one ring; its suggestions list each person
 // once, in one column, at body size, over the form; Options and Advanced are grouped lists on the
@@ -197,8 +197,7 @@ test("B2-29: a result's facts read as the review's rows", async ({ page }, info)
   expect(m.rows.map((r) => r.label)).toEqual(["Network fee", "Transaction ID"]);
   for (const row of m.rows) {
     expect(Math.abs(row.labelStart - m.card.textStart), `${row.label}: label on the card's start`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueEnd - m.card.textEnd), `${row.label}: value on the card's end`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueCentre - row.labelCentre), `${row.label}: label on its value's centre`).toBeLessThanOrEqual(1);
+    expectRowReads(row, m);
     expect(row.overflow, `${row.label}: inside the card`).toBeLessThanOrEqual(0.5);
   }
 });
@@ -401,8 +400,7 @@ test("B2-24: an unfinished payment's sheet is a review card, Pending in history'
   expect(m.rows.length).toBe(2);
   for (const row of m.rows) {
     expect(Math.abs(row.labelStart - m.card.textStart), `${row.label}: label on the card's start`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueEnd - m.card.textEnd), `${row.label}: value on the card's end`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueCentre - row.labelCentre), `${row.label}: label on its value's centre`).toBeLessThanOrEqual(1);
+    expectRowReads(row, m);
   }
   const [card, pill] = await Promise.all([
     sheet.getByTestId("route-sheet-facts").evaluate((e) => getComputedStyle(e).backgroundColor),

@@ -156,21 +156,24 @@ test("B-07, B-38: Create waits for an amount, then keeps its look while the firs
   // Every frame from the key on: once Create can be pressed it never turns grey again, and the other currency
   // never says zero.
   await page.evaluate(() => {
-    const w = window as unknown as { __frames: { disabled: boolean; zero: boolean }[] };
+    const w = window as unknown as { __frames: { disabled: boolean; zero: boolean; value: string }[] };
     w.__frames = [];
     const tick = () => {
       const b = document.querySelector<HTMLButtonElement>('[data-testid="request-create"]');
-      w.__frames.push({ disabled: !!b?.disabled, zero: !!document.querySelector('[data-testid="request-amount-other-zero"]') });
+      const field = document.querySelector<HTMLInputElement>('[data-testid="request-amount"]');
+      w.__frames.push({ disabled: !!b?.disabled, zero: !!document.querySelector('[data-testid="request-amount-other-zero"]'), value: field?.value ?? "" });
       if (w.__frames.length < 90) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
   await page.getByTestId("amount-key-1").tap();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: unknown[] }).__frames.length), { timeout: 10_000 }).toBe(90);
-  const frames = await page.evaluate(() => (window as unknown as { __frames: { disabled: boolean; zero: boolean }[] }).__frames);
-  const pressable = frames.findIndex((f) => !f.disabled);
-  expect(pressable, "Create can be pressed once the key landed").toBeGreaterThanOrEqual(0);
-  expect(frames.slice(pressable).filter((f) => f.disabled).length, "frames with Create grey again").toBe(0);
+  const frames = await page.evaluate(() => (window as unknown as { __frames: { disabled: boolean; zero: boolean; value: string }[] }).__frames);
+  // Create can be pressed from the first frame that shows the digit, and stays so while the digit is read.
+  const typed = frames.findIndex((f) => f.value !== "");
+  expect(typed, "a frame shows the digit").toBeGreaterThanOrEqual(0);
+  expect(frames.slice(0, typed).every((f) => f.disabled), "Create waits while the amount is empty").toBe(true);
+  expect(frames.slice(typed).filter((f) => f.disabled).length, "frames showing the digit with Create grey").toBe(0);
   // The zero line belongs to the empty field only: none once the key landed.
   const after = frames.slice(frames.findIndex((f) => !f.zero));
   expect(after.filter((f) => f.zero).length, "frames with a zero after the key").toBe(0);

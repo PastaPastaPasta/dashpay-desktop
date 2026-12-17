@@ -129,6 +129,23 @@ for (const scale of [1, 1.3]) {
       });
       expect(one.lines, "the address on one line").toBe(1);
       expect(one.inside, "the address within its column").toBe(true);
+      // At least main's amount of the address: its line as wide as main's (154 px at 360), ten characters or more
+      // before the ellipsis, and the ellipsis drawn whole.
+      const shown = await address.evaluate((el) => {
+        const head = el.querySelector<HTMLElement>(".address-line-head")!;
+        const cut = head.dataset.cut ?? null;
+        const style = getComputedStyle(head);
+        const ruler = document.createElement("span");
+        Object.assign(ruler.style, { position: "fixed", visibility: "hidden", whiteSpace: "pre", fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, letterSpacing: style.letterSpacing });
+        ruler.textContent = cut ?? "";
+        document.body.append(ruler);
+        const drawn = ruler.getBoundingClientRect().width;
+        ruler.remove();
+        return { lead: cut ? cut.indexOf("…") : head.textContent!.length, drawn, head: head.getBoundingClientRect().width, width: el.getBoundingClientRect().width };
+      });
+      expect(shown.lead, "ten characters or more before the ellipsis").toBeGreaterThanOrEqual(10);
+      expect(shown.drawn, "the ellipsis drawn whole").toBeLessThanOrEqual(shown.head + 0.5);
+      expect(shown.width, "as wide as main's line").toBeGreaterThanOrEqual(154);
       const picture = await box(reviewed.locator(".contact-avatar"));
       expect(Math.abs(picture.width - picture.height), "the picture keeps its circle").toBeLessThanOrEqual(0.5);
       const label = await box(reviewed.locator(".detail-label"));

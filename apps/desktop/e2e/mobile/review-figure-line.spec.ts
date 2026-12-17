@@ -208,3 +208,32 @@ test("the amount row's refusal with its fee, in Italian, narrowed from 412 to 36
   await settle(page);
   asSettled(await stop(), "narrowed");
 });
+
+test("the amount row's refusal with its fee, in Russian at 360 wide, as the text size goes from 1 to 1.3: its step is taken before the larger frame is painted", async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&lang=ru", os(info.project.name));
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    const c0 = wallet.coins[0];
+    wallet.coins = [{ ...c0, outpoint: { ...c0.outpoint, vout: 900 }, amount: 100_000_000, spendable: true, confirmations: 10, coinjoinDenominated: false, coinjoinRounds: null }];
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId } as never);
+  });
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await settle(page);
+  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  await keys(page, "1");
+  await expect(page.locator(".pay-amount-row .field-error")).toHaveText(/[0-9][.,][0-9]{8}/, { timeout: 15_000 });
+  await settle(page);
+  const stop = await sampleFrames(page, "line");
+  // Only the frames from the change on: the ones before it are at the old size, as they should be.
+  await page.evaluate(() => {
+    (window as unknown as { __ff: { frames: Map<number, string> } }).__ff.frames.clear();
+    document.documentElement.style.setProperty("--compact-text-scale", "1.3");
+  });
+  await settle(page);
+  asSettled(await stop(), "text size 1.3");
+});

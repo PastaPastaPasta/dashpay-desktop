@@ -110,13 +110,13 @@
   }
 }
 
-/* An InsetGroup that is a shared grouped list draws the rows' own hairlines (ph-item), not its own,
-   and stands flat on the canvas. */
-[data-layout="compact"] .inset-group.ph-group {
+/* Send's Options and Receive's rows and note: a grouped list that draws the rows' own hairlines (ph-item), not
+   its own, and stands flat on the canvas. Other screens' groups keep theirs. */
+[data-layout="compact"] .inset-group.ph-group:is([data-testid="pay-options-rows"], [data-testid="receive-rows"], :has(> [data-testid="request-note"])) {
   box-shadow: none;
 }
 
-[data-layout="compact"] .inset-group.ph-group > * + * {
+[data-layout="compact"] .inset-group.ph-group:is([data-testid="pay-options-rows"], [data-testid="receive-rows"], :has(> [data-testid="request-note"])) > * + * {
   background-image: none;
 }
 
@@ -290,8 +290,6 @@
   align-content: center;
   align-items: center;
   column-gap: var(--dw-space-s);
-  /* The empty field's height (a tap target and its padding), at any text size the two lines fit. */
-  min-height: calc(var(--compact-tap) + 2 * var(--dw-space-xxs));
   padding-block: 0;
   overflow-wrap: normal;
 }
@@ -353,6 +351,16 @@
   min-width: 0;
   container-type: inline-size;
   color: var(--dw-role-text-secondary);
+}
+
+/* Its column is the value cell's width, not the name's: the address line has room of its own. */
+[data-layout="compact"] :is(.confirm, .review-rows) .pay-payee:has(.address-line.is-ends) {
+  inline-size: 100%;
+  margin-inline-start: 0;
+}
+
+[data-layout="compact"] .pay-payee:has(.address-line.is-ends) > .pay-payee-names {
+  flex: 1 1 auto;
 }
 
 [data-layout="compact"] :is(:is(.confirm, .review-rows) .address-line.is-ends, .result-facts .address-line) {
@@ -2597,10 +2605,23 @@
   word-break: break-all;
 }
 
-/* Who is paid in a review of rows (the Shielded route's review, an unfinished payment): whole on one line, its type
-   stepping down to the address's room, never wrapped. */
+/* Who is paid in a review of rows (the Shielded route's review, an unfinished payment): the label on its own line
+   and the address across the card's width, as main, whole on one line, its type stepping down to that room, never
+   wrapped. A row whose value is an address takes this in place of the label on the value's centre (B2-02). A result's
+   transaction id is stacked the same way, so its one line has the row's width. */
+[data-layout="compact"] .review-rows .detail-row:has(> .detail-value > .address-full > .address-line:not(.is-ends)),
+[data-layout="compact"] .result-facts .detail-row:has(.address-line) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] :is(.review-rows .detail-row:has(> .detail-value > .address-full > .address-line:not(.is-ends)), .result-facts .detail-row:has(.address-line)) > .detail-value {
+  text-align: start;
+}
+
 [data-layout="compact"] .review-rows .detail-value > .address-full > .address-line:not(.is-ends) {
   font-size: min(var(--dw-type-callout-size), calc(100cqi / (var(--address-chars) * 0.64)));
+  text-align: start;
   white-space: nowrap;
   word-break: normal;
 }

@@ -27,6 +27,15 @@ async function oneWholeLine(row: Locator, address: string) {
   });
   expect(m.lines, "one line").toBe(1);
   expect(m.inside, "within its value, nothing cut").toBe(true);
+  // As main: the label on its own line, the address across the card's width, never under 13 px.
+  const stacked = await line.evaluate((el) => {
+    const row = el.closest(".detail-row")!;
+    const label = row.querySelector(".detail-label")!.getBoundingClientRect();
+    const value = row.querySelector(".detail-value")!.getBoundingClientRect();
+    return { size: parseFloat(getComputedStyle(el).fontSize), over: label.bottom <= value.top + 0.5 };
+  });
+  expect(stacked.size, "the address's type").toBeGreaterThanOrEqual(13);
+  expect(stacked.over, "the label over the address").toBe(true);
 }
 
 async function openRouteReview(page: Page, project: string, width: number, height: number, scale: number) {

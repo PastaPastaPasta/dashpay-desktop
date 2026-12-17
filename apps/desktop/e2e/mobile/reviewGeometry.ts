@@ -14,6 +14,10 @@ export interface ReviewRow {
   valueCentre: number;
   /** How far the row's text runs past the card's text end (0: none). */
   overflow: number;
+  /** A row whose value is an address (who is paid, a transaction id) and whose label sits on its own line over it,
+   * as main: the address takes the card's width. */
+  stacked: boolean;
+  valueStart: number;
 }
 
 export interface ReviewLayout {
@@ -79,6 +83,8 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
           labelStart: start(label.getBoundingClientRect()),
           labelCentre: drawnCentre(label),
           valueEnd: drawnEnd(value),
+          valueStart: start(value.getBoundingClientRect()),
+          stacked: !!value.querySelector(".address-line:not(.is-ends)") && label.getBoundingClientRect().bottom <= value.getBoundingClientRect().top + 0.5,
           overflow: (() => {
             // Each text as drawn: cut at the nearest box that clips it (an elided value draws no further).
             const far: number[] = [];
@@ -139,9 +145,20 @@ export async function expectOneReviewLayout(review: Locator, { binds = true }: {
   for (const row of m.rows) {
     const at = `"${row.label}"`;
     expect(Math.abs(row.labelStart - m.card.textStart), `${at}: label on the card's start`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueEnd - m.card.textEnd), `${at}: value on the card's end`).toBeLessThanOrEqual(0.5);
     expect(row.overflow, `${at}: nothing runs past the card`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueCentre - row.labelCentre), `${at}: label on its value's centre`).toBeLessThanOrEqual(1);
+    expectRowReads(row, m);
   }
   return m;
+}
+
+/** A row reads as its label at the card's start and its value at the card's end, the label on the value's centre
+ * (B2-02); a row whose value is an address has its label over it and the address from the card's start, as main. */
+export function expectRowReads(row: ReviewRow, m: ReviewLayout) {
+  const at = `"${row.label}"`;
+  if (row.stacked) {
+    expect(Math.abs(row.valueStart - m.card.textStart), `${at}: the address from the card's start`).toBeLessThanOrEqual(0.5);
+    return;
+  }
+  expect(Math.abs(row.valueEnd - m.card.textEnd), `${at}: value on the card's end`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(row.valueCentre - row.labelCentre), `${at}: label on its value's centre`).toBeLessThanOrEqual(1);
 }

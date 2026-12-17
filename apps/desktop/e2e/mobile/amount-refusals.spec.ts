@@ -151,7 +151,9 @@ for (const [width, height, scale] of SIZES)
       const m = await said.evaluate((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
-        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        const half = parseFloat(getComputedStyle(el).fontSize) / 2;
+      const lines = new Set<number>();
+      for (const r of range.getClientRects()) if (r.width > 0 && ![...lines].some((y) => Math.abs(y - r.bottom) < half)) lines.add(r.bottom);
         return { lines: lines.size, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
       });
       expect(m.lines, "one line").toBe(1);
@@ -193,14 +195,32 @@ for (const lang of ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja"
     const said = page.locator(".pay-amount-row .field-error");
     await expect(said).toHaveText(/[0-9\u0660-\u0669][.,\u066b][0-9\u0660-\u0669]{8}/, { timeout: 15_000 });
     await settle(page);
+    // A read lays the line out outside a frame (WebKit may draw a fallback face's glyphs only then); the line fits
+    // again in the next frame's observers, before that frame is painted: measure after it.
+    await said.evaluate((el) => {
+      el.getBoundingClientRect();
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
     const m = await said.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
-      const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-      return { lines: lines.size, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+      const half = parseFloat(getComputedStyle(el).fontSize) / 2;
+      const lines = new Set<number>();
+      for (const r of range.getClientRects()) if (r.width > 0 && ![...lines].some((y) => Math.abs(y - r.bottom) < half)) lines.add(r.bottom);
+      // The words' own box and every box that holds them, up to the row: none cuts them.
+      const text = range.getBoundingClientRect();
+      const row = el.closest(".pay-amount-row")!.getBoundingClientRect();
+      let clipped = false;
+      for (let at: HTMLElement | null = el as HTMLElement; at && !at.classList.contains("pay-amount-row"); at = at.parentElement) {
+        const box = at.getBoundingClientRect();
+        if (getComputedStyle(at).overflowX !== "visible" && (text.left < box.left - 0.5 || text.right > box.right + 0.5)) clipped = true;
+      }
+      return { lines: lines.size, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, inRow: text.left >= row.left - 0.5 && text.right <= row.right + 0.5, clipped };
     });
     expect(m.lines, "one line").toBe(1);
     expect(m.scrollWidth, "whole, nothing cut").toBeLessThanOrEqual(m.clientWidth + 0.5);
+    expect(m.inRow, "the words within the row").toBe(true);
+    expect(m.clipped, "no box cuts the words").toBe(false);
     expect(await layout(page), "From, Options and the row's line stay where they were").toEqual(before);
   });
 

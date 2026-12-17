@@ -51,6 +51,12 @@ for (const scale of [1, 1.3])
       return { lines: bottoms.length, text: el.textContent, inside: own.left >= value.left - 0.5 && own.right <= value.right + 0.5 };
     });
     expect(m.lines, "one line").toBe(1);
+    // Main's amount of it: the line has the row's width, as many characters shown as main (31 at text 1, 24 at 1.3).
+    const visible = await line.evaluate((el) => {
+      const head = el.querySelector<HTMLElement>(".address-line-head")!;
+      return ((head.dataset.cut ?? head.textContent!) + el.querySelector(".address-line-tail")!.textContent!).replace("…", "").length;
+    });
+    expect(visible, "characters shown").toBeGreaterThanOrEqual(scale === 1 ? 31 : 24);
     expect(m.inside, "within its value").toBe(true);
     expect(m.text, "the whole id is the line's text").toBe(whole);
     await row.locator(".copy-button").click();

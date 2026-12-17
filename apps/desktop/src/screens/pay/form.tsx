@@ -668,8 +668,10 @@ function useFitLine(text: string | null) {
   const words = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
   const [drawn, setDrawn] = useState(0);
-  // A step is the step of one text at one width, as its glyphs are then drawn: another starts again at the first size.
-  const key = `${text}\u0000${width}\u0000${drawn}`;
+  const [sized, setSized] = useState(0);
+  // A step is the step of one text at one width, as its glyphs are then drawn, at one text size: another starts again
+  // at the first size.
+  const key = `${text}\u0000${width}\u0000${drawn}\u0000${sized}`;
   const [fit, setFit] = useState<{ key: string; step: number; px: number | null }>({ key, step: 0, px: null });
   const step = fit.key === key ? fit.step : 0;
   const px = fit.key === key ? fit.px : null;
@@ -698,7 +700,21 @@ function useFitLine(text: string | null) {
     // script's face, Cyrillic say, arriving after the line was fitted), and the line is fitted again before that
     // frame is painted.
     if (words.current) seen.observe(words.current);
-    return () => seen.disconnect();
+    // The text size is set on <html>: the line is fitted again in the change's microtask, before the frame at the new
+    // size is painted (an observer of the line's own boxes may hear of it only a frame later).
+    const html = document.documentElement;
+    const scaleOf = () => html.style.getPropertyValue("--compact-text-scale");
+    let scale = scaleOf();
+    const root = new MutationObserver(() => {
+      if (scaleOf() === scale) return;
+      scale = scaleOf();
+      flushSync(() => setSized((n) => n + 1));
+    });
+    root.observe(html, { attributes: true, attributeFilter: ["style"] });
+    return () => {
+      seen.disconnect();
+      root.disconnect();
+    };
   }, [text === null]);
   return { ref, words, step, px };
 }
