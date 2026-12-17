@@ -266,8 +266,8 @@ for (const theme of FUNCTIONAL_THEMES) {
   }
 
   /** mallory publishes a Shielded address only, and this wallet's Shielded balance is empty: the Dash wallet pays it. */
-  async function onlyShieldedFromDashWallet(page: Page, unresolved = false) {
-    await page.goto(fixtureUrl("dashpay-registered", theme));
+  async function onlyShieldedFromDashWallet(page: Page, earlier: "unresolved" | "unrecorded" | null = null, extra = "") {
+    await page.goto(fixtureUrl("dashpay-registered", theme, extra));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(([id, pending]) => {
       const f = window.__dwFixture!;
@@ -275,9 +275,10 @@ for (const theme of FUNCTIONAL_THEMES) {
       tips[id as string] = { ...tips[id as string], core: null, platform: null };
       const s = f.world.pending.shielded!;
       s.balance = "0";
-      if (pending) s.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 });
+      if (pending === "unresolved") s.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 });
+      if (pending === "unrecorded") s.unrecorded.push({ activityId: "earlier", since: 1 });
       f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
-    }, [IDENTITY.mallory, unresolved] as const);
+    }, [IDENTITY.mallory, earlier] as const);
     await page.getByTestId("sidebar-pay").click();
     await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
     await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.shielded);
@@ -303,8 +304,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     const since = await page.evaluate(n => window.__dwFixture!.calls.slice(n), reviewed);
     expect(since.slice(0, since.indexOf("shield_payment"))).toContain("dashpay_tip_addresses");
     await addressUnseen(page, address);
-    // Leaving the payment offers the contact request, as after any payment to a username.
-    await expect(page.getByTestId("pay-route-go")).toHaveText("Dismiss");
+    // Leaving the sent payment offers the contact request, as after any payment to a username.
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
     await page.getByTestId("pay-route-go").click();
     await expect(page.getByTestId("pay-contact-offer")).toContainText("Send a contact request?");
   });
@@ -330,13 +331,25 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shield_payment");
   });
 
-  test(`an unresolved Shielded payment holds a Dash wallet payment to a username · ${theme}`, async ({ page }) => {
-    await onlyShieldedFromDashWallet(page, true);
+  test(`a Dash wallet payment whose result is unknown offers no contact request · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page, null, "&fail=shield_payment:none");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment status unknown");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Send to" })).toBeVisible();
+    await expect(page.getByTestId("pay-contact-offer")).toHaveCount(0);
+  });
+
+  for (const earlier of ["unresolved", "unrecorded"] as const) test(`an ${earlier} Shielded payment holds a Dash wallet payment to a username · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page, earlier);
     await page.getByTestId("pay-amount").fill("0.01");
     await expect(page.getByTestId("pay-problem")).toHaveText(/An earlier Shielded payment may still go through/);
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await fontsReady(page);
-    await shot(page, theme, "dash-wallet-held");
+    if (earlier === "unresolved") await shot(page, theme, "dash-wallet-held");
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter(c => ["shield_payment_quote", "shield_payment", "send_route_start"].includes(c))).toEqual([]);
   });

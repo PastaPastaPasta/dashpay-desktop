@@ -140,8 +140,8 @@ export function Pay({
   // The request that follows a payment to a username, offered once it is sent.
   const [contactOffer, setContactOffer] = useState<FoundHit | null>(null);
   const reviewedUser = useRef<FoundHit | null>(null);
-  // The Dash wallet's payment to a username closed with the offer open: the offer's own close leaves Send.
-  const routeOffered = useRef(false);
+  // The username the Dash wallet's payment just paid: leaving it, once sent, offers the request.
+  const routePaid = useRef<FoundHit | null>(null);
   // The address the open review pays them at: a later read of what they publish never changes or drops it.
   const [reviewedTip, setReviewedTip] = useState<TipRecipient>();
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
@@ -662,7 +662,7 @@ export function Pay({
   }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
     // A second payment to a username waits while an earlier Shielded one may still go through.
-    : tip && (pools.shieldedHold || shieldedRoute?.unresolvedSpends.length) ? t("dashpay.tips.spendPending")
+    : tip && (pools.shieldedHold || shieldedRoute?.unresolvedSpends.length || shieldedRoute?.unrecordedSpends.length) ? t("dashpay.tips.spendPending")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
@@ -1324,7 +1324,7 @@ export function Pay({
       {routeConfirm && (
         <RouteConfirmSheet
           tip={routeConfirm.tip}
-          onLeave={() => !routeOffered.current && leaveFinishedFlow()}
+          onLeave={() => finished(routePaid.current)}
           quote={routeConfirm.quote}
           wallet={routeConfirm.wallet}
           walletId={walletId}
@@ -1332,9 +1332,8 @@ export function Pay({
           onClose={(started) => {
             const routedWallet = routeConfirm.wallet;
             const paidWithCoins = routeConfirm.quote.source === "core" && routeConfirm.quote.coins !== null;
-            const paidUser = started && found !== null && routeConfirm.tip?.identity === found.identity ? found : null;
+            routePaid.current = started && found !== null && routeConfirm.tip?.identity === found.identity ? found : null;
             setRouteConfirm(null);
-            routeOffered.current = false;
             if (started) {
               // The chosen coins are spent, or may be: the next payment starts without them, as after any send.
               if (paidWithCoins) {
@@ -1349,8 +1348,6 @@ export function Pay({
                 clearAddressForm();
                 setAmountFrom("none", "");
               }
-              routeOffered.current = !!paidUser && owner.kind === "identity" && paidUser.relation === "stranger";
-              if (routeOffered.current) setContactOffer(paidUser);
             }
           }}
         />
