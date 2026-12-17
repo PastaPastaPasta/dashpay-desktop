@@ -367,6 +367,32 @@
   visibility: hidden;
 }
 
+/* Not running, the card holds that room (a progress row and the line under it, with their gaps):
+   the mark and the title sit centred in the card, half the room above them and half below. When a
+   mix starts they rise to their place over the progress; nothing outside the card moves. */
+[data-layout="compact"] .page-coinJoin .coinjoin-status {
+  --coinjoin-facts-room: calc(3 * var(--dw-space-xs) + var(--dw-type-footnote-medium-line) + var(--dw-type-subhead-line));
+  overflow: clip;
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-status-mark {
+  display: grid;
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-status > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+  transition: transform var(--dw-motion-overlay) var(--compact-ease);
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-status:has(.coinjoin-facts-room) > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+  transform: translateY(calc(var(--coinjoin-facts-room) / 2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .page-coinJoin .coinjoin-status > :is(.coinjoin-status-mark, .coinjoin-card-body) {
+    transition: none;
+  }
+}
+
 /* The status hint and caveats under a pinned start or stop stay on the page, above the bar. */
 [data-layout="compact"] .page-coinJoin .action-bar .coinjoin-start-toward {
   margin: 0;

@@ -99,3 +99,94 @@ for (const [width, height, scale] of [
     expect(held.card, "with coins in CoinJoin").toBe(rest.card);
     expect(held.button, "Mix with coins in CoinJoin").toBe(rest.button);
   });
+
+// Off, the mark and "Mixing is off" sit centred in the card: as far from its top padding edge as from
+// its bottom one. The room the card holds says nothing (no text to find) and is no wider than the card.
+for (const [width, height, scale] of [
+  [360, 640, "1.3"],
+  [360, 740, "1"],
+] as const)
+  test(`off, the mark and the title sit centred in the card's height (${width}×${height}, text ×${scale})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await coinJoin(page, "funded", `&textScale=${scale}`);
+    const m = await page.getByTestId("coinjoin-status").evaluate((card) => {
+      const s = getComputedStyle(card);
+      const box = card.getBoundingClientRect();
+      const mark = card.querySelector(".coinjoin-status-mark")!.getBoundingClientRect();
+      const title = card.querySelector('[data-testid="coinjoin-status-title"]')!.getBoundingClientRect();
+      const room = card.querySelector('[data-testid="coinjoin-facts-room"]')!;
+      const rows = [...room.children].map((r) => r.getBoundingClientRect());
+      return {
+        above: mark.top - (box.top + parseFloat(s.paddingTop)),
+        below: box.bottom - parseFloat(s.paddingBottom) - title.bottom,
+        text: room.textContent!.trim(),
+        widest: Math.max(...rows.map((r) => r.right)) - box.right,
+        hidden: getComputedStyle(rows.length ? room.children[0] : room).visibility,
+      };
+    });
+    expect(Math.abs(m.above - m.below), `above ${m.above}, below ${m.below}`).toBeLessThanOrEqual(1);
+    expect(m.text).toBe("");
+    expect(m.widest).toBeLessThanOrEqual(0.5);
+    expect(m.hidden).toBe("hidden");
+  });
+
+/** Every frame from now on: the card's box and the boxes under it, and the title's top. */
+async function recordFrames(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __cj: { below: string; title: number }[]; __cjRun: boolean };
+    w.__cj = [];
+    w.__cjRun = true;
+    const r = (sel: string) => {
+      const b = document.querySelector(sel)?.getBoundingClientRect();
+      return b ? `${b.left.toFixed(1)},${b.top.toFixed(1)},${b.width.toFixed(1)},${b.height.toFixed(1)}` : "none";
+    };
+    const sample = () => {
+      const below = ['[data-testid="coinjoin-status"]', '[data-testid="coinjoin-mix-amount"]', '[data-testid="coinjoin-more"]', ".page-coinJoin .action-bar"].map(r).join("|");
+      const title = document.querySelector('[data-testid="coinjoin-status-title"]')!.getBoundingClientRect().top;
+      w.__cj.push({ below, title: Math.round(title * 10) / 10 });
+      if (w.__cjRun) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await page.waitForFunction(() => (window as unknown as { __cj: unknown[] }).__cj.length >= 3);
+}
+
+async function stopFrames(page: Page) {
+  const n = await page.evaluate(() => (window as unknown as { __cj: unknown[] }).__cj.length);
+  await page.waitForFunction((k) => (window as unknown as { __cj: unknown[] }).__cj.length >= k + 20, n);
+  return page.evaluate(() => {
+    const w = window as unknown as { __cj: { below: string; title: number }[]; __cjRun: boolean };
+    w.__cjRun = false;
+    return w.__cj;
+  });
+}
+
+// Starting a mix moves nothing outside the card in any frame. Inside it, the title rises to its
+// place over the progress: in steps with motion, at once with reduced motion.
+for (const reduced of [false, true])
+  test(`a mix starting: the card and all under it hold still in every frame; the title ${reduced ? "moves at once (reduced motion)" : "rises in steps"}`, async ({ page }) => {
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    await coinJoin(page);
+    await page.getByTestId("coinjoin-explainer-open").tap();
+    await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
+    await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
+    await settle(page);
+    await recordFrames(page);
+    await page.getByTestId("mix-amount-start").tap();
+    await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+    const frames = await stopFrames(page);
+    // The links under the form gain Session details at their end (as on main): their place holds.
+    const below = frames.map((f) => {
+      const [card, form, links] = f.below.split("|");
+      return [card, form, links.split(",").slice(0, 2).join(",")].join("|");
+    });
+    expect([...new Set(below)], "the card and the cards under it").toEqual([below[0]]);
+    const bar = new Set(frames.map((f) => f.below.split("|")[3]));
+    expect(bar.size, "Mix and Stop's bar").toBe(1);
+    const tops = [...new Set(frames.map((f) => f.title))];
+    const [first, last] = [frames[0].title, frames.at(-1)!.title];
+    expect(last, "the title ends higher than it was off").toBeLessThan(first);
+    const between = tops.filter((t) => t !== first && t !== last);
+    if (reduced) expect(between, "no frame between off and running").toEqual([]);
+    else expect(between.length, "frames between off and running").toBeGreaterThan(0);
+  });

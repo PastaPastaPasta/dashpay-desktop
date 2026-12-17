@@ -59,13 +59,15 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
       {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => (markExplainerSeen(walletId), setExplainer(false))} />}
       <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
         {/* A change under way shows in the icon's place, so the title stays alone on the centre line. */}
-        {view.busy ? (
-          <span className="coinjoin-status-icon coinjoin-status-busy" aria-hidden="true">
-            <span className="spinner coinjoin-spinner" />
-          </span>
-        ) : (
-          <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
-        )}
+        <span className="coinjoin-status-mark">
+          {view.busy ? (
+            <span className="coinjoin-status-icon coinjoin-status-busy" aria-hidden="true">
+              <span className="spinner coinjoin-spinner" />
+            </span>
+          ) : (
+            <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
+          )}
+        </span>
         <div className="coinjoin-card-body">
           <div className="coinjoin-card-live">
             <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
@@ -77,7 +79,7 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
               <div className="coinjoin-facts-room" aria-hidden="true" data-testid="coinjoin-facts-room">
                 <div className="coinjoin-progress-row">
                   <progress className="coinjoin-progress" max={100} value={0} />
-                  <span>0%</span>
+                  <span>{"\u00a0"}</span>
                 </div>
                 <p className="coinjoin-mixed">{"\u00a0"}</p>
               </div>
