@@ -113,7 +113,7 @@ export const tr: Record<string, Message> = {
   "pay.result.txid": "İşlem kimliği",
   "pay.confirm.recipients": { one: "{count} alıcı", other: "{count} alıcı" },
   "pay.confirm.acceptedWith": "Bu ödemeyle kabul edilir",
-  "pay.confirm.acceptQuestion": "{name} isteği kabul edilip ödeme yapılsın mı?",
+  "pay.confirm.acceptQuestion": "{name} adlı kişi kişilere eklenip ödeme yapılsın mı?",
   "pay.request.expiresIn": "{time} içinde",
   "pay.route.pending.chip": "Beklemede",
   "pay.route.pendingNote": "Tekrar göndermeden Ana sayfa › “Pending transfers”a bakın.",

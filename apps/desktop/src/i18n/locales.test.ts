@@ -171,6 +171,8 @@ describe("shipped locales", () => {
     const stems = contactStems(drawn("routes.contacts"));
     expect(stems.length).toBeGreaterThan(0);
     expect(stems.some((stem) => question.includes(stem) || label.includes(stem)), `${question} / ${label} / ${stems.join(",")}`).toBe(true);
+    // The question says it on its own: it is read without the row beside it.
+    expect(stems.some((stem) => question.includes(stem)), `${question} / ${stems.join(",")}`).toBe(true);
     const request = drawn("pay.request.title").toLocaleLowerCase();
     for (const said of [question, label]) expect(said === request || said.includes(request), said).toBe(false);
   });

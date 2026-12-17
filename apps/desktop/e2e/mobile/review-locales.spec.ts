@@ -156,6 +156,27 @@ const STATES: State[] = [
       return { review: await measure(page, "pay-confirm") };
     },
   },
+  // The same review for a request from a contact with an ordinary long display name.
+  {
+    name: "accept-long-name",
+    scenario: "dashpay-registered",
+    run: async (page) => {
+      await page.evaluate(() => {
+        const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "grace")!;
+        c.summary = { ...c.summary, displayName: "Christopher Montgomery Jr" };
+        if (c.profile) c.profile = { ...c.profile, displayName: "Christopher Montgomery Jr" };
+      });
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Christopher Montgomery Jr" }) }).first().tap();
+      await typeAmount(page, "0.02");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
+      await settle(page);
+      return { review: await measure(page, "pay-confirm") };
+    },
+  },
   {
     name: "wallet",
     scenario: "two-wallets",
