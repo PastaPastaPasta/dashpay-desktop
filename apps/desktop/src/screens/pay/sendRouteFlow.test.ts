@@ -158,6 +158,16 @@ describe("two-step payment words", () => {
     expect(routeProgress(view({ kind: "cancelled", moved: true }), fmt)).toMatchObject({ kind: "stopped", resume: false, ended: true });
   });
 
+  it("says what the chosen coins lack when the Dash wallet pays a Shielded address from them", () => {
+    const short = appError("shielded.funding_insufficient", { kind: "duffs", needed: 77_203_000, available: 77_193_247 });
+    const held = appError("shielded.coins_locked");
+    expect(routeErrorText(short, "start", fmt, "core", true)).toBe("Your selected coins hold 0.77193247 tDASH. This payment takes 0.77203 tDASH with the fee.");
+    expect(routeErrorText(held, "start", fmt, "core", true)).toBe("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    // With no coins chosen the wallet's own words stand.
+    expect(routeErrorText(short, "start", fmt, "core")).toBe("Not enough Dash in your wallet: 0.77203 tDASH needed with the fee, 0.77193247 tDASH available.");
+    expect(routeErrorText(held, "start", fmt, "core")).toBe("Your Dash is reserved right now (for example by CoinJoin). Try again shortly.");
+  });
+
   it("is open while moving or ready only", () => {
     expect([routeOpen(view({ kind: "moving" })), routeOpen(view({ kind: "ready" })), routeOpen(view({ kind: "sent", txid: "a" })), routeOpen(view({ kind: "cancelled", moved: true }))]).toEqual([true, true, false, false]);
   });
@@ -175,7 +185,7 @@ describe("SendRouteFlow", () => {
     const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
     const recipient = "tdash1z...";
     const outcome = await flow.start(
-      { source: "core", recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" } },
+      { source: "core", recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: null },
       false, { walletId: "wallet", identity: "alice", username: "alice", kind: "shielded", address: recipient },
     );
     expect(outcome).toBeNull();
@@ -184,11 +194,22 @@ describe("SendRouteFlow", () => {
     expect(calls.revoked).toEqual([]);
   });
 
+  it("pays a Shielded address from the coins the quote chose, or from any when it chose none", async () => {
+    const coins = [{ txid: "ab".repeat(32), vout: 1 }];
+    for (const chosen of [coins, null]) {
+      const { api } = fakeVault({ encrypted: false });
+      const shieldPayment = vi.fn().mockResolvedValue({ txid: "cd".repeat(32), state: { kind: "applied", balance: "0" } });
+      const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
+      await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: chosen });
+      expect(shieldPayment).toHaveBeenCalledWith("wallet", "tdash1z...", 1000, "grant-1", chosen);
+    }
+  });
+
   it("does not offer a second payment when a Core to Shielded reply is lost", async () => {
     const { api, calls } = fakeVault({ encrypted: false });
     const shieldPayment = vi.fn().mockRejectedValue(new Error("connection lost"));
     const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
-    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" } });
+    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: null });
     expect(outcome).toBe("unknown");
     expect(shieldPayment).toHaveBeenCalledTimes(1);
     expect(calls.revoked).toEqual(["grant-1"]);

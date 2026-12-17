@@ -600,6 +600,13 @@ pub(crate) struct FakeShielded {
     spendable: Spendable,
     /// The coins a funding may select.
     coins: Vec<u64>,
+    /// Coin control: the coins an asset lock may spend, with their values;
+    /// a chosen coin not among them reads unusable.
+    pub(super) chosen: Mutex<super::coin_choice::ChosenCoins>,
+    /// Every read of chosen coins (the coins, whether it held the others)
+    /// and every lock funded from chosen coins (the coins, its duffs).
+    pub(super) chosen_reads: Mutex<Vec<(Vec<OutPoint>, bool)>>,
+    pub(super) chosen_funded: Mutex<Vec<(Vec<OutPoint>, u64)>>,
     receive: String,
     /// The wallet's Platform payment account; its pool read fails when
     /// `None`.
@@ -855,6 +862,9 @@ impl Default for FakeShielded {
                 protected: 0,
             },
             coins: vec![10_000_000_000],
+            chosen: Mutex::default(),
+            chosen_reads: Mutex::default(),
+            chosen_funded: Mutex::default(),
             receive: core_address(9).to_string(),
             platform: Mutex::new(Some(pool::PlatformPool {
                 receive: own_platform(0),
@@ -1965,6 +1975,34 @@ impl ShieldedLib for FakeShielded {
     ) -> Result<OutPoint, FundError> {
         self.drain_lock((coins, total_duffs), minimum_lock_duffs, permit, true)
             .await
+    }
+
+    async fn chosen_coins(
+        &self,
+        _: &crate::coins::CoinFence,
+        chosen: &[OutPoint],
+        hold: bool,
+    ) -> Result<super::coin_choice::ChosenCoins, PlatformError> {
+        (self.chosen_reads.lock().unwrap()).push((chosen.to_vec(), hold));
+        let known = self.chosen.lock().unwrap().coins.clone();
+        let mut read = super::coin_choice::ChosenCoins::default();
+        for outpoint in super::coin_choice::distinct(chosen) {
+            match known.iter().find(|(o, _)| *o == outpoint) {
+                Some(coin) => read.coins.push(*coin),
+                None => read.unusable += 1,
+            }
+        }
+        Ok(read)
+    }
+
+    async fn fund_chosen(
+        &self,
+        coins: &[OutPoint],
+        duffs: u64,
+        permit: &CallPermit,
+    ) -> Result<OutPoint, FundError> {
+        (self.chosen_funded.lock().unwrap()).push((coins.to_vec(), duffs));
+        self.fund(duffs, permit).await
     }
 }
 
@@ -8236,6 +8274,9 @@ mod core_max_tests;
 
 #[path = "core_max_lib_tests.rs"]
 mod core_max_lib_tests;
+
+#[path = "coin_choice_tests.rs"]
+mod coin_choice_tests;
 
 #[path = "shielded_store_drain_tests.rs"]
 mod store_drain_tests;
