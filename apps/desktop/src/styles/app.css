@@ -9960,6 +9960,20 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* A lost payment reply's result settles in place: its words keep the room the unknown ones took. */
+.pay-balance-outcome-words {
+  display: grid;
+}
+
+.pay-balance-outcome-words > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.pay-balance-outcome-kept {
+  visibility: hidden;
+}
+
 /* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
    focus ring, clear of the text. */
 .topup-outcome .sheet-actions {

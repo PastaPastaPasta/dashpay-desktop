@@ -978,7 +978,7 @@ export function Pay({
         </section>
         {contact && shownBanner && <PayBanner banner={shownBanner} contact={contact} checking={lostHeld ? !!flow?.checking : resolve.isPending} onCheck={lostHeld ? recheck : check} retry={() => void detail.refetch()} />}
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
-        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
+        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={balanceOpen ? null : (shownFound?.text ?? null)} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
           <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}

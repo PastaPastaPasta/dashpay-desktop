@@ -37,6 +37,69 @@ async function payFromPlatform(page: Page) {
   await page.getByTestId("pay-balance-outcome-title").waitFor();
 }
 
+type Frame = { title: string | null; text: string | null; status: string | null; line: string; height: number | null; buttons: string[] };
+
+/** From now on, every frame: what the result in the balance sheet says, what a screen reader hears
+ * of it, the form's line behind it, the sheet's height and its buttons with where they are. */
+async function sampleResult(page: Page) {
+  await page.evaluate(() => {
+    const frames: Frame[] = [];
+    (window as unknown as { __frames: Frame[] }).__frames = frames;
+    const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const heard = (el: HTMLElement | null | undefined) => {
+      if (!el) return null;
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+      return copy.textContent;
+    };
+    const tick = () => {
+      const sheet = q("pay-balance-sheet");
+      const body = q("pay-balance-body");
+      frames.push({
+        title: q("pay-balance-outcome-title")?.textContent ?? null,
+        text: q("pay-balance-outcome-text")?.textContent ?? null,
+        status: heard(body?.querySelector<HTMLElement>('[role="status"]')),
+        line: q("pay-lock-resolve")?.textContent ?? "",
+        height: sheet ? sheet.getBoundingClientRect().height : null,
+        buttons: [...(body?.querySelectorAll<HTMLElement>(".sheet-actions button") ?? [])].map((b) => `${b.textContent}@${Math.round(b.getBoundingClientRect().left)},${Math.round(b.getBoundingClientRect().top)}`),
+      });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** The frames that showed a result, each change once. Every one of them agrees with the form: the
+ * line behind an open sheet says nothing, so it can never say another outcome than the sheet. */
+async function results(page: Page) {
+  const frames = await page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+  const shown = frames.filter((f) => f.title !== null);
+  for (const f of shown) expect(f.line, `the form's line behind "${f.title}"`).toBe("");
+  return shown.filter((f, i) => i === 0 || JSON.stringify(f) !== JSON.stringify(shown[i - 1]));
+}
+
+/** Waits until the result is no longer unknown, or the form behind it says something. */
+const settles = (page: Page) =>
+  expect.poll(() => page.evaluate(() => {
+    const last = (window as unknown as { __frames: Frame[] }).__frames.at(-1);
+    return !!last && last.title !== null && (last.title !== "Payment status unknown" || last.line !== "");
+  }), { timeout: 15_000 }).toBe(true);
+
+const UNKNOWN = { title: "Payment status unknown", text: "We couldn't confirm this payment. It may still go through. Don't pay again until it's settled." };
+const SENT = { title: "Payment sent", text: "The payment is on its way to Bob Builder’s wallet." };
+const NOT_SENT = { title: "Payment not sent", text: "The payment was not sent. You can pay this contact again." };
+
+/** A lost reply's result changes only its words when it settles: the sheet keeps its height and its
+ * buttons keep their places, and none of them pays. */
+function settledInPlace(shown: Frame[], settled: { title: string; text: string }, finish: string) {
+  expect(shown.map((f) => [f.title, f.text])).toEqual([[UNKNOWN.title, UNKNOWN.text], [settled.title, settled.text]]);
+  expect(shown.map((f) => f.status)).toEqual([UNKNOWN.title + UNKNOWN.text, settled.title + settled.text]);
+  expect(shown[1].height).toBe(shown[0].height);
+  const at = (f: Frame) => f.buttons.map((b) => b.split("@")[1]);
+  expect(at(shown[1])).toEqual(at(shown[0]));
+  expect(shown.map((f) => f.buttons.map((b) => b.split("@")[0]))).toEqual([["Show in Activity", "Close"], ["Show in Activity", finish]]);
+}
+
 test("PAY-FROM the form opens on the Dash wallet, every source listed with its balance or reason", async ({ page }) => {
   const errors = await openBob(page);
   const from = page.getByTestId("pay-from");
@@ -125,7 +188,7 @@ test("PAY-FROM a Shielded payment refused for an unrecorded spend can be sent an
 });
 
 test("PAY-FROM a lost Shielded reply settles from the contact's payments, never from Platform activity", async ({ page }) => {
-  const errors = await openBob(page);
+  const errors = await openBob(page, "light", "&delay=250");
   await page.getByTestId("pay-from-shielded").locator("input").check();
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-fee-line").waitFor();
@@ -134,10 +197,78 @@ test("PAY-FROM a lost Shielded reply settles from the contact's payments, never 
   await world(page, (w) => {
     w.pending.platform!.loseReply = true;
   });
+  await sampleResult(page);
   await authorize(page, page.getByTestId("pay-balance-go"));
-  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
+  // The read after the loss finds it: the result says so in place, and the form says nothing behind it.
+  await settles(page);
+  settledInPlace(await results(page), SENT, "Done");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a lost Platform reply that a read finds sent becomes Payment sent in place", async ({ page }) => {
+  const errors = await openBob(page, "light", "&delay=250");
+  await reviewFromPlatform(page);
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  await sampleResult(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await settles(page);
+  settledInPlace(await results(page), SENT, "Done");
+  await expect(page.getByTestId("pay-balance-details")).toHaveCount(0);
+  await page.getByTestId("pay-balance-done").click();
+  await expect(page.getByTestId("pay-balance-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  await expect(page.getByTestId("pay-banner")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a lost Platform reply that a read finds never sent becomes Payment not sent in place; Back keeps the amount", async ({ page }) => {
+  const errors = await openBob(page, "light", "&delay=250");
+  await reviewFromPlatform(page);
+  // Nothing is recorded, then the reply is lost.
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+    w.pending.platform!.nextPayout = "notSent";
+  });
+  await sampleResult(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await settles(page);
+  settledInPlace(await results(page), NOT_SENT, "Back to payment");
+  await page.getByTestId("pay-balance-done").click();
+  await expect(page.getByTestId("pay-balance-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("pay-lock-resolve")).toHaveText(NOT_SENT.text);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.1");
+  await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Platform balance/ })).toBeChecked();
+  await expect(page.getByTestId("pay-banner")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a lost reply settled while the wallet was locked reads the same on the sheet and the form from the first frame", async ({ page }) => {
+  const errors = await openBob(page);
+  await reviewFromPlatform(page);
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  await page.evaluate(() => window.__dwFixture!.fail("platform_activity", "feature"));
+  await authorize(page, page.getByTestId("pay-balance-go"));
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText(UNKNOWN.title);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.evaluate(() => window.__dwFixture!.fail("platform_activity", null));
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-field").press("Enter");
+  await page.getByTestId("toolbar").waitFor();
+  await sampleResult(page);
+  // Send comes back with its payment's result still open.
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await settles(page);
+  const shown = await results(page);
+  expect(shown.map((f) => f.title).filter((t, i, all) => i === 0 || t !== all[i - 1]).at(-1)).toBe(SENT.title);
+  expect(new Set(shown.map((f) => f.height)).size).toBe(1);
   expect(errors).toEqual([]);
 });
 
@@ -149,8 +280,12 @@ test("PAY-FROM a lost reply keeps the contact held until a later read settles it
     w.pending.platform!.loseReply = true;
   });
   await page.evaluate(() => window.__dwFixture!.fail("platform_activity", "feature"));
+  await sampleResult(page);
   await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
+  // Long enough for the read after the loss to fail: the result stays unknown, and so does the form.
+  await page.waitForTimeout(1_000);
+  expect((await results(page)).map((f) => [f.title, f.text])).toEqual([[UNKNOWN.title, UNKNOWN.text]]);
   await page.getByTestId("pay-balance-done").click();
   // No reference and no engine lock: the form still holds the contact, and Check again with the
   // read still failing settles nothing.
@@ -276,9 +411,12 @@ test("PAY-FROM an unknown payment locks the contact with the Platform banner", a
   await world(page, (w) => {
     w.pending.platform!.nextPayout = "pending";
   });
+  await sampleResult(page);
   await payFromPlatform(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("We couldn't confirm this payment. It may still go through. Don't pay again until it's settled.");
+  await page.waitForTimeout(1_000);
+  expect((await results(page)).map((f) => [f.title, f.text, f.buttons.map((b) => b.split("@")[0])])).toEqual([[UNKNOWN.title, UNKNOWN.text, ["Show in Activity", "Close"]]]);
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-banner-text")).toHaveText("A payment to this contact from your Platform balance may have been sent.");
   await expect(page.getByTestId("pay-banner-check")).toBeVisible();

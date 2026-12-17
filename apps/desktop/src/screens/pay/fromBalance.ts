@@ -255,6 +255,8 @@ export class ContactPayFlow extends Model {
    * of them is this payment); `null` when there was no such read, and then a row from `since` on
    * (seconds) counts. `lostAt`: when the reply was lost (ms). */
   unresolved: { source: PaymentSourceName; known: ReadonlySet<string> | null; since: number; lostAt: number } | null = null;
+  /** How a lost reply settled, while its result is still the one shown (`step` "lost"). */
+  settled: Exclude<LockResolutionName, "unknown"> | null = null;
   error: unknown = null;
   running = false;
   /** A read for `recheck` is running. */
@@ -282,9 +284,7 @@ export class ContactPayFlow extends Model {
     if (u === null || u.source !== "platform" || !rows || startedAt < u.lostAt) return null;
     const mine = rows.filter((r) => this.isMine(r) && (u.known ? !u.known.has(r.id) : r.at >= u.since));
     if (mine.some(isHeldOp)) return null;
-    this.unresolved = null;
-    this.changed();
-    return mine.some((r) => r.state === "done") ? "sent" : "notSent";
+    return this.settle(mine.some((r) => r.state === "done") ? "sent" : "notSent");
   }
 
   /** Settles a lost Shielded reply from reads that started at `startedAt` (ms): the contact's lock
@@ -298,9 +298,14 @@ export class ContactPayFlow extends Model {
     if (u === null || u.source !== "shielded" || u.known === null || lock === undefined || !items || startedAt < u.lostAt || lock !== null) return null;
     const known = u.known;
     const mine = items.filter((i) => i.source === "shielded" && i.direction === "sent" && !known.has(i.reference));
+    return this.settle(mine.length > 0 ? "sent" : "notSent");
+  }
+
+  private settle(r: Exclude<LockResolutionName, "unknown">) {
     this.unresolved = null;
+    if (this.step === "lost") this.settled = r;
     this.changed();
-    return mine.length > 0 ? "sent" : "notSent";
+    return r;
   }
 
   /** This contact's Shielded payouts as read now. */
@@ -335,6 +340,7 @@ export class ContactPayFlow extends Model {
     if (this.running) return;
     this.step = "confirm";
     this.outcome = null;
+    this.settled = null;
     this.error = null;
     this.grants.cancel();
     this.changed();
