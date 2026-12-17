@@ -7,7 +7,7 @@ import { leaveAndReturn, openPhone, tapPin } from "./phone";
 // for a catch-up that starts as the wallet opens. From the first frame the chip keeps its box and
 // nothing under it moves.
 
-type Frame = { t: number; lock: boolean; home: boolean; sync: string | null; capsule: string | null; card: number | null };
+type Frame = { t: number; lock: boolean; home: boolean; sync: string | null; pill: string | null; card: number | null };
 
 const KINDS = [
   { name: "a PIN", extra: "&unlock=pin-nobio&prompt=cancel", act: "pin" },
@@ -29,7 +29,7 @@ async function networkSync(page: Page, behind: boolean) {
 }
 
 /** From now on, each frame that differs from the one before: the lock screen, Home, the chip's form and
- * the network capsule's box, and the shortcut card's top. */
+ * the chip's box and its bar's, and the shortcut card's top. */
 async function recordFrames(page: Page) {
   await page.evaluate(() => {
     const frames: unknown[] = [];
@@ -38,13 +38,17 @@ async function recordFrames(page: Page) {
     const look = () => {
       const lock = !!document.querySelector('[data-testid="lock-screen"]');
       const hero = document.querySelector('[data-testid="hero"]');
-      const cap = document.querySelector('[data-testid="hero-capsule"]')?.getBoundingClientRect();
+      const chip = document.querySelector('[data-testid="hero-sync"]');
+      const at = (el: Element | null | undefined) => {
+        const r = el?.getBoundingClientRect();
+        return r ? `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}` : "none";
+      };
       const card = document.querySelector('[data-testid="shortcut-card"]')?.getBoundingClientRect();
       const frame = {
         lock,
         home: !!hero && !hero.closest("[inert]"),
         sync: document.querySelector('[data-testid="hero-sync"]')?.textContent ?? null,
-        capsule: cap ? `${Math.round(cap.left)},${Math.round(cap.top)} ${Math.round(cap.width)}x${Math.round(cap.height)}` : null,
+        pill: chip ? `${at(chip)} bar ${at(chip.querySelector(".hero-sync-track"))}` : null,
         card: card ? Math.round(card.top) : null,
       };
       const key = JSON.stringify(frame);
@@ -95,7 +99,7 @@ for (const k of KINDS) {
     await unlock(page, k.act);
     const seen = await homeFrames(page, 2_500);
     for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toMatch(/Syncing/);
-    expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+    expect(new Set(seen.map((f) => f.pill)).size, "the chip keeps its box").toBe(1);
     expect(new Set(seen.map((f) => f.card)).size, "nothing under the chip moves").toBe(1);
   });
 
@@ -117,7 +121,7 @@ for (const k of KINDS) {
     await unlock(page, k.act);
     const seen = await homeFrames(page, 2_500);
     for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toBeNull();
-    expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+    expect(new Set(seen.map((f) => f.pill)).size, "the chip keeps its box").toBe(1);
     expect(new Set(seen.map((f) => f.card)).size, "nothing under the chip moves").toBe(1);
   });
 }
@@ -143,7 +147,7 @@ test("the wallet's own catch-up that ended while the wallet was locked, the netw
   await unlock(page, "pin");
   const seen = await homeFrames(page, 2_500);
   for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toBeNull();
-  expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+  expect(new Set(seen.map((f) => f.pill)).size, "the chip keeps its box").toBe(1);
 });
 
 test("back on Home from another tab while the sync goes on, the chip's syncing form is there from the first frame and nothing moves", async ({ page }) => {
@@ -157,7 +161,7 @@ test("back on Home from another tab while the sync goes on, the chip's syncing f
   await page.getByTestId("tab-home").tap();
   const seen = await homeFrames(page, 1_500);
   for (const f of seen) expect(f.sync, `the chip at ${Math.round(f.t - seen[0].t)} ms`).toMatch(/Syncing/);
-  expect(new Set(seen.map((f) => f.capsule)).size, "the chip keeps its box").toBe(1);
+  expect(new Set(seen.map((f) => f.pill)).size, "the chip keeps its box").toBe(1);
   expect(new Set(seen.map((f) => f.card)).size, "nothing under the chip moves").toBe(1);
 });
 

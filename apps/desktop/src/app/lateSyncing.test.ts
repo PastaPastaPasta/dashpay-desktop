@@ -60,4 +60,27 @@ describe("the chip's syncing form carried to the Home an unlock draws again", ()
       expect(carriedFor(owner, "b")).toBe(false);
     }
   });
+
+  it("goes when the same wallet's Home is drawn for another backend", () => {
+    feedSync(owner, behind);
+    noteSyncingShown(owner, "a");
+    noteLine({}, "a", true);
+    expect(carriedFor(owner, "a")).toBe(false);
+  });
+
+  it("a newer one stops the earlier one's watch: the earlier sync's end leaves it", () => {
+    const other = {};
+    try {
+      feedSync(owner, behind);
+      noteSyncingShown(owner, "a");
+      feedSync(other, behind);
+      noteSyncingShown(other, "b");
+      feedSync(owner, stopped);
+      expect(carriedFor(other, "b")).toBe(true);
+      feedSync(other, stopped);
+      expect(carriedFor(other, "b")).toBe(false);
+    } finally {
+      resetSync(other);
+    }
+  });
 });
