@@ -194,7 +194,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("watch-only", theme));
     await page.getByTestId("sidebar-receive").click();
-    const address = await page.getByTestId("receive-address").innerText();
+    const address = (await page.getByTestId("receive-address").textContent())!.trim();
     await page.getByTestId("receive-verify").click();
     await expect(page.getByTestId("receive-verify")).toHaveText("Address verified on Trezor");
     await page.getByTestId("receive-new-address").click();
@@ -326,7 +326,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("watch-only", theme, "&trezorPin=73"));
     await page.getByTestId("sidebar-receive").click();
-    const address = await page.getByTestId("receive-address").innerText();
+    const address = (await page.getByTestId("receive-address").textContent())!.trim();
     await openToolsTab(page, "signVerify");
     await page.getByTestId("sign-address").fill(address);
     await page.getByTestId("sign-message").fill("Fixture message");
@@ -352,7 +352,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("watch-only", theme, "&trezorPassphrase=hidden"));
     await page.getByTestId("sidebar-receive").click();
-    const address = await page.getByTestId("receive-address").innerText();
+    const address = (await page.getByTestId("receive-address").textContent())!.trim();
     await openToolsTab(page, "signVerify");
     await page.getByTestId("sign-address").fill(address);
     await page.getByTestId("sign-message").fill("Fixture message");
