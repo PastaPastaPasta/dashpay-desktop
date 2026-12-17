@@ -14,10 +14,15 @@ describe("which published address a payment to a username pays", () => {
 
   it("a balance whose kind is not published pays none", () => {
     const shieldedOnly = { ...none, shielded: all.shielded };
-    expect(kindFrom("core", shieldedOnly)).toBeNull();
     expect(kindFrom("mixed", shieldedOnly)).toBeNull();
     expect(kindFrom("platform", shieldedOnly)).toBeNull();
     expect(kindFrom("shielded", shieldedOnly)).toBe("shielded");
+  });
+
+  it("the Dash wallet pays their Shielded address when they publish no Dash one", () => {
+    expect(kindFrom("core", { ...none, shielded: all.shielded })).toBe("shielded");
+    expect(kindFrom("core", { ...none, shielded: all.shielded, platform: all.platform })).toBe("shielded");
+    expect(kindFrom("core", { ...none, platform: all.platform })).toBeNull();
   });
 
   it("starts on Shielded while its balance holds funds", () => {

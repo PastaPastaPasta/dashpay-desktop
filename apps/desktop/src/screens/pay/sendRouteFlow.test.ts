@@ -179,18 +179,52 @@ describe("two-step payment words", () => {
 });
 
 describe("SendRouteFlow", () => {
-  it("refuses a Core-funded Shielded tip before authorizing a resumable payment", async () => {
-    const { api, calls } = fakeVault({ encrypted: false });
+  const recipient = "tdash1z...";
+  const toUser = { walletId: "wallet", identity: "alice", username: "alice", kind: "shielded" as const, address: recipient };
+  const coreQuote = { source: "core" as const, recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: null };
+
+  it("pays a username's Shielded address from the Dash wallet once the address is read again", async () => {
+    const { api } = fakeVault({ encrypted: false });
+    const order: string[] = [];
+    const dashpayTipAddresses = vi.fn(async () => (order.push("read"), { revision: "1", core: null, platform: null, shielded: recipient }));
+    const shieldPayment = vi.fn(async () => (order.push("pay"), { txid: "cd".repeat(32), state: { kind: "applied", balance: "0" } }));
+    const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldPayment } as unknown as SendRouteApi, "wallet");
+    expect(await flow.start(coreQuote, false, toUser)).toMatchObject({ txid: "cd".repeat(32) });
+    expect(dashpayTipAddresses).toHaveBeenCalledWith("wallet", "alice", "alice");
+    expect(order).toEqual(["read", "pay"]);
+  });
+
+  it("does not pay a username whose Shielded address changed, was withdrawn or cannot be read", async () => {
+    for (const published of [{ shielded: "tdash1zother" }, { shielded: null }, null]) {
+      const { api } = fakeVault({ encrypted: false });
+      const dashpayTipAddresses = published === null ? vi.fn().mockRejectedValue(new Error("offline")) : vi.fn().mockResolvedValue({ revision: "2", core: null, platform: null, ...published });
+      const shieldPayment = vi.fn();
+      const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldPayment } as unknown as SendRouteApi, "wallet");
+      expect(await flow.start(coreQuote, false, toUser)).toBeNull();
+      expect(flow.error?.call).toBe("start");
+      expect(shieldPayment).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not pay a username at an address other than the one its review was opened for", async () => {
+    const { api } = fakeVault({ encrypted: false });
+    const dashpayTipAddresses = vi.fn().mockResolvedValue({ revision: "1", core: null, platform: null, shielded: "tdash1zother" });
     const shieldPayment = vi.fn();
-    const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
-    const recipient = "tdash1z...";
-    const outcome = await flow.start(
-      { source: "core", recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: null },
-      false, { walletId: "wallet", identity: "alice", username: "alice", kind: "shielded", address: recipient },
-    );
-    expect(outcome).toBeNull();
-    expect(flow.error?.call).toBe("start");
+    const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldPayment } as unknown as SendRouteApi, "wallet");
+    expect(await flow.start(coreQuote, false, { ...toUser, address: "tdash1zother" })).toBeNull();
     expect(shieldPayment).not.toHaveBeenCalled();
+  });
+
+  it("refuses a username on a two-step route before any authorization", async () => {
+    const { api, calls } = fakeVault({ encrypted: false });
+    const sendRouteStart = vi.fn();
+    const dashpayTipAddresses = vi.fn();
+    const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, sendRouteStart } as unknown as SendRouteApi, "wallet");
+    const quote = { source: "platform" as const, recipient: "yCore", amountDuffs: 1000, totalDuffs: 2000, step1Credits: "1", step2FeeDuffs: 1, grant: { maxDuffs: 0, maxCredits: "5" } };
+    expect(await flow.start(quote as never, false, { ...toUser, kind: "core", address: "yCore" })).toBeNull();
+    expect(flow.error?.call).toBe("start");
+    expect(sendRouteStart).not.toHaveBeenCalled();
+    expect(dashpayTipAddresses).not.toHaveBeenCalled();
     expect(calls.revoked).toEqual([]);
   });
 
