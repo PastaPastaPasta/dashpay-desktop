@@ -234,9 +234,8 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
             {C.picture.off}{" "}
             <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => {
                 const tab = generalMoreTab();
-                navigate("settings", { settingsTab: tab });
-                // A phone's Advanced is long: it opens at the setting asked for.
-                if (tab === "advanced") requestAnimationFrame(() => document.querySelector('[data-testid="settings-privacy"]')?.scrollIntoView({ block: "start" }));
+                // A phone's Advanced is long: it opens at the setting asked for (settings/settingsFocus.ts).
+                navigate("settings", { settingsTab: tab, ...(tab === "advanced" ? { settingsFocus: "settings-privacy" } : {}) });
               }}>
               {C.picture.openSettings}
             </DashButton>
