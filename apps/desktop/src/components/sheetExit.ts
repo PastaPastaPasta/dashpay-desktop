@@ -97,6 +97,8 @@ export function leaveBehind(scrim: HTMLElement): HTMLElement | null {
   const to = [sheet, ...sheet.querySelectorAll("*")];
   for (const el of [copy, ...to]) for (const name of NAMES) el.removeAttribute(name);
   sheet.removeAttribute("role");
+  // What was closing in place in it (a dropdown's list) has closed: the copy shows the sheet without it.
+  for (const el of sheet.querySelectorAll("[data-closing]")) el.remove();
   parent.insertBefore(copy, scrim.nextSibling);
   // A copy taken out of nothing scrolled shows its top: put the scrolled parts back where they were.
   from.forEach((el, i) => {

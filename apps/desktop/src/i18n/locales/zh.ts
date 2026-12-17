@@ -311,4 +311,5 @@ export const zh: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "请几分钟后重试。",
   "settings.tabs.currency": "本地货币",
   "settings.currency.off": "关闭",
+  "contacts.pane.moreActions": "更多操作",
 };

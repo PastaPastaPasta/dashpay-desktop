@@ -312,4 +312,5 @@ export const ar: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "حاول مرة أخرى بعد بضع دقائق.",
   "settings.tabs.currency": "العملة المحلية",
   "settings.currency.off": "إيقاف",
+  "contacts.pane.moreActions": "إجراءات أخرى",
 };

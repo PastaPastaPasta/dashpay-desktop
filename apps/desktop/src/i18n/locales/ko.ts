@@ -312,4 +312,5 @@ export const ko: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "몇 분 후에 다시 시도하세요.",
   "settings.tabs.currency": "현지 통화",
   "settings.currency.off": "끔",
+  "contacts.pane.moreActions": "추가 작업",
 };

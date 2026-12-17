@@ -154,16 +154,14 @@ test("CoinJoin leads with its status and pins its Mix button above the tab bar",
   await noSideways(page);
 });
 
-test("CoinJoin off says what mixing is in one line; its one button is Mix, what it may take said once under the amount", async ({ page }) => {
+test("CoinJoin off says only that mixing is off; its one button is Mix, what it may take said once under the amount", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
   await expect(page.getByTestId("coinjoin-status-title")).toHaveText("Mixing is off");
-  await expect(page.getByTestId("coinjoin-what")).toHaveText("Mixing makes your payments harder to trace. Each round pays a small network fee.");
+  expect(await page.getByTestId("coinjoin-status").innerText()).toBe("Mixing is off");
   await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
   await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until \d[\d.,]* tDASH is mixed\. Moves up to \d[\d.,]* tDASH into CoinJoin, plus fees\.$/);
-  // The stop note is for while mixing.
-  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
   await expect(page.getByTestId("coinjoin-action")).toHaveCount(0);
   await expect(page.getByText("Open Settings")).toHaveCount(0);
   await page.getByTestId("mix-amount-amount").fill("3");

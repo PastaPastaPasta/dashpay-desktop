@@ -312,4 +312,5 @@ export const de: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "Versuche es in ein paar Minuten erneut.",
   "settings.tabs.currency": "Währung",
   "settings.currency.off": "Aus",
+  "contacts.pane.moreActions": "Weitere Aktionen",
 };

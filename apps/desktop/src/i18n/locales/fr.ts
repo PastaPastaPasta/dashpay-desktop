@@ -312,4 +312,5 @@ export const fr: Record<string, Message> = {
   "pay.amountLine.tryAgainSoon": "Réessayez dans quelques minutes.",
   "settings.tabs.currency": "Devise locale",
   "settings.currency.off": "Non",
+  "contacts.pane.moreActions": "Plus d’actions",
 };
