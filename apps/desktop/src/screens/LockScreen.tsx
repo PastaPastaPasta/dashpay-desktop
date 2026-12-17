@@ -822,6 +822,12 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
     enabled: address.data !== undefined,
   });
   const qr = useQuery({ queryKey: ["quickReceiveQr", uri.data ?? ""], queryFn: () => b.qrMatrix(uri.data!), enabled: !!uri.data });
+  const sharing = useRef(false);
+  const share = (address: string) => {
+    if (sharing.current) return;
+    sharing.current = true;
+    void device.share({ title: t("lock.quickReceive.title"), text: uri.data ?? address }).finally(() => (sharing.current = false));
+  };
   return (
     <Sheet title={t("lock.quickReceive.title")} width="small" testId="quick-receive" onClose={onClose}>
       <div className="receive-qr">
@@ -837,9 +843,10 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
         <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
       {/* A phone's sheet closes by its × and a drag: no second close. Its Share passes on what the QR says, and only
-          that, to the device's share sheet; the wallet stays locked behind it. */}
-      {compact && device.info.capabilities.share && address.data && (
-        <DashButton variant="tintedBlue" size="medium" className="quick-receive-share" data-testid="quick-receive-share" onClick={() => void device.share({ title: t("lock.quickReceive.title"), text: uri.data ?? address.data!.address })}>
+          that, to the device's share sheet, one at a time; the wallet stays locked behind it. It is there from the
+          sheet's first frame, so the address arriving moves nothing more than it does without it. */}
+      {compact && device.info.capabilities.share && (
+        <DashButton variant="tintedBlue" size="medium" className="quick-receive-share" data-testid="quick-receive-share" disabled={!address.data} onClick={() => address.data && share(address.data.address)}>
           {t("receive.share")}
         </DashButton>
       )}
