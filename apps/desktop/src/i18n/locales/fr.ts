@@ -113,7 +113,7 @@ export const fr: Record<string, Message> = {
   "pay.result.txid": "Identifiant de transaction",
   "pay.confirm.recipients": { one: "À ({count})", other: "À ({count})" },
   "pay.confirm.acceptedWith": "Acceptée avec ce paiement",
-  "pay.confirm.acceptQuestion": "Accepter la demande de contact de {name} et envoyer ce paiement ?",
+  "pay.confirm.acceptQuestion": "Accepter la demande de {name} et payer ?",
   "pay.request.expiresIn": "dans {time}",
   "pay.route.pending.chip": "En attente",
   "pay.route.pendingNote": "Vérifiez « Pending transfers » sur Accueil avant de renvoyer.",

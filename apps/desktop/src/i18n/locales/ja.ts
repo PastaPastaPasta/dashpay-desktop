@@ -113,7 +113,7 @@ export const ja: Record<string, Message> = {
   "pay.result.txid": "取引 ID",
   "pay.confirm.recipients": { other: "受取人 {count} 人" },
   "pay.confirm.acceptedWith": "この支払いで承認",
-  "pay.confirm.acceptQuestion": "{name}さんのコンタクトリクエストを承認して、この支払いを送りますか？",
+  "pay.confirm.acceptQuestion": "{name}さんのリクエストを承認して支払いますか？",
   "pay.request.expiresIn": "あと{time}",
   "pay.route.pending.chip": "保留中",
   "pay.route.pendingNote": "再度送金する前に、ホームの「Pending transfers」を確認してください。",
