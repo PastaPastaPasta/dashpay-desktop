@@ -1749,6 +1749,60 @@
   line-height: var(--dw-type-headline-line);
 }
 
+/* The username copies on a tap, as the address does, in the address row's pattern: the line reaches into the card's
+   padding and keeps the icon's room at both ends, so the name stays centred under the code and the icon inside the
+   card at every length (a long name wraps a little sooner than a bare line would). Its box keeps the line's height;
+   the tap reaches past it. */
+[data-layout="compact"] .receive-username-copy {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--dw-space-xs);
+  padding: 0 var(--dw-space-s);
+  padding-inline-start: calc(var(--dw-space-s) + 20px + var(--dw-space-xs));
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  transition: background-color 150ms var(--compact-ease);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .receive-username-copy {
+  margin-inline: calc(-1 * var(--dw-space-m));
+}
+
+[data-layout="compact"] .receive-username-copy[data-pressed] {
+  background: var(--dw-role-field-fill);
+}
+
+[data-layout="compact"] .receive-username-text {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .receive-username-copy::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: max(100%, var(--compact-tap));
+  transform: translateY(-50%);
+}
+
+[data-layout="compact"] .receive-username-copy .receive-copy-glyph {
+  width: 20px;
+  height: 20px;
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .receive-username-copy .receive-copy-glyph.is-copied {
+  color: var(--dw-role-success-text);
+}
+
 /* The address: one line and a copy icon, the whole of it the copy button. The text is centred on
    the code above it: the start pads as much as the icon and its gap take at the end (B-20). */
 [data-layout="compact"] .receive-address-copy {

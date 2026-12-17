@@ -216,7 +216,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           </div>
           {typeof user === "string" && (
             <CompactOnly>
-              <p className="receive-username verbatim" data-testid="receive-username">{`@${user}`}</p>
+              <UsernameCopy username={user} />
             </CompactOnly>
           )}
         </>
@@ -324,6 +324,21 @@ function AddressCopy({ address, testId, addressTestId }: { address: string; test
       </button>
       {/* Beside the button, not in it: a button's own words are its name, and a change in them is not read. */}
       <span className="sr-only" role="status" data-testid={`${testId}-status`}>{copied && t("components.copy.copied")}</span>
+    </>
+  );
+}
+
+/** The username a payer can pay by: the line a copy button, confirming in place as the address does. */
+function UsernameCopy({ username }: { username: string }) {
+  const t = useT();
+  const { copied, copy } = useCopy(undefined, false, true);
+  return (
+    <>
+      <button type="button" className="receive-username receive-username-copy verbatim" data-testid="receive-username" data-copied={copied || undefined} aria-label={t("receive.copyUsernameOf", { username })} onClick={() => void copy(username)}>
+        <span className="receive-username-text">{`@${username}`}</span>
+        {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      </button>
+      <span className="sr-only" role="status" data-testid="receive-username-status">{copied && t("components.copy.copied")}</span>
     </>
   );
 }
