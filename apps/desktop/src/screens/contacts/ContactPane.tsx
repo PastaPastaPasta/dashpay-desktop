@@ -77,7 +77,7 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
     <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
       {pushed.closing ? shownSlot.current : slot}
       {compact && !adding && selected && pane && selected.relation === "contact" && !pushed.closing && (
-        <ContactMore walletId={pane.walletId} identity={selected.contact} username={selected.username} />
+        <ContactMore key={`${pane.walletId}:${pane.identity}:${selected.contact}`} walletId={pane.walletId} identity={selected.contact} username={selected.username} />
       )}
     </aside>
   );

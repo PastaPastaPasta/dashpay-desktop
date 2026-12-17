@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { deliverConnect } from "../connect";
+import { IDENTITY } from "../../src/fixture/dashpay";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // The DashPay tab on a phone keeps one way to each place: no profile card and no bell over the
@@ -115,6 +116,35 @@ test("a contact's page: Pay is its one button, and Send tip is in the top bar's 
   await expect(page.getByTestId("contacts-groups")).toBeVisible();
   await expect(page.getByTestId("contact-more")).toHaveCount(0);
 });
+
+// A tapped notification opens another contact while Bob's page is open: what the ⋯ opened for Bob
+// (its tip sheet, or its menu) goes with Bob, and Carol's page starts with nothing open.
+for (const opened of ["tip sheet", "menu"] as const)
+  test(`a notification opening another contact closes the ⋯'s ${opened} for the one before`, async ({ page }) => {
+    await openContact(page, "Bob Builder");
+    await page.getByTestId("contact-more").tap();
+    if (opened === "tip sheet") {
+      await page.getByTestId("contact-more-tip").tap();
+      await expect(page.getByTestId("tip-sheet")).toBeVisible();
+      await expect(page.getByTestId("tip-sheet")).toContainText("@bob");
+    } else await expect(page.getByTestId("contact-more-tip")).toBeVisible();
+    const sends = () => page.evaluate(() => Object.keys(window.__dwFixture!.world.send.sent).length + Object.keys(window.__dwFixture!.world.send.prepared).length);
+    const before = await sends();
+    await page.evaluate((carol) => {
+      const f = window.__dwFixture!;
+      f.shellEvent({ kind: "open", target: { kind: "contact", walletId: f.world.wallets[0].summary.walletId, contact: carol } });
+    }, IDENTITY.carol);
+    await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
+    await settle(page);
+    await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("contact-more-tip")).toHaveCount(0);
+    expect(await sends(), "nothing prepared or sent").toBe(before);
+    const more = page.getByTestId("contact-more");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.tap();
+    await page.getByTestId("contact-more-tip").tap();
+    await expect(page.getByTestId("tip-sheet")).toContainText("@carol");
+  });
 
 test("a contact request's page has no ⋯: Send tip is for contacts", async ({ page }) => {
   await openContact(page, "heidi");
