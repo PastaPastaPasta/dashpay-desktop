@@ -678,6 +678,40 @@ export const masternodes = {
       check: { matched: "matches", unchecked: "not checked", key_mismatch: "doesn't match" },
       line: "{role} · {check}",
     },
+    /** Import keys: many masternodes' keys at once, pasted or read from a file by the app itself. */
+    importKeys: {
+      menu: "Import keys",
+      title: "Import masternode keys",
+      intro: "Add the owner, voting or payout keys of many masternodes at once. Each masternode joins My masternodes.",
+      input: "Private keys, one per line",
+      inputHelp:
+        "Compressed WIF or 64 hex characters. If a key isn't found, add its masternode's ProTx hash after it: key:ProTx hash. Lines that start with # are skipped. Every wallet on this computer can use these keys. Backups don't include them: keep your own copy.",
+      "inputHelp@mobile":
+        "Compressed WIF or 64 hex characters. If a key isn't found, add its masternode's ProTx hash after it: key:ProTx hash. Lines that start with # are skipped. Every wallet on this device can use these keys. Backups don't include them: keep your own copy.",
+      file: "Choose a file",
+      submit: "Import keys",
+      busy: "Checking each key…",
+      locked: "Unlock to import keys.",
+      empty: "Paste at least one private key.",
+      tooMany: "One import takes up to 500 keys. Import a longer list in parts.",
+      refused: "Couldn’t read keys from this file. It must be a text file of up to 500 keys, one per line.",
+      added: { one: "Keys added for {count} masternode.", other: "Keys added for {count} masternodes." },
+      already: { one: "{count} key was already added.", other: "{count} keys were already added." },
+      nothing: "No key was added.",
+      problems: "Not imported",
+      /** One line of the list that wasn't imported; `line` is its number in what was pasted. */
+      result: {
+        invalid: "Line {line}: not a private key for this network.",
+        not_found: "Line {line}: no masternode found for this key. Add its ProTx hash after the key.",
+        unknown_masternode: "Line {line}: couldn’t match this key to a masternode with that ProTx hash.",
+        no_role: "Line {line}: not an active owner, voting or payout key of this masternode.",
+        unavailable: "Line {line}: couldn't check this key yet. Try again once the wallet has synced and Platform answers.",
+        key_exists: "Line {line}: another key is already added for this masternode. Remove it first.",
+        failed: "Line {line}: the key couldn't be saved. Try again.",
+      },
+      withdraw: "Withdraw rewards",
+      done: "Done",
+    },
     /** Stop tracking (MG-10 §1.2). */
     untrack: {
       menu: "Stop tracking",
@@ -1773,6 +1807,80 @@ export const masternodes = {
     checkFailedLine: "Couldn't check which known masternodes these keys belong to.",
     /** Above Reveal: the app can't keep every desktop's screen sharing out (Linux). */
     screenWarning: "Stop any screen sharing or recording, and make sure no one can see your screen.",
+  },
+  /** Withdraw all: every evonode's Platform rewards this wallet holds a key for, in one go. */
+  withdrawAll: {
+    menu: "Withdraw all rewards",
+    title: "Withdraw all rewards",
+    loading: "Checking Platform for rewards… {done} of {total}",
+    none: "No evonode here has rewards this wallet can withdraw.",
+    noneHelp: "Add an evonode's owner or payout key to withdraw its rewards.",
+    to: "Send to",
+    toPayout: "Payout addresses",
+    "toPayout@mobile": "Payout",
+    toWallet: "This wallet",
+    toOther: "Another address",
+    "toOther@mobile": "Other",
+    address: "Dash address",
+    /** Evonodes whose only key here is the owner key: Platform pays their registered payout address. */
+    ownerFixed: {
+      one: "{count} evonode signs with its owner key. Platform pays its registered payout address.",
+      other: "{count} evonodes sign with their owner keys. Platform pays their registered payout addresses.",
+    },
+    ownerUnknown: {
+      one: "Can't check the payout address of {count} evonode. If it's a P2SH address, leave it out: the rewards would be lost.",
+      other: "Can't check the payout addresses of {count} evonodes. If one is a P2SH address, leave it out: the rewards would be lost.",
+    },
+    ownerUnknownConfirm: {
+      one: "I checked that its payout address isn't a P2SH address",
+      other: "I checked that none of these payout addresses is a P2SH address",
+    },
+    /** After an evonode's address in the list: the key that signs, and a payout address the wallet can't check. */
+    ownerKey: "owner key",
+    unchecked: "owner key, address not checked",
+    /** Under the review when an owner key signs: Platform, not the wallet, picks where it pays. */
+    ownerWarning: "The wallet checks each registered payout address again before signing. A later change to a registered payout can still redirect that payment before Platform processes it.",
+    /** Why an evonode with a key here is left out of this withdrawal. */
+    skip: {
+      below_minimum: "Not enough rewards yet",
+      open: "An earlier withdrawal is still being checked",
+      checking: "Waiting for a verified payout address",
+      p2sh: "The owner key can't withdraw to a P2SH payout address",
+      unverified: "Can't check this evonode yet",
+      failed: "Couldn't read Platform",
+    },
+    select: "Withdraw from {name}",
+    total: "Total",
+    count: { one: "{count} evonode", other: "{count} evonodes" },
+    expected: "Expected after Core fees",
+    fee: "Platform fee reserves",
+    review: "Review",
+    edit: "Back",
+    confirm: "Withdraw all",
+    /** The review's summary above the PIN pad. */
+    action: "Withdraw {amount}",
+    tail: { one: "from {count} evonode", other: "from {count} evonodes" },
+    reviewTitle: "Review withdrawals",
+    changed: "Some details changed. Review the withdrawals again.",
+    sending: "Withdrawing… {done} of {total}",
+    stop: "Stop",
+    stopping: "Stopping after this one…",
+    /** One evonode's result once the run reached it. */
+    row: {
+      waiting: "Waiting",
+      sending: "Sending…",
+      sent: "Sent. Checking the result…",
+      done: "Accepted by Platform",
+      refused: "Platform refused it",
+      changed: "Not sent: its details changed",
+      expired: "Not sent: the confirmation timed out",
+      stopped: "Not sent",
+    },
+    summary: { one: "{sent} of {count} withdrawal sent.", other: "{sent} of {count} withdrawals sent." },
+    timing: "Platform pays each withdrawal out in turn. Its daily limit can delay some by hours. Each evonode's Withdraw rewards shows its progress.",
+    again: "Continue with the rest",
+    done: "Done",
+    importKeys: "Import keys",
   },
   withdraw: {
     title: "Withdraw rewards",

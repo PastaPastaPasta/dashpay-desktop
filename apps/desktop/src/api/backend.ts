@@ -9,7 +9,7 @@ import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { TrezorAccount } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
-import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
+import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -776,6 +776,10 @@ export interface Backend {
   /** Needs an unlocked vault; the key is never echoed. */
   mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName>;
   mnDetachKey(proTxHash: string, role: AttachedKeyRoleName): Promise<boolean>;
+  /** Many keys at once, one a line (`key` or `key:proTxHash`). Needs an unlocked vault; no key is echoed. */
+  mnImportKeys(text: string): Promise<KeyImportLine[]>;
+  /** The same from a file the app reads itself; `null` when the user cancelled. */
+  mnImportKeysFile(): Promise<KeyImportLine[] | null>;
   mnKeys(walletId: string, role: MasternodeKeyRoleName, start: number, count: number): Promise<MasternodeKeyInfo[]>;
   /** Consumes a `revealSecret` grant; the result is secret and never cached. */
   mnRevealKey(walletId: string, role: MasternodeKeyRoleName, index: number, grant: string): Promise<RevealedMasternodeKey>;

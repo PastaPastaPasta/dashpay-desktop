@@ -872,6 +872,74 @@ fn export_standby_runs_on_mainnet() {
     }
 }
 
+/// A key file is read by dw-app: the dialog's path and the file's text never
+/// reach the renderer, a cancel answers `null`, and no result repeats a key.
+/// The renderer's own file commands refuse the purpose.
+#[test]
+fn a_key_file_is_read_by_the_app_and_no_result_repeats_a_key() {
+    use crate::shell::files::{FilePurpose, FileRequest};
+    use tauri::Manager;
+    let (demo, _wallet) = demo_with_wallet();
+    let shell = Arc::clone(&demo.handle().state::<crate::state::AppState>().shell);
+    let dir = dw_testutil::private_tempdir();
+    let answer = Arc::new(Mutex::new(None::<std::path::PathBuf>));
+    let asked = Arc::new(Mutex::new(Vec::<FileRequest>::new()));
+    let (a, q) = (Arc::clone(&answer), Arc::clone(&asked));
+    shell.on_choose(Box::new(move |request| {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        q.lock().unwrap().push(request);
+        let _ = tx.send(a.lock().unwrap().clone());
+        rx
+    }));
+    assert_eq!(demo.ok("mn_import_keys_file", json!({})), Value::Null);
+
+    let key = "01".repeat(32);
+    let text = format!("# my evonodes\n{key}\nnot a key\n");
+    let file = dir.path().join("keys.txt");
+    std::fs::write(&file, &text).unwrap();
+    *answer.lock().unwrap() = Some(file.clone());
+    let rows = demo.ok("mn_import_keys_file", json!({}));
+    let lines: Vec<_> = (rows.as_array().unwrap().iter())
+        .map(|r| (r["line"].as_u64().unwrap(), r["result"].as_str().unwrap()))
+        .collect();
+    // No masternode list and no Platform answer here: the key can't be
+    // placed, which is never "added".
+    assert_eq!(lines.len(), 2, "{rows}");
+    assert_eq!(lines[0].0, 2);
+    assert!(["unavailable", "not_found"].contains(&lines[0].1), "{rows}");
+    assert_eq!(lines[1], (3, "invalid"));
+    assert!(!rows.to_string().contains(&key), "{rows}");
+    assert!(rows.to_string().contains("\"proTxHash\":null"), "{rows}");
+    assert_eq!(demo.ok("mn_import_keys", json!({ "text": text })), rows);
+
+    for refused in ["", "# nothing here\n\n"] {
+        demo.err(
+            "mn_import_keys",
+            json!({ "text": refused }),
+            "invalid_argument",
+        );
+    }
+    std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+    let e = demo.err("mn_import_keys_file", json!({}), "invalid_argument");
+    assert!(!e.to_string().contains("keys.txt"), "{e}");
+
+    for (command, args) in [
+        (
+            "choose_file_path",
+            json!({ "purpose": "masternodeKeys", "save": false, "suggestedName": null }),
+        ),
+        ("open_file", json!({ "purpose": "masternodeKeys" })),
+    ] {
+        demo.err(command, args, "invalid_argument");
+    }
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 3, "the refused commands open no dialog");
+    for r in asked.iter() {
+        assert_eq!(r.purpose, FilePurpose::MasternodeKeys);
+        assert!(!r.save);
+    }
+}
+
 /// Issue #990: `mn_resend_operation` refuses `dissolve` and `update_share` rows
 /// on mainnet before redeeming the grant, and lets them reach the engine off
 /// mainnet. Non-shared rows still reach the engine on mainnet.

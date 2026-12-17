@@ -39,6 +39,9 @@ pub enum FilePurpose {
     /// text file, written by dw-app so its signed lines never reach the
     /// renderer.
     StandbyDissolution,
+    /// A text file of masternode private keys, one a line (`mn_import_keys_file`):
+    /// read by dw-app, so its keys never reach the renderer.
+    MasternodeKeys,
 }
 
 /// A dialog's words and filter.
@@ -53,6 +56,10 @@ pub struct PurposeSpec {
 
 /// The largest shared-masternode message the engine reads (MG-04b §2.2).
 const MAX_SHARED_MESSAGE_BYTES: u64 = 2 << 20;
+
+/// The largest masternode key file: 500 lines of a key and a ProTx hash are
+/// under 64 KiB.
+const MAX_KEY_FILE_BYTES: u64 = 256 << 10;
 
 /// Files other than PSBTs that `open_file` reads: far above any real one.
 const MAX_OTHER_BYTES: u64 = 16 * 1024 * 1024;
@@ -134,6 +141,13 @@ impl FilePurpose {
                 filter: "Standby dissolution",
                 extensions: &["txt"],
                 max_bytes: MAX_SHARED_MESSAGE_BYTES + 1,
+            },
+            FilePurpose::MasternodeKeys => PurposeSpec {
+                open_title: "Open Masternode Key File",
+                save_title: "Save Masternode Key File",
+                filter: "Text files",
+                extensions: &["txt"],
+                max_bytes: MAX_KEY_FILE_BYTES + 1,
             },
         }
     }

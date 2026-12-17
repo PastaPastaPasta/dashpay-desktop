@@ -1505,6 +1505,33 @@ for (const theme of THEMES) {
   }
 }
 
+// Import keys, and Withdraw all rewards over three evonodes: two that sign with their payout keys and one with
+// its owner key, whose payout address the wallet can't check.
+for (const theme of THEMES) {
+  test(`visual mn-import-keys ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-page-more").click();
+    await page.getByRole("menuitem", { name: "Import keys" }).click();
+    await page.getByTestId("mn-import-keys-input").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-import-keys", theme);
+  });
+
+  test(`visual mn-withdraw-all ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("mn-evonodes-keys", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    await page.getByTestId("mn-withdraw-all-total").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "mn-withdraw-all", theme);
+  });
+}
+
 // Masternode keys (MG-10 §1.5): the operator segment with its first keypair open, its secret hidden.
 for (const theme of THEMES) {
   test(`visual mn-keys ${theme}`, async ({ page }) => {
