@@ -213,6 +213,10 @@ for (const [kind, summary] of Object.entries(FILE_KINDS))
     await expect(page.getByTestId("home-backup-reminder")).toHaveCount(0);
     await file.tap();
     await expect(page.getByTestId("settings-backup")).toBeVisible();
+    // Back from Settings ▸ Backups is Home, the tile still there.
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("hero").waitFor();
+    await expect(file).toBeVisible();
     await page.evaluate(() => {
       const id = window.__dwFixture!.world.wallets[0].summary.walletId;
       localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [id]: { fundedAt: 1, backedUp: true } }));
