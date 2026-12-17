@@ -107,44 +107,41 @@ test("a contact's page: Pay is its one button, and Send tip is in the top bar's 
   const box = (await more.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   await more.tap();
+  // Send tip opens Send to their username: no sheet of addresses to choose from.
   await page.getByTestId("contact-more-tip").tap();
-  await expect(page.getByTestId("tip-sheet")).toBeVisible();
-  await page.getByTestId("tip-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("pay-recipient-note")).toContainText("@bob receives this");
+  await expect(page.getByTestId("pay-payee")).toContainText("bob");
   await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("contact-pane-actions")).toBeVisible();
   // Back on the list, the ⋯ goes with the page.
   await page.getByTestId("compact-back").tap();
   await expect(page.getByTestId("contacts-groups")).toBeVisible();
   await expect(page.getByTestId("contact-more")).toHaveCount(0);
 });
 
-// A tapped notification opens another contact while Bob's page is open: what the ⋯ opened for Bob
-// (its tip sheet, or its menu) goes with Bob, and Carol's page starts with nothing open.
-for (const opened of ["tip sheet", "menu"] as const)
-  test(`a notification opening another contact closes the ⋯'s ${opened} for the one before`, async ({ page }) => {
-    await openContact(page, "Bob Builder");
-    await page.getByTestId("contact-more").tap();
-    if (opened === "tip sheet") {
-      await page.getByTestId("contact-more-tip").tap();
-      await expect(page.getByTestId("tip-sheet")).toBeVisible();
-      await expect(page.getByTestId("tip-sheet")).toContainText("@bob");
-    } else await expect(page.getByTestId("contact-more-tip")).toBeVisible();
-    const sends = () => page.evaluate(() => Object.keys(window.__dwFixture!.world.send.sent).length + Object.keys(window.__dwFixture!.world.send.prepared).length);
-    const before = await sends();
-    await page.evaluate((carol) => {
-      const f = window.__dwFixture!;
-      f.shellEvent({ kind: "open", target: { kind: "contact", walletId: f.world.wallets[0].summary.walletId, contact: carol } });
-    }, IDENTITY.carol);
-    await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
-    await settle(page);
-    await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
-    await expect(page.locator(".contact-more .dropdown-menu")).toHaveCount(0);
-    expect(await sends(), "nothing prepared or sent").toBe(before);
-    const more = page.getByTestId("contact-more");
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await more.tap();
-    await page.getByTestId("contact-more-tip").tap();
-    await expect(page.getByTestId("tip-sheet")).toContainText("@carol");
-  });
+// A tapped notification opens another contact while Bob's ⋯ menu is open: the menu goes with Bob, and
+// Carol's page starts with nothing open.
+test("a notification opening another contact closes the ⋯'s menu for the one before", async ({ page }) => {
+  await openContact(page, "Bob Builder");
+  await page.getByTestId("contact-more").tap();
+  await expect(page.getByTestId("contact-more-tip")).toBeVisible();
+  const sends = () => page.evaluate(() => Object.keys(window.__dwFixture!.world.send.sent).length + Object.keys(window.__dwFixture!.world.send.prepared).length);
+  const before = await sends();
+  await page.evaluate((carol) => {
+    const f = window.__dwFixture!;
+    f.shellEvent({ kind: "open", target: { kind: "contact", walletId: f.world.wallets[0].summary.walletId, contact: carol } });
+  }, IDENTITY.carol);
+  await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
+  await settle(page);
+  await expect(page.locator(".contact-more .dropdown-menu")).toHaveCount(0);
+  expect(await sends(), "nothing prepared or sent").toBe(before);
+  const more = page.getByTestId("contact-more");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.tap();
+  await page.getByTestId("contact-more-tip").tap();
+  await expect(page.getByTestId("pay-payee")).toContainText("carol");
+});
 
 test("a contact request's page has no ⋯: Send tip is for contacts", async ({ page }) => {
   await openContact(page, "heidi");
@@ -524,7 +521,7 @@ test("the ⋯ menu takes a tap on Send tip from its first frame, its bar raised 
   expect(drawn.filter((f) => f.z === rest.z), "frames the bar was not raised").toEqual([]);
   await page.getByTestId("compact-back").tap();
   await expect(page.locator(MORE_LIST)).toHaveCount(0);
-  // Held at its first frame (nothing of its rows yet painted), a tap at Send tip still opens the tip sheet.
+  // Held at its first frame (nothing of its rows yet painted), a tap at Send tip still opens Send to them.
   await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
   await settle(page);
   await page.evaluate(() => {
@@ -540,10 +537,10 @@ test("the ⋯ menu takes a tap on Send tip from its first frame, its bar raised 
   });
   await page.getByTestId("contact-more").tap();
   await page.getByTestId("contact-more-tip").tap();
-  await expect(page.getByTestId("tip-sheet")).toContainText("@bob");
+  await expect(page.getByTestId("pay-payee")).toContainText("bob");
 });
 
-test("a pick in the ⋯ menu removes it in that frame, opens the tip sheet and puts the focus in it", async ({ page }) => {
+test("a pick in the ⋯ menu removes it in that frame and opens Send to them", async ({ page }) => {
   const rest = await moreAtRest(page);
   await openMore(page);
   await watchMore(page, 30, ["click"]);
@@ -551,8 +548,8 @@ test("a pick in the ⋯ menu removes it in that frame, opens the tip sheet and p
   const { after } = await moreFrames(page);
   expect(after.filter((f) => f.list), "frames that drew the menu after the pick").toEqual([]);
   expect(after.filter((f) => f.z !== rest.z), "frames the bar stayed raised").toEqual([]);
-  await expect(page.getByTestId("tip-sheet")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="tip-sheet"]'))).toBe(true);
+  await expect(page.getByTestId("pay-payee")).toContainText("bob");
+  await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
   await expect(page.locator(MORE_LIST)).toHaveCount(0);
 });
 
