@@ -159,8 +159,11 @@ test("the editor shows the tile in Send's slot and changes only the others; Send
   await expect(held).toBeDisabled();
   await expect(held).toContainText("Back up");
   await expect(page.getByTestId("shortcut-slot-0")).toHaveAttribute("aria-checked", "true");
-  // Move stops at the tile; Send, under it, cannot be taken from it.
+  // Move stops at the tile and says why; at the bar's end it says nothing. Send, under the tile, cannot be taken from it.
   await expect(page.getByTestId("shortcut-move-right")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-move-right")).toHaveAccessibleDescription("Back up first");
+  await expect(page.getByTestId("shortcut-move-left")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-move-left")).toHaveAccessibleDescription("");
   await expect(page.getByTestId("shortcut-choice-send")).toBeDisabled();
   await page.getByTestId("shortcut-choice-activity").tap();
   await expect(page.getByTestId("shortcut-slot-0")).toContainText("Activity");
@@ -234,9 +237,13 @@ test("the editor cannot move Send from under the tile with the defaults, nor rep
   await tile(page).waitFor();
   await openEditor(page);
   await page.getByTestId("shortcut-slot-1").tap();
-  // The defaults would put Send, and the tile, in slot 2.
+  // The defaults would put Send, and the tile, in slot 2. Each control the tile holds back says why.
+  await expect(page.getByTestId("shortcut-tile-why")).toHaveText("Back up first");
   await expect(page.getByTestId("shortcut-editor-reset")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-editor-reset")).toHaveAccessibleDescription("Back up first");
   await expect(page.getByTestId("shortcut-slot-3")).toBeDisabled();
+  await expect(page.getByTestId("shortcut-slot-3")).toHaveAccessibleDescription("Back up first");
+  await expect(page.getByTestId("shortcut-choice-send")).toHaveAccessibleDescription("Back up first");
   await page.getByTestId("shortcut-choice-activity").tap();
   await expect.poll(() => savedBar(page)).toEqual(["receive", "activity", "transfer", "send"]);
   await expect(page.getByTestId("shortcut-slot-1")).toHaveAttribute("aria-checked", "true");
@@ -250,9 +257,11 @@ test("on a bar with no Send, the editor cannot place Send or Back up, which woul
   await tile(page).waitFor();
   await openEditor(page);
   await page.getByTestId("shortcut-slot-1").tap();
-  await expect(page.getByTestId("shortcut-choice-send")).toBeDisabled();
-  await expect(page.getByTestId("shortcut-choice-backup")).toBeDisabled();
-  await expect(page.getByTestId("shortcut-choice-activity")).toBeDisabled();
+  for (const id of ["send", "backup", "activity"]) {
+    await expect(page.getByTestId(`shortcut-choice-${id}`)).toBeDisabled();
+    await expect(page.getByTestId(`shortcut-choice-${id}`)).toHaveAccessibleDescription("Back up first");
+  }
+  await expect(page.getByTestId("shortcut-choice-swap")).toHaveAccessibleDescription("");
   await page.getByTestId("shortcut-choice-swap").tap();
   await expect.poll(() => savedBar(page)).toEqual(["receive", "swap", "transfer", "activity"]);
   await page.getByTestId("shortcut-editor-done").tap();

@@ -180,6 +180,8 @@ export const home = {
       /** The list under the slots; {position} is the chosen slot. */
       choose: "Use for shortcut {position}",
       onHome: "On Home",
+      /** Why the editor can't change the Back up tile's slot, or move or replace what it covers, until the backup is made. */
+      tileWhy: "Back up first",
       moveLeft: "Move left",
       moveRight: "Move right",
       reset: "Use the defaults",

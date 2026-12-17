@@ -2,7 +2,7 @@
 // destinations; its Edit button, a long press on a phone, or a right click on a computer opens the
 // editor, where a slot is picked and then what goes in it. Each change is saved at once.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
 import { useLaunch } from "../app/App";
@@ -370,6 +370,10 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   const slot = tile ? selectedSlot(picked, held) : picked;
   // A change that would move or replace what the tile covers is refused here, not only by a disabled button.
   const allowed = (next: readonly ShortcutId[]) => !tile || keepsTile(bar, next);
+  // One reason for every control the tile holds back, on a line shown from the editor's first frame.
+  const whyId = useId();
+  const tileWhy = tile ? t("home.shortcuts.editor.tileWhy") : null;
+  const heldBack = (next: readonly ShortcutId[]) => (allowed(next) ? null : tileWhy);
   const offered = available(ctx);
   const wallets = useWallets();
   const save = (next: ShortcutId[] | null) => {
@@ -399,6 +403,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
               aria-checked={false}
               disabled
               className="shortcut-slot is-backup-tile"
+              aria-describedby={whyId}
               data-testid={`shortcut-slot-${i}`}
               aria-label={t("home.shortcuts.editor.slot", { position: i + 1, name: t("home.shortcuts.backupTile") })}
             >
@@ -429,19 +434,24 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
         )}
       </div>
       <div className="shortcut-move">
-        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0 || !allowed(moveShortcut(bar, slot, -1))} onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0 || !allowed(moveShortcut(bar, slot, -1))} why={slot === 0 ? null : heldBack(moveShortcut(bar, slot, -1))} whyId={whyId} onClick={() => {
           save(moveShortcut(bar, slot, -1));
           setSlot(slot - 1);
         }}>
           {t("home.shortcuts.editor.moveLeft")}
         </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-right" disabled={slot >= bar.length - 1 || !allowed(moveShortcut(bar, slot, 1))} onClick={() => {
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-right" disabled={slot >= bar.length - 1 || !allowed(moveShortcut(bar, slot, 1))} why={slot >= bar.length - 1 ? null : heldBack(moveShortcut(bar, slot, 1))} whyId={whyId} onClick={() => {
           save(moveShortcut(bar, slot, 1));
           setSlot(slot + 1);
         }}>
           {t("home.shortcuts.editor.moveRight")}
         </DashButton>
       </div>
+      {tileWhy && (
+        <p className="field-hint shortcut-tile-why" id={whyId} data-testid="shortcut-tile-why">
+          {tileWhy}
+        </p>
+      )}
       <h3 className="shortcut-choices-title" id="shortcut-choices-title">
         {t("home.shortcuts.editor.choose", { position: slot + 1 })}
       </h3>
@@ -455,6 +465,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
                 className="shortcut-choice"
                 data-testid={`shortcut-choice-${id}`}
                 disabled={!allowed(placeShortcut(bar, slot, id))}
+                aria-describedby={allowed(placeShortcut(bar, slot, id)) ? undefined : whyId}
                 aria-current={at === slot || undefined}
                 onClick={() => {
                   device.haptic("selection");
@@ -484,7 +495,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
         <DashButton variant="filledBlue" data-testid="shortcut-editor-done" onClick={onClose}>
           {t("home.shortcuts.editor.done")}
         </DashButton>
-        <DashButton variant="tintedGray" data-testid="shortcut-editor-reset" disabled={isDefault || !allowed(shownShortcuts(undefined, ctx))} onClick={() => save(null)}>
+        <DashButton variant="tintedGray" data-testid="shortcut-editor-reset" disabled={isDefault || !allowed(shownShortcuts(undefined, ctx))} why={isDefault ? null : heldBack(shownShortcuts(undefined, ctx))} whyId={whyId} onClick={() => save(null)}>
           {t("home.shortcuts.editor.reset")}
         </DashButton>
       </div>
