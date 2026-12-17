@@ -202,7 +202,6 @@ export const zh: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "取消这笔 {amount} 的转账",
   "components.pinStep.finish": "完成这笔 {amount} 的转账",
   "components.pinStep.finishTransfers": "完成转账，最多 {amount}",
-  "components.pinStep.finishAll": "完成 {count} 笔转账，最多 {amount}",
   "components.pinStep.continueRegistration": "继续注册，最多 {amount}",
   "components.pinStep.combine": "合并 {coins} 个币，手续费 {amount}",
   "components.pinStep.signTotal": "签名，合计 {amount}",

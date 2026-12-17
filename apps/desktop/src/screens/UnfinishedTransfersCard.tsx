@@ -215,7 +215,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
     finish: () => view?.lock && reviewed([view.lock], () => view.lock && void model.finish(view.lock).then(() => model.state.kind === "idle" && device.haptic("success"))),
     finishAll: () => {
       const ready = view?.locks.filter((l) => l.state === "ready") ?? [];
-      return view && reviewed(ready, () => void model.finishAll(ready.length));
+      return view && reviewed(ready, () => void model.finishAll());
     },
     checkAgain: () => view && reviewed(view.unanswered, () => void model.checkAgain(view.unanswered)),
     details: () => setDetails(true),
@@ -327,7 +327,7 @@ function useRecoveryWords(model: RecoveryModel, network: NetworkInfo) {
   const exact = useFormats(network, "exact");
   model.describe = (ask) =>
     ask.kind === "all"
-      ? { head: tr("components.pinStep.finishAll", { count: String(ask.count), amount: exact.duffs(Number(grantCapDuffs([{ kind: "platformOp", ...ask.cap }]))) }), tail: "" }
+      ? { head: tr("components.pinStep.finishTransfers", { amount: exact.duffs(Number(grantCapDuffs([{ kind: "platformOp", ...ask.cap }]))) }), tail: "" }
       : ask.kind === "recover"
       ? { head: tr("components.pinStep.recover", { amount: exact.duffs(creditsToDuffs(ask.credits)) }), tail: tr("components.pinStep.recoverToPlatform") }
       : ask.lock.recoveryPlan

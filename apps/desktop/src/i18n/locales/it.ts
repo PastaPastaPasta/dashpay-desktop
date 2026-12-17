@@ -203,7 +203,6 @@ export const it: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "Annulla questo trasferimento di {amount}",
   "components.pinStep.finish": "Completa questo trasferimento di {amount}",
   "components.pinStep.finishTransfers": "Completa trasferimenti, fino a {amount}",
-  "components.pinStep.finishAll": "Completa {count} trasferimenti, fino a {amount}",
   "components.pinStep.continueRegistration": "Continua registrazione, fino a {amount}",
   "components.pinStep.combine": "Unisci {coins} monete, commissione {amount}",
   "components.pinStep.signTotal": "Firma, totale {amount}",

@@ -203,7 +203,6 @@ export const ar: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "إلغاء هذا التحويل البالغ {amount}",
   "components.pinStep.finish": "إكمال هذا التحويل البالغ {amount}",
   "components.pinStep.finishTransfers": "إكمال التحويلات، حتى {amount}",
-  "components.pinStep.finishAll": "إكمال التحويلات ({count})، حتى {amount}",
   "components.pinStep.continueRegistration": "متابعة التسجيل، حتى {amount}",
   "components.pinStep.combine": "دمج العملات ({coins})، الرسم {amount}",
   "components.pinStep.signTotal": "توقيع، الإجمالي {amount}",

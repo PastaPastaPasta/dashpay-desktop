@@ -203,7 +203,6 @@ export const ru: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "Отменить этот перевод на {amount}",
   "components.pinStep.finish": "Завершить этот перевод на {amount}",
   "components.pinStep.finishTransfers": "Завершить переводы, до {amount}",
-  "components.pinStep.finishAll": "Завершить переводы ({count}), до {amount}",
   "components.pinStep.continueRegistration": "Продолжить регистрацию, до {amount}",
   "components.pinStep.combine": "Объединить монеты ({coins}), комиссия {amount}",
   "components.pinStep.signTotal": "Подписать, итого {amount}",

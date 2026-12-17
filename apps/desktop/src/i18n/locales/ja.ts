@@ -203,7 +203,6 @@ export const ja: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "{amount} のこの送金をキャンセル",
   "components.pinStep.finish": "{amount} のこの送金を完了",
   "components.pinStep.finishTransfers": "送金を完了（最大 {amount}）",
-  "components.pinStep.finishAll": "{count} 件の送金を完了（最大 {amount}）",
   "components.pinStep.continueRegistration": "登録を続行（最大 {amount}）",
   "components.pinStep.combine": "{coins} 枚のコインを統合（手数料 {amount}）",
   "components.pinStep.signTotal": "署名（合計 {amount}）",

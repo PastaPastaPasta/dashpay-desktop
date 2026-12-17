@@ -203,7 +203,6 @@ export const tr: Record<string, Message> = {
   "components.pinStep.cancelTransfer": "{amount} tutarındaki bu transferi iptal et",
   "components.pinStep.finish": "{amount} tutarındaki bu transferi tamamla",
   "components.pinStep.finishTransfers": "Transferleri tamamla, en fazla {amount}",
-  "components.pinStep.finishAll": "{count} transferi tamamla, en fazla {amount}",
   "components.pinStep.continueRegistration": "Kayda devam et, en fazla {amount}",
   "components.pinStep.combine": "{coins} coin’i birleştir, ücret {amount}",
   "components.pinStep.signTotal": "İmzala, toplam {amount}",

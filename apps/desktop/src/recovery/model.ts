@@ -128,7 +128,7 @@ export type CardAction = "finish" | "finishAll" | "checkAgain" | "recover" | "de
 
 type Action =
   | { kind: "finish"; lock: UnfinishedLock }
-  | { kind: "all"; count?: number }
+  | { kind: "all" }
   | { kind: "check"; locks: UnfinishedLock[] }
   | ({ kind: "recover" } & RecoverAsk);
 
@@ -356,7 +356,7 @@ export class RecoveryModel extends Model {
   /** What each request's PIN step says it approves, in the screen's words and amounts: one lock's
    * finish or recover at a time, so each step names what its own PIN approves. */
   describe:
-    | ((ask: { kind: "finish"; lock: UnfinishedLock } | { kind: "recover"; lock: UnfinishedLock; credits: string } | { kind: "all"; count: number; cap: { maxDuffs: number; maxCredits: string } }) => StepSummary)
+    | ((ask: { kind: "finish"; lock: UnfinishedLock } | { kind: "recover"; lock: UnfinishedLock; credits: string } | { kind: "all"; cap: { maxDuffs: number; maxCredits: string } }) => StepSummary)
     | null = null;
 
   constructor(
@@ -378,10 +378,9 @@ export class RecoveryModel extends Model {
     return this.#run({ kind: "finish", lock });
   }
 
-  /** Repair's "Finish transfers": every unfinished transfer, registrations' and locks'. `count`: how
-   * many the screen that asked showed, for its PIN step. */
-  finishAll(count = 0): Promise<void> {
-    return this.#run({ kind: "all", count });
+  /** Repair's "Finish transfers": every unfinished transfer, registrations' and locks'. */
+  finishAll(): Promise<void> {
+    return this.#run({ kind: "all" });
   }
 
   /** Reads each lock again, one after the other. */
@@ -464,7 +463,7 @@ export class RecoveryModel extends Model {
   async #do(action: Action, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {
     if (action.kind === "all") {
       const caps = await finishGrant(this.api, this.walletId);
-      const said = this.describe?.({ kind: "all", count: action.count ?? 0, cap: caps });
+      const said = this.describe?.({ kind: "all", cap: caps });
       const report = await this.grants.withGrant(
         { kind: "platformOp", maxDuffs: caps.maxDuffs, maxCredits: caps.maxCredits },
         this.walletId,

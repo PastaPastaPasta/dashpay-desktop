@@ -55,7 +55,6 @@ export const components = {
     finish: "Finish this transfer of {amount}",
     /** Finish transfers / Finish all, with the most their PIN approves. */
     finishTransfers: "Finish transfers, up to {amount}",
-    finishAll: "Finish {count} transfers, up to {amount}",
     /** A registration's Continue: the most its PIN approves; its username on the second line. */
     continueRegistration: "Continue registration, up to {amount}",
     combine: "Combine {coins} coins, fee {amount}",
