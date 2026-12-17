@@ -278,7 +278,7 @@ function Credits({
   onTopUp: () => void;
   withdraw: { button: ReactNode; rows: ReactNode };
 }) {
-  useT();
+  const tr = useT();
   const id = useId();
   const [tipDismissed, setTipDismissed] = useState(false);
   const C = PROFILE_COPY.credits;
@@ -349,7 +349,12 @@ function Credits({
                 {PROFILE_COPY.pending.arrived}
               </DashButton>
             )}
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => {
+                // Its PIN step names the transfer this row finishes.
+                const row = rows.get(p.txid)!;
+                void flow.finish(row, { head: tr("components.pinStep.finish", { amount: inputs.amount(row.duffs) }), tail: "" });
+              }}
+            >
               {PROFILE_COPY.pending.finish}
             </DashButton>
           </div>

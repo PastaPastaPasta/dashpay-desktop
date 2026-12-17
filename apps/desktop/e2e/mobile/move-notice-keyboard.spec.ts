@@ -1,7 +1,7 @@
 // A phone's row for a move left to finish while its × runs: the × looks off (its glyph at the app's
 // disabled opacity, its focus ring full), keeps its place and its focus, and a failed × leaves focus on it.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { seriousAxeViolations } from "../axe";
 import { authorize, focusRing } from "../helpers";
 import { openPhone, settle } from "./phone";

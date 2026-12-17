@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { summaryMark } from "../../components/stepSummary";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview, WalletSummary } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
@@ -294,7 +295,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
   if (review) {
     const { credits, target } = review.request;
     return <>
-      <section className="card-l1 mg-change-review" data-testid="mn-withdraw-review">
+      <section className="card-l1 mg-change-review" data-testid="mn-withdraw-review" {...summaryMark(t("components.pinStep.action.withdraw", { amount: formatCredits(credits, shown.withUnit) }), t("components.pinStep.tail.withdraw", { who: target.key === "owner" ? target.reviewedAddress : target.destination }))}>
         <h3 className="mg-section-title">{t(`${P}.review`)}</h3>
         <dl className="mg-facts">
           <dt>{t(`${P}.amountLabel`)}</dt><dd>{formatCredits(credits, shown.withUnit)}</dd>

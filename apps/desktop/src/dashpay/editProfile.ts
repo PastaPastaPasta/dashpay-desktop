@@ -400,8 +400,10 @@ export class EditProfileModel extends Model {
   async save(): Promise<void> {
     if (!this.canSave || this.identity === null) return;
     const identity = this.identity;
-    // A leave while uploading or sizing the grant cancels the passphrase prompt to come (D11).
+    // A leave while uploading or sizing the grant cancels the passphrase prompt to come (D11);
+    // what the press named is taken with it, before anything is awaited.
     const since = this.grants.epoch;
+    const named = this.grants.pressed();
     this.saving = this.#uploadNeeded() ? "upload" : "publish";
     this.error = null;
     this.shortfall = null;
@@ -422,6 +424,8 @@ export class EditProfileModel extends Model {
           }
         },
         since,
+        undefined,
+        named,
       );
       if (!got) return;
       this.#reset();

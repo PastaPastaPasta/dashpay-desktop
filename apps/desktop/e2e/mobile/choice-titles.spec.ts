@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { FIXTURE_PIN_DIGITS } from "./pin";
 

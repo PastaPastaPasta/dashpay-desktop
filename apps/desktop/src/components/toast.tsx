@@ -102,11 +102,11 @@ export function holdWalletToasts(hold: boolean) {
 
 /** iOS "Copied" toast after every copy (UX-SPEC §3.2). A `secret` (a key) goes through
  * `device.copySecret`, which a phone marks sensitive and clears later. */
-export async function copyWithToast(text: string, secret = false): Promise<boolean> {
+export async function copyWithToast(text: string, secret = false, saidInPlace = false): Promise<boolean> {
   try {
     await (secret ? device.copySecret(text) : navigator.clipboard.writeText(text));
     device.copied();
-    showToast(t("components.copy.copied"), motion.toastCopiedDuration);
+    if (!saidInPlace) showToast(t("components.copy.copied"), motion.toastCopiedDuration);
     return true;
   } catch {
     showToast(t("components.copy.failed"));
@@ -134,10 +134,16 @@ function dropAlertOnSwitch(walletId: string | null) {
 export function ToastHost() {
   const toast = useSyncExternalStore(subscribe, () => current);
   // The toast that ran out stays, fading, for its exit; what it said is kept for that.
-  const exit = useClosing(toast !== null, useCompact() && ranOut);
+  // It fades only on its own time, in front of the wallet: not while the wallet is locked, nor under a sheet
+  // opened since (the toast is that sheet's banner then).
+  const exit = useClosing(toast !== null, useCompact() && ranOut && !held && newestOpenSheet() === 0);
   const lastToast = useRef(toast);
   if (toast) lastToast.current = toast;
   const said = toast ?? (exit.closing ? lastToast.current : null);
+  // Once it is gone, nothing of it is kept for a later render to draw (the lock drops it so).
+  useEffect(() => {
+    if (!toast && !exit.closing) lastToast.current = null;
+  });
   const shown = useSyncExternalStore(subscribe, () => alert);
   const underSheet = useSyncExternalStore(watchSheets, newestOpenSheet) > (shown?.sheet ?? Infinity);
   const discreet = useUi((u) => u.discreet);

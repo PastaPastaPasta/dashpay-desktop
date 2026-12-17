@@ -123,7 +123,7 @@ test("every way to name the recipient keeps its name, takes the keyboard in read
   const errors = await openSend(page);
   const sources = [
     ["pay-contacts", "Contacts"],
-    ["pay-address-book", "Address Book…"],
+    ["pay-address-book", "Address book…"],
     ["pay-myself", "Myself"],
     ["pay-scan-camera", "Camera"],
     ["pay-scan-screen", "Screen"],

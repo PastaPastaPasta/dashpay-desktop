@@ -2,6 +2,7 @@
 // its picture's sources, the crop step and the discard question; the model is
 // dashpay/editProfile.ts, one per wallet (D1).
 
+import { summaryMark } from "../../components/stepSummary";
 import { useId, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -256,10 +257,12 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
 }
 
 function Form({ m, letters, username }: { m: EditProfileModel; letters: string; username: string | null }) {
-  useT();
+  const t = useT();
   const busy = m.saving !== null;
   return (
     <>
+      {/* What a PIN step for Save approves: the profile, by the name it will show. */}
+      <span hidden {...summaryMark(t("components.pinStep.saveProfile"), m.displayName.trim() || username || "")} />
       <Picture m={m} letters={letters} />
       <Counted
         label={C.displayName}

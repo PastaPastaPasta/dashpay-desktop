@@ -50,7 +50,7 @@ function rows(html: string, id: string): [string, string][] {
  * the fees' breakdown adds up to the fees line. Nothing under the rows repeats a figure. */
 function addsUp(html: string, id: string, parse: (shown: string) => number) {
   const text = (h: string) => h.replace(/<[^>]+>/g, "");
-  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1] ?? "";
+  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}"[^>]*>(.*?)</section>`))?.[1] ?? "";
   const headlines = [...section.matchAll(/class="review-summary-amount"><bdi[^>]*>(.*?)<\/bdi>/g)].map((m) => m[1]);
   expect(headlines).toHaveLength(1);
   const fees = section.match(/class="detail-row review-summary-fees"[^>]*><dt class="detail-label">.*?<\/dt><dd class="detail-value">(.*?)<\/dd>/)?.[1];

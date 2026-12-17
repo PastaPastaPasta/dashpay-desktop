@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { fromMore, keyboardHeight, openPhone, raiseKeyboard, settle } from "./phone";
 import { HOME } from "../../src/fixture/masternodes";
 

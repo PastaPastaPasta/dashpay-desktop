@@ -2,6 +2,7 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
+import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,9 +24,9 @@ import { FoldOnPhone } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { FormField, type usePayAmount } from "./form";
+import { FormField, PhoneAmountRow, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
-import { contactsUpdatingNotice } from "./model";
+import { contactsUpdatingNotice, type AmountLine } from "./model";
 import { platformHoldText } from "../../api/platformHold";
 import { nextMoveText } from "./sendMatrix";
 
@@ -168,17 +169,22 @@ function FromValue({ row, id }: { row: FromRow; id: string }) {
 
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
-export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
+export function BalanceAmount({ shown, amount, inputRef, max, error = null, line = null, noticeId }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
   inputRef?: Ref<HTMLInputElement>;
   /** `why`: the tooltip while it waits (the footer says why too). */
   max?: { run: () => void; disabled: boolean; busy: boolean; why: string | null };
   error?: string | null;
+  /** A phone's short line for the refusal (`amountLineOf`), its hint under Options (`noticeId`). */
+  line?: AmountLine | null;
+  noticeId?: string;
 }) {
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
+  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={line?.line ?? fiat.error ?? amount.error ?? error} describedBy={line?.hint ? noticeId : undefined} max={max} />;
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
@@ -334,13 +340,18 @@ export function BalancePaySheet({
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
   const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
+  // What a payment of `q` approves, as its review says it; Send anyway, asked from the refusal, says it too.
+  const payeeWords = (q: ContactPayQuoteInfo) => ({
+    head: t("components.pinStep.action.send", { amount: credit(q.credits) }),
+    tail: sub && sub !== name ? t("components.pinStep.tail.sendContact", { name, sub }) : t("components.pinStep.tail.send", { who: name }),
+  });
   return (
     <>
       <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
-              <p className="pay-payee-names" data-testid="pay-balance-payee">
+              <p className="pay-payee-names" data-testid="pay-balance-payee" {...summaryMark(payeeWords(quote).head, payeeWords(quote).tail)}>
                 <span className="pay-payee-name">{name}</span>
                 <span className="contact-row-username">{sub}</span>
               </p>
@@ -436,7 +447,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true, payeeWords(unrecorded))}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

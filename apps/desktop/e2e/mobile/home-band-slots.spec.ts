@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle, tab } from "./phone";
 
 // Home's band while a wallet's balances are read for the first time, at the OS text size and at 1.3:

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // Wherever the Dash wallet's balance offered for spending is lower than Home's Dash figure, the difference is

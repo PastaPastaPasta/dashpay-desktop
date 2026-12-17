@@ -41,10 +41,10 @@ export function headThatFits(head: string, room: number, width: (text: string) =
  * no gap, in the line's own font, and the head is no wider than what it shows. The head keeps the
  * whole text (what is read and copied); the cut is drawn from `data-cut`. A review (`.confirm`) never cuts:
  * it states who is paid whole (B-31). */
-function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string, on: boolean) {
+function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string, on: boolean, ends = false) {
   useLayoutEffect(() => {
     const el = head.current;
-    if (!on || !el || el.closest(".confirm")) return;
+    if (!on || !el || (!ends && el.closest(".confirm"))) return;
     let live = true;
     const fit = () => {
       if (!live) return;
@@ -71,18 +71,19 @@ function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string,
       sizes?.disconnect();
       el.style.maxWidth = "";
     };
-  }, [head, text, on]);
+  }, [head, text, on, ends]);
 }
 
 /** An address on one line: whole when it fits, else with its middle elided. Its text is always
  * the whole address; the style truncates the head and keeps the tail. The phone's one helper for
  * every long identifier (an address, a transaction id, raw data). `whole`: never elided, wrapping at
- * any character as a review's does, for a prompt that authorises a payment to it. */
-export function AddressLine({ address, testId, mono = false, whole = false }: { address: string; testId?: string; mono?: boolean; whole?: boolean }) {
+ * any character as a review's does, for a prompt that authorises a payment to it. `ends`: one line even in a
+ * review, for an address that only tells a named payee apart (another wallet of this app). */
+export function AddressLine({ address, testId, mono = false, whole = false, ends = false }: { address: string; testId?: string; mono?: boolean; whole?: boolean; ends?: boolean }) {
   const cut = Math.max(0, address.length - TAIL);
   const head = useRef<HTMLSpanElement>(null);
-  useMeasuredCut(head, address.slice(0, cut), useCompact() && !whole);
-  const classes = ["address-line", "verbatim", ...(mono ? ["mono"] : []), ...(whole ? ["is-whole"] : [])].join(" ");
+  useMeasuredCut(head, address.slice(0, cut), useCompact() && !whole, ends);
+  const classes = ["address-line", "verbatim", ...(mono ? ["mono"] : []), ...(whole ? ["is-whole"] : []), ...(ends ? ["is-ends"] : [])].join(" ");
   return (
     <span className={classes} style={addressFit(address)} title={address} data-testid={testId}>
       <span ref={head} className="address-line-head">

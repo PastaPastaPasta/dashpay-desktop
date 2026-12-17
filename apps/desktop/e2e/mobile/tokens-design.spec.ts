@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { TOKEN } from "../../src/fixture/tokens";
 import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "../helpers";
@@ -347,14 +347,16 @@ async function pickerTappable(page: Page) {
 }
 
 for (const scale of ["1", "1.3"])
-  test(`at text size ${scale} a long watch list leaves the identity picker whole and tappable, from Send and from Receive; a long history keeps its title`, async ({ page }, info) => {
+  test(`at text size ${scale} a long watch list leaves the identity picker whole and tappable from Send, and Receive offers none; a long history keeps its title`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     const os = info.project.name.startsWith("android") ? "android" : "ios";
     const extra = `&textScale=${scale}`;
     await openPhone(page, "dashpay-tokens", "light", extra, os);
     await crowd(page);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
-    await page.getByTestId("pay-tokens").tap();
+    // Tokens is one of Send's options on a phone (B2-26).
+    await page.getByTestId("pay-options-fold").tap();
+    await page.getByTestId("pay-options-tokens").tap();
     await expect(page.getByTestId("tokens-row")).toHaveCount(53);
     await pickerTappable(page);
     await page.getByTestId("wallet-tokens-identity-sheet-header").locator(".sheet-close").tap();
@@ -369,9 +371,9 @@ for (const scale of ["1", "1.3"])
     const open = page.getByTestId("shielded-receive-open");
     if (!(await open.isVisible())) await page.getByTestId("receive-kind-more").tap();
     await open.tap();
-    await page.getByTestId("receive-tokens").tap();
-    await expect(page.getByTestId("tokens-row")).toHaveCount(53);
-    await pickerTappable(page);
+    // A phone's Receive ▸ Shielded says nothing about tokens (B2-03): the picker is Send's.
+    await expect(page.getByTestId("shielded-receive-address-text")).toBeVisible();
+    await expect(page.getByTestId("receive-tokens")).toHaveCount(0);
 
     await openPhone(page, "dashpay-tokens", "light", extra, os);
     await crowd(page);

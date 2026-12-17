@@ -2,6 +2,7 @@
 // is in this wallet, a governance grant from the passphrase (MG-05), then `governance_vote`; the
 // result lists each masternode's cast, a refusal in the engine's words as a sentence.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -150,6 +151,7 @@ function VoteForm({
     <form
       ref={form}
       className="mg-sheet-body form-stack"
+      {...summaryMark(outcome ? t(`components.pinStep.vote.${outcome}`) : "", t("components.pinStep.tail.vote", { what: row.name }))}
       onSubmit={(e) => {
         e.preventDefault();
         void vote();

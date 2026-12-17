@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fiatText } from "../../src/format/fiat";
 import { trackPageErrors } from "../helpers";
 import { confirmSend, horizontalOverflow, openPhone, settle } from "./phone";

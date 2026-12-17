@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // The owner: "I want to always avoid "internal transfer" when possible. Terms to prefer: Shield,

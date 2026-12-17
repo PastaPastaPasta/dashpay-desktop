@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { OFFICE, OP_INPUTS_SPENT, OP_NEEDS_SIGNATURE, OP_NOT_SENT } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";

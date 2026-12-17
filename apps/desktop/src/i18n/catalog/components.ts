@@ -1,6 +1,107 @@
 import type { Tree } from "../core";
 
 export const components = {
+  /** What a PIN step approves, above its dots (components/stepSummary.tsx): the action with its amount
+   * on one line, never cut; to whom or on what on a second line, cut in the middle. */
+  pinStep: {
+    action: {
+      send: "Send {amount}",
+      shield: "Shield {amount}",
+      unshield: "Unshield {amount}",
+      topUp: "Top Up {amount}",
+      withdraw: "Withdraw {amount}",
+      move: "Move {amount}",
+      return: "Return {amount}",
+    },
+    /** What arrives when the review says "about" or "at least" of it. */
+    actionAbout: {
+      send: "Send about {amount}",
+      shield: "Shield about {amount}",
+      unshield: "Unshield about {amount}",
+      topUp: "Top Up about {amount}",
+      withdraw: "Withdraw about {amount}",
+      move: "Move about {amount}",
+      return: "Return about {amount}",
+    },
+    actionAtLeast: {
+      send: "Send at least {amount}",
+      shield: "Shield at least {amount}",
+      unshield: "Unshield at least {amount}",
+      topUp: "Top Up at least {amount}",
+      withdraw: "Withdraw at least {amount}",
+      move: "Move at least {amount}",
+      return: "Return at least {amount}",
+    },
+    /** The second line: whom or what for, after each action. */
+    tail: {
+      send: "to {who}",
+      /** A contact, with what tells two of one name apart (its `@username` or short id). */
+      sendContact: "to {name} {sub}",
+      shield: "to {who}",
+      unshield: "to {who}",
+      topUp: "to {who}",
+      withdraw: "to {who}",
+      move: "to {who}",
+      return: "to {who}",
+      cancel: "to {who}",
+      /** An app's name is its own claim: quoted, as App Connect's review shows it. */
+      signIn: "to “{who}”",
+      app: "“{who}”",
+      vote: "on {what}",
+    },
+    signIn: "Sign in, up to {amount}",
+    signInNoLimit: "Sign in",
+    cancelTransfer: "Cancel this transfer of {amount}",
+    finish: "Finish this transfer of {amount}",
+    /** Finish transfers / Finish all, with the most their PIN approves. */
+    finishTransfers: "Finish transfers, up to {amount}",
+    /** A registration's Continue: the most its PIN approves; its username on the second line. */
+    continueRegistration: "Continue registration, up to {amount}",
+    combine: "Combine {coins} coins, fee {amount}",
+    /** A PSBT the wallet signs: what its inputs from this wallet pay in all. */
+    signTotal: "Sign, total {amount}",
+    recover: "Recover {amount}",
+    recoverTo: "to your own Shielded balance",
+    recoverToPlatform: "to your Platform balance",
+    buy: "Buy for {amount}",
+    list: "List for {amount}",
+    delist: "Remove from sale",
+    transferName: "Transfer this name",
+    nameTo: "{name} to {who}",
+    saveProfile: "Save your profile",
+    publishTip: "Publish this tip address",
+    removeTip: "Remove this tip address",
+    disconnect: "Disconnect",
+    disconnectFee: "Disconnect, fee {amount}",
+    startRegistration: "Start a new registration",
+    register: "Register, {amount}",
+    vote: { yes: "Vote Yes", no: "Vote No", abstain: "Vote Abstain" },
+    changeKeys: "Change keys or payout",
+    resendUpdate: "Resend change, up to {amount}",
+    createProposal: "Create this proposal",
+    setUp: "Set up this masternode",
+    sendAgain: "Resend, up to {amount}",
+    sendAgainExact: "Resend, {amount}",
+    abandonShare: "Abandon share, {amount}",
+    /** A shared masternode's steps: what each sends or signs, with the most it may take. */
+    shared: {
+      lock: "Lock the terms",
+      approve: "Approve",
+      approveFee: "Approve, fee {amount}",
+      sendDissolution: "Send dissolution",
+      sign: "Sign, up to {amount}",
+      send: "Send, up to {amount}",
+      resend: "Resend, up to {amount}",
+      dissolve: "Dissolve share, up to {amount}",
+      dissolveTogether: "Dissolve together, fee {amount}",
+      createStandby: "Create standby, up to {amount}",
+      exportStandby: "Save standby copy",
+      sendStandby: "Send standby, up to {amount}",
+      sendStandbyOther: "Send standby",
+      keyChange: "Start key change",
+    },
+  },
+
   sheet: {
     close: "Close",
   },
@@ -58,7 +159,7 @@ export const components = {
     /** The picker before the system says which camera the preview uses. */
     default: "Default camera",
     starting: "Starting the camera…",
-    tryAgain: "Try Again",
+    tryAgain: "Try again",
     /** A phone whose shell opens the app's page in the OS settings, where the camera is turned back on. */
     openSettings: "Open Settings",
     denied: "DashPay Desktop is not allowed to use the camera.",

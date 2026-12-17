@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { seriousAxeViolations } from "../axe";
 import { fontsReady, THEMES, type Theme } from "../helpers";
 import { confirmPrompt, fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";

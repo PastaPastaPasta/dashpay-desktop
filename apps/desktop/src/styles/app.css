@@ -2524,13 +2524,14 @@ select.verbatim,
 
 :where(:root:not([data-layout="compact"])) .breakdown-tooltip {
   visibility: hidden;
-  transition: visibility 0s var(--dw-motion-overlay);
   position: absolute;
   inset-block-end: 100%;
-  inset-inline-start: min(360px, 55%);
+  --tooltip-start: min(424px, 70%);
+  inset-inline-start: var(--tooltip-start);
+  transform: translateY(max(0px, 100% - 100px));
   z-index: var(--z-popover);
   inline-size: max-content;
-  max-inline-size: min(280px, 45%);
+  max-inline-size: min(280px, 100% - var(--tooltip-start));
   padding: var(--dw-space-s);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-standard);
@@ -2573,6 +2574,11 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .breakdown-cell[data-dismissed] .breakdown-tooltip {
   visibility: hidden;
   transition-delay: 0s;
+}
+
+.breakdown-cell[data-hovered]:not([data-dismissed]) .breakdown-tooltip,
+.hero-breakdown:not(:has([data-hovered])) .breakdown-cell:focus:not([data-dismissed]) .breakdown-tooltip {
+  visibility: visible;
 }
 
 @media (hover: hover) {
@@ -3204,6 +3210,17 @@ select.verbatim,
   to {
     transform: rotate(360deg);
   }
+}
+
+/* A button busy with what it started: the spinner before its label, in the label's colour. */
+.dash-button[data-busy] {
+  gap: var(--dw-space-s);
+}
+
+.dash-button-spinner {
+  --spinner-color: currentColor;
+  width: 1em;
+  height: 1em;
 }
 
 /* ------------------------------------------------------------------ transactions (§4.9) */
@@ -5069,6 +5086,23 @@ select.verbatim,
 
 .result-failed .result-text {
   color: var(--dw-role-text-primary);
+}
+
+/* Its Details open in place, under the sentence, across the sheet (never over what happened). */
+.result-error-details {
+  align-self: stretch;
+  text-align: start;
+}
+
+.result-error-details .result-error {
+  margin: 0;
+  padding: 0 var(--dw-layout-card-padding) var(--dw-space-s);
+}
+
+/* The engine's code under a payment that was not sent (B-29): whole, never hyphenated. */
+.result-error .copy-value .mono {
+  hyphens: none;
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------ receive (§4.8) */
@@ -11592,6 +11626,47 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+/* In a window the step is drawn under the sheet's choice: the choice keeps its own height above it
+   (a wizard's body would otherwise give way and its footer land on its rows) and the body scrolls. */
+:root:not([data-layout="compact"]) .sheet-body:has(> .sheet-credential > .cred-step) > :not(.sheet-credential) {
+  flex-shrink: 0;
+}
+
+/* A PIN wallet's credential step on a phone (masternodes/credential.tsx `PinStep`): the sheet's body
+   and its actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title,
+   Back under the keys; the sheet never gets shorter for it. */
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.cred-step {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  /* A grant's step's (.grant-in-place): one PIN step, its pad at one height over one leave control. */
+  gap: var(--dw-space-l);
+  outline: none;
+}
+
+.cred-step-pad {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
 /* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
 .unfinished-row-value {
   display: flex;
@@ -12939,6 +13014,95 @@ html:not([data-layout="compact"]) .compact-only {
    sheet; then the sheet's own actions give way to it. */
 .sheet-credential:empty {
   display: none;
+}
+
+/* A PIN wallet's grant step on a phone that names what it approves (`data-named`) takes the sheet's
+   place from the frame it opens, its biometric ask included, as a PIN-only sheet's PIN step does
+   (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in the
+   sheet's height, which only grows, with the step's Back, whole on a small phone. Back brings the
+   review back as it was. Any other step stays under the review, as before steps took its place. */
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body {
+  flex: 1 1 auto;
+  /* While the sheet grows to the step, the pad holds the bottom: what does not fit yet is above. */
+  justify-content: flex-end;
+}
+
+/* The pad step's one line above its dots (components/sheet.tsx `stepLine`): a figure the review
+   showed, or blank; its place is kept either way, so the dots sit at one height in every sheet. */
+.pin-step-line {
+  min-height: var(--dw-type-subhead-line);
+  margin: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a PIN step approves (components/stepSummary.tsx): the action with its amount on one line, never
+   cut; to whom or on what on a second line, cut in the middle where it is longer than the line. */
+.pin-step-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+}
+
+.pin-step-summary-head {
+  max-width: 100%;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* An amount in the head is never broken: the line breaks around it. */
+.pin-step-summary-amount {
+  white-space: nowrap;
+}
+
+.pin-step-summary-tail {
+  color: var(--dw-role-text-secondary);
+}
+
+.middle-cut {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* Each part keeps its spaces: a space where the name is split is not dropped at the part's edge. */
+.middle-cut-start,
+.middle-cut-end {
+  white-space: pre;
+}
+
+.middle-cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.middle-cut-end {
+  flex: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
 .sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,

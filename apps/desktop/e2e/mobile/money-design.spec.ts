@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 import { horizontalOverflow, openPhone, settle } from "./phone";
 
@@ -52,7 +52,8 @@ test("Send: the amount is a display, the glyph after the digits; the fiat line s
   const digits = (await amount.boundingBox())!;
   const glyph = (await unit.boundingBox())!;
   expect(glyph.x - (digits.x + digits.width)).toBeLessThan(16);
-  await expect(page.locator(".pay-amount-main .form-field > label")).toHaveCSS("position", "absolute");
+  // The field's name is for a screen reader: the shared amount track draws its label's words at no size.
+  await expect(page.locator(".pay-amount-main .ph-amount-track")).toHaveCSS("font-size", "0px");
   // A tap on the other currency's line types in it.
   const other = (await page.getByTestId("pay-amount-other").boundingBox())!;
   await page.touchscreen.tap(other.x + other.width / 2, other.y + other.height / 2);

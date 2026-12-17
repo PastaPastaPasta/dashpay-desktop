@@ -4,6 +4,7 @@
 // claim row's progress and result are the registration wizard's (Registration.tsx). The view model
 // is dashpay/claim.ts.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
@@ -169,7 +170,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
-      <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
+      <p className="registration-line verbatim" {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)}>{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
