@@ -128,7 +128,7 @@ export const ru: Record<string, Message> = {
   "pay.contact.from.unknown": "Платёж не подтверждён. Он ещё может пройти. Не платите повторно до выяснения.",
   "pay.request.paidTxid": "ID транзакции",
   "pay.request.total": "Итого",
-  "pay.result.show": "Открыть «Активность»",
+  "pay.result.show": "В «Активность»",
   "pay.result.view": "Подробнее",
   "pay.result.retry": "Повторить",
   "pay.result.close": "Закрыть",

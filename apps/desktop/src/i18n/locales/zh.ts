@@ -119,7 +119,7 @@ export const zh: Record<string, Message> = {
   "pay.route.pendingTitle": "付款待处理",
   "pay.result.unknownText": "{text}再次付款前请先查看活动。",
   "pay.error.broadcastUnknown": "付款可能已发送：网络未及时响应。",
-  "pay.result.to": "收款方：{name}",
+  "pay.result.to": "给 {name}",
   "pay.result.sendingTitle": "正在发送付款",
   "pay.confirm.question": "要发送这笔付款吗？",
   "pay.request.review": "查看付款",

@@ -120,7 +120,7 @@ export const ko: Record<string, Message> = {
   "pay.route.pendingTitle": "결제 대기 중",
   "pay.result.unknownText": "{text} 다시 결제하기 전에 활동을 확인하세요.",
   "pay.error.broadcastUnknown": "결제가 전송되었을 수 있습니다. 네트워크가 제때 응답하지 않았습니다.",
-  "pay.result.to": "받는 곳: {name}",
+  "pay.result.to": "{name}님에게",
   "pay.result.sendingTitle": "결제 보내는 중",
   "pay.confirm.question": "이 결제를 보내시겠습니까?",
   "pay.request.review": "결제 검토",

@@ -75,7 +75,7 @@ export const tr: Record<string, Message> = {
   "dashpay.withdraw.done.timing": "Dash Platform, çekim işlemi bir bloğa eklendiğinde parayı gönderir. Günlük çekim sınırı işlemi saatlerce geciktirebilir.",
   "dashpay.withdraw.done.balance": "Kimlik bakiyeniz: {balance}.",
   "dashpay.withdraw.done.landed": "Kimlik bakiyeniz kısa süre içinde güncellenecek.",
-  "pay.contact.from.sent": "Ödeme {name} cüzdanına gidiyor.",
+  "pay.contact.from.sent": "Ödeme {name} adlı kişiye gidiyor.",
   "pay.platform.done.confirmed": "Dash Platform ödemeyi onayladı.",
   "pay.platform.done.debit": "Ücret dahil {amount} Platform bakiyenizden düşüldü.",
   "pay.platform.done.debitAbout": "Ücret dahil yaklaşık {amount} Platform bakiyenizden düşüldü.",

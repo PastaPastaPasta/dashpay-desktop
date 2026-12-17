@@ -75,7 +75,7 @@ export const es: Record<string, Message> = {
   "dashpay.withdraw.done.timing": "Dash Platform envía los fondos cuando se mina el retiro. El límite diario puede retrasarlo varias horas.",
   "dashpay.withdraw.done.balance": "El saldo de tu identidad es de {balance}.",
   "dashpay.withdraw.done.landed": "El saldo de tu identidad se actualizará en breve.",
-  "pay.contact.from.sent": "El pago va en camino a la billetera de {name}.",
+  "pay.contact.from.sent": "El pago va hacia la billetera de {name}.",
   "pay.platform.done.confirmed": "Dash Platform confirmó el pago.",
   "pay.platform.done.debit": "Se descontaron {amount} de tu saldo de Platform, incluida la comisión.",
   "pay.platform.done.debitAbout": "Se descontaron aproximadamente {amount} de tu saldo de Platform, incluida la comisión.",

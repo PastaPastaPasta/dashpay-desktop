@@ -120,7 +120,7 @@ export const ja: Record<string, Message> = {
   "pay.route.pendingTitle": "支払い保留中",
   "pay.result.unknownText": "{text}再度支払う前にアクティビティを確認。",
   "pay.error.broadcastUnknown": "ネットワークの応答がなく、送信された可能性があります。",
-  "pay.result.to": "送金先：{name}",
+  "pay.result.to": "{name} さんへ",
   "pay.result.sendingTitle": "送金中",
   "pay.confirm.question": "この支払いを送金しますか？",
   "pay.request.review": "支払いを確認",

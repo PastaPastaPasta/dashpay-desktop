@@ -39,7 +39,9 @@ async function sendForm(page: Page) {
   await page.getByTestId("pay-address").waitFor();
 }
 
-type State = { name: string; scenario: string; extra?: string; run: (page: Page) => Promise<Measured> };
+/** `heightOnly`: parts measured for the sheet's height and its buttons only (a settled lost result, whose words main
+ * already lets run a line longer than English in some locales without growing the sheet). */
+type State = { name: string; scenario: string; extra?: string; heightOnly?: string[]; run: (page: Page) => Promise<Measured> };
 
 const SEND_ONLY: State = {
   name: "send",
@@ -296,6 +298,55 @@ const STATES: State[] = [
       return { confirm, result: await measure(page, "pay-balance-body") };
     },
   })),
+  // A lost balance payment that a read then settles: the sheet it settles into keeps the unknown one's height.
+  ...(["sent", "notSent"] as const).map((outcome): State => ({
+    name: `balance-lost-${outcome}`,
+    scenario: "dashpay-registered",
+    heightOnly: ["result"],
+    run: async (page) => {
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await page.getByTestId("pay-from-fold").tap();
+      await page.getByTestId("pay-from-platform").tap();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-balance-go").waitFor({ timeout: 20_000 });
+      await page.evaluate((o) => {
+        const p = window.__dwFixture!.world.pending.platform!;
+        p.loseReply = true;
+        if (o === "notSent") p.nextPayout = "notSent";
+      }, outcome);
+      await authorize(page, page.getByTestId("pay-balance-go"));
+      await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", outcome, { timeout: 20_000 });
+      await settle(page);
+      return { result: await measure(page, "pay-balance-body") };
+    },
+  })),
+  // A sent payment to a contact with an ordinary long display name: "To {name}" keeps English's one line.
+  {
+    name: "result-long-name",
+    scenario: "dashpay-registered",
+    run: async (page) => {
+      await page.evaluate(() => {
+        const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
+        c.summary = { ...c.summary, displayName: "Christopher Montgomery Jr" };
+        if (c.profile) c.profile = { ...c.profile, displayName: "Christopher Montgomery Jr" };
+      });
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Christopher Montgomery Jr" }).first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await typeAmount(page, "0.25");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await page.getByTestId("pay-result").waitFor();
+      await settle(page);
+      return { result: await measure(page, "pay-result") };
+    },
+  },
   // A Shielded payment left unfinished, finished from Home's Balances sheet: Shielded's sheet titles it as the payment
   // it is, sent or still pending.
   ...(["sent", "pending"] as const).map((end): State => ({
@@ -344,7 +395,15 @@ for (const state of STATES)
         const found: string[] = [];
         for (const lang of LANGS) {
           const got = await measureAll(page, info.project.name, state, lang, width, height, scale);
-          for (const part of Object.keys(en)) found.push(...grows(`${lang} ${part}`, en[part], got[part]));
+          for (const part of Object.keys(en)) {
+            const grew = grows(`${lang} ${part}`, en[part], got[part]);
+            if (!state.heightOnly?.includes(part)) found.push(...grew);
+            else {
+              const [kept, noted] = [grew.filter((g) => / the sheet | button /.test(g)), grew.filter((g) => !/ the sheet | button /.test(g))];
+              found.push(...kept);
+              for (const n of noted) console.log(`NOTED ${state.name} ${width}x${height} ${scale} ${info.project.name}: ${n}`);
+            }
+          }
         }
         expect(found).toEqual([]);
       });

@@ -121,6 +121,32 @@ const STATES: Record<string, (page: Page, lang: string, width: number, height: n
     await settled(page);
     return { result: await measure(page, "transfer-sheet") };
   },
+  // A lost balance payment: unknown while its reads fail, and settled in place as sent or as not sent.
+  ...Object.fromEntries((["unknown", "sent", "notSent"] as const).map((end) => [
+    `balance-lost-${end}`,
+    async (page: Page, lang: string, width: number, height: number): Promise<Measured> => {
+      await open(page, "dashpay-registered", lang, width, height);
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+      await page.getByTestId("pay-contacts").click();
+      await page.getByTestId("pay-frequent-chip").first().click();
+      await page.getByTestId("pay-from").waitFor();
+      await page.getByTestId("pay-from-platform").locator("input").check();
+      await page.getByTestId("pay-amount").fill("0.1");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").click();
+      await page.getByTestId("pay-balance-confirm").waitFor();
+      await page.evaluate((e) => {
+        const f = window.__dwFixture!;
+        f.world.pending.platform!.loseReply = true;
+        if (e === "notSent") f.world.pending.platform!.nextPayout = "notSent";
+        if (e === "unknown") f.fail("platform_activity", "feature");
+      }, end);
+      await authorize(page, page.getByTestId("pay-balance-go"));
+      await expect(page.getByTestId("pay-balance-outcome-title")).toHaveAttribute("data-state", end === "unknown" ? "lost" : end, { timeout: 20_000 });
+      await settled(page);
+      return { result: await measure(page, "pay-balance-body") };
+    },
+  ])),
   // An unfinished payment: its Pending chip.
   unfinished: async (page, lang, width, height) => {
     await open(page, "two-step-ready", lang, width, height);
@@ -139,7 +165,13 @@ for (const [width, height] of SIZES)
       const found: string[] = [];
       for (const lang of LANGS) {
         const got = await run(page, lang, width, height);
-        for (const part of Object.keys(en)) found.push(...grows(`${lang} ${part}`, en[part], got[part]));
+        for (const part of Object.keys(en)) {
+          const grew = grows(`${lang} ${part}`, en[part], got[part]);
+          // A settled lost result: its sheet's height and buttons only (main's own words can take a line more there).
+          const heightOnly = name === "balance-lost-sent" || name === "balance-lost-notSent";
+          found.push(...grew.filter((g) => !heightOnly || / the sheet | button /.test(g)));
+          if (heightOnly) for (const n of grew.filter((g) => !/ the sheet | button /.test(g))) console.log(`NOTED ${name} ${width}x${height}: ${n}`);
+        }
       }
       expect(found).toEqual([]);
     });
