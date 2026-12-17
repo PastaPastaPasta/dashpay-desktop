@@ -7,7 +7,7 @@
 
 import type { DashPayStatus, IdentitySummary, LockStateName, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, StartupStatus } from "../api/generated/types";
 import { RESCAN_TEXT } from "../app/rescan";
-import { oneDecimal } from "../format/sync";
+import { wholePercent } from "../format/sync";
 import { messageTable, t } from "../i18n";
 import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type AskedTemporary, type InstantInputs } from "./instantOffer";
 
@@ -412,6 +412,10 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" && status.reason === "waitingForSync";
 }
 
+/** The card while the wallet's DashPay state is still being found: a phone shows it from the first
+ * frame, so the card that follows takes its place rather than arriving. */
+export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
+
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
  * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
@@ -428,7 +432,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {
-        const percent = i.syncPercent === null ? null : oneDecimal(i.syncPercent);
+        const percent = i.syncPercent === null ? null : wholePercent(i.syncPercent);
         return card("joinWaiting", "quiet", COPY.join.title, [COPY.join.message], {
           note: percent === null ? COPY.joinWaiting.note : t("dashpay.card.joinWaiting.notePercent", { percent }),
           noteLabel: percent === null ? COPY.joinWaiting.openSync : t("dashpay.card.joinWaiting.openSyncPercent", { percent }),
@@ -499,12 +503,11 @@ export const roundedCost = (totalDuffs: number) => Math.ceil(totalDuffs / 100_00
 
 const JOIN_FEATURES = ["usernames", "friends", "profile"] as const;
 
-export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "costUnknown", "create", "watchOnly", "votingLink", "faqLink"]), {
+export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "create", "watchOnly", "faqLink"]), {
   mixFirst: messageTable("dashpay.join.mixFirst", ["title", "message", "continue", "start"]),
   get features() {
-    return JOIN_FEATURES.map((kind) => ({ kind, title: t(`dashpay.join.features.${kind}.title`), text: t(`dashpay.join.features.${kind}.text`) }));
+    return JOIN_FEATURES.map((kind) => ({ kind, title: t(`dashpay.join.features.${kind}.title`) }));
   },
-  cost: (amount: string) => t("dashpay.join.cost", { amount }),
   shortfall: (amount: string) => t("dashpay.join.shortfall", { amount }),
   shortfallBoth: (amount: string, core: string, shielded: string) => t("dashpay.join.shortfallBoth", { amount, core, shielded }),
   shortfallBothDiscreet: (amount: string) => t("dashpay.join.shortfallBothDiscreet", { amount }),
@@ -516,8 +519,8 @@ export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "co
 
 /** What the Join page shows under its intro (J1–J7). */
 export type JoinModel =
-  /** J1, J2, J7: the costs, a shortfall, Create username (disabled until synced). */
-  | { kind: "join"; cost: string; shortfall: string | null; waiting: boolean }
+  /** J1, J2, J7: a shortfall, Create username (disabled until synced). The fee shows where it is paid. */
+  | { kind: "join"; shortfall: string | null; waiting: boolean }
   /** J3 */
   | { kind: "watchOnly" }
   /** J4–J6: the Home card for the state, with its action. */
@@ -564,7 +567,7 @@ export function joinModel(
   if (!i.statusError && s?.kind === "noIdentity") {
     if (s.reason === "watchOnly") return { kind: "watchOnly" };
     const waiting = s.reason === "waitingForSync";
-    if (costDuffs === null) return { kind: "join", cost: JOIN_COPY.costUnknown, shortfall: null, waiting };
+    if (costDuffs === null) return { kind: "join", shortfall: null, waiting };
     const price = i.amount(roundedCost(costDuffs));
     // D18, as DP1-09 D5 measures it: the coins a start can spend, and no shortfall while the
     // balance is still syncing in, nor while the Shielded balance can pay or is unread. Discreet
@@ -576,13 +579,13 @@ export function joinModel(
         : i.discreet || shielded.duffs === null
           ? JOIN_COPY.shortfallBothDiscreet(price)
           : JOIN_COPY.shortfallBoth(price, i.amount(core), i.amount(shielded.duffs));
-    return { kind: "join", cost: JOIN_COPY.cost(price), shortfall: short ? both(available) : null, waiting };
+    return { kind: "join", shortfall: short ? both(available) : null, waiting };
   }
   // The credits cards are My Profile's business: the Join page says the user has joined.
   const c = homeCard(i);
   if (c && c.state !== "lowCredits" && c.state !== "emptyCredits") return { kind: "card", card: c };
   // Unread: the intro alone, its button held until the status says.
-  if (!s) return { kind: "join", cost: JOIN_COPY.costUnknown, shortfall: null, waiting: true };
+  if (!s) return { kind: "join", shortfall: null, waiting: true };
   return { kind: "joined", username: i.main?.mainName ?? null };
 }
 

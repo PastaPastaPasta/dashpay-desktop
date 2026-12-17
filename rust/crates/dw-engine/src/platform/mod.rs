@@ -9,6 +9,9 @@ mod address_transitions;
 pub(crate) mod app_connect;
 mod app_connect_net;
 mod app_connect_plan;
+pub(crate) mod app_sign;
+mod app_sign_describe;
+mod app_sign_net;
 pub(crate) mod attribution;
 mod avatar;
 mod avatar_cache;
@@ -47,6 +50,7 @@ pub mod fuzzing;
 mod identity;
 mod identity_reads;
 mod identity_writes;
+mod incoming;
 mod input0;
 mod invitation_check;
 mod invitations;
@@ -84,7 +88,7 @@ mod profile;
 mod profile_tests;
 mod profiles;
 mod tips;
-pub use tips::{TipAddresses, TipBalance, TipBinding, TipChange, TipKind};
+pub use tips::{TipAddresses, TipBinding, TipChange, TipKind};
 pub(crate) mod protocol;
 pub(crate) mod provenance;
 mod recovery;
@@ -97,6 +101,10 @@ mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
+#[cfg(test)]
+mod own_unlock_tests;
+#[cfg(test)]
+mod read_bound_tests;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -119,6 +127,7 @@ mod shielded_import_tests;
 pub(crate) mod shielded_kept;
 #[cfg(test)]
 mod shielded_kept_tests;
+pub(crate) mod shielded_move;
 pub(crate) mod shielded_payout;
 pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
@@ -163,6 +172,8 @@ pub use app_connect::{
     ConnectToken, ConnectTokenCharge, ConnectTokenCost, ConnectedApp, ConnectedAppKey,
     ConnectedApps, DisconnectDone, DisconnectQuote,
 };
+pub use app_sign::{SignDone, SignKeyInfo, SignSheet};
+pub use app_sign_describe::{SignField, SignItem, SignWarning};
 pub(crate) use avatar::{Locks, keyed_lock};
 pub use bringup::CREATED_HERE_BUDGET;
 pub use contacts::{
@@ -179,7 +190,7 @@ pub use credits::{
 pub use dashpay::{BearerSecret, DashPay};
 pub use errors::{
     AvatarError, ConnectError, ContactError, CreditsError, IdentityError, InvitationError,
-    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError,
+    NameError, PlatformError, ProfileError, RegistrationError, ShieldedError, SignError,
 };
 pub use flows::{
     BudgetPurpose, BudgetView, DispatchResolution, DispatchResolved, DispatchState, FlowKind,
@@ -189,6 +200,7 @@ pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
     KeyPurpose, KeyType, NamesCheck, SecurityLevel,
 };
+pub use incoming::{IncomingTransfer, Pool};
 pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };
@@ -228,6 +240,10 @@ pub use shielded::{
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
     ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend,
     UnresolvedSpend, UnshieldToPlatformOutcome,
+};
+pub use shielded_move::{
+    MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
+    ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,

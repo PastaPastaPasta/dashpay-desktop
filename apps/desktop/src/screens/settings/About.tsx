@@ -1,22 +1,32 @@
 // Settings ▸ About (QT-018, QT-153, IOS-107): the versions, the network and where its data is, and
 // updates (PK-03), and the license (UX-SPEC §4.18).
-// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet; support is a
-// link to where problems are reported.
+// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet. Report a
+// problem composes redacted diagnostics (app/supportReport.ts) to share or copy, beside the link to
+// where problems are reported.
 
+import { device } from "../../app/device";
 import { useId, useLayoutEffect, useState } from "react";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
 import { Model, useModel } from "../../onboarding/model";
-import { useBackend, useBackupDirectory, useNodeInfo } from "../../api/queries";
+import { useBackend, useBackupDirectory, useNodeInfo, useSyncStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
+import { supportReport } from "../../app/supportReport";
 import { DashButton } from "../../components/basics";
+import { CopiedLabel } from "../../components/copy";
+import { copyWithToast } from "../../components/toast";
 import { useLaunch } from "../../app/App";
 import { currentPage } from "../../app/currentPage";
 import { ui, useUi } from "../../app/ui";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
-import { NotYetRow, pendingText, SettingsCard } from "./parts";
+import { pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
+import { SelectMenu } from "../../components/SelectMenu";
+import { ActionOnPhone, CompactOnly, RegularOnly, RowIcon } from "../../components/adaptive";
+import { usePushedPane } from "../../components/PushedPane";
+import { networkName } from "../../network/choice";
 
 /** The sentence with its `{url}` as selectable text and a copy button, wherever a translation puts it. */
 export function FailedLink({ url }: { url: string }) {
@@ -27,7 +37,7 @@ export function FailedLink({ url }: { url: string }) {
 /** The URL a failed `open_project_link` names; null for a failure without one. */
 export const failedLinkUrl = (e: unknown) => (isAppError(e) && e.data?.kind === "link" ? e.data.url : null);
 
-/** The links, the warning under Report a problem, and a failed open's link to copy. */
+/** The links, the warning under the issue tracker, and a failed open's link to copy. */
 export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | null } | null; onOpen: (link: ProjectLinkName) => void }) {
   const t = useT();
   const hintId = useId();
@@ -35,7 +45,7 @@ export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | n
     <SettingsCard title={t("settings.about.links.title")} testId="settings-about-links">
       <div className="settings-row">
         <DashButton variant="plainBlue" data-testid="settings-link-issues" aria-describedby={`${hintId}-issues`} onClick={() => onOpen("issues")}>
-          {t("settings.about.links.issues")}
+          {t("settings.about.links.issueTracker")}
         </DashButton>
         <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
           {t("settings.about.links.issuesHint")}
@@ -82,6 +92,13 @@ export class LinkOpener extends Model {
       this.changed();
     }
   }
+
+  /** Forgets a failure shown (a phone's list it was tapped in has closed). */
+  clear() {
+    if (this.failed === null) return;
+    this.failed = null;
+    this.changed();
+  }
 }
 
 /** Support and the project's pages, opened in the browser by Rust (the renderer has no opener). */
@@ -92,39 +109,146 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
-function SupportSheet({ onClose }: { onClose: () => void }) {
+export function SupportSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const launch = useLaunch();
   const node = useNodeInfo();
+  const sync = useSyncStatus().raw;
+  const compact = useCompact();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
-  const report = [
-    `Type: ${kind === "issue" ? "Issue" : "Feature request"}`,
-    `${t("settings.about.version")}: ${launch.buildVersion}`,
-    `${t("settings.about.engine")}: ${launch.engineVersion}`,
-    `${t("settings.about.network")}: ${launch.network.dirName}`,
-    node.data ? `${t("settings.about.userAgent")}: ${node.data.userAgent}` : `${t("settings.about.userAgent")}: ${t("settings.about.support.unavailable")}`,
-  ].join("\n");
+  const kindId = useId();
+  const kindMenu = (
+    <SelectMenu
+      label={t("settings.about.support.type")}
+      labelledBy={`${kindId}-label`}
+      value={kind}
+      options={[
+        { value: "issue", label: t("settings.about.support.issue") },
+        { value: "feature", label: t("settings.about.support.feature") },
+      ]}
+      onChange={setKind}
+      testId="contact-support-kind"
+      align={compact ? "end" : undefined}
+    />
+  );
+  const [copied, setCopied] = useState(false);
+  const report = supportReport({
+    kind,
+    appVersion: launch.buildVersion,
+    engineVersion: launch.engineVersion,
+    network: launch.network.dirName,
+    os: device.info.os,
+    mobile: device.info.mobile,
+    layout: compact ? "compact" : "regular",
+    language: t.language.tag,
+    userAgent: node.data?.userAgent ?? null,
+    sync: sync ?? null,
+  });
+  const copy = async () => setCopied(await copyWithToast(report));
+  // A phone hands it to the share sheet; with none (or a computer), it is copied.
+  const send = async () => {
+    if (!(await device.share({ title: t("settings.about.support.title"), text: report }))) await copy();
+  };
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
-      <label className="form-field">
-        {t("settings.about.support.type")}
-        <select value={kind} onChange={(e) => setKind(e.target.value as "issue" | "feature")}>
-          <option value="issue">{t("settings.about.support.issue")}</option>
-          <option value="feature">{t("settings.about.support.feature")}</option>
-        </select>
-      </label>
+      {compact ? (
+        // A phone draws the choice as a row of a group; its menu still drops over the sheet.
+        <div className="ph-group">
+          <div className="ph-item ph-row ph-select-row">
+            <span id={`${kindId}-label`} className="ph-item-title">
+              {t("settings.about.support.type")}
+            </span>
+            {kindMenu}
+          </div>
+        </div>
+      ) : (
+        <div className="form-field">
+          <span id={`${kindId}-label`}>{t("settings.about.support.type")}</span>
+          {kindMenu}
+        </div>
+      )}
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
-          {t("settings.about.support.copy")}
-        </DashButton>
+        {device.info.capabilities.share ? (
+          <DashButton variant="filledBlue" onClick={() => void send()} data-testid="contact-support-share">
+            {t("settings.about.support.share")}
+          </DashButton>
+        ) : (
+          <DashButton variant="filledBlue" onClick={() => void copy()} data-testid="contact-support-copy">
+            {copied ? <CopiedLabel /> : t("settings.about.support.copy")}
+          </DashButton>
+        )}
       </div>
       <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
         {t("settings.about.support.issues")}
       </DashButton>
     </Sheet>
+  );
+}
+
+/** The release a person names: "0.1.0" or "1.0.0-rc.2", without a build's own suffix
+ * ("-dev.57.g1a2b3c4", "+abc"). A version of another shape is shown whole. */
+export function releaseVersion(build: string): string {
+  const m = /^v?(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?)(?=$|[-+.])/.exec(build.trim());
+  return m ? m[1] : build;
+}
+
+/** The build's commit: the one a stamped dev build names (`….g1a2b3c4`), else the renderer's own. */
+export function buildCommit(build: string, renderer: string = __DW_COMMIT__): string | null {
+  return /\.g([0-9a-f]{7,40})(?=$|[-+.])/.exec(build.trim())?.[1] ?? (renderer || null);
+}
+
+/** The whole build, with the renderer's commit where the build string does not name one. */
+export function fullBuild(build: string, renderer: string = __DW_COMMIT__): string {
+  const commit = buildCommit(build, renderer);
+  return commit && !build.includes(commit) ? `${build} (${commit})` : build;
+}
+
+/** The version as a phone's row shows it: the release and its commit. */
+export function versionWithCommit(build: string, renderer: string = __DW_COMMIT__): string {
+  const commit = buildCommit(build, renderer);
+  return commit ? `${releaseVersion(build)} · ${commit.slice(0, 9)}` : releaseVersion(build);
+}
+
+/** A phone's version row: the release and its commit, and the whole build one tap away, to copy. */
+function VersionRow() {
+  const t = useT();
+  const { buildVersion } = useLaunch();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ActionOnPhone icon="info" tone="gray" variant="tintedGray" data-testid="settings-about-version" label={t("settings.about.version")} value={<bdi dir="ltr">{versionWithCommit(buildVersion)}</bdi>} onClick={() => setOpen(true)}>
+        {t("settings.about.version")}
+      </ActionOnPhone>
+      {open && (
+        <Sheet title={t("settings.about.version")} width="small" testId="settings-about-version-sheet" onClose={() => setOpen(false)}>
+          <p className="sheet-text settings-about-build" data-testid="settings-about-build">
+            <CopyValue value={fullBuild(buildVersion)} action={t("settings.about.copyVersion")} mono ltr />
+          </p>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
+function Licenses({ open, onBack }: { open: boolean; onBack: () => void }) {
+  const t = useT();
+  const pane = usePushedPane<HTMLElement>(open, t("settings.about.license.open"), onBack);
+  if (!open && !pane.closing) return null;
+  return (
+    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")} {...pane.props}>
+      <div className="licenses-text" data-testid="settings-about-license-text">
+        {t("settings.about.license.text")
+          .split("\n\n")
+          .map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
+      </div>
+      <p className="licenses-intro">{t("settings.about.license.thirdParty")}</p>
+    </section>
   );
 }
 
@@ -145,47 +269,75 @@ export function AboutTab() {
     }
     ui.set({ focusUpdates: false });
   }, [focusUpdates]);
+  const [licenses, setLicenses] = useState(false);
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
+        {/* A phone names the release and the network as people do, and leaves the build's and the
+            engine's details to the version sheet and the report. */}
+        <CompactOnly>
+          <VersionRow />
+          <div className="settings-row choice-row" data-testid="settings-about-network">
+            <RowIcon name="globe" tone="green" />
+            <span className="choice-row-title">{t("settings.about.network")}</span>
+            <span className="choice-row-value">{launch.network.kind === "devnet" ? launch.network.dirName : networkName(launch.network.kind)}</span>
+          </div>
+        </CompactOnly>
+        <RegularOnly>
         <dl className="detail-list settings-details">
           <DetailRow label={t("settings.about.version")} testId="settings-about-version">
-            <bdi dir="ltr">{launch.buildVersion}</bdi>
+            <bdi dir="ltr">{fullBuild(launch.buildVersion)}</bdi>
           </DetailRow>
-          <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
-            <bdi dir="ltr">{launch.engineVersion}</bdi>
-          </DetailRow>
-          <DetailRow label={t("settings.about.network")} testId="settings-about-network">
-            {launch.network.dirName}
-          </DetailRow>
-          <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
-            {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
-          </DetailRow>
-          <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
-            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono ltr /> : pendingText(node)}
-          </DetailRow>
-          <DetailRow label={t("settings.about.backups")} testId="settings-about-backups">
-            {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono ltr /> : pendingText(backups)}
-          </DetailRow>
+            <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
+              <bdi dir="ltr">{launch.engineVersion}</bdi>
+            </DetailRow>
+            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
+              {launch.network.dirName}
+            </DetailRow>
+            <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
+              {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
+            </DetailRow>
+          {device.info.capabilities.fileManager && (
+            <>
+              <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
+                {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono ltr /> : pendingText(node)}
+              </DetailRow>
+              <DetailRow label={t("settings.about.backups")} testId="settings-about-backups">
+                {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono ltr /> : pendingText(backups)}
+              </DetailRow>
+            </>
+          )}
         </dl>
+        </RegularOnly>
       </SettingsCard>
-      <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
-        <p className="field-hint">{t("settings.about.license.intro")}</p>
-        <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
-          {t("settings.about.license.text")}
-        </pre>
-        <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
-      </SettingsCard>
-      <UpdatesCard />
+      <RegularOnly>
+        <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
+          <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
+            {t("settings.about.license.text")}
+          </pre>
+          <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
+        </SettingsCard>
+      </RegularOnly>
+      {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
-        <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
         <div className="card-actions">
-          <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
+          <ActionOnPhone icon="chat" variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
-          </DashButton>
+          </ActionOnPhone>
+          <CompactOnly>
+            <ActionOnPhone icon="document" tone="gray" variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
+              {t("settings.about.license.open")}
+            </ActionOnPhone>
+          </CompactOnly>
         </div>
       </SettingsCard>
-      <ProjectLinksCard />
+      <CompactOnly>
+        <Licenses open={licenses} onBack={() => setLicenses(false)} />
+      </CompactOnly>
+      {/* A phone has these in Help & support. */}
+      <RegularOnly>
+        <ProjectLinksCard />
+      </RegularOnly>
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>
   );

@@ -99,7 +99,7 @@ describe("openLinkText with only: appConnect", () => {
       [{ kind: "rejected", reason: { kind: "connect", reason: "invalid" } }, "sign-in request can't be read"],
       [{ kind: "rejected", reason: { kind: "connect", reason: "unsupported" } }, "doesn't support"],
       [{ kind: "rejected", reason: { kind: "connect", reason: "needsNewerWallet" } }, "newer version"],
-      [{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }, "too many sign-in requests"],
+      [{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }, "Too many sign-ins in progress"],
       [{ kind: "rejected", reason: { kind: "tooLong" } }, "too long"],
     ];
     for (const [route, expected] of cases) {
@@ -249,7 +249,7 @@ describe("Connect an app entry points and sheet rendering", () => {
   } as IdentitySummary;
   const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 
-  it("renders a visible Connect an app entry on DashPay (My Profile)", () => {
+  it("renders a visible Connect an app entry on DashPay (My profile)", () => {
     const html = renderToStaticMarkup(
       createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main: identity, contest: null, walletId: "w", network: "testnet", onEdit: () => undefined })),
     );
@@ -289,12 +289,12 @@ describe("Connect an app entry points and sheet rendering", () => {
     );
     expect(html).toContain('data-testid="connect-app-sheet"');
     expect(html).toContain('data-testid="connect-app-input"');
-    expect(html).toMatch(/data-testid="connect-app-paste"[^>]*>Paste</);
+    expect(html).toMatch(/data-testid="connect-app-paste"[^>]*aria-label="Paste"[^>]*><svg class="paste-glyph"/);
     // Node's navigator has no mediaDevices: no camera button (components/qrSources.test.ts has it).
     expect(html).not.toContain('data-testid="connect-app-scan-camera"');
     expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>.*?Screen</);
     expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>.*?Image</);
     expect(html).toContain('data-testid="connect-app-no-return"');
-    expect(html).toContain("return link is dropped on purpose");
+    expect(html).toContain("switch back to the app yourself");
   });
 });

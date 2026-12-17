@@ -169,7 +169,7 @@ verify_pinned "$(src_of SHA256SUMS.asc)" "$sums" "$work/pgp_fingerprint.gpg" 0 "
 # Bash 3.2 (macOS) has no associative arrays: shas[i] and sizes[i] belong to payloads[i].
 shas=()
 sizes=()
-max_size=1073741824
+max_size=536870912
 for n in "${payloads[@]}"; do
   f=$(src_of "$n")
   want=$(awk -v f="$n" '$2 == f || $2 == "*" f { print $1 }' "$sums")
@@ -177,7 +177,7 @@ for n in "${payloads[@]}"; do
   got=$(sha256_of "$f")
   [[ "$got" == "$want" ]] || die "$n has SHA-256 $got, but SHA256SUMS says $want"
   s=$(wc -c < "$f" | tr -d ' ')
-  ((s > 0 && s <= max_size)) || die "$n is $s bytes; the app takes 1 byte to 1 GiB"
+  ((s > 0 && s <= max_size)) || die "$n is $s bytes; the app takes 1 byte to 512 MiB"
   shas+=("$got")
   sizes+=("$s")
 done

@@ -61,6 +61,7 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+mod moves;
 mod to_platform;
 mod too_many_notes;
 mod unfinished;
@@ -141,6 +142,8 @@ pub(super) fn signed_spend(
     use dpp::state_transition::state_transitions::shielded::identity_create_from_shielded_pool_transition::v0::IdentityCreateFromShieldedPoolTransitionV0;
     use dpp::state_transition::unshield_transition::UnshieldTransition;
     use dpp::state_transition::unshield_transition::v0::UnshieldTransitionV0;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::TokenShieldedTransferWithShieldedFeeTransition;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::v0::TokenShieldedTransferWithShieldedFeeTransitionV0;
     use platform_wallet::wallet::shielded::ShieldedDispatchKind as K;
     let actions: Vec<SerializedAction> = (nullifiers.iter())
         .map(|&nullifier| SerializedAction {
@@ -163,6 +166,24 @@ pub(super) fn signed_spend(
                 binding_signature,
             },
         )),
+        K::TokenShieldedTransfer => StateTransition::TokenShieldedTransferWithShieldedFee(
+            TokenShieldedTransferWithShieldedFeeTransition::V0(
+                TokenShieldedTransferWithShieldedFeeTransitionV0 {
+                    data_contract_id: [0x52; 32].into(),
+                    token_contract_position: 0,
+                    token_id: [0x53; 32].into(),
+                    token_actions: Vec::new(),
+                    token_anchor: anchor,
+                    token_proof: proof.clone(),
+                    token_binding_signature: binding_signature,
+                    fee_actions: actions,
+                    fee_anchor: anchor,
+                    fee_proof: proof,
+                    fee_binding_signature: binding_signature,
+                    credit_amount: 1_000 + u64::from(n),
+                },
+            ),
+        ),
         K::Unshield => StateTransition::Unshield(UnshieldTransition::V0(UnshieldTransitionV0 {
             output_address: PlatformAddress::P2pkh([0x51; 20]),
             actions,
@@ -230,6 +251,53 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
         note_cmxs: Vec::new(),
         spent_nullifiers: Vec::new(),
     }
+}
+
+/// #2225 (2): the rows a Shielded payment of 50 credits to `[9; 43]` may
+/// find added while it applied. Only its own row is labelled Sent: not
+/// another install's shield to this wallet (an own note), nor its payment
+/// to someone else or of another value (outgoing notes), nor a shield of
+/// another amount; and nothing when two rows could be it.
+#[test]
+fn a_shielded_payment_labels_only_its_own_new_row() {
+    use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
+    let to = [9; 43];
+    let row = |cmx: u8, amount| ShieldedActivityEntry {
+        id: [cmx; 32],
+        direction: Direction::In,
+        note_cmxs: vec![[cmx; 32]],
+        ..entry(Kind::ShieldFromAssetLock, amount, Status::Confirmed)
+    };
+    let sent = |cmx: u8, recipient: [u8; 43], value| ShieldedOutgoingNote {
+        cmx: [cmx; 32],
+        recipient: recipient.to_vec(),
+        value,
+        memo: Vec::new(),
+        block_height: 1,
+    };
+    let own = [note(1, 50)];
+    let outgoing = [sent(2, [8; 43], 50), sent(3, to, 40), sent(5, to, 50)];
+    let pick = |added: Vec<ShieldedActivityEntry>| {
+        pool::payment_row(added, &own, &outgoing, &to, 50).map(|r| (r.id, r.kind, r.counterparty))
+    };
+    for unrelated in [row(1, 50), row(2, 50), row(3, 50), row(4, 60)] {
+        assert_eq!(pick(vec![unrelated.clone()]), None, "{:?}", unrelated.id);
+        assert_eq!(
+            pick(vec![unrelated, row(6, 50)]),
+            Some(([6; 32], Kind::Sent, Some(to.to_vec())))
+        );
+    }
+    assert_eq!(
+        pick(vec![row(5, 50)]),
+        Some(([5; 32], Kind::Sent, Some(to.to_vec()))),
+        "a pass recovered the payment's note already"
+    );
+    assert_eq!(pick(vec![row(6, 50), row(7, 50)]), None);
+    let two_notes = ShieldedActivityEntry {
+        note_cmxs: vec![[6; 32], [7; 32]],
+        ..row(6, 50)
+    };
+    assert_eq!(pick(vec![two_notes]), None);
 }
 
 #[test]
@@ -405,6 +473,8 @@ pub(super) type CreateHook = Arc<
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Spent {
     operation: &'static str,
+    /// The account it spends from.
+    account: u32,
     to: String,
     credits: u64,
     memo: Vec<u8>,
@@ -430,6 +500,13 @@ enum AfterFailure {
 }
 
 /// platform-wallet's shielded side, scripted.
+/// What runs after a spend that succeeds, with its 0-based index.
+pub(super) type AfterSpend = Box<dyn FnMut(usize, &FakeShielded) + Send>;
+
+/// A test's hook on [`FakeShielded`]'s next receive address.
+type OnReceiveAddress = Box<dyn FnOnce(&FakeShielded) + Send>;
+type OnNotesRead = Arc<dyn Fn() + Send + Sync>;
+
 pub(crate) struct FakeShielded {
     version: u32,
     /// What a proved read of the version returns.
@@ -476,6 +553,12 @@ pub(crate) struct FakeShielded {
     no_keyset: AtomicBool,
     /// What the next `sync_now` does before it returns (a pass's writes).
     pub(super) on_sync: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Run once at the next receive address issued, before it is answered.
+    pub(super) on_receive_address: Mutex<Option<OnReceiveAddress>>,
+    /// Runs as each read of all the notes begins.
+    pub(super) on_notes_read: Mutex<Option<OnNotesRead>>,
+    /// Runs as each refresh of the protocol version (a read of the network) begins.
+    pub(super) on_refresh: Mutex<Option<OnNotesRead>>,
     /// Platform's shielded note count; unknown when `None`.
     pub(super) pool_notes: Mutex<Option<u64>>,
     /// What an identity create asks of the dispatch hook before it signs
@@ -617,6 +700,28 @@ pub(crate) struct FakeShielded {
     /// the artifact, unless `drops_artifact`.
     hooks: AtomicBool,
     drops_artifact: AtomicBool,
+    /// A spend that succeeds marks the notes the library selects spent
+    /// (moves out of Shielded).
+    pub(super) consumes: AtomicBool,
+    /// The tip accounts spent from beside account 0, each with the
+    /// nullifiers of its notes; a note of none is account 0's.
+    pub(super) tips: Mutex<std::collections::BTreeMap<u32, HashSet<[u8; 32]>>>,
+    /// Runs after each spend that succeeds, with its 0-based index.
+    pub(super) after_spend: Mutex<Option<AfterSpend>>,
+    /// Run at each check of a Core address's ownership, with its count
+    /// from 0.
+    pub(super) on_address_check: Mutex<Option<AfterSpend>>,
+    address_checks: AtomicU32,
+    /// The spend of this 0-based index fails with this error.
+    pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
+    /// Core addresses the wallet derives besides `receive`.
+    pub(super) own_core: Mutex<HashSet<String>>,
+    /// The notes stop reading once a spend returns.
+    pub(super) unreadable_after_spend: AtomicBool,
+    /// A spend that succeeds adds no activity row of its own.
+    pub(super) no_row_on_spend: AtomicBool,
+    /// Once a spend went, a move's read of a fee fails.
+    pub(super) fee_fails_after_a_spend: AtomicBool,
 }
 
 /// A funding that fails after its signatures, as platform-wallet ends one
@@ -723,6 +828,9 @@ impl Default for FakeShielded {
             unhooked: AtomicBool::new(false),
             no_keyset: AtomicBool::new(false),
             on_sync: Mutex::default(),
+            on_receive_address: Mutex::default(),
+            on_notes_read: Mutex::default(),
+            on_refresh: Mutex::default(),
             pool_notes: Mutex::new(None),
             create_hook: Mutex::new(None),
             hook_reads: Mutex::default(),
@@ -796,6 +904,16 @@ impl Default for FakeShielded {
             spent_reads: Mutex::default(),
             spent_asked: Mutex::default(),
             partly_used: Mutex::default(),
+            consumes: AtomicBool::new(false),
+            tips: Mutex::default(),
+            after_spend: Mutex::new(None),
+            on_address_check: Mutex::new(None),
+            address_checks: AtomicU32::new(0),
+            fail_at: Mutex::new(None),
+            own_core: Mutex::default(),
+            unreadable_after_spend: AtomicBool::new(false),
+            no_row_on_spend: AtomicBool::new(false),
+            fee_fails_after_a_spend: AtomicBool::new(false),
         }
     }
 }
@@ -993,6 +1111,7 @@ impl FakeShielded {
     fn spend(
         &self,
         keys: OrchardKeySet,
+        account: u32,
         operation: &'static str,
         to: String,
         credits: u64,
@@ -1003,18 +1122,35 @@ impl FakeShielded {
         }
         // The 0-based index of this spend.
         let n = self.spent.lock().unwrap().len() as u8;
+        {
+            let mut fail_at = self.fail_at.lock().unwrap();
+            if fail_at
+                .as_ref()
+                .is_some_and(|(at, _)| *at == usize::from(n))
+            {
+                let (_, e) = fail_at.take().unwrap();
+                *self.fails.lock().unwrap() = Some(e);
+            }
+        }
         self.spent.lock().unwrap().push(Spent {
             operation,
-            to,
+            account,
+            to: to.clone(),
             credits,
             memo: memo.to_vec(),
             fvk: keys.viewing_keys().to_fvk_bytes(),
         });
+        if self.unreadable_after_spend.load(Ordering::SeqCst) {
+            self.notes_unreadable.store(true, Ordering::SeqCst);
+        }
         match self.fails.lock().unwrap().take() {
             Some(e) => {
                 // The library arms its re-drive record and keeps the row
                 // pending (`arm_redrive_record`).
                 if matches!(e, PlatformWalletError::ShieldedSpendUnconfirmed { .. }) {
+                    if self.consumes.load(Ordering::SeqCst) {
+                        self.consume(operation, account, credits, false);
+                    }
                     self.reserved.lock().unwrap().extend(reserved(n));
                     if !self.loses_record.load(Ordering::SeqCst) {
                         self.unresolved.lock().unwrap().push(unresolved(n));
@@ -1027,6 +1163,9 @@ impl FakeShielded {
                         AfterFailure::Free => {}
                         AfterFailure::Held => {
                             self.held.lock().unwrap().insert([n; 32]);
+                            if self.consumes.load(Ordering::SeqCst) {
+                                self.consume(operation, account, credits, false);
+                            }
                         }
                         AfterFailure::Armed => {
                             self.reserved.lock().unwrap().extend(reserved(n));
@@ -1042,8 +1181,105 @@ impl FakeShielded {
                 }
                 Err(SpendError::Library(Box::new(e)))
             }
-            None => Ok(()),
+            None => {
+                if self.consumes.load(Ordering::SeqCst) {
+                    let spent = self.consume(operation, account, credits, true);
+                    if !self.no_row_on_spend.load(Ordering::SeqCst) {
+                        let mut row = spend_row(operation, &to, credits);
+                        row.id = [n.wrapping_add(150); 32];
+                        row.spent_nullifiers = spent;
+                        self.rows.lock().unwrap().push(row);
+                    }
+                }
+                if let Some(after) = self.after_spend.lock().unwrap().as_mut() {
+                    after(usize::from(n), self);
+                }
+                Ok(())
+            }
         }
+    }
+
+    fn account_of(&self, note: &ShieldedNote) -> u32 {
+        (self.tips.lock().unwrap().iter())
+            .find(|(_, notes)| notes.contains(&note.nullifier))
+            .map_or(dw_vault::SHIELDED_ACCOUNT, |(account, _)| *account)
+    }
+
+    /// Every free note, account 0's and each tip account's.
+    fn free_now(&self) -> Vec<ShieldedNote> {
+        let now = self.notes_now.lock().unwrap().clone();
+        now.unwrap_or_else(|| self.notes.clone())
+    }
+
+    /// Takes the notes the library's selection takes for `credits` out of
+    /// the free ones: spent (`spent`), or held for a spend it finishes.
+    fn consume(&self, operation: &str, account: u32, credits: u64, spent: bool) -> Vec<[u8; 32]> {
+        let kind = match operation {
+            "withdraw" => ShieldedFeeKind::Withdrawal,
+            "unshield" => ShieldedFeeKind::Unshield,
+            _ => ShieldedFeeKind::Base,
+        };
+        let mut now = self.notes_now.lock().unwrap();
+        let notes = now.clone().unwrap_or_else(|| self.notes.clone());
+        let source: Vec<ShieldedNote> = (notes.iter())
+            .filter(|n| self.account_of(n) == account)
+            .cloned()
+            .collect();
+        let Ok((selected, _, _)) = select_notes_with_fee(
+            &source,
+            credits,
+            pool::MIN_ACTIONS,
+            kind,
+            version(self.version),
+        ) else {
+            return Vec::new();
+        };
+        let taken: HashSet<[u8; 32]> = selected.iter().map(|n| n.nullifier).collect();
+        let mut all = self.all_notes.lock().unwrap();
+        let mut every = all.clone().unwrap_or_else(|| notes.clone());
+        for n in &notes {
+            if !every.iter().any(|e| e.nullifier == n.nullifier) {
+                every.push(n.clone());
+            }
+        }
+        for n in every.iter_mut() {
+            if spent && taken.contains(&n.nullifier) {
+                n.is_spent = true;
+            }
+        }
+        *all = Some(every);
+        *now = Some(
+            notes
+                .into_iter()
+                .filter(|n| !taken.contains(&n.nullifier))
+                .collect(),
+        );
+        taken.into_iter().collect()
+    }
+}
+
+/// The library's row of an own spend of `credits` by `operation` to `to`.
+pub(super) fn spend_row(operation: &str, to: &str, credits: u64) -> ShieldedActivityEntry {
+    let (kind, counterparty) = match operation {
+        "withdraw" => (
+            Kind::Withdrawal,
+            Some(
+                (to.parse::<Address<dashcore::address::NetworkUnchecked>>())
+                    .unwrap()
+                    .assume_checked()
+                    .script_pubkey()
+                    .to_bytes(),
+            ),
+        ),
+        "unshield" => (
+            Kind::Unshield,
+            Some(PlatformAddress::from_bech32m_string(to).unwrap().to_bytes()),
+        ),
+        _ => (Kind::Sent, None),
+    };
+    ShieldedActivityEntry {
+        counterparty,
+        ..entry(kind, credits, Status::Confirmed)
     }
 }
 
@@ -1076,6 +1312,10 @@ impl ShieldedLib for FakeShielded {
 
     async fn refresh_protocol_version(&self) -> u32 {
         self.refreshes.fetch_add(1, Ordering::SeqCst);
+        let hook = self.on_refresh.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         self.refreshed
     }
 
@@ -1109,8 +1349,35 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn unspent(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
-        let now = self.notes_now.lock().unwrap().clone();
-        Ok(now.unwrap_or_else(|| self.notes.clone()))
+        Ok((self.free_now().into_iter())
+            .filter(|n| self.account_of(n) == dw_vault::SHIELDED_ACCOUNT)
+            .collect())
+    }
+
+    async fn accounts(&self) -> Vec<u32> {
+        let tips = self
+            .tips
+            .lock()
+            .unwrap()
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        std::iter::once(dw_vault::SHIELDED_ACCOUNT)
+            .chain(tips)
+            .collect()
+    }
+
+    async fn spend_sources(
+        &self,
+    ) -> Result<std::collections::BTreeMap<u32, Vec<ShieldedNote>>, PlatformError> {
+        let mut sources = std::collections::BTreeMap::new();
+        for account in self.accounts().await {
+            sources.insert(account, Vec::new());
+        }
+        for n in self.free_now() {
+            sources.entry(self.account_of(&n)).or_default().push(n);
+        }
+        Ok(sources)
     }
 
     async fn activity(
@@ -1162,40 +1429,91 @@ impl ShieldedLib for FakeShielded {
     async fn transfer(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; 36],
     ) -> Result<(), SpendError> {
         let to = to.to_bech32m_string(Network::Regtest);
-        self.spend(permit.shielded_keys()?, "transfer", to, credits, &memo)
+        let keys = permit.shielded_account_keys(account)?;
+        self.spend(keys, account, "transfer", to, credits, &memo)
     }
 
     async fn withdraw(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
-        let keys = permit.shielded_keys()?;
+        let keys = permit.shielded_account_keys(account)?;
         if self.hooks.load(Ordering::SeqCst) {
             self.dispatch_withdrawal().await?;
         }
-        self.spend(keys, "withdraw", to.to_string(), credits, &[])
+        self.spend(keys, account, "withdraw", to.to_string(), credits, &[])
     }
 
     async fn receive_address(&self) -> Result<String, PlatformError> {
         self.issued.fetch_add(1, Ordering::SeqCst);
+        let hook = self.on_receive_address.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook(self);
+        }
         Ok(self.receive.clone())
+    }
+
+    async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
+        let n = self.address_checks.fetch_add(1, Ordering::SeqCst) as usize;
+        if let Some(check) = self.on_address_check.lock().unwrap().as_mut() {
+            check(n, self);
+        }
+        let address = address.to_string();
+        Ok(address == self.receive || self.own_core.lock().unwrap().contains(&address))
+    }
+
+    fn transition_fee(
+        &self,
+        kind: ShieldedFeeKind,
+        notes: usize,
+        version: &PlatformVersion,
+    ) -> Result<u64, ShieldedError> {
+        if self.fee_fails_after_a_spend.load(Ordering::SeqCst)
+            && !self.spent.lock().unwrap().is_empty()
+        {
+            return Err(PlatformError::Internal {
+                detail: "the fee could not be read".into(),
+            }
+            .into());
+        }
+        super::shielded_bound::fee(kind, notes, version)
+    }
+
+    async fn owns_platform_address(
+        &self,
+        address: &PlatformAddress,
+    ) -> Result<bool, PlatformError> {
+        let pool = self.platform.lock().unwrap().clone();
+        let pool = pool.ok_or(PlatformError::Storage {
+            detail: "the payment account could not be read".into(),
+        })?;
+        Ok(pool.addresses.contains(address))
+    }
+
+    async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let rows = self.rows.lock().unwrap().clone();
+        Ok((rows.iter().chain(&self.activity)).map(|r| r.id).collect())
     }
 
     async fn unshield(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
         self.spend(
-            permit.shielded_keys()?,
+            permit.shielded_account_keys(account)?,
+            account,
             "unshield",
             platform_text(*to),
             credits,
@@ -1219,6 +1537,7 @@ impl ShieldedLib for FakeShielded {
         }
         self.spend(
             permit.shielded_keys()?,
+            dw_vault::SHIELDED_ACCOUNT,
             "identity_create",
             platform_text(create.fallback),
             create.denomination,
@@ -1394,6 +1713,11 @@ impl ShieldedLib for FakeShielded {
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
         self.notes_reads.fetch_add(1, Ordering::SeqCst);
+        // Taken out first: a hook may itself read the notes, on another thread.
+        let hook = self.on_notes_read.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         if self.notes_unreadable.load(Ordering::SeqCst) {
             return Err(PlatformError::Internal {
                 detail: "the notes cannot be read".into(),
@@ -2360,6 +2684,75 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
 }
 
+/// A Shielded token send while an earlier spend of the wallet may still go
+/// through (its signed transition kept, its notes reserved, or its dispatch
+/// journaled and unproved), or while that cannot be read: refused before the
+/// quote, the grant or a key, and its quote refused too. A
+/// token transfer of unknown result is one of these, so no second transfer
+/// spends other notes while it is unresolved.
+#[test]
+fn a_token_send_waits_for_an_earlier_spend_to_settle() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    let grant = fx.grant(10 * NOTE);
+    let send = |lib: &Arc<FakeShielded>| {
+        let g = grant.clone();
+        run(&fx, lib, move |s, lib| async move {
+            let payment = pool::TokenPayment {
+                token: dpp::prelude::Identifier::new([7; 32]),
+                contract: dpp::prelude::Identifier::new([8; 32]),
+                position: 0,
+                amount: 1,
+            };
+            pool::send_token(&s, wallet, &*lib, payment, &payee_text(), &g).await
+        })
+    };
+    lib.unresolved.lock().unwrap().push(unresolved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.unresolved.lock().unwrap().clear();
+    lib.reserved.lock().unwrap().extend(reserved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.reserved.lock().unwrap().clear();
+    lib.stored_unreadable.store(true, Ordering::SeqCst);
+    assert_eq!(code(send(&lib)), "internal");
+    lib.stored_unreadable.store(false, Ordering::SeqCst);
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
+    // Settled: past the wait, to the quote, which this library cannot give.
+    assert_ne!(code(send(&lib)), "shielded.spend_pending");
+    // A transfer the dispatch journal recorded and no scan proved yet, with
+    // nothing of it left in the library.
+    let journaled = NewShieldedArtifact {
+        source_account: 0,
+        activity: [9; 32],
+        origin: ArtifactOrigin::Dispatched,
+        st_hash: Some([11; 32]),
+        kind: Some(ArtifactKind::Transfer),
+        anchor: Some([2; 32]),
+        identity_id: None,
+        selected: vec![[10; 32]],
+        published: vec![[10; 32]],
+    };
+    let recorded = fx
+        .engine
+        .block_on(fx.s.leases.record_shielded_artifact(wallet, journaled));
+    assert_eq!(recorded, Ok(true));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    let quote = run(&fx, &lib, move |s, lib| async move {
+        let payment = pool::TokenPayment {
+            token: dpp::prelude::Identifier::new([7; 32]),
+            contract: dpp::prelude::Identifier::new([8; 32]),
+            position: 0,
+            amount: 1,
+        };
+        pool::token_quote(&s, wallet, &*lib, &payment, &payee_text()).await
+    });
+    assert_eq!(code(quote), "shielded.spend_pending");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
+}
+
 /// A send charges its quote to the lease and hands the library the key set
 /// of the wallet's account 0; every refusal before the keys keeps the
 /// grant and reaches no library spend.
@@ -2426,6 +2819,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     assert_eq!(
         lib.spent(),
         [Spent {
+            account: 0,
             operation: "transfer",
             to: payee_text(),
             credits: NOTE,
@@ -4656,15 +5050,15 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 }
 
 #[test]
-fn tip_balance_quotes_only_the_selected_identity_after_fees() {
+fn a_tip_account_can_fund_a_payment_without_a_sweep() {
     use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
-    let f = Fixture::new(0);
+    let f = super::topup_tests::fixture(true);
+    add_identity(&f, f.wallet, 0);
     let wallet = f.wallet;
-    let dp = f.s.dashpay(wallet);
-    let me = super::journal_tests::b58(1);
     let tip = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    assert!(bound_address(&f.engine, &f.session, wallet).0.is_bound());
     f.engine
-        .block_on(on_pool(&f.s, wallet, move |s, lib| async move {
+        .block_on(on_pool(&f.session, wallet, move |s, lib| async move {
             assert!(lib.bind().await?.is_bound());
             let coordinator = pool::coordinator(&s, &s.manager().unwrap(), None)
                 .await
@@ -4678,49 +5072,40 @@ fn tip_balance_quotes_only_the_selected_identity_after_fees() {
             Ok(())
         }))
         .unwrap();
-    let balance = f.engine.block_on(dp.tip_balance(me.clone())).unwrap();
-    assert_ne!(
-        balance.address,
+    assert_eq!(
         f.engine
-            .block_on(dp.shielded_receive_address())
+            .block_on(f.session.dashpay(wallet).shielded_status())
             .unwrap()
-            .address
+            .balance,
+        3 * NOTE
     );
-    assert!(!balance.pending);
-    assert_eq!(balance.spendable, 2 * NOTE);
-    let quote = balance.quote.unwrap();
-    assert!(quote.fee_credits > 0);
-    assert_eq!(quote.credits + quote.fee_credits, 2 * NOTE);
-    f.engine
+    let quote = f
+        .engine
         .block_on(
-            f.s.leases
-                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[8; 32]]),
+            f.session.dashpay(wallet).shielded_send_quote(
+                f.engine
+                    .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                    .unwrap()
+                    .address,
+                NOTE,
+            ),
         )
         .unwrap();
-    let grant = f.grant(2 * NOTE);
-    let collect = |credits, confirmed| {
-        f.engine
-            .block_on(dp.collect_tips(me.clone(), credits, grant.clone(), confirmed))
-    };
+    assert!(quote.total_credits > NOTE && quote.total_credits < 2 * NOTE);
     assert!(matches!(
-        collect(quote.credits, false),
-        Err(ShieldedError::UnrecordedSpend)
+        f.engine.block_on(f.session.dashpay(wallet).shielded_send_quote(
+            f.engine
+                .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                .unwrap()
+                .address,
+            2 * NOTE,
+        )),
+        Err(ShieldedError::InsufficientFunds { available, .. }) if available == 2 * NOTE
     ));
-    assert!(f.unused(&grant));
-    assert!(matches!(
-        collect(0, true),
-        Err(ShieldedError::BelowMinimum { .. })
-    ));
-    assert!(f.unused(&grant));
-    assert!(
-        f.engine
-            .block_on(dp.tip_balance(super::journal_tests::b58(2)))
-            .is_err()
-    );
 }
 
 #[test]
-fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
+fn tip_receipts_join_wallet_history_and_balance_but_notes_stay_separate() {
     use platform_wallet::wallet::shielded::{
         ShieldedDispatch, ShieldedDispatchKind, ShieldedDispatchPayload, ShieldedStore, SubwalletId,
     };
@@ -4741,6 +5126,16 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                 store.save_note(primary, &note(1, NOTE)).unwrap();
                 store.set_last_synced_note_index(primary, 2).unwrap();
                 store.save_note(tip_wallet, &pending).unwrap();
+                store
+                    .save_activity(
+                        tip_wallet,
+                        &ShieldedActivityEntry {
+                            direction: Direction::In,
+                            created_at_ms: 1000,
+                            ..entry(Kind::Received, 10_000_000, Status::Confirmed)
+                        },
+                    )
+                    .unwrap();
                 store.save_note(tip_wallet, &note(3, 10_000_000)).unwrap();
                 store.set_last_synced_note_index(tip_wallet, 4).unwrap();
                 store
@@ -4751,7 +5146,10 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                     .set_pending_spend(tip_wallet, &pending.nullifier, [4; 32], [5; 32], None)
                     .unwrap();
             }
-            assert_eq!(lib.ledger().await.unwrap().unwrap().spendable, NOTE);
+            assert_eq!(
+                lib.ledger().await.unwrap().unwrap().spendable,
+                NOTE + 10_000_000
+            );
             assert_eq!(
                 lib.unspent()
                     .await
@@ -4761,20 +5159,17 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                     .collect::<Vec<_>>(),
                 [NOTE]
             );
-            assert_eq!(
-                lib.all_notes()
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(|n| n.value)
-                    .collect::<Vec<_>>(),
-                [NOTE]
-            );
-            assert!(lib.activity(0, 10).await.unwrap().is_empty());
-            assert!(lib.holds().await.unwrap().is_empty());
-            assert!(lib.reservations().await.unwrap().is_empty());
+            assert_eq!(lib.all_notes().await.unwrap().len(), 3);
+            assert_eq!(lib.activity(0, 1).await.unwrap()[0].status, Status::Pending);
+            let rows = pool::history(&lib, 1, 1).await.unwrap();
+            assert_eq!(rows[0].kind, ShieldedActivityKind::Received);
+            assert_eq!(rows[0].credits, 10_000_000);
+            assert_eq!(lib.reservations().await.unwrap().len(), 1);
             let status = pool::status(&lib).await.unwrap();
-            assert_eq!((status.balance, status.pending, status.held), (NOTE, 0, 0));
+            assert_eq!(
+                (status.balance, status.pending, status.held),
+                (NOTE + 10_000_000, 11, 9_000_000)
+            );
 
             let refused = pool::EngineDispatch::new(&s, &coordinator)
                 .dispatch(ShieldedDispatchPayload {
@@ -7967,22 +8362,463 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
     });
 }
 
+/// #2295's rig: a real enforcing [`TrustProvider`] whose SPV verifies only
+/// the quorums a test names (quorum `n` is `[n; 32]`, its key `[n; 48]`),
+/// with a 20 ms poll so a parked wait polls SPV often, and its full 120 s
+/// wait.
+struct QuorumRig {
+    trust: Arc<super::trust::TrustProvider>,
+    spv: Arc<RigSpv>,
+    _provenance: Arc<super::provenance::Provenance>,
+    _dir: tempfile::TempDir,
+}
+
+#[derive(Default)]
+struct RigSpv {
+    verified: Mutex<HashSet<u8>>,
+    lookups: std::sync::atomic::AtomicUsize,
+    looked_up: tokio::sync::Notify,
+}
+
+impl super::trust::SpvQuorums for RigSpv {
+    fn lookup(
+        &self,
+        _: u32,
+        quorum_hash: [u8; 32],
+        _: u32,
+    ) -> super::trust::BoxFuture<super::trust::SpvAnswer> {
+        let n = quorum_hash[0];
+        let answer = if self.verified.lock().unwrap().contains(&n) {
+            super::trust::SpvAnswer::Verified([n; 48])
+        } else {
+            super::trust::SpvAnswer::Unanswered
+        };
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        self.looked_up.notify_waiters();
+        Box::pin(async move { answer })
+    }
+}
+
+impl RigSpv {
+    fn verify(&self, quorum: u8) {
+        self.verified.lock().unwrap().insert(quorum);
+    }
+
+    fn lookups(&self) -> usize {
+        self.lookups.load(Ordering::SeqCst)
+    }
+
+    /// Until SPV has answered `n` more lookups than `from`: a wait parked
+    /// for a quorum polls it again every 20 ms, and a wait that ended does
+    /// not.
+    async fn lookups_past(&self, from: usize, n: usize) {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                let looked_up = self.looked_up.notified();
+                tokio::pin!(looked_up);
+                looked_up.as_mut().enable();
+                if self.lookups() >= from + n {
+                    return;
+                }
+                looked_up.await;
+            }
+        })
+        .await
+        .expect("SPV was asked again: the quorum wait went on");
+    }
+}
+
+impl QuorumRig {
+    fn new() -> Self {
+        struct NoTrusted;
+        impl super::trust::TrustedQuorums for NoTrusted {
+            fn quorum_key(
+                &self,
+                _: u32,
+                _: [u8; 32],
+                _: u32,
+            ) -> Result<[u8; 48], dash_sdk::error::ContextProviderError> {
+                Err(dash_sdk::error::ContextProviderError::Generic(
+                    "no trusted service".into(),
+                ))
+            }
+        }
+        struct Quiet;
+        impl crate::EventSink for Quiet {
+            fn emit(&self, _: crate::EngineEvent) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let appdb = Arc::new(dw_appdb::AppDb::open(&dir.path().join("app.sqlite")).unwrap());
+        let provenance = Arc::new(super::provenance::Provenance::open(appdb));
+        let trust = Arc::new(
+            super::trust::TrustProvider::new(
+                super::trust::TrustMode::Enforcing,
+                Arc::new(NoTrusted),
+                Arc::new(Quiet),
+                DashNetwork::Regtest,
+            )
+            .with_waits(super::trust::UNKNOWN_QUORUM_WAIT, Duration::from_millis(20)),
+        );
+        let spv = Arc::new(RigSpv::default());
+        trust.attach(Arc::clone(&spv) as _, &provenance);
+        trust.note_spv_running(true);
+        Self {
+            trust,
+            spv,
+            _provenance: provenance,
+            _dir: dir,
+        }
+    }
+
+    /// A proof's lookup of quorum `n`, as the library's pass makes one.
+    fn lookup(
+        trust: &super::trust::TrustProvider,
+        n: u8,
+    ) -> Result<[u8; 48], dash_sdk::error::ContextProviderError> {
+        // LLMQ_TEST_PLATFORM: regtest's Platform quorum type.
+        trust.quorum_public_key(106, [n; 32], 1_000)
+    }
+}
+
+/// Runs `probe` inside the next pass's preemptible scope at `phase`, where
+/// its proofs' quorum lookups run.
+fn probe_pass(
+    s: &NetworkSession,
+    phase: pool::PassPhase,
+    probe: impl Future<Output = ()> + Send + 'static,
+) {
+    (s.platform.pass_probes.lock().unwrap()).push_back((phase, Box::new(move || Box::pin(probe))));
+}
+
+/// A regtest session with one bound wallet and the shielded store open, so
+/// [`pool::guarded_pass`] runs the engine's whole pass.
+fn pass_fixture() -> (super::topup_tests::Fixture, Arc<crate::session::Manager>) {
+    let f = super::topup_tests::fixture(true);
+    let manager = f.session.manager().unwrap();
+    let (s, m) = (Arc::clone(&f.session), Arc::clone(&manager));
+    f.engine.block_on(async move {
+        m.configure_shielded(s.data_dir().join(pool::SHIELDED_DB_FILE))
+            .await
+            .unwrap();
+        pool::coordinator(&s, &m, None).await.unwrap();
+    });
+    (f, manager)
+}
+
+async fn until_spends_wait(s: &NetworkSession, n: usize) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while pool::spends_waiting(s) < n {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the spend waits in hold_passes");
+}
+
+/// The time a spend gets to take a pass's turn: a parked wait lasts 120 s.
+const TAKES_THE_TURN: Duration = Duration::from_secs(30);
+
+/// #2295: a spend that waits for a background pass parked on a quorum SPV
+/// has not verified ends that wait at once (`Config`: the SDK neither
+/// retries nor bans for it, and no quorum is marked failed closed) and
+/// takes the lock, in either of the pass's phases. The next pass runs its
+/// waits out though a spend waits (fairness), and verifies the quorum once
+/// SPV does. The one after that is preemptible again: a wait it starts
+/// while a spend already waits ends at once, and a verified key it looks
+/// up before that is served.
 #[test]
-fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
-    let fx = Fixture::new(0);
-    let lib = Arc::new(FakeShielded::default());
-    let (_, quote) = run(&fx, &lib, |_, lib| async move {
-        pool::collection_quote(&*lib).await
-    })
-    .unwrap();
-    let quote = quote.unwrap();
-    assert!(quote.fee_credits > 0 && quote.credits > 0);
-    assert_eq!(quote.grant.max_credits, quote.fee_credits + quote.credits);
-    assert_eq!(quote.grant.max_duffs, 0);
-    *lib.notes_now.lock().unwrap() = Some(vec![note(0, 1)]);
-    let (_, quote) = run(&fx, &lib, |_, lib| async move {
-        pool::collection_quote(&*lib).await
-    })
-    .unwrap();
-    assert!(quote.is_none());
+fn a_spend_takes_the_turn_of_a_background_pass_parked_in_a_quorum_wait() {
+    use dash_sdk::error::ContextProviderError;
+    let (f, m) = pass_fixture();
+    let rig = QuorumRig::new();
+    let (s, trust, spv) = (Arc::clone(&f.session), rig.trust.clone(), rig.spv.clone());
+    f.engine.block_on(async move {
+        // 1. Parked when the spend comes, at the orphaned anchors' read.
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let t = Arc::clone(&trust);
+        probe_pass(&s, pool::PassPhase::Anchors, async move {
+            let _ = looked_up.send(QuorumRig::lookup(&t, 1));
+        });
+        let from = spv.lookups();
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let held = tokio::time::timeout(TAKES_THE_TURN, pool::hold_passes(&s))
+            .await
+            .expect("the spend took the parked pass's turn")
+            .unwrap();
+        let refused = lookup.await.unwrap();
+        assert!(
+            matches!(&refused, Err(ContextProviderError::Config(_))),
+            "{refused:?}"
+        );
+        drop(held);
+        assert!(pass.await.unwrap());
+
+        // 2. Owed a full pass: its wait goes on while a spend waits, and
+        //    ends verified once SPV verifies.
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let t = Arc::clone(&trust);
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let _ = looked_up.send(QuorumRig::lookup(&t, 1));
+        });
+        let from = spv.lookups();
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let spend = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { pool::hold_passes(&s).await.map(drop) }
+        });
+        until_spends_wait(&s, 1).await;
+        spv.lookups_past(spv.lookups(), 3).await;
+        assert!(!spend.is_finished(), "the owed pass still runs");
+        spv.verify(1);
+        assert_eq!(lookup.await.unwrap().unwrap(), [1; 48]);
+        tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(pass.await.unwrap());
+
+        // 3. Preemptible again. A verified key is served while a spend
+        //    waits; a wait that starts then ends at once.
+        spv.verify(3);
+        let (inside, in_pass) = tokio::sync::oneshot::channel();
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let t = Arc::clone(&trust);
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let _ = inside.send(());
+            let _ = gone.await;
+            let verified = QuorumRig::lookup(&t, 3);
+            let _ = looked_up.send((verified, QuorumRig::lookup(&t, 4)));
+        });
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_pass.await.unwrap();
+        let spend = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { pool::hold_passes(&s).await.map(drop) }
+        });
+        until_spends_wait(&s, 1).await;
+        go.send(()).unwrap();
+        let (verified, refused) = tokio::time::timeout(TAKES_THE_TURN, lookup)
+            .await
+            .expect("the wait that started while the spend waited ended")
+            .unwrap();
+        assert_eq!(verified.unwrap(), [3; 48]);
+        assert!(
+            matches!(&refused, Err(ContextProviderError::Config(_))),
+            "{refused:?}"
+        );
+        tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(pass.await.unwrap());
+    });
+}
+
+/// #2295: a spend never ends a pass that is not parked. A pass whose
+/// quorums SPV has verified is served every key, also after a spend starts
+/// waiting, and the spend takes the lock after that pass ends.
+#[test]
+fn a_waiting_spend_does_not_cut_a_pass_whose_quorums_are_verified() {
+    let (f, m) = pass_fixture();
+    let rig = QuorumRig::new();
+    let (s, trust, spv) = (Arc::clone(&f.session), rig.trust.clone(), rig.spv.clone());
+    f.engine.block_on(async move {
+        spv.verify(1);
+        spv.verify(2);
+        let (inside, in_pass) = tokio::sync::oneshot::channel();
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let ended = Arc::new(AtomicBool::new(false));
+        let (t, e) = (Arc::clone(&trust), Arc::clone(&ended));
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let first = QuorumRig::lookup(&t, 1);
+            let _ = inside.send(());
+            let _ = gone.await;
+            let keys = [first, QuorumRig::lookup(&t, 1), QuorumRig::lookup(&t, 2)];
+            e.store(true, Ordering::SeqCst);
+            let _ = looked_up.send(keys);
+        });
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_pass.await.unwrap();
+        let spend = tokio::spawn({
+            let (s, ended) = (Arc::clone(&s), Arc::clone(&ended));
+            async move {
+                let held = pool::hold_passes(&s).await.map(drop);
+                (held, ended.load(Ordering::SeqCst))
+            }
+        });
+        until_spends_wait(&s, 1).await;
+        go.send(()).unwrap();
+        let keys = lookup.await.unwrap();
+        let keys: Vec<_> = keys.into_iter().map(Result::unwrap).collect();
+        assert_eq!(keys, [[1; 48], [1; 48], [2; 48]]);
+        let (held, after_the_pass) = tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap();
+        held.unwrap();
+        assert!(after_the_pass, "the spend took the lock after the pass");
+        assert!(pass.await.unwrap());
+    });
+}
+
+/// #2295 point 4: a pass with a stored spend to redrive is never cut, so a
+/// redrive's broadcast result is never cut: a spend waiting for it waits
+/// out its quorum wait, which ends verified once SPV verifies.
+#[test]
+fn a_waiting_spend_does_not_cut_a_pass_with_a_redrive_to_send() {
+    use platform_wallet::wallet::shielded::store::PendingRedrive;
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    let (f, m) = pass_fixture();
+    let rig = QuorumRig::new();
+    let (s, trust, spv, wallet) = (
+        Arc::clone(&f.session),
+        rig.trust.clone(),
+        rig.spv.clone(),
+        f.wallet,
+    );
+    f.engine.block_on(async move {
+        let coordinator = m.shielded_coordinator().await.unwrap();
+        let sub = SubwalletId::new(wallet.0, dw_vault::SHIELDED_ACCOUNT);
+        (coordinator.store().write().await)
+            .arm_redrive(
+                sub,
+                PendingRedrive {
+                    activity_id: [0xb1; 32],
+                    anchor: [0xb2; 32],
+                    nullifiers: vec![[0xb3; 32]],
+                    st_bytes: b"a stored spend".to_vec(),
+                    attempts: 0,
+                    identity_nonce_finalized: false,
+                    identity_user_abandoned: false,
+                    anchor_height: Some(1_000),
+                },
+            )
+            .unwrap();
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let t = Arc::clone(&trust);
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let _ = looked_up.send(QuorumRig::lookup(&t, 1));
+        });
+        let from = spv.lookups();
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let spend = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { pool::hold_passes(&s).await.map(drop) }
+        });
+        until_spends_wait(&s, 1).await;
+        spv.lookups_past(spv.lookups(), 3).await;
+        assert!(!spend.is_finished(), "the redrive's pass still runs");
+        spv.verify(1);
+        assert_eq!(lookup.await.unwrap().unwrap(), [1; 48]);
+        tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(pass.await.unwrap());
+    });
+}
+
+/// #1877 with #2295: while a confirmed move's background refresh is asked
+/// for, no pass is cut. A spend waiting while the refresh's pass is parked
+/// in a quorum wait waits it out, as before, and quotes only after the
+/// refresh's scan ended. So does a spend waiting for a periodic pass that
+/// holds the library's slot when the refresh is asked for: that pass's scan
+/// is the one the refresh then waits for.
+#[test]
+fn a_spend_still_waits_out_a_moves_refresh_parked_in_a_quorum_wait() {
+    let (f, m) = pass_fixture();
+    let rig = QuorumRig::new();
+    let (s, trust, spv) = (Arc::clone(&f.session), rig.trust.clone(), rig.spv.clone());
+    f.engine.block_on(async move {
+        let ask = s.platform.shielded_refreshes.ask();
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let ended = Arc::new(AtomicBool::new(false));
+        let (t, e) = (Arc::clone(&trust), Arc::clone(&ended));
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let key = QuorumRig::lookup(&t, 1);
+            e.store(true, Ordering::SeqCst);
+            let _ = looked_up.send(key);
+        });
+        let from = spv.lookups();
+        let refresh = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::refresh_pass(s, m, |_| true).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let spend = tokio::spawn({
+            let (s, ended) = (Arc::clone(&s), Arc::clone(&ended));
+            async move {
+                let held = pool::hold_passes(&s).await.map(drop);
+                (held, ended.load(Ordering::SeqCst))
+            }
+        });
+        until_spends_wait(&s, 1).await;
+        spv.lookups_past(spv.lookups(), 3).await;
+        assert!(!spend.is_finished(), "the refresh still runs");
+        spv.verify(1);
+        assert_eq!(lookup.await.unwrap().unwrap(), [1; 48]);
+        let (held, after_the_refresh) = tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap();
+        held.unwrap();
+        assert!(
+            after_the_refresh,
+            "the spend quoted after the refresh's scan"
+        );
+        refresh.await.unwrap();
+        s.platform.shielded_refreshes.end(ask);
+
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let t = Arc::clone(&trust);
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let _ = looked_up.send(QuorumRig::lookup(&t, 2));
+        });
+        let from = spv.lookups();
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let ask = s.platform.shielded_refreshes.ask();
+        let spend = tokio::spawn({
+            let s = Arc::clone(&s);
+            async move { pool::hold_passes(&s).await.map(drop) }
+        });
+        until_spends_wait(&s, 1).await;
+        spv.lookups_past(spv.lookups(), 3).await;
+        assert!(!spend.is_finished(), "the periodic pass still runs");
+        spv.verify(2);
+        assert_eq!(lookup.await.unwrap().unwrap(), [2; 48]);
+        tokio::time::timeout(TAKES_THE_TURN, spend)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(pass.await.unwrap());
+        s.platform.shielded_refreshes.end(ask);
+    });
 }

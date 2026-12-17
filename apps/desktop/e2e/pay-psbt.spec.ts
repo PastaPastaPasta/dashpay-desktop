@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, selectWallet, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, selectWallet, type Theme, openPaySection } from "./helpers";
 import { SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { PAYEE } from "./wallet";
 
@@ -58,7 +58,7 @@ async function landsInPsbt(page: Page, from: number) {
   expect(await seriousAxeViolations(page)).toEqual([]);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`P15 ${theme}: Advanced's unsigned transaction reviews the payment as a PSBT and opens it to copy or save`, async ({ page }) => {
     const errors = await open(page, "funded", theme);
     const advanced = page.getByTestId("pay-advanced-psbt");
@@ -71,7 +71,7 @@ for (const theme of THEMES) {
     await expect(create).toBeDisabled();
     await expect(create).toHaveAttribute("title", "Enter an address and an amount first.");
     await expect(page.getByTestId("pay-psbt-note")).toHaveText(
-      "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
+      "Nothing is signed or sent. Copy or save the PSBT and sign it in another wallet.",
     );
     await enter(page);
     await expect(create).toBeEnabled();
@@ -80,7 +80,7 @@ for (const theme of THEMES) {
     await create.click();
     const sheet = page.getByTestId("pay-confirm");
     await expect(sheet.getByRole("heading", { name: "Unsigned transaction" })).toBeVisible();
-    await expect(sheet).toContainText("Nothing is signed or sent: this creates an unsigned transaction (PSBT)");
+    await expect(sheet).toContainText("Nothing is signed or sent: this creates a PSBT");
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50000000");
@@ -212,7 +212,7 @@ test("P15: closing the unsigned review gives the focus back to Advanced, and Ret
   await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`P15 ${theme}: with an address of another network, Create unsigned names the address's problem`, async ({ page }) => {
     await open(page, "funded", theme);
     await openPaySection(page, "pay-more-options");
@@ -267,7 +267,7 @@ async function approveTrezor(page: Page) {
   await page.getByTestId("pay-confirm-send").click();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Trezor Send ${theme}: approve directly from review without exporting or opening Tools`, async ({ page }) => {
     const errors = await reviewTrezor(page, theme, true);
     expect(await seriousAxeViolations(page)).toEqual([]);

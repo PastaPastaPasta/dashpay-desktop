@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, THEMES } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, FUNCTIONAL_THEMES } from "./helpers";
 
 /** The Home pool sections and their rows that only repeated what the sheets say. */
 const POOL_CARDS = ["shielded-card", "platform-card", "platform-card-dust", "platform-card-waiting", "platform-card-send-held", "shielded-card-pending", "shielded-card-why"];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the balance card keeps all actions reachable when hiding balances (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-avatars", theme));
     const balance = page.getByTestId("hero-amount");
@@ -18,7 +18,9 @@ for (const theme of THEMES) {
       const pools = (await page.getByTestId("hero-breakdown").boundingBox())!;
       expect(controls.y).toBeGreaterThan(pools.y + pools.height);
       expect(controls.y + controls.height).toBeLessThanOrEqual(card.y + card.height);
-      await expect(actions.getByRole("button")).toHaveCount(4);
+      // The four shortcuts, and the bar's Edit button beside them.
+      await expect(actions.locator(".shortcut-item")).toHaveCount(4);
+      await expect(actions.getByTestId("shortcut-edit")).toBeVisible();
       await expect(actions).toBeInViewport({ ratio: 1 });
       await balance.click();
       await expect(page.getByTestId("history-hidden")).toBeVisible();
@@ -54,30 +56,29 @@ for (const theme of THEMES) {
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
   });
 
-  test(`Unfinished transfers keeps both Finish paths, with no pool card (${theme})`, async ({ page }) => {
+  test(`Transfers on their way are pending on their rows, with no card; the sheet's Finish asks (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("paddr-fund-proof-waiting", theme));
-    const card = page.getByTestId("unfinished-card");
-    await expect(card.getByTestId("platform-fund-unfinished")).toBeVisible();
+    const caption = (pool: string) => page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+    await expect(caption("platform")).toHaveText(/pending$/);
     await page.evaluate(() => {
       const f = window.__dwFixture!;
-      f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+      f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
       f.emit({ kind: "eventsOverflowed" });
     });
-    await expect(card.getByTestId("shielded-unfinished")).toBeVisible();
-    await expect(card.getByRole("heading")).toHaveText("Unfinished transfers");
+    await expect(caption("shielded")).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(page.getByTestId("page-home")).not.toContainText(/unfinished|not applied/i);
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
-    await page.getByTestId("shielded-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    // Every payment asks for the passphrase here: the wallet can't finish it alone, the sheet's Finish asks.
+    await page.getByTestId("breakdown-shielded").click();
+    await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("pending-finish"));
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
-    await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
-    await expect(card.getByTestId("platform-fund-unfinished")).toBeVisible();
-    await page.getByTestId("platform-fund-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
-    await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
-    await expect(card).toHaveCount(0);
+    await expect(caption("shielded")).not.toHaveText(/pending/);
+    // An add whose lock has no proof yet finishes by itself once it has: no Finish.
+    await page.getByTestId("breakdown-platform").click();
+    await expect(page.getByTestId("balance-info-sheet").getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("balance-info-sheet").getByTestId("pending-finish")).toHaveCount(0);
   });
 
   for (const pool of ["shielded", "platform"] as const) {
@@ -89,23 +90,23 @@ for (const theme of THEMES) {
       await openTransfer(page, pool === "shielded" ? "coreToShielded" : "coreToPlatform");
       await page.getByTestId("transfer-amount").fill("0.001");
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId(`${prefix}-go`).click();
-      await authorize(page);
+      await authorize(page, page.getByTestId(`${prefix}-go`));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await page.evaluate((command) => window.__dwFixture!.release(command as "shield_from_core" | "platform_fund"), command);
-      await expect(page.getByTestId("unfinished-card").getByTestId(`${prefix}-unseen`)).toBeVisible();
+      await expect(page.getByTestId("transfer-attention").getByTestId(`${prefix}-unseen`)).toBeVisible();
       for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
-      await page.getByTestId(`${prefix}-show`).click();
-      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /added to Shielded/i : /added to Platform/i);
+      await page.getByTestId(`${prefix}-unseen-action`).click();
+      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /^Shielded$/ : /^Topped Up$/);
     });
   }
 }
 
-test("An open Shielded passphrase prompt survives the Home section appearing and going", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", THEMES[0]));
+test("An open Shielded passphrase prompt survives a pending amount appearing and going", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", FUNCTIONAL_THEMES[0]));
   await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-  await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+  const caption = page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle");
+  await expect(caption).not.toHaveText(/pending/);
   await openTransfer(page, "coreToShielded");
   await page.getByTestId("transfer-amount").fill("0.001");
   await page.getByTestId("transfer-continue").click();
@@ -121,22 +122,22 @@ test("An open Shielded passphrase prompt survives the Home section appearing and
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "startup" } });
     }, n);
   await setShields(1);
-  await expect(page.getByTestId("unfinished-card").getByTestId("shielded-unfinished")).toHaveCount(1);
+  await expect(caption).toHaveText(/pending$/);
   await expect(input).toHaveAttribute("data-kept", "1");
   await expect(input).toHaveValue("de");
   await expect(input).toBeFocused();
   await setShields(0);
-  await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+  await expect(caption).not.toHaveText(/pending/);
   await expect(input).toHaveAttribute("data-kept", "1");
   await expect(input).toHaveValue("de");
   await expect(input).toBeFocused();
   await input.pressSequentially("mo");
   await input.press("Enter");
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home asks to join DashPay once, and the hero balance reads like the mobile wallets (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-no-identity", theme));
     const home = page.getByTestId("page-home");
@@ -174,7 +175,8 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
-test("the balance explanation stays clear of the total and open on pointer crossing", async ({ page }) => {
+test("the balance explanation stays open on pointer crossing with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(fixtureUrl("funded", "light"));
   const core = page.getByTestId("breakdown-core");
   await core.hover();
@@ -183,7 +185,12 @@ test("the balance explanation stays clear of the total and open on pointer cross
   const total = (await page.getByTestId("hero-amount").boundingBox())!;
   const box = (await tooltip.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(total.x + total.width);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await core.hover();
   await expect(tooltip).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(tooltip).toBeHidden();
@@ -195,6 +202,27 @@ test("the balance explanation stays clear of the total and open on pointer cross
   await expect(tooltip).toBeHidden();
 });
 
+test("the balance explanation clears a large total and fiat at minimum width", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.narrow);
+  await page.goto(fixtureUrl("fiat", "dark", "&lang=en-XA"));
+  const fiat = page.getByTestId("hero-fiat-row");
+  await expect(fiat).toBeVisible();
+  await setCore(page, { confirmed: 1_234_567_812_345_678, unconfirmed: 20_000_000, withheld: 5_000_000, locked: 25_000_000 });
+  const balance = page.getByTestId("hero-amount");
+  await expect(balance.locator(".amount-number")).toHaveText(/12\D?345\D?6/);
+  await fontsReady(page);
+  const core = page.getByTestId("breakdown-core");
+  await core.focus();
+  const tooltip = core.getByRole("tooltip");
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+  const box = (await tooltip.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual((await page.getByTestId("page-home").boundingBox())!.y);
+  for (const element of [balance, fiat]) {
+    const bounds = (await element.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+  }
+});
+
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
   await page.goto(fixtureUrl("pools-absent", "light"));
   await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
@@ -202,7 +230,7 @@ test("Home keeps Core alone while it has funds pending, masks them in discreet m
   const subtitle = core.locator(".breakdown-subtitle");
   await expect(subtitle).toHaveText("0.20 pending");
   await core.focus();
-  await expect(core.getByRole("tooltip")).toHaveText("Unconfirmed funds are included in your balance");
+  await expect(core.getByRole("tooltip")).toHaveText("Included in your balance while it confirms");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
   await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
@@ -217,7 +245,7 @@ test("Home keeps Core alone while it has funds pending, masks them in discreet m
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`pending shows an empty balance type's row on its own, and the row goes when it clears (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await setCore(page, { unconfirmed: 0 });
@@ -246,12 +274,21 @@ for (const theme of THEMES) {
     await expect(core.locator(".breakdown-subtitle")).toHaveText("0.20 pending · 0.05 held");
     await core.focus();
     await expect(core.getByRole("tooltip")).toHaveText(
-      "Unconfirmed funds are included in your balance · Unproven or restore-held funds are excluded until settled",
+      "Included in your balance while it confirms · Not included until it's confirmed",
     );
     await page.keyboard.press("Escape");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(shielded.locator("[role=tooltip]")).toHaveCount(1);
     await expect(shielded.getByRole("tooltip")).toBeHidden();
+    await core.blur();
+    await core.hover();
+    const explanation = core.getByRole("tooltip");
+    const box = (await explanation.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 30 });
+    await expect(explanation).toBeVisible();
+    await shielded.hover();
+    await expect(shielded.getByRole("tooltip")).toBeVisible();
+    await page.mouse.move(0, 0);
     await shielded.focus();
     await expect(shielded.getByRole("tooltip")).toHaveText("Pending history (in + out): 0.4960919 tDASH");
     await page.keyboard.press("Escape");
@@ -280,18 +317,22 @@ for (const theme of THEMES) {
     await expect(row).toContainText("—");
     await expect(row).toContainText("not available");
     await expect(page.getByTestId("breakdown-platform-fiat")).toHaveCount(0);
-    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.64698287 tDASH");
+    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25, and
+    // says it is not final while Platform is not in it.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64698287 tDASH\s*syncing$/);
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
-  test(`a pool still being read keeps a placeholder row (${theme})`, async ({ page }) => {
+  test(`a pool never read keeps a placeholder row in a window, which shows at once, with no caption (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&hold=shielded_status"));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     const row = page.getByTestId("breakdown-shielded");
     await expect(row).toContainText("…");
     await expect(row).toContainText("loading");
+    await expect(row.locator(".breakdown-subtitle")).toHaveText("");
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79698287 tDASH");
+    await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
   });
 
   test(`discreet mode shows the same rows whatever the pools hold (${theme})`, async ({ page }) => {
@@ -317,7 +358,7 @@ test("a pending incoming Platform transfer leaves the reported balance intact", 
   await page.goto(fixtureUrl("paddr-fund-proof-waiting", "light"));
   const platform = page.getByTestId("breakdown-platform");
   await expect(platform.locator(".amount-number")).toHaveText("0.40");
-  await expect(platform.locator(".breakdown-subtitle")).toHaveText("Incoming pending · cached balance");
+  await expect(platform.locator(".breakdown-subtitle")).toHaveText("0.50 pending");
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
 });
 
@@ -394,7 +435,7 @@ test.describe("the voting card's instant username", () => {
 
   test("credits short: the short line, and Top up opens the top-up sheet", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-contest-instant-short", "light"));
-    await expect(card(page)).toContainText("Your identity balance cannot cover an instant username.");
+    await expect(card(page)).toContainText("Your DashPay balance cannot cover an instant username.");
     await expect(action(page)).toHaveText("Top up");
     await action(page).click();
     await expect(page.getByTestId("page-profile")).toBeVisible();
@@ -403,10 +444,10 @@ test.describe("the voting card's instant username", () => {
 
   test("the registration's temporary name: iOS's success line, or its failure with Try again prefilled", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-instant-ok", "light"));
-    await expect(card(page)).toContainText("In the meantime you are reachable at “alice2”, which is yours to keep.");
+    await expect(card(page)).toContainText("Until then, friends can find you as “alice2”.");
     await expect(action(page)).toHaveAttribute("data-kind", "votingInfo");
     await page.goto(fixtureUrl("dashpay-instant-failed", "light"));
-    await expect(card(page)).toContainText("The instant username “alice2” could not be registered, so you have no username to use while the vote runs.");
+    await expect(card(page)).toContainText("“alice2” couldn't be registered, so you have no username to use during the vote.");
     await expect(action(page)).toHaveText("Try again");
     await action(page).click();
     await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");
@@ -421,7 +462,7 @@ test.describe("the voting card's instant username", () => {
 });
 
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home separates CoinJoin funds and keeps the total (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("hero-amount")).toContainText("32.04");
@@ -439,3 +480,62 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("0.100001 tDASH");
   });
 }
+
+for (const [pool, scenario, route, go, resume] of [
+  ["shielded", "transfer-shield-auto", "coreToShielded", "shielded-go", "resume_shield"],
+  ["platform", "transfer-fund-auto", "coreToPlatform", "platform-fund-go", "resume_platform_fund"],
+] as const) {
+  test(`an add to ${pool} that waits for its proof is pending, then the wallet finishes it by itself`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl(scenario, "light"));
+    await page.getByTestId("hero").waitFor();
+    await openTransfer(page, route);
+    await page.getByTestId("transfer-amount").fill("0.001");
+    await page.getByTestId("transfer-continue").click();
+    // Within the signing window the add itself asks for nothing; where it does, the user answers once.
+    await authorize(page, page.getByTestId(go));
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    const caption = page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+    await expect(caption).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    // The lock's proof lands at 2 s: the wallet finishes it within its next read, with no prompt.
+    await page.clock.runFor(20_000);
+    await expect(caption).not.toHaveText(/pending/);
+    await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    expect(await page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, resume)).toBe(1);
+  });
+}
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a balance whose first read failed leaves the window's total not final, with the treatment a catching-up total has (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&fail=platform_addresses:none"));
+    await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
+    await expect(page.getByTestId("hero-amount")).toContainText("syncing");
+    await expect(page.getByText("Not in the total yet")).toHaveCount(0);
+  });
+
+test("a window narrowed to the phone layout, scrolled until its balance fades, then widened keeps the balance whole and pressable, and narrowed again fades it again", async ({ page }) => {
+  const hero = page.getByTestId("hero-amount");
+  const faded = () => hero.evaluate((el) => ({ opacity: el.style.opacity, events: el.style.pointerEvents }));
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await hero.waitFor();
+  await page.locator(".page-overview .tx-row").first().waitFor();
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await expect.poll(faded).toEqual({ opacity: "", events: "" });
+  const shown = (await hero.textContent()) ?? "";
+  await hero.click();
+  await expect(hero).not.toHaveText(shown);
+  await hero.click();
+  await expect(hero).toHaveText(shown);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+});

@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { device } from "../../app/device";
+import { leaveFinishedFlow } from "../../app/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePaymentPending, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
+import { txNotesKey } from "../../history/taxCategory";
+import { walletDisplayName } from "../../format/walletName";
 import { heldForRescan } from "../../app/rescanHold";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
 import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
 import { WalletName } from "../../components/walletName";
-import { walletDisplayName } from "../../format/walletName";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { useDisplay } from "../../format/display";
+import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { sendFor } from "../../platform/send";
@@ -24,7 +27,12 @@ import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
-import { QuestionSheet } from "../../components/sheet";
+import { focusIsLost, QuestionSheet, Sheet } from "../../components/sheet";
+import { middleTruncate } from "../../components/detail";
+import { ActionOnPhone, FoldOnPhone, SwitchRow } from "../../components/adaptive";
+import { InsetGroup } from "../../components/InsetGroup";
+import { useCompact } from "../../app/layout";
+import { WalletTokensSheet } from "../dashpay/TokensCard";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -39,23 +47,28 @@ import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
-import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
+import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
-import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
-import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type PaySource } from "./fromBalance";
+import { pendingShortfall } from "../../format/spendable";
+import { useCoreGap } from "../../payments/coreGap";
+import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
-import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
+import { editRecipient, type RecipientEntry, type FoundHit, type AddressRecipient } from "./recipient";
+import { otherWalletPayees, type ReviewedWallet, type WalletPayee } from "./wallet";
 import { PayScanModel, type Scanned } from "./scan";
-import { useDraft } from "./useDraft";
-import { RouteConfirmSheet, SendRoutesCard } from "./SendRoute";
+import { useDraft, type DraftApi } from "./useDraft";
+import { RouteConfirmSheet, useRouteSourceBalance } from "./SendRoute";
+import { RouteLines, RouteSheet } from "../RoutePending";
 import { paymentTotal, routeErrorText, type PaymentQuote } from "./sendRouteFlow";
 import { pairRoute } from "./sendMatrix";
 import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
-import { useSendRouteQuote } from "../../api/queries";
+import { shieldedMostShort, useSendRouteQuote, useShieldedMost } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
+import { SelectMenu } from "../../components/SelectMenu";
 
-type PickedPayee = { payee: Payee; unverified: boolean };
+type PickedPayee = { payee: Payee };
 
 export function Pay({
   prefill, coins, walletId, network,
@@ -73,15 +86,45 @@ export function Pay({
   const lockState = useLockStatus().data?.state;
   const locked = lockState === "locked";
   const draft = useDraft(walletId, locked);
-  const wallet = useWallets().data?.find((w) => w.walletId === walletId);
-  const watchOnly = wallet?.watchOnly;
-  const trezor = watchOnly === true && wallet.trezor && (network.kind === "mainnet" || network.kind === "testnet");
+  const walletsQuery = useWallets();
+  const allWallets = walletsQuery.data ?? [];
+  const currentWallet = allWallets.find((w) => w.walletId === walletId);
+  const watchOnly = currentWallet?.watchOnly;
+  const trezor = watchOnly === true && currentWallet?.trezor === true && (network.kind === "mainnet" || network.kind === "testnet");
   const unsignedOnly = watchOnly === true && !trezor;
+  const allWalletIds = useMemo(() => allWallets.map((w) => w.walletId), [allWallets]);
+  const walletDashPay = useWalletDashPayInfoMap(allWalletIds);
+  const otherWallets = useMemo(
+    () => otherWalletPayees(allWallets, walletId, walletDashPay),
+    [allWallets, walletId, walletDashPay],
+  );
+  const currentWalletName = currentWallet
+    ? walletDisplayName(currentWallet, walletDashPay.get(walletId)?.mainName)
+    : null;
   const { owner, retry: retryOwner } = useContactsOwner(walletId);
   const selection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
   const contact = selection?.contact ?? null;
   const identity = selection?.identity ?? null;
+  const targetWalletId = useUi((s) => s.payWallet?.walletId === walletId ? s.payWallet.targetWalletId : null);
   const [shownAs, setShownAs] = useState<PickedPayee | null>(null);
+  const [shownWallet, setShownWallet] = useState<WalletPayee | null>(null);
+  const targetWalletLive = targetWalletId !== null ? (otherWallets.find((w) => w.walletId === targetWalletId) ?? null) : null;
+  const targetWallet = targetWalletLive ?? (targetWalletId !== null && shownWallet?.walletId === targetWalletId ? shownWallet : null);
+  const targetWalletClosed = targetWalletId !== null && targetWalletLive === null && walletsQuery.isSuccess;
+  const targetAddressQuery = useQuery({
+    queryKey: keys.receiveAddress(targetWalletId ?? ""),
+    queryFn: () => b.currentReceiveAddress(targetWalletId!),
+    enabled: targetWalletLive !== null && !locked,
+    staleTime: 0,
+    retry: false,
+  });
+  const targetAddress = targetWalletLive !== null && !targetAddressQuery.isError ? (targetAddressQuery.data?.address ?? null) : null;
+  const walletError = targetWalletClosed
+    ? t("pay.recipient.walletClosed")
+    : targetWalletLive !== null && targetAddressQuery.isError
+      ? errorMessage(targetAddressQuery.error)
+      : null;
+  const walletChecking = targetWalletLive !== null && targetAddressQuery.isPending;
   const [found, setFound] = useState<FoundHit | null>(null);
   const [external, setExternal] = useState<ExternalCryptoMatch | null>(null);
   const [externalAssetId, setExternalAssetId] = useState<string>("");
@@ -100,7 +143,7 @@ export function Pay({
   }, []);
   const inputProblem = validation?.text === entry.text ? validation.problem : null;
 
-  const rawAmount = usePayAmount(shown, prefill?.amount ? shown.full(prefill.amount) : "");
+  const rawAmount = usePayAmount(shown, prefill?.amount ? fieldAmount(shown, prefill.amount) : "");
   const amountOrigin = useRef<"none" | "user" | "link" | "coreMax">(prefill?.amount ? "link" : "none");
   const setAmountFrom = useCallback((origin: "none" | "user" | "link" | "coreMax", text: string) => {
     amountOrigin.current = text.trim() === "" ? "none" : origin;
@@ -154,13 +197,20 @@ export function Pay({
   // follows what it holds: a note, hand-picked coins, or a watch-only wallet's unsigned transaction.
   const [noteOpen, setNoteOpen] = useState<boolean | null>(null);
   const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
+  // A phone's note or Advanced, each in its own sheet over Options.
+  const [phoneSheet, setPhoneSheet] = useState<"note" | "advanced" | "tokens" | null>(null);
+  // A phone's Note sheet shows the address-book label too when one is set (a link's or a scan's), so it can be
+  // seen and cleared; it stays while the sheet is open.
+  const [phoneLabel, setPhoneLabel] = useState(false);
+  const compact = useCompact();
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
   const [more, setMore] = useState<MoreRow[]>([]);
-  const multi = !tip && contact === null && found === null && multiRecipientPay(network);
+  const multi = !tip && contact === null && found === null && targetWalletId === null && multiRecipientPay(network);
   const nextRow = useRef(1);
-  const noteShown = noteOpen ?? (contact ? note !== "" : label !== "" || message !== "");
+  const simpleNote = contact !== null || targetWalletId !== null;
+  const noteShown = noteOpen ?? (simpleNote ? note !== "" : label !== "" || message !== "");
   const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && unsignedOnly));
   const setSubtractFee = useCallback((on: boolean) => {
     setSubtractFeeFirst(on);
@@ -171,23 +221,30 @@ export function Pay({
   const recipientField = useRef<HTMLInputElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const restoreAmountFocus = useRef(false);
+  // Opened with its recipient already chosen (a contact's or a wallet's Pay): the amount is next, as after a pick here.
+  const focusAmountFirst = useRef(selection !== null || targetWalletId !== null);
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
-      if (restoreAmountFocus.current && document.activeElement === document.body) input.focus({ preventScroll: true });
+      if (restoreAmountFocus.current && focusIsLost(input)) input.focus({ preventScroll: true });
       restoreAmountFocus.current = false;
+      if (focusAmountFirst.current) {
+        focusAmountFirst.current = false;
+        requestAnimationFrame(() => input.isConnected && focusIsLost(input) && input.focus());
+      }
     }
     amountField.current = input;
   }, []);
   const retryButton = useRef<HTMLButtonElement>(null);
   const psbtButton = useRef<HTMLButtonElement>(null);
   const psbtSummary = useRef<HTMLElement>(null);
+  const optionsRow = useRef<HTMLElement>(null);
   const openedBy = useRef<"review" | "psbt">("review");
 
   const [acceptedContact, setAcceptedContact] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
   const [lostFound, setLostFound] = useState<{ text: string; resolved: boolean } | null>(null);
-  const [reopen, setReopen] = useState<{ spec: string; at: number } | null>(null);
+  const [reopen, setReopen] = useState<{ spec: string; at: number; from?: "review" | "psbt" } | null>(null);
   const resolve = useResolveLock(walletId, identity, contact);
   const resetRecipient = (text: string) => {
     updateEntry(editRecipient(entryNow.current, text));
@@ -200,6 +257,7 @@ export function Pay({
     setExternal(null);
     setExternalAssetId("");
     setShownAs(null);
+    setShownWallet(null);
     setAcceptedContact(null);
     setChecked(null);
     setLostFound(null);
@@ -208,13 +266,13 @@ export function Pay({
   };
   const changeRecipient = (text: string) => {
     resetRecipient(text);
-    if (contact !== null) {
+    if (contact !== null || targetWalletId !== null) {
       setNote("");
       resetSource();
       setAdvanced(DEFAULT_ADVANCED);
       setSubtractFee(subtractFeeByDefault());
     }
-    ui.set({ payContact: null, payPrefill: null });
+    ui.set({ payContact: null, payWallet: null, payPrefill: null });
   };
   const clearAddress = () => {
     changeRecipient("");
@@ -249,19 +307,27 @@ export function Pay({
     setAdvanced(DEFAULT_ADVANCED);
     setSubtractFee(subtractFeeByDefault());
     setShownAs(picked);
-    ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payCoins: null });
+    ui.set({ payContact: { walletId, identity: owner.identity, contact: picked.payee.contact }, payWallet: null, payCoins: null });
+    requestAnimationFrame(() => amountField.current?.focus());
+  };
+  const pickWallet = (picked: WalletPayee) => {
+    clearAddress();
+    setMore([]);
+    setAdvanced(DEFAULT_ADVANCED);
+    setSubtractFee(subtractFeeByDefault());
+    setShownWallet(picked);
+    ui.set({ payContact: null, payWallet: { walletId, targetWalletId: picked.walletId }, payCoins: null });
     requestAnimationFrame(() => amountField.current?.focus());
   };
   const pickUser = (hit: FoundHit, input?: string) => {
     if (owner.kind !== "identity") return;
     if (input !== undefined) {
       const current = entryNow.current;
-      if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+      if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
     }
     if (hit.relation === "contact") {
       pickContact({
         payee: payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username }),
-        unverified: hit.unverified,
       });
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
@@ -270,7 +336,7 @@ export function Pay({
     }
   };
   const fillRequest = (s: Scanned) => {
-    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", shown.full(s.amount));
+    if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", fieldAmount(shown, s.amount));
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
     if (s.memo) setMemo(s.memo);
@@ -279,29 +345,77 @@ export function Pay({
   onScanned.current = (s) => {
     changeRecipient(s.address);
     fillRequest(s);
-    focusRecipient();
+    if (!device.info.mobile) focusRecipient();
   };
   const scanner = useModel(useMemo(() => new PayScanModel(b, network.dirName, (s) => onScanned.current(s)), [b, network.dirName]));
   useEffect(() => () => scanner.dispose(), [scanner]);
 
-  const sheets = usePaySheets(payFormKey(walletId, contact ?? undefined), walletId, draft, () => {
+  const walletSendMeta = useRef(new Map<number, { toWalletId: string; toName: string; fromName: string | null; note: string }>());
+  const [reviewedWallet, setReviewedWallet] = useState<ReviewedWallet | null>(null);
+  const reviewedWalletNow = useRef<ReviewedWallet | null>(null);
+  const payDraft: DraftApi = useMemo(() => ({
+    ...draft,
+    prepare: async (spec, grantId) => {
+      const prepared = await draft.prepare(spec, grantId);
+      const reviewed = reviewedWalletNow.current;
+      if (reviewed !== null && !isContact(spec.recipient) && spec.recipient.address === reviewed.address) {
+        walletSendMeta.current.set(prepared.prepared.handle, {
+          toWalletId: reviewed.wallet.walletId,
+          toName: reviewed.wallet.name,
+          fromName: reviewed.fromName,
+          note: reviewed.note,
+        });
+      }
+      return prepared;
+    },
+    abandon: async (d, prepared) => {
+      walletSendMeta.current.delete(prepared);
+      return draft.abandon(d, prepared);
+    },
+    broadcast: async (d, prepared) => {
+      const outcome = await draft.broadcast(d, prepared);
+      const meta = walletSendMeta.current.get(prepared);
+      if (meta) {
+        walletSendMeta.current.delete(prepared);
+        const { txid } = outcome;
+        void Promise.allSettled([
+          b.setTxLabel(walletId, txid, meta.toName),
+          b.setTxTaxCategory(walletId, txid, "transferOut"),
+          meta.fromName ? b.setTxLabel(meta.toWalletId, txid, meta.fromName) : Promise.resolve(),
+          b.setTxTaxCategory(meta.toWalletId, txid, "transferIn"),
+          meta.note ? b.setTxNote(meta.toWalletId, txid, meta.note) : Promise.resolve(),
+        ]).then(() => {
+          void client.invalidateQueries({ queryKey: keys.receiveAddress(meta.toWalletId) });
+          void client.invalidateQueries({ queryKey: keys.historyAll(walletId) });
+          void client.invalidateQueries({ queryKey: keys.historyAll(meta.toWalletId) });
+          void client.invalidateQueries({ queryKey: txNotesKey(walletId) });
+          void client.invalidateQueries({ queryKey: txNotesKey(meta.toWalletId) });
+        });
+      }
+      return outcome;
+    },
+  }), [b, client, draft, walletId]);
+
+  const sheets = usePaySheets(payFormKey(walletId, contact ?? (targetWalletId ? `wallet:${targetWalletId}` : undefined)), walletId, payDraft, () => {
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
     setAdvanced(DEFAULT_ADVANCED);
     resetSource();
-    if (contact !== null) setNote("");
+    if (contact !== null || targetWalletId !== null) setNote("");
     else clearAddressForm();
-  }, contact === null ? "link" : null);
+  }, contact === null && targetWalletId === null ? "link" : null);
   const { phase } = sheets;
   const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
   useEffect(() => {
     if (sentInBackground) sheets.done(false);
   }, [sentInBackground, sheets]);
   const backToForm = () => {
-    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : psbtSummary.current;
-    return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
+    if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : (psbtSummary.current ?? optionsRow.current);
+    return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : (contact || targetWallet) ? amountField.current : recipientField.current);
   };
-  const address = entry.address;
+  const address: AddressRecipient | null = targetWalletId !== null
+    ? (targetAddress !== null ? { kind: "address", route: "core", address: targetAddress, amount: null, label: null, message: null, memo: null, username: null } : null)
+    : entry.address;
   // Picking a balance can end the card sooner (a balance that pays through another has no amount
   // and no Review). The room the card took stays until the recipient changes, so a page scrolled
   // to its end does not scroll back and move the balances under the pointer.
@@ -312,7 +426,7 @@ export function Pay({
   };
   useLayoutEffect(() => {
     if (pageKeep.current) pageKeep.current.style.minHeight = "";
-  }, [entry.revision, contact]);
+  }, [entry.revision, contact, targetWalletId]);
   const shieldedStatus = useShieldedStatus(walletId).data ?? null;
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
@@ -326,9 +440,9 @@ export function Pay({
   const accepts = acceptsToo(detail.data, accepted);
   const summary = detail.data?.summary;
   const payee = contact === null ? null : summary
-    ? { payee: payeeOf(summary), unverified: summary.unverified }
+    ? { payee: payeeOf(summary) }
     : shownAs?.payee.contact === contact ? shownAs
-    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }), unverified: false };
+    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }) };
   const banner = contact === null ? null : payBanner({
     detail: detail.data,
     readError: detail.data === undefined && detail.isError ? errorMessage(detail.error) : null,
@@ -352,15 +466,16 @@ export function Pay({
   const available = availableRead.duffs;
   const pools = usePoolBalances(walletId);
   const walletBalance = useBalance(walletId).data;
-  const pendingCore = pendingCoreDuffs(walletBalance);
+  const paymentPending = usePaymentPending(walletId);
+  const pendingCore = paymentPending.confirming;
   const coinjoinRead = useCoinJoinStatus(walletId);
   const coinjoin = coinjoinRead.data;
   const plainRead = usePlainSpendable(walletId);
   const plainSpendable = plainRead.data;
   const rescanHeld = heldForRescan(plainRead.error);
-  const core = walletBalance ? corePools(walletBalance, coinjoin, plainSpendable) : null;
+  const core = walletBalance ? corePools(walletBalance, coinjoin, plainSpendable, paymentPending.spendable) : null;
   const recipientPool = platform ? "platform" : shieldedTo ? "shielded" : undefined;
-  const sourceKey = contact ?? "address";
+  const sourceKey = contact ?? (targetWalletId ? `wallet:${targetWalletId}` : "address");
   // Every source can be picked for every kind of address. A pick holds for the kind of address
   // it was made for: a Shielded or Platform address starts on its own balance until another is picked.
   const pickKey = `${sourceKey}|${recipientPool ?? ""}`;
@@ -378,15 +493,33 @@ export function Pay({
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
   };
   const mixedDuffs = core?.mixed;
+  // No mixing session running: a normal payment may spend the CoinJoin denominations too (after the ordinary
+  // coins), so the Dash wallet holds what Max sends, the engine's `maxSpendable`, not what Mixed and Mixing leave.
+  const corePool = coinjoin?.state === "idle" && coinjoin.sessions.length === 0 && plainSpendable !== undefined ? plainSpendable : core?.core;
   const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const mixedAvailable = mixedAvailableRead.duffs;
   const live = liveSources(network.kind);
+  // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
+  const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
+  // While the mixer is idle a normal payment also spends CoinJoin's denominations (its `maxSpendable` holds them):
+  // the difference is said once that figure is read, not from the stand-in.
+  const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
+  const coreGapParts = useCoreGap(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure);
+  // On a phone what is in CoinJoin is said apart, beside the action that frees it; the rest under the figure.
+  const coinjoinPart = compact ? (coreGapParts?.find((p) => p.kind === "coinjoin")?.text ?? null) : null;
+  const captionParts = coreGapParts?.filter((p) => coinjoinPart === null || p.kind !== "coinjoin") ?? [];
+  const coreGapWords = captionParts.length ? captionParts.map((p) => p.text).join(t("home.core.separator")) : null;
+  // Send to an address mounts Home's Transfer sheet, which carries the flows' sheets; a contact's payment does not.
+  const freeCoinJoin = useCoinJoinFree(walletId, network, { sheetsMounted: contact === null });
+  // One payment from Shielded is one transition: what it can take, when not every note.
+  // To a Platform address Shielded pays through Transfer's move first: no figure of one transition there.
+  const shieldedMost = useShieldedMost(walletId, shieldedMostKind(contact !== null, address?.route), typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff && address?.route !== "platform");
   const rows = fromRows({
-    coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     tip: !!tip, directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
-    amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
-    live, shieldedSpendsOff: spendsOff,
+    amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
+    live, shieldedSpendsOff: spendsOff, shieldedMost: address?.route === "platform" ? null : shieldedMostShort(shieldedMost.data, true),
   });
   // The form starts on a source that can pay (defaultSource.ts), decided once per recipient: coins
   // the user chose (coin control, Tools), a source picked, or an amount typed or set by Max decide it
@@ -422,7 +555,7 @@ export function Pay({
   const chosenForYou = !recipientPool && explicit === null && started?.by === "funded" && source === started.source && chosenReason(rows, source) === null;
   const activity = usePlatformActivity(walletId);
   const { duffs } = amount;
-  const revision = `${instance}:${entry.revision}`;
+  const revision = `${instance}:${entry.revision}:${targetWalletId ?? ""}:${targetAddress ?? ""}`;
   const balance = useBalancePay({
     walletId, identity, contact, source: balanceSource, duffs, shown, blocked: chosenReason(rows, balanceSource),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
@@ -457,8 +590,9 @@ export function Pay({
   const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs);
   const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
-  const routeTotal = quote ? paymentTotal(quote) : null;
-  const [routeConfirm, setRouteConfirm] = useState<PaymentQuote | null>(null);
+  const routeBalance = useRouteSourceBalance(walletId, quote?.source);
+  const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -488,6 +622,8 @@ export function Pay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
+  // A lost reply's result is open: it says how the reply settles, so the form's line says nothing behind it.
+  const lostOpen = balanceOpen && flow?.step === "lost";
   const lost = !!flow?.unresolved;
   const currentFlow = useRef(flow);
   currentFlow.current = flow;
@@ -517,13 +653,15 @@ export function Pay({
     ? null
     : contact !== null && identity !== null
       ? { identity, contact, amount: duffs, subtractFee, note: note.trim() || null }
-      : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+      : targetWalletId !== null
+        ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
+        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
   const platformSubmitting = useModel(sendFor(b, walletId)).running;
   const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routed;
-  const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
+  const { estimate, general, notice: estimateNotice, fieldError, fieldLine, ready: estimated, offer } = useEstimate(walletId, payDraft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
@@ -534,11 +672,26 @@ export function Pay({
     if (again) setReopen({ spec: specKey, at: Date.now() });
     void estimate.refetch();
   };
+  // A payment that changed before it was signed: its review opens again once a new estimate is in.
+  const reviewAgain = () => {
+    if (!specKey || hold) return;
+    setReopen({ spec: specKey, at: Date.now(), from: openedBy.current });
+    void estimate.refetch();
+  };
+  // What Max filled for: everything its fill depends on (the source, how the payment is built, the balance and
+  // the plain coins' cap then, Subtract fee, which Max turns on, and the other recipients). Max reads as on only
+  // while these are unchanged, so it is on only while the field holds the current maximum; the amount it filled
+  // is never changed when they are.
+  const others = multi ? more.map((r) => [r.id, r.amount, r.recipient !== null, r.subtractFee]) : [];
+  const maxFor = (fee: boolean) => JSON.stringify([source, advanced, available, plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? null, fee, others]);
+  const maxFilledFor = useRef<string | null>(null);
+  const maxOn = amountOrigin.current === "coreMax" && maxFilledFor.current === maxFor(subtractFee);
   const max = useMax(
     walletId,
     advanced,
     shown,
     (text) => {
+      maxFilledFor.current = maxFor(true);
       setAmountFrom("coreMax", text);
       setSubtractFee(true);
     },
@@ -548,15 +701,35 @@ export function Pay({
     () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
     (most) => plainOffer(most, advanced.coins, core?.core, coinjoin?.state) ?? most,
   );
+  // A phone's amount row says a refusal of the amount in one line; its hint goes under Options. From a balance
+  // (Shielded, Platform, a route) the same short lines; a refused Shielded Max says so, and why under Options.
+  const amountLine = !shown.phone
+    ? null
+    : coreForm
+      ? amountLineOf(shown, amount, fieldLine(), max)
+      : amountLineOf(shown, amount, null, { error: shieldedActive ? shielded.maxError : null, line: shieldedActive && shielded.maxError ? { line: t("pay.amountLine.maxRefused"), hint: shielded.maxError } : null });
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
     if (!spec || !multi || more.length === 0) return false;
     const addrs = [!isContact(spec.recipient) ? spec.recipient.address : null, ...spec.more.map((r) => r.address)].filter(Boolean);
     return new Set(addrs).size !== addrs.length;
   };
+  // Who the payment under review pays, for the sent state.
+  const paidTo = useRef<string | null>(null);
   const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
+    const walletReviewed = targetWallet !== null && !isContact(spec.recipient)
+      ? { wallet: targetWallet, address: spec.recipient.address, fromName: currentWalletName, note: spec.recipient.message ?? "" }
+      : null;
+    reviewedWalletNow.current = walletReviewed;
+    setReviewedWallet(walletReviewed);
+    // An address payment is named by its address: a label may be a link's own text.
+    paidTo.current = isContact(spec.recipient)
+      ? (payee?.payee.name ?? null)
+      : walletReviewed !== null
+        ? walletReviewed.wallet.name
+        : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || unsignedOnly));
   };
@@ -567,12 +740,30 @@ export function Pay({
     }
     doReview(from);
   };
+  // A payment the phone's scanner read with an amount: its review opens once it is ready. An edit,
+  // a refusal, or a form that pays some other way (a balance, Platform) leaves the form as it is.
+  const [scanReview, setScanReview] = useState(() => ui.get().payReview);
+  useEffect(() => {
+    if (!scanReview) return;
+    const id = setTimeout(() => setScanReview(false), 10_000);
+    return () => clearTimeout(id);
+  }, [scanReview]);
+  useEffect(() => {
+    if (!scanReview) return;
+    if (ui.get().payReview) ui.set({ payReview: false });
+    // A name the link claims for the payee is said only on the form: that form is shown, not skipped.
+    if (amountOrigin.current !== "link" || linkUsername !== null || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
+    else if (ready && estimate.data && spec && !hold && phase.kind === "editing" && started !== null && watchOnly !== undefined) {
+      setScanReview(false);
+      review("review");
+    }
+  });
   useEffect(() => {
     if (!reopen) return;
     if (reopen.spec !== specKey || estimate.isError || hold) setReopen(null);
     else if (ready && estimate.dataUpdatedAt >= reopen.at) {
       setReopen(null);
-      review("review");
+      review(reopen.from ?? "review");
     }
   });
 
@@ -651,6 +842,15 @@ export function Pay({
     clearAll();
   };
 
+  // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
+  const optionsNote = [
+    subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
+    // The note itself, not the word for it (B-90).
+    (simpleNote ? note.trim() : message.trim()) || null,
+    more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
+    advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
+  ].filter(Boolean).join(" · ") || undefined;
+
   const footer = routed ? {
     problem: routeProblem,
     fee: quote && routeTotal !== null ? routeTotal - quote.amountDuffs : null,
@@ -675,9 +875,9 @@ export function Pay({
       ) : (
         <section className="pay-section pay-amount-main">
           {shieldedActive ? (
-            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
+            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
+          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
@@ -693,7 +893,7 @@ export function Pay({
   return (
     <div ref={pageKeep}>
       <NotKept when={sheets.inFlight || shieldedSending || platformSendMayLand(walletId)} />
-      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
+      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onPointerDown={() => setScanReview(false)} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;
         if (external) {
@@ -701,7 +901,7 @@ export function Pay({
         } else if (moveFirst) {
           return;
         } else if (routed) {
-          if (quote && !routeQuote.isFetching) setRouteConfirm(quote);
+          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined });
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
@@ -718,19 +918,22 @@ export function Pay({
             retryOwner={retryOwner}
             inputRef={recipientField}
             text={entry.text}
-            address={address}
+            address={targetWalletId !== null ? null : address}
             external={external}
             contact={payee}
             found={found}
+            wallets={otherWallets}
+            wallet={targetWallet}
+            walletChecking={walletChecking}
             disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
-            addressError={addrError ?? fieldError("address")}
+            addressError={walletError ?? addrError ?? fieldError("address")}
             shieldedHint={!trezor && shieldedTo && !spendsOff}
             scanner={scanner}
             onText={changeRecipient}
             onValidation={validate}
             onAddress={(next, input) => {
               const current = entryNow.current;
-              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
               updateEntry({ ...current, text: next.address, address: next });
               if (next.route === "platform" && amountOrigin.current === "coreMax") setAmountFrom("none", "");
               fillRequest(next);
@@ -738,16 +941,17 @@ export function Pay({
             }}
             onExternal={(match, input) => {
               const current = entryNow.current;
-              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || targetWalletId !== null || found !== null) return;
               updateEntry({ ...current, text: match.address });
               setExternal(match);
               setExternalAssetId(match.assetId);
               requestAnimationFrame(() => amountField.current?.focus());
             }}
             onContact={pickContact}
+            onWallet={pickWallet}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
-            onMyself={!trezor && contact === null ? () => transferFor(b, walletId).start(undefined) : undefined}
+            onMyself={!trezor && contact === null && targetWalletId === null ? () => transferFor(b, walletId).start(undefined) : undefined}
             onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");
@@ -764,16 +968,15 @@ export function Pay({
               {external.isEvm && (
                 <FormField label={t("pay.external.networkAsset")}>
                   {(p) => (
-                    <select
-                      {...p}
-                      data-testid="pay-external-evm-select"
+                    <SelectMenu
+                      label={t("pay.external.networkAsset")}
+                      describedBy={p["aria-describedby"]}
+                      invalid={p["aria-invalid"]}
+                      testId="pay-external-evm-select"
                       value={externalAssetId}
-                      onChange={(e) => setExternalAssetId(e.target.value)}
-                    >
-                      {EVM_CHOICES.map((c) => (
-                        <option key={c.assetId} value={c.assetId}>{c.label}</option>
-                      ))}
-                    </select>
+                      options={EVM_CHOICES.map((c) => ({ value: c.assetId, label: c.label }))}
+                      onChange={setExternalAssetId}
+                    />
                   )}
                 </FormField>
               )}
@@ -788,9 +991,9 @@ export function Pay({
         </section>
         {contact && shownBanner && <PayBanner banner={shownBanner} contact={contact} checking={lostHeld ? !!flow?.checking : resolve.isPending} onCheck={lostHeld ? recheck : check} retry={() => void detail.refetch()} />}
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
-        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
+        {contact && <ActionLine ok={shownFound?.resolved ?? true} text={lostOpen ? null : (shownFound?.text ?? null)} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
-          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
+          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}
         {!held && !found && (
           <>
@@ -818,11 +1021,11 @@ export function Pay({
                 {trezor ? (
                   <div className="pay-trezor-source" data-testid="pay-trezor-source">
                     <span className="field-label">{t("pay.contact.from.title")}</span>
-                    <WalletName name={walletDisplayName(wallet)} />
+                    <WalletName name={currentWalletName ?? ""} />
                     <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
                   </div>
                 ) : (
-                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
                 )}
               </section>
             )}
@@ -834,12 +1037,95 @@ export function Pay({
             )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
+                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold" rowRef={optionsRow}>
+                  {(closeOptions) => compact ? (<>
+                    {/* A phone's options are one group of rows; the note and Advanced open their own sheets,
+                        so a field never sits under the keyboard and nothing grows in place. */}
+                    <InsetGroup className="ph-group" testId="pay-options-rows">
+                      {!balance.active && (
+                        <SwitchRow data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)}>
+                          {t("pay.form.subtractFee")}
+                        </SwitchRow>
+                      )}
+                      <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(simpleNote ? note : message).trim() || (simpleNote ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
+                        setPhoneLabel(!simpleNote && label !== "");
+                        setPhoneSheet("note");
+                      }} />
+                      {multi && (
+                        <ActionOnPhone variant="tintedGray" chevron={false} label={t("pay.more.add")} data-testid="pay-add-recipient" onClick={() => {
+                          setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
+                          closeOptions();
+                        }} />
+                      )}
+                      {!balance.active && (
+                        <ActionOnPhone variant="tintedGray" label={t("pay.form.advanced")} aria-haspopup="dialog" data-testid="pay-more-options-toggle" onClick={() => setPhoneSheet("advanced")} />
+                      )}
+                      {!coins && (
+                        <ActionOnPhone variant="tintedGray" label={t("tokens.title")} aria-haspopup="dialog" data-testid="pay-options-tokens" onClick={() => setPhoneSheet("tokens")} />
+                      )}
+                      {multi && more.length > 0 && (
+                        <ActionOnPhone variant="plainRed" label={t("pay.more.clearAll")} data-testid="pay-clear-all" onClick={() => {
+                          closeOptions();
+                          clearAll();
+                        }} />
+                      )}
+                    </InsetGroup>
+                    {phoneSheet === "tokens" && <WalletTokensSheet walletId={walletId} network={network} onClose={() => setPhoneSheet(null)} />}
+                    {phoneSheet === "note" && (
+                      <Sheet title={t("pay.options.note")} width="small" testId="pay-add-note" onClose={() => setPhoneSheet(null)}>
+                        <div className="form-stack">
+                          {(() => {
+                            const field = (p: { id?: string } = {}) => (
+                              <input
+                                {...p}
+                                {...(phoneLabel ? {} : { "aria-label": t("pay.options.note") })}
+                                data-testid={simpleNote ? "pay-note" : "pay-message"}
+                                data-autofocus
+                                value={simpleNote ? note : message}
+                                autoComplete="off"
+                                enterKeyHint="done"
+                                onChange={(e) => (simpleNote ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
+                                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
+                              />
+                            );
+                            // Alone, the sheet's title names the field; beside the label, each field has its own.
+                            return phoneLabel ? <FormField label={t("pay.options.note")}>{(p) => field(p)}</FormField> : field();
+                          })()}
+                          {phoneLabel && (
+                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                              {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
+                            </FormField>
+                          )}
+                          <div className="sheet-actions">
+                            <DashButton variant="filledBlue" size="large" data-testid="pay-add-note-done" onClick={() => setPhoneSheet(null)}>
+                              {t("pay.coins.done")}
+                            </DashButton>
+                          </div>
+                        </div>
+                      </Sheet>
+                    )}
+                    {phoneSheet === "advanced" && !balance.active && (
+                      <Sheet title={t("pay.form.advanced")} width="small" testId="pay-more-options" onClose={() => setPhoneSheet(null)}>
+                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                        {contact === null && (
+                          <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                            setPhoneSheet(null);
+                            closeOptions();
+                            review("psbt");
+                          }} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                        )}
+                      </Sheet>
+                    )}
+                  </>) : (<>
                 <div className="pay-options-bar">
                   <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-note-toggle`} data-testid="pay-add-note-toggle" aria-expanded={noteShown} aria-controls={`${instance}-note`} onClick={() => setNoteOpen(!noteShown)}>
                     {t("pay.form.addNote")}
                   </DashButton>
                   {multi && (
-                    <DashButton variant="tintedGray" size="small" className="pay-option is-add" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
+                    <DashButton variant="tintedGray" size="small" className="pay-option is-add" data-testid="pay-add-recipient" onClick={() => {
+                      setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
+                      closeOptions();
+                    }}>
                       {t("pay.more.add")}
                     </DashButton>
                   )}
@@ -849,14 +1135,17 @@ export function Pay({
                     </DashButton>
                   )}
                   {multi && more.length > 0 && (
-                    <DashButton variant="tintedGray" size="small" className="pay-clear-all" data-testid="pay-clear-all" onClick={clearAll}>
+                    <DashButton variant="tintedGray" size="small" className="pay-clear-all" data-testid="pay-clear-all" onClick={() => {
+                      closeOptions();
+                      clearAll();
+                    }}>
                       {t("pay.more.clearAll")}
                     </DashButton>
                   )}
                 </div>
                 <div className="pay-options-panel" id={`${instance}-note`} role="group" aria-labelledby={`${instance}-note-toggle`} data-testid="pay-add-note" hidden={!noteShown}>
-                  {contact ? (
-                    <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
+                  {simpleNote ? (
+                    <FormField label={t("pay.contact.note")} hint={t(targetWalletId !== null ? "pay.recipient.walletNoteHint" : "pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
                     </FormField>
                   ) : (
@@ -872,13 +1161,24 @@ export function Pay({
                 </div>
                 {!balance.active && (
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
-                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                     {contact === null && (
-                      <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                      <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                        closeOptions();
+                        review("psbt");
+                      }} buttonRef={psbtButton} summaryRef={psbtSummary} />
                     )}
                   </div>
                 )}
+                  </>)}
+                </FoldOnPhone>
               </div>
+            )}
+            {/* A phone's refused amount: the row says it in one line; what else there is to say, here. */}
+            {compact && (
+              <p className="pay-amount-notice" id="pay-amount-notice" data-testid="pay-amount-notice" hidden={!amountLine?.hint}>
+                {amountLine?.hint}
+              </p>
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
@@ -921,26 +1221,37 @@ export function Pay({
       {!trezor && contact === null && (
         <>
           {!platform && <HeldPlatformSend walletId={walletId} network={network} />}
-          <SendRoutesCard walletId={walletId} network={network} />
+          <RouteLines walletId={walletId} network={network} />
+          <RouteSheet walletId={walletId} network={network} />
           <TransferSheet walletId={walletId} network={network} />
         </>
       )}
+      {/* A contact payment mounts no Transfer sheet: the CoinJoin flows Return to wallet starts are mounted here, outside the form. */}
+      {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
           tip={tip}
-          quote={routeConfirm}
+          quote={routeConfirm.quote}
+          wallet={routeConfirm.wallet}
           walletId={walletId}
           network={network}
           onClose={(started) => {
+            const routedWallet = routeConfirm.wallet;
             setRouteConfirm(null);
             if (started) {
-              clearAddressForm();
-              setAmountFrom("none", "");
+              if (routedWallet) {
+                setAmountFrom("none", "");
+                setNote("");
+                void client.invalidateQueries({ queryKey: keys.receiveAddress(routedWallet.walletId) });
+              } else {
+                clearAddressForm();
+                setAmountFrom("none", "");
+              }
             }
           }}
         />
       )}
-      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} />
+      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} onSentDone={leaveFinishedFlow} />
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
           chooseSaved(address, name);
@@ -955,13 +1266,14 @@ export function Pay({
           coins={advanced}
           walletId={walletId}
           network={network}
-          draft={draft}
+          draft={payDraft}
           unsigned={phase.unsigned}
           trezor={trezor}
           returnFocus={backToForm}
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}
           onSend={sheets.begin}
+          wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
             identity, payee: payee.payee, acceptsToo: accepts,
             onAccepted: () => {
@@ -1002,7 +1314,11 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
+        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+          const sent = phase.outcome.kind === "sent";
+          sheets.done(show);
+          if (sent && !show) leaveFinishedFlow();
+        }} onReview={specKey && !hold ? reviewAgain : undefined} />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet
@@ -1010,6 +1326,7 @@ export function Pay({
           text={t("pay.duplicate.text")}
           confirm={t("pay.duplicate.yes")}
           testId="pay-duplicate-confirm"
+          destructive
           confirmTestId="pay-duplicate-yes"
           onConfirm={() => doReview(duplicateAsk)}
           onClose={() => setDuplicateAsk(null)}

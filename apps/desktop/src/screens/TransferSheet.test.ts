@@ -15,7 +15,7 @@ import { PlatformMoveFlow, resetPlatformMoves, type PlatformMoveApi } from "../p
 import { PlatformShieldFlow, resetPlatformShields, type PlatformShieldApi } from "../platform/shield";
 import { resetShielded, ShieldedFlow, type ShieldedApi } from "../shielded/flow";
 import { resetTransfers, TransferModel, type Pools, type TransferApi } from "../transfer/model";
-import { TransferEndpoints } from "./TransferSheet";
+import { sourceBound, TransferEndpoints } from "./TransferSheet";
 
 const initialUi = ui.get();
 
@@ -104,26 +104,50 @@ describe("Transfer endpoints", () => {
     return transfer;
   }
 
-  it("describes destinations and keeps account balances in the From picker", () => {
+  it("lists each end's balances in a menu, the chosen one checked", () => {
     const transfer = model();
     transfer.togglePicker("to");
-    expect(picker(transfer)).toContain("Hold Dash for private payments.");
-    expect(picker(transfer)).toContain("Hold Dash on Platform to top up your DashPay identity.");
-    expect(picker(transfer)).not.toContain("transfer-end-balance");
+    const to = picker(transfer);
+    expect(to).toContain('data-testid="transfer-picker"');
+    expect(to).not.toContain("Hold Dash for private payments.");
+    expect(to).toContain("1.25000000 DASH");
+    expect(to).toContain("0.40000000 DASH");
+    expect(to).toMatch(/data-testid="transfer-picker-shielded" aria-pressed="true"/);
+    // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
+    const platformOption = to.split('data-testid="transfer-picker-platform"')[1].split("</button>")[0].replace(/<[^>]*>/g, "").replace(/^[^>]*>/, "");
+    expect(platformOption).not.toMatch(/top up|identity/i);
+    expect(platformOption).toBe("Platform0.40000000 DASH");
 
     transfer.togglePicker("from");
-    expect(picker(transfer)).toContain("3.00000000 DASH");
-    expect(picker(transfer)).toContain("1.25000000 DASH");
-    expect(picker(transfer)).toContain("0.40000000 DASH");
+    const from = picker(transfer);
+    expect(from).toContain("3.00000000 DASH");
+    expect(from).toContain("1.25000000 DASH");
+    expect(from).toContain("0.40000000 DASH");
+    expect(from).not.toContain('disabled=""');
   });
 
-  it("keeps the To amount row empty until an amount is available", () => {
+  it("does not offer an empty balance as the source", () => {
+    const transfer = model();
+    transfer.togglePicker("from");
+    const empty: Pools = { ...pools, platform: { ...pools.platform!, duffs: 0 } };
+    const from = renderToStaticMarkup(createElement(TransferEndpoints, { t: transfer, pools: empty, fmt, receive: null })).split("<ul")[1];
+    expect(from).toMatch(/data-testid="transfer-picker-platform" aria-pressed="false" disabled=""/);
+    expect(from).not.toMatch(/data-testid="transfer-picker-shielded"[^>]*disabled=""/);
+  });
+
+  it("To's second line is its own balance until an amount is available, then what arrives", () => {
     const transfer = model();
     const empty = render(transfer);
-    expect(empty).toContain('aria-label="To: Shielded. Transfer to"');
-    expect(empty).toContain('<span class="transfer-end-balance"></span>');
+    expect(empty).toContain('<span class="transfer-end-label">To</span><span class="transfer-end-pool">Shielded</span><span class="transfer-end-balance"><bdi dir="ltr">1.25000000 DASH</bdi></span>');
+    expect(empty).not.toMatch(/data-testid="transfer-to"[^>]*aria-label=/);
     expect(empty).not.toContain("+0.00000000 DASH");
     expect(render(transfer, 50_000_000)).toContain('<span class="transfer-end-balance"><bdi dir="ltr">+0.50000000 DASH</bdi></span>');
+  });
+
+  it("names an unknown To balance in words, its dash hidden", () => {
+    const unknown = renderToStaticMarkup(createElement(TransferEndpoints, { t: model(), pools: { ...pools, shielded: null }, fmt, receive: null }));
+    expect(unknown).toContain('<span class="transfer-end-pool">Shielded</span><span class="transfer-end-balance"><span aria-hidden="true">—</span><span class="sr-only">balance not known</span></span>');
+    expect(unknown).not.toMatch(/data-testid="transfer-to"[^>]*aria-label=/);
   });
 
   it("excludes the current source from To and uses the existing fallback when From changes", () => {
@@ -136,7 +160,7 @@ describe("Transfer endpoints", () => {
     expect(transfer.route).toBe("shieldedToCore");
     transfer.togglePicker("to");
     expect(picker(transfer)).not.toContain('data-testid="transfer-picker-shielded"');
-    expect(picker(transfer)).toContain('data-testid="transfer-picker-core" aria-pressed="true"');
+    expect(picker(transfer)).toMatch(/data-testid="transfer-picker-core" aria-pressed="true"/);
   });
 });
 
@@ -258,5 +282,28 @@ describe("TransferSheet error fallback", () => {
     expect(cancelMoveGrant).not.toHaveBeenCalled();
     expect(cancelShieldGrant).not.toHaveBeenCalled();
     expect(cancelShieldedGrant).not.toHaveBeenCalled();
+  });
+});
+
+describe("the figure that bounds a move before its quote", () => {
+  const pools: Pools = {
+    core: 300_000_000,
+    shielded: { active: true, syncing: false, duffs: 125_000_000 },
+    platform: { duffs: 40_000_000, dust: false, dustText: "", block: null, waitingText: "" },
+  };
+
+  it("is the Dash wallet's, and Shielded's once it has settled", () => {
+    expect(sourceBound("core", pools)).toBe(300_000_000);
+    expect(sourceBound("shielded", pools)).toBe(125_000_000);
+  });
+
+  it("is none while Shielded syncs: the wait is the reason, not a figure not yet read", () => {
+    expect(sourceBound("shielded", { ...pools, shielded: { active: true, syncing: true, wait: "syncing", duffs: 125_000_000 } })).toBeNull();
+  });
+
+  it("is none from Platform: its figure is what a withdrawal can take, and a Shield's Max can come to more", () => {
+    // The engine's withdrawal keeps back its fee bound and caps at 500 DASH; a Shield keeps back twice its pool fee:
+    // with Platform showing 0.40, a Shield's Max can be 0.40 and 74,800 duffs. Only the quote can say.
+    expect(sourceBound("platform", pools)).toBeNull();
   });
 });

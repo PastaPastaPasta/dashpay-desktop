@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { CREATED_12, MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Onboarding, Forgot passphrase, Show Recovery Phrase and the first-run notice under the two
@@ -80,7 +80,7 @@ const panesOf = (roots: string[]) => [...roots.map((id) => `[data-testid="${id}"
 
 const STATES: State[] = [
   {
-    // Mainnet's last step carries the price disclosure (fiat/consent.tsx); test networks never show it.
+    // Mainnet's last step (it no longer asks about prices: fiat/consent.tsx).
     name: "onboarding-done-mainnet-rates",
     roots: ONBOARDING,
     open: async (page, theme, lang) => {
@@ -92,7 +92,7 @@ const STATES: State[] = [
       await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
       await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
       await page.getByTestId("onboarding-passphrase-submit").click();
-      await page.getByTestId("onboarding-rates").waitFor();
+      await page.getByTestId("onboarding-done").waitFor();
     },
   },
   {
@@ -217,7 +217,7 @@ const STATES: State[] = [
 /** The fixture's phrase words are data. */
 const WORDS = new RegExp(`^(${[...new Set([...CREATED_12.split(" "), ...MAIN_PHRASE.split(" ")])].join("|")})$`);
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const state of STATES)
       test(`${state.name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

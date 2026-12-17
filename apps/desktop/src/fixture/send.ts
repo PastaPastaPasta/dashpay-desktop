@@ -7,12 +7,15 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty } from "../api/generated/types";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
 import { abandonFee } from "./shared";
 import { BASE58, FIXTURE_NOW, makeIds, prng, secs, TIP, txDetails, type HistoryVariant } from "./wallet";
+
+/** Where the fixture keeps a wallet's Home figures (the app's database stands in): per network and wallet. */
+export const fixtureHomePoolsKey = (world: World, walletId: string) => `dw-fixture.home-pools:${world.launch.network.dirName}:${walletId}`;
 
 const fail = (code: AppError["code"], message: string, data: AppError["data"] = null): AppError => ({ code, message, data });
 
@@ -22,6 +25,8 @@ const MAX_FEE_PER_KB = 10_000_000;
 const MAX_TX_FEE = 10_000_000;
 const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
 const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
+/** dw-engine `send::WAITS_FOR_INCOMING`. */
+const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;
@@ -42,6 +47,8 @@ interface Draft {
   change: ChangePolicy;
   swapMemo?: string;
   payment?: { tx: string; recipients: Recipient[] };
+  /** dw-engine `TxDraft::require_instant_send`: a BIP70 payment request's draft. */
+  instantSend?: boolean;
 }
 
 interface Prepared {
@@ -157,6 +164,7 @@ export function contactAddress(walletId: string, r: Pick<ContactRecipient, "iden
  * "Include my username in payment requests" (DP3-03b). */
 export interface ReceiveWorld {
   firstUnused: number;
+  tipIndices?: number[];
   issued: number;
   requests: ReceiveRequest[];
   nextRequest: number;
@@ -191,6 +199,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string, pendin
     assetLockSpendable: confirmations > 0,
     excluded: null,
     pendingUnproven: false,
+    receivedUnconfirmed: false,
     ...extra,
   });
   return [
@@ -333,10 +342,38 @@ function rescanHeld(world: World): undefined {
   return undefined;
 }
 
+/** Confirmed or InstantSend-locked: what the fixture marks `spendable` from the start. */
+const isTrusted = (u: Utxo) => u.confirmations > 0 || u.instantLocked;
+
+/** An unconfirmed coin held by nothing and not immature: coin control may pick it (dw-engine
+ * `WalletCoin::chosen_selectable`). */
+const isFreeUnconfirmed = (u: Utxo) =>
+  !isTrusted(u) && !u.reserved && !u.userLocked && !u.isCoinbase && !u.pendingUnproven && u.excluded === null;
+
+/** The wallet's own unconfirmed coin (dw-engine `own_unconfirmed`, Dash Core's `CachedTxIsTrusted`):
+ * change, an unshield or withdrawal, or what its own payment left. */
+function isOwnUnconfirmed(wallet: FixtureWallet, u: Utxo): boolean {
+  const row = wallet.rows.find((r) => r.txid === u.outpoint.txid);
+  return u.isChange || row?.txType === "platformTransfer" || row?.category === "sent";
+}
+
+/** Someone else's payment, neither locked nor confirmed: coin control only (`received_unconfirmed`). */
+export function isReceivedUnconfirmed(wallet: FixtureWallet, u: Utxo): boolean {
+  return !isTrusted(u) && !isOwnUnconfirmed(wallet, u);
+}
+
+/** The coins `source` may spend: a normal payment takes trusted coins first, then, with "Spend
+ * unconfirmed funds" on, the wallet's own unconfirmed ones (dw-engine `AutoRound`), never one
+ * received and unconfirmed; coin control may pick any coin held by nothing. */
 function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): Utxo[] {
   rescanHeld(world);
-  const coins = wallet.coins.filter((u) => u.spendable && !u.reserved && !u.userLocked);
-  return pickCoins(world, coins, source).toSorted((a, b) => b.amount - a.amount);
+  const reach = (u: Utxo) =>
+    isFreeUnconfirmed(u) && (source.kind === "outpoints" || (source.kind === "any" && world.settings.spendUnconfirmedChange && isOwnUnconfirmed(wallet, u)));
+  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || reach(u));
+  const picked = pickCoins(world, wallet, coins, source);
+  return source.kind === "any"
+    ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
+    : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
 /** A coin of a funding account (BIP44, BIP32, DashPay), as against the CoinJoin account's. */
@@ -346,17 +383,29 @@ export function isAssetLockSpendable(coin: Utxo): boolean {
   return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
 }
 
+/** The engine's `mixing_idle`: no session mixing, and none still winding down. */
+const mixerIdle = (world: World, wallet: FixtureWallet) => {
+  const m = world.coinjoin.mixers[wallet.summary.walletId];
+  return !m || (m.state === "idle" && m.sessions.length === 0);
+};
+
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
 
-function pickCoins(world: World, coins: Utxo[], source: CoinSource): Utxo[] {
+/** A normal payment's rounds: the ordinary coins, then (no mixing session running) the CoinJoin
+ * denominations not fully mixed, then the fully mixed (dw-engine send/mod.rs, coins.rs). */
+const denomRound = (u: Utxo) => (isSendAccount(u) ? 0 : isFullyMixed(u) ? 2 : 1);
+
+function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: CoinSource): Utxo[] {
   switch (source.kind) {
-    // A normal payment leaves the CoinJoin account's coins, mixed or still mixing, alone.
+    // A normal payment leaves the CoinJoin account's coins alone while a session mixes them; idle, it may
+    // spend them after the ordinary coins.
     case "any":
-      return coins.filter(isSendAccount);
+      // A restored BIP44 denomination is the send account's own coin (coins.rs `denomination_round`).
+      return mixerIdle(world, wallet) ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":
@@ -422,6 +471,9 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     sum += u.amount;
     if (d.source.kind !== "outpoints" && sum >= (subtract ? pay : pay + feeWith(inputs.length, true))) break;
   }
+  // A swap deposit must arrive within the provider's window (dw-engine `resolve`).
+  const waitsForIncoming = inputs.some((u) => isReceivedUnconfirmed(wallet, u));
+  if (waitsForIncoming && (d.swapMemo || d.instantSend)) throw fail("invalid_argument", WAITS_FOR_INCOMING);
   // `base`: the transaction's fee at the rate, which a subtract-fee recipient pays.
   let base = feeWith(inputs.length, true);
   let change: number | null = sum - pay - (subtract ? 0 : base);
@@ -452,7 +504,8 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const sizeBytes = sizeWith(inputs.length, change !== null);
   // The fee beyond the rate for the size: a dust rest, and a mixed spend's change (dw-engine `Plan::left_over`).
   const leftOver = Math.max(0, fee - feeFor(sizeBytes, rate));
-  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, inputs, amounts };
+  const spendsFullyMixed = inputs.some(isFullyMixed);
+  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, waitsForIncoming, spendsFullyMixed, inputs, amounts };
 }
 
 function maxSpendable(world: World, wallet: FixtureWallet, source: CoinSource, fee: FeeMode): number {
@@ -523,9 +576,10 @@ export interface SendDeps {
 const unknownHandle = (h: number) => fail("app.unknown_handle", `unknown handle: ${h}`);
 
 /** An address of the wallet's receiving chain: the same one for an index every run. */
-/** How the engine learned of a payment: relayed with its InstantSend lock, or found by the catch-up
- * scan in an old block (`newTransactions`' `live`). */
-export type PaymentSource = "live" | "scanned";
+/** How the engine learned of a payment: relayed with its InstantSend lock, relayed before any lock
+ * (`unlocked`: `lockPayment` locks it later), or found by the catch-up scan in an old block
+ * (`newTransactions`' `live`). */
+export type PaymentSource = "live" | "unlocked" | "scanned";
 
 /** A payment of `duffs` to the wallet's current receiving address (or to `to`), as the engine reports one: the row,
  * the address used (the next one is current from now on), `historyChanged` and `newTransactions`, its
@@ -535,7 +589,7 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   const current = receiveAddress(w, w.receive.firstUnused, null).address;
   const address = to ?? current;
   const txid = (0xfeed0000 + w.rows.length).toString(16).padStart(64, "0");
-  const live = source === "live";
+  const live = source !== "scanned";
   const sync = ctx.world.sync;
   const tip = sync.tipHeight ?? 0;
   const scannedAt = Math.max(1, sync.phases.find((p) => p.phase === "filters")?.currentHeight ?? tip);
@@ -545,7 +599,9 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
       recordIndex: 0,
       txType: "recvWithAddress",
       category: "received",
-      status: live
+      status: source === "unlocked"
+        ? { kind: "unconfirmed", confirmations: 0, instantLocked: false, chainLocked: false, maturesIn: null }
+        : live
         ? { kind: "confirming", confirmations: 0, instantLocked: true, chainLocked: false, maturesIn: null }
         : { kind: "confirmed", confirmations: Math.max(1, tip - scannedAt + 1), instantLocked: false, chainLocked: true, maturesIn: null },
       timestamp: live ? secs(FIXTURE_NOW) : secs(FIXTURE_NOW) - (tip - scannedAt) * 150,
@@ -561,13 +617,20 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   ];
   // Only the engine's current address moves it on; an address issued by "New address" does not.
   if (address === current) {
-    w.receive.firstUnused += 1;
+    do { w.receive.firstUnused++; } while (w.receive.tipIndices?.includes(w.receive.firstUnused));
     w.receive.issued = Math.max(w.receive.issued, w.receive.firstUnused);
   }
   const network = ctx.world.launch.network.dirName;
   ctx.emit({ kind: "historyChanged", network, walletId, txids: [txid] });
   ctx.emit({ kind: "newTransactions", network, walletId, txids: [txid], live: [live], count: 1, catchUp: !sync.caughtUp });
   return address;
+}
+
+/** The InstantSend lock of an `unlocked` payment arrives. */
+export function lockPayment(ctx: Ctx, walletId: string, txid: string) {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId)!;
+  w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, status: { ...r.status, kind: "confirming", instantLocked: true } } : r));
+  ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [txid] });
 }
 
 export function receiveAddress(wallet: FixtureWallet, index: number, label: string | null): AddressInfo {
@@ -604,6 +667,15 @@ function changed({ world, emit }: Ctx, wallet: FixtureWallet, txids: string[]) {
   emit({ kind: "historyChanged", network, walletId: wallet.summary.walletId, txids });
 }
 
+/** Moves the Dash wallet's balance by `delta` duffs, as a lock's coins leave it or a move back to it
+ * arrives, and says so as the engine's balances event does. */
+export function moveCoreBalance(ctx: Ctx, walletId: string, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId);
+  if (!w) return;
+  moveBalance(w, delta, bucket);
+  ctx.emit({ kind: "balances", network: ctx.world.launch.network.dirName, walletId, balances: w.summary.balances });
+}
+
 function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
   const b = wallet.summary.balances;
   if (!b) return;
@@ -626,7 +698,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     const prep = w.send.prepared[p];
     if (!prep) return;
     for (const u of wallet(w, prep.walletId).coins)
-      if (prep.summary.inputs.some((i) => sameOutpoint(i.outpoint, u.outpoint))) Object.assign(u, { reserved: false, spendable: true });
+      if (prep.summary.inputs.some((i) => sameOutpoint(i.outpoint, u.outpoint))) Object.assign(u, { reserved: false, spendable: isTrusted(u) });
     delete w.send.prepared[p];
   };
   /** The wallet records a transaction it handed to the network (once): its inputs are spent, its
@@ -658,6 +730,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         spendable: true,
         assetLockSpendable: true,
         pendingUnproven: false,
+        receivedUnconfirmed: false,
       });
     const row: TxRow = {
       txid: s.txid,
@@ -679,6 +752,64 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     moveBalance(w, -s.totalDebit);
     ctx.world.send.sent[s.txid] = { walletId: prep.walletId, spent, change };
     changed(ctx, w, [s.txid]);
+    // Credit any other open wallet in the session that owns a paid non-change output,
+    // and rotate its current receive address so repeated wallet-to-wallet sends use fresh addresses.
+    for (const [vout, out] of s.outputs.entries()) {
+      if (out.isChange || !out.address) continue;
+      const dest = out.address;
+      const recv = ctx.world.wallets.find(
+        (other) =>
+          other.summary.walletId !== prep.walletId &&
+          (receiveAddress(other, other.receive.firstUnused, null).address === dest || owns(other, dest)),
+      );
+      if (!recv) continue;
+      recv.coins.push({
+        outpoint: { txid: s.txid, vout },
+        address: dest,
+        amount: out.amount,
+        confirmations: 0,
+        blockHeight: null,
+        timestamp: secs(FIXTURE_NOW),
+        instantLocked: true,
+        chainLocked: false,
+        isCoinbase: false,
+        isChange: false,
+        coinjoinDenominated: false,
+        coinjoinRounds: 0,
+        userLocked: false,
+        reserved: false,
+        label: null,
+        spendable: true,
+        assetLockSpendable: true,
+        excluded: null,
+        pendingUnproven: false,
+        receivedUnconfirmed: false,
+      });
+      recv.rows = [
+        {
+          txid: s.txid,
+          recordIndex: 0,
+          txType: "recvWithAddress",
+          category: "received",
+          status: { kind: "unconfirmed", confirmations: 0, instantLocked: false, chainLocked: false, maturesIn: null },
+          timestamp: secs(FIXTURE_NOW),
+          blockHeight: null,
+          amount: out.amount,
+          fee: null,
+          address: dest,
+          label: null,
+          countsTowardBalance: true,
+          involvesWatchOnly: recv.summary.watchOnly,
+        },
+        ...recv.rows,
+      ];
+      if (receiveAddress(recv, recv.receive.firstUnused, null).address === dest) {
+        recv.receive.firstUnused += 1;
+        recv.receive.issued = Math.max(recv.receive.issued, recv.receive.firstUnused);
+      }
+      moveBalance(recv, out.amount);
+      changed(ctx, recv, [s.txid]);
+    }
   };
   const set = (w: World, h: number, patch: Partial<Draft>) => {
     w.send.drafts[h] = { ...draftOf(w, h), ...patch };
@@ -704,11 +835,16 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
             (!filter.fullyMixedOnly || isFullyMixed(u)) &&
             (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
         )
-        .map((coin) => ({ ...coin, assetLockSpendable: isAssetLockSpendable(coin) })),
+        .map((coin) => ({
+          ...coin,
+          spendable: coin.spendable || isFreeUnconfirmed(coin),
+          assetLockSpendable: isAssetLockSpendable(coin),
+          receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
+        })),
     coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
-      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && u.spendable));
+      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = payAmounts.reduce((n, a) => n + a, 0);
@@ -850,6 +986,8 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         totalSent: built.totalSent,
         totalDebit: debit,
         externalSent,
+        waitsForIncoming: built.waitsForIncoming,
+        spendsFullyMixed: built.spendsFullyMixed,
       };
       const paid = { ...recipient, address: outputs[0].address };
       world.send.prepared[h] = { draft, walletId: d.walletId, summary, recipient: paid, contact: d.contact, handedOver: false };
@@ -952,7 +1090,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
             w.summary.balances = { ...b, restoreHeld: Math.max(0, b.restoreHeld - u.amount) };
           }
         }
-        w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: true }))];
+        w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: isTrusted(u) }))];
         delete ctx.world.send.sent[txid];
         moveBalance(w, -row.amount);
       } else {
@@ -992,6 +1130,55 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, label: text } : r));
       ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [txid] });
       return null;
+    },
+
+    // Home's last Shielded and Platform figures (dw-appdb `local:` setting `home.last_pools`): kept in
+    // the fixture page's own storage, as the app keeps them across launches; none at all forgets them.
+    home_pools: ({ walletId }, { world }) => {
+      wallet(world, walletId);
+      try {
+        const raw = JSON.parse(localStorage.getItem(fixtureHomePoolsKey(world, walletId)) ?? "{}") as Partial<HomePools>;
+        return { shielded: raw.shielded ?? null, platform: raw.platform ?? null };
+      } catch {
+        return { shielded: null, platform: null };
+      }
+    },
+    set_home_pools: ({ walletId, pools }, { world }) => {
+      wallet(world, walletId);
+      try {
+        if (pools.shielded === null && pools.platform === null) localStorage.removeItem(fixtureHomePoolsKey(world, walletId));
+        else localStorage.setItem(fixtureHomePoolsKey(world, walletId), JSON.stringify(pools));
+      } catch {
+        // A fixture page without storage keeps nothing.
+      }
+      return null;
+    },
+
+    // Private notes and tax categories (dw-appdb `tx_notes`): any lower-case txid, a note trimmed,
+    // a row with neither dropped; an import never replaces a stored note.
+    tx_notes: ({ walletId }, { world }) => Object.values(wallet(world, walletId).notes ?? {}).sort((a, b) => (a.txid < b.txid ? -1 : 1)),
+    set_tx_note: ({ walletId, txid, note }, { world }) => {
+      writeNote(wallet(world, walletId), txid, { note: checkNote(note)?.trim() || null });
+      return null;
+    },
+    set_tx_tax_category: ({ walletId, txid, category }, { world }) => {
+      writeNote(wallet(world, walletId), txid, { category });
+      return null;
+    },
+    import_tx_notes: ({ walletId, notes }, { world }) => {
+      const w = wallet(world, walletId);
+      for (const n of notes) {
+        checkTxid(n.txid);
+        checkNote(n.note);
+      }
+      return notes.map(({ txid, note }): TxNoteImportOutcome => {
+        const text = note.trim();
+        const stored = w.notes?.[txid]?.note ?? null;
+        if (!text || stored === text) return "same";
+        if (stored !== null) return "kept";
+        writeNote(w, txid, { note: text });
+        return "imported";
+      });
     },
 
     // Receive: the first unused receiving address, fresh ones up to the gap limit, requests.
@@ -1044,4 +1231,23 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return null;
     },
   };
+}
+
+const TXID = /^[0-9a-f]{64}$/;
+
+function checkTxid(txid: string) {
+  if (!TXID.test(txid)) throw fail("invalid_argument", `txid ${JSON.stringify(txid)} is not 64 lowercase hex`);
+}
+
+function checkNote(note: string | null): string | null {
+  if (note !== null && [...note].length > 10_000) throw fail("invalid_argument", "a note is at most 10000 characters");
+  return note;
+}
+
+function writeNote(w: FixtureWallet, txid: string, patch: Partial<Pick<TxNote, "note" | "category">>) {
+  checkTxid(txid);
+  const notes = (w.notes ??= {});
+  const next: TxNote = { ...(notes[txid] ?? { txid, note: null, category: null }), ...patch, updatedAt: secs(FIXTURE_NOW) };
+  if (next.note === null && next.category === null) delete notes[txid];
+  else notes[txid] = next;
 }

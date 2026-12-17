@@ -7,8 +7,11 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ActionOnPhone, RowIcon } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
+import { DirectorySettingsCard } from "../explore/DirectorySettings";
 import {
   IDENTITIES_COPY as C,
   identitiesFor,
@@ -53,6 +56,7 @@ function AdvancedTabWallet({ walletId, network }: { walletId: string; network: N
           identity={main}
         />
       )}
+      <DirectorySettingsCard net={network.dirName} />
     </>
   );
 }
@@ -68,27 +72,35 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const discreet = useUi((s) => s.discreet);
   const [open, setOpen] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  const compact = useCompact();
   const page = listModel(list);
   const balance = (credits: string | null) =>
-    credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => `${shown.compact(duffs)} ${shown.name}`, shown.masked());
+    credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => shown.briefWithUnit(duffs), shown.masked());
   const busy = model.running !== null;
   const header = model.result?.identity === null ? model.result : null;
   return (
     <SettingsCard title={C.title} testId="identities-page">
-      <p className="field-hint settings-hint">{C.intro}</p>
       <div className="identities-actions">
-        <DashButton variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
+        <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}
-        </DashButton>
-        <DashButton variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
+        </ActionOnPhone>
+        <ActionOnPhone icon="wallet" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
           {C.findMine}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={finding} onClick={() => setFinding(!finding)}>
+        </ActionOnPhone>
+        <ActionOnPhone icon="search" tone="gray" variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={compact ? undefined : finding} aria-haspopup={compact ? "dialog" : undefined} onClick={() => setFinding(!finding)}>
           {C.lookUp}
-        </DashButton>
+        </ActionOnPhone>
       </div>
       {header && <ResultLine ok={header.ok} text={header.text} testId="identities-result" />}
-      {finding && <FindPanel model={model} balance={balance} />}
+      {/* A phone looks one up in a sheet over the page: nothing under it moves (screen-level phone branch). */}
+      {finding &&
+        (compact ? (
+          <Sheet title={C.lookUp} width="small" testId="identities-look-up-sheet" onClose={() => setFinding(false)}>
+            <FindPanel model={model} balance={balance} />
+          </Sheet>
+        ) : (
+          <FindPanel model={model} balance={balance} />
+        ))}
       {page.kind === "loading" && (
         <p className="placeholder-note" role="status" data-testid="identities-loading">
           {C.loading}
@@ -106,11 +118,19 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
       )}
       {page.kind === "none" && (
         <div className="identities-empty" data-testid="identities-none">
-          <p>{C.none}</p>
+          {/* A phone: a line of the group on its text edge, not a paragraph at the card's. */}
+          {compact ? (
+            <p className="ph-item ph-row">
+              <RowIcon name="person" tone="gray" />
+              <span className="ph-item-title">{C.none}</span>
+            </p>
+          ) : (
+            <p>{C.none}</p>
+          )}
           {mainIdentityOf(shell.status) === null && (
-            <DashButton variant="tintedBlue" size="small" data-testid="identities-join" onClick={() => navigate("joinDashPay")}>
+            <ActionOnPhone icon="person" variant="tintedBlue" size="small" data-testid="identities-join" onClick={() => navigate("joinDashPay")}>
               {PROFILE_COPY.settings.join}
-            </DashButton>
+            </ActionOnPhone>
           )}
         </div>
       )}
@@ -160,7 +180,7 @@ function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; mo
           )}
         </p>
         <p className="field-hint">
-          {row.index} · <CopyValue value={row.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+          {row.index} · <CopyValue value={row.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
         </p>
         <p className="identity-row-balance" data-testid="identity-balance">
           <bdi>{balance(row.credits)}</bdi>
@@ -252,7 +272,7 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
         <>
           <dl className="detail-list">
             <DetailRow label={D.identity} testId="identity-detail-id">
-              <CopyValue value={d.summary.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+              <CopyValue value={d.summary.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
             </DetailRow>
             <DetailRow label={D.index} testId="identity-detail-index">
               {d.summary.index}
@@ -373,7 +393,7 @@ function FindPanel({ model, balance }: { model: IdentitiesModel; balance: (c: st
         <div className="identity-found" data-testid="identity-found">
           <dl className="detail-list">
             <DetailRow label={C.detail.identity} testId="identity-found-id">
-              <CopyValue value={s.found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+              <CopyValue value={s.found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
             </DetailRow>
             <DetailRow label={C.detail.usernames} testId="identity-found-names">
               <bdi className="verbatim">{s.found.usernames}</bdi>

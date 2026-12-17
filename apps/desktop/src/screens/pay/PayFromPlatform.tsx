@@ -2,6 +2,8 @@
 // Platform balance, the fee estimate and its band, then a confirm sheet that runs the send and
 // shows how it ended.
 
+import { summaryMark } from "../../components/stepSummary";
+import { leaveFinishedFlow } from "../../app/navigation";
 import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
@@ -9,6 +11,7 @@ import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQu
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
 import { openActivity, useUi } from "../../app/ui";
+import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -37,11 +40,12 @@ function Row({ label, testId, children, total, address }: { label: string; testI
 }
 
 function ConfirmRows({ q, credits }: { q: PlatformSendQuote; credits: (c: string) => string }) {
+  const t = useT();
   const recipientGets = String(BigInt(q.amountCredits) - BigInt(q.feeCredits));
   const taken = q.feeFromAmount ? q.credits : String(BigInt(q.amountCredits) + BigInt(q.feeCredits));
   return (
     <>
-      <dl className="detail-list topup-quote" data-testid="platform-send-confirm">
+      <dl className="detail-list topup-quote" data-testid="platform-send-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: credits(q.amountCredits) }), t("components.pinStep.tail.send", { who: q.to }))}>
         <Row label={C.rows.from} testId="platform-send-confirm-from">
           {C.rows.fromValue}
         </Row>
@@ -102,10 +106,15 @@ function SendSheet({
   const q = confirmed?.quote;
   const sent = step === "done" && sendWent(outcome, settled);
   const close = () => flow.running ? flow.dismiss() : onClose(sent);
+  // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
+  const finish = () => {
+    close();
+    if (sent && !flow.running) leaveFinishedFlow();
+  };
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
-    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close} closable={!flow.running || step === "running"}>
+    <Sheet title={C.title} width="small" testId="platform-send-sheet" grants={flow.grants} onClose={finish} closable={!flow.running || step === "running"}>
       <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>
@@ -115,7 +124,7 @@ function SendSheet({
               <DashButton variant="tintedGray" size="large" data-testid="platform-send-cancel" disabled={flow.running} onClick={close}>
                 {C.cancel}
               </DashButton>
-              <DashButton variant="filledBlue" size="large" data-testid="platform-send-go" disabled={flow.running || flow.isSpent(q.operation)} onClick={() => void flow.send(q, confirmed.tip)}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-send-go" arm disabled={flow.running || flow.isSpent(q.operation)} onClick={() => void flow.send(q, confirmed.tip)}>
                 {C.go}
               </DashButton>
             </div>
@@ -158,7 +167,7 @@ function SendSheet({
                   {C.retry}
                 </DashButton>
               )}
-              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" data-result-action={sent ? "" : undefined} onClick={close}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" data-result-action={sent ? "" : undefined} onClick={finish}>
                 {sent ? t("transfer.outcome.done") : notSent ? C.back : C.close}
               </DashButton>
             </div>
@@ -189,7 +198,8 @@ function SendSheet({
 function useCredits(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return { shown, credits: (c: string) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(c))} ${shown.name}`) };
+  // Money leaving the wallet, exactly: every duff (trailing zeros trimmed on a phone).
+  return { shown, credits: (c: string) => (discreet ? shown.masked() : `${shown.exact(creditsToDuffs(c))} ${shown.name}`) };
 }
 
 /** The wallet's send when the form holds no Platform address to show it under (a lock took the page
@@ -259,7 +269,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, re
   const sheetOpen = flow.running ? !flow.dismissed : confirmed !== null || flow.step !== "confirm";
 
   const q = quote.data;
-  const problem = waiting ? C.waiting : quote.isError ? (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data)) : (amount.error ?? null);
+  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : (amount.error ?? null);
   // An operation is single use: after an attempt, Confirm waits for a quote taken since.
   const ready = !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
   const requote = quote.refetch;
@@ -397,19 +407,18 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, re
       <FormField label={t("pay.form.amount", { unit: shown.name })} error={amount.error} hint={max ? C.max : balance.data ? C.from(credits(balance.data.credits)) : null}>
         {(p) => (
           <span className="amount-entry">
-            <input
+            <AmountInput
               {...p}
-              ref={inputRef}
+              inputRef={inputRef}
               data-testid="pay-amount"
               disabled={flow.running}
               value={max ? "" : amount.text}
-              inputMode="decimal"
               autoComplete="off"
               placeholder={max ? t("pay.form.max") : shown.placeholder}
-              onChange={(e) => {
+              onValue={(text) => {
                 setNotice(null);
                 setMax(false);
-                amount.setText(e.target.value);
+                amount.setText(text);
               }}
             />
             <DashButton variant={max ? "filledBlue" : "tintedBlue"} size="small" data-testid="pay-max" aria-pressed={max} disabled={flow.running} onClick={() => {

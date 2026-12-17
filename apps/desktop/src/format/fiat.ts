@@ -4,6 +4,8 @@
 // unit; the text is built from that exact integer, so nothing rounds again (no float ever reaches
 // Intl.NumberFormat). testdata/fiat_convert.json pins the rounding.
 
+import { isolated } from "./amount";
+
 const DUFFS_PER_DASH = 100_000_000n;
 
 /** ISO 4217 minor units where they are not 2. Pinned here rather than read from Intl: the webviews
@@ -15,7 +17,7 @@ const MINOR_UNITS: Record<string, number> = {
 };
 
 /** Codes a source lists that are not a local currency: crypto, metals, units of account. */
-const NOT_LOCAL = new Set(["BTC", "ETH", "LTC", "XAG", "XAU", "XDR", "CLF", "USDT", "USDC"]);
+const NOT_LOCAL = new Set(["BTC", "ETH", "LTC", "XAG", "XAU", "XDR", "CLF", "USDT", "USDC", "APE", "BCH", "PAX", "SOL", "XRP"]);
 
 export function isLocalCurrency(code: string): boolean {
   return /^[A-Z]{3}$/.test(code) && !NOT_LOCAL.has(code);
@@ -111,23 +113,17 @@ export function formatMinor(minor: bigint, currency: string, locale?: string): s
 }
 
 /** The fiat line of an amount: `null` for 0 or a bad price ("never 0"); "< US$0.01" when a non-zero
- * amount rounds to nothing. The sign is the DASH amount's to show, so this is of the magnitude. */
+ * amount rounds to nothing, isolated so right-to-left text cannot mirror it (B-18). The sign is the
+ * DASH amount's to show, so this is of the magnitude. */
 export function fiatText(duffs: number, price: string, currency: string, locale?: string): string | null {
   if (!Number.isSafeInteger(duffs) || duffs === 0) return null;
   const minor = duffsToMinor(Math.abs(duffs), price, currency);
   if (minor === null) return null;
-  if (minor === 0n) return `< ${formatMinor(1n, currency, locale)}`;
+  if (minor === 0n) return isolated(`< ${formatMinor(1n, currency, locale)}`);
   return formatMinor(minor, currency, locale);
 }
 
-/** The currency's name in the locale, or its code. */
-export function currencyName(code: string, locale?: string): string {
-  try {
-    return new Intl.DisplayNames(locale ? [locale] : undefined, { type: "currency" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
+export { currencyName } from "./currencies";
 
 /** The currency prices start in: the saved one, else the system region's (`Backend.regionLocale`),
  * never the UI language's. */

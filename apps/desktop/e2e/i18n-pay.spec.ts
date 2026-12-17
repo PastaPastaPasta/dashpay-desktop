@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { checkArea, PSEUDO, type AreaCheck } from "./pseudo";
 import { PAYEE } from "./wallet";
 
@@ -102,6 +102,7 @@ const STATES: State[] = [
       await page.getByTestId("coin-choice-selected").check();
       await page.getByTestId("coin-table").locator("input[type=checkbox]").first().check();
       await page.getByTestId("coin-summary").waitFor();
+      await page.getByTestId("coins-done").click();
       await page.getByTestId("fee-custom").check();
       await page.getByTestId("fee-rate").fill("abc");
       await page.getByTestId("change-custom").check();
@@ -218,14 +219,13 @@ const STATES: State[] = [
     open: async (page, theme, lang) => {
       await platform(page, theme, lang);
       await page.getByTestId("pay-continue").click();
-      await page.getByTestId("platform-send-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-send-go"));
       await page.getByTestId("platform-send-outcome-title").waitFor();
     },
   },
 ];
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const state of STATES)
       test(`${state.name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

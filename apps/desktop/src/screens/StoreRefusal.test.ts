@@ -31,7 +31,7 @@ import {
   UPGRADE_NOTICES,
 } from "../fixture/errors";
 import { HANDLERS } from "../fixture/handlers";
-import { PENDING_HANDLERS } from "../fixture/pending";
+import { pendingHandlers } from "../fixture/pending";
 import { buildWorld } from "../fixture/scenarios";
 import { t } from "../i18n";
 import { flatten } from "../i18n/core";
@@ -63,6 +63,8 @@ vi.mock("react", async (importOriginal) => {
   const useSyncExternalStore: typeof real.useSyncExternalStore = (subscribe, get, server) => real.useSyncExternalStore(subscribe, get, server ?? get);
   return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
 });
+
+const PENDING_HANDLERS = pendingHandlers();
 
 const FOLDER = "/home/user/.local/share/dashwallet/testnet";
 const THEMES = ["light", "dark"] as const;
@@ -952,8 +954,13 @@ describe("the restored banner", () => {
       ui.set({ theme });
       const html = renderBanner(true);
       expect(html).toContain('data-testid="restored-banner"');
-      expect(html).toContain(`data-testid="restored-banner-paused">${escaped(R.banner)}</p>`);
-      expect(html).toContain(`data-testid="restored-banner-text">${escaped(en.storeUpgrade.restored.text)}</p>`);
+      expect(html).toMatch(new RegExp(`data-testid="restored-banner-paused" id="([^"]+)">${escaped(R.banner).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</p>`));
+      // Details is described by that line.
+      const line = /data-testid="restored-banner-paused" id="([^"]+)"/.exec(html)![1];
+      expect(html).toContain(`data-testid="restored-banner-open" aria-haspopup="dialog" aria-describedby="${line}"`);
+      // One line on Home: what is missing is in its sheet.
+      expect(html).not.toContain('data-testid="restored-banner-text"');
+      expect(html).toContain('data-testid="restored-banner-open"');
       expectStyledClasses(html);
     });
 

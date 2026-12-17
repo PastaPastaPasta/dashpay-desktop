@@ -30,8 +30,6 @@ export interface Candidate {
   username: string | null;
   displayName: string | null;
   relation: UserRelation;
-  /** Verified only through the trusted fallback. */
-  unverified: boolean;
   /** The auto-accept claim the request answers (D7); its id is no secret. */
   claim: { scan: string; expiresAt: number } | null;
   source: CandidateSource;
@@ -46,7 +44,7 @@ let reads = 0;
 export const nextRead = () => ++reads;
 
 /** A search hit's fields the card reads, with its `nextRead` number (`networkSearchQuery`). */
-export type HitFields = Pick<UserHit, "identity" | "username" | "displayName" | "relation" | "unverified"> & { readSeq: number };
+export type HitFields = Pick<UserHit, "identity" | "username" | "displayName" | "relation"> & { readSeq: number };
 
 export function candidateOfHit(hit: HitFields): Candidate {
   return { ...hitFields(hit), claim: null, source: "search", readSeq: hit.readSeq };
@@ -57,12 +55,11 @@ export function candidateOfScan(info: ScannedContactInfo, source: CandidateSourc
   return { ...hitFields(info), claim, source, readSeq };
 }
 
-const hitFields = (h: Pick<UserHit, "identity" | "displayName" | "relation" | "unverified"> & { username: string | null }) => ({
+const hitFields = (h: Pick<UserHit, "identity" | "displayName" | "relation"> & { username: string | null }) => ({
   identity: h.identity,
   username: h.username,
   displayName: h.displayName,
   relation: h.relation,
-  unverified: h.unverified,
 });
 
 /** The card's name: the display name, else `@username`, else the identity. */
@@ -192,13 +189,20 @@ export function claimLine(line: CardLine | undefined, claim: Candidate["claim"],
   return line?.next === "send" && claimExpired(claim, now) ? { text: AddText.scanExpired, next: null } : line;
 }
 
-/** The text of a `dashpay://user` link (D13), in `DashPayUserLink::to_uri`'s form. */
+/** Whether a text pasted or typed into the search field is a code to verify rather than a name to
+ * search: a whole `dashpay://…?…` link, or a contact code (`dash:?du=…&dapk=…`, which carries a key
+ * and so must never stay in the field, D16). "dashpay" being typed is still a search. */
+export function isDashPayCode(text: string): boolean {
+  return /^\s*(?:dashpay:\/\/[a-z]+\?\S|dash:\?\S*\b(?:du|dapk)=)/i.test(text);
+}
+
 /** The `username` a `dashpay://user` link names, or `null`. */
 export function linkUsername(link: string): string | null {
   const q = link.indexOf("?");
   return q < 0 ? null : new URLSearchParams(link.slice(q + 1)).get("username");
 }
 
+/** The text of a `dashpay://user` link (D13), in `DashPayUserLink::to_uri`'s form. */
 export function userLinkText(identity: string, username: string): string {
   return `dashpay://user?id=${encodeURIComponent(identity)}&username=${encodeURIComponent(username)}`;
 }
@@ -319,11 +323,11 @@ export class AddContactModel extends Model {
     this.changed();
   }
 
-  /** A pasted or dropped text (D9). */
-  verifyText(text: string): Promise<void> {
+  /** A pasted or dropped text (D9); `source`: a phone's search field takes a pasted link as one. */
+  verifyText(text: string, source: CandidateSource = "scan"): Promise<void> {
     const t = text.trim();
     if (!t) return Promise.resolve();
-    return this.#verify([t], "scan", false);
+    return this.#verify([t], source, false);
   }
 
   /** A `dashpay://user` link's identity and (unverified) username (D13). */

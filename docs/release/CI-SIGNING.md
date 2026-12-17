@@ -20,9 +20,10 @@ One dispatch, two jobs:
 | `sign` | `fetch-unsigned.sh`, `windows-verify-pinned.sh`, `sign-macos.sh`, `sign-checksums.sh` on `macos-15` | yes, through the `release-signing` environment only | no (`contents: read`) |
 | `publish` | `release-publish-signed.yml`: `release-attach.sh`, attestation, `release-publish.sh` | no (`release` environment, zero secrets) | yes |
 
-- **Nothing is built where the keys are.** `release.yml` built and attested the unsigned files on the tag push. The
-  `sign` job installs no project dependency and compiles nothing: it downloads those files, checks every
-  attestation, and signs them.
+- **Nothing from the project is built where the keys are.** `release.yml` built and attested the unsigned files on
+  the tag push. The `sign` job builds only the pinned `osslsigncode` helper with the runner's OpenSSL and uses the
+  runner's GnuPG. It installs no project dependency, downloads the unsigned files, checks every attestation, and
+  signs them.
 - **The job that can publish trusts nothing from the job that signs.** `sign` hands over only the detached
   signatures and the signed `.dmg` (the run artifact `ci-signed-v<version>`). `publish` re-attaches them to CI's own
   unsigned bytes and verifies each one against the identities pinned in this repository at the tag, exactly as it
@@ -37,7 +38,16 @@ One dispatch, two jobs:
 | macOS `.app` and `.dmg`: Developer ID, hardened runtime, notarized, stapled | Developer ID Application certificate; App Store Connect API key for the notary service | secrets `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8` |
 | Windows installer: Authenticode, SHA-256, RFC 3161 timestamp | the code-signing certificate's key | on the release signer's YubiKey, never in GitHub: the signer signs, CI attaches the signature and checks it against the pinned certificate |
 | `SHA256SUMS.asc` | a PGP key of CI's own, accepted for candidates only | secrets `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE` |
-| Release-candidate update feed (`latest.json`, minisign) | CI's candidate updater key `62E35E5FD661FA21`, never a stable key ([`updater.md`](updater.md#the-release-candidate-track)) | secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY`, `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD` |
+| Release-candidate update feed | minisign key `62E35E5FD661FA21`. The `dashpay-desktop-rc-feed` job runs in `release.yml`, separately from this detached-signature workflow ([`updater.md`](updater.md)) | `release-signing` environment secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD` |
+| Release-candidate Android APK (APK Signature Scheme v2 and v3) | CI's candidate Android key, the same for every candidate so that each installs over the last ([`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)) | secrets `ANDROID_RC_KEYSTORE_B64`, `ANDROID_RC_KEYSTORE_PASSWORD`, `ANDROID_RC_KEY_ALIAS`, `ANDROID_RC_KEY_PASSWORD`; its certificate's SHA-256 pinned (required) in the repository variable `DW_ANDROID_RC_CERT_SHA256` |
+
+That last key is used in `release.yml`, not here: its `android-sign` job is the third job there in `release-signing`,
+beside `macos-sign` and `dashpay-desktop-rc-feed`, and like them it builds nothing. It fetches the pinned Android
+build tools and checks the APK the `android` job built before any secret is in reach. Only its `zipalign` and
+`apksigner sign` step gets the four secrets. A later step without them verifies the signature and refuses any
+certificate other than the one `DW_ANDROID_RC_CERT_SHA256` pins. Without the secrets, or without the pin, the
+candidate publishes no APK and its notes say the key is not configured. No iOS key is in CI: the candidate's IPA is
+unsigned.
 
 ## One-time setup
 
@@ -180,6 +190,13 @@ branch `detached-sigs/<tag>`. Two things from that file, each done once:
 - `docs/release/windows-ca.pem` (optional): the roots of the Windows certificate's CA. While it holds no
   certificate, the checks use Homebrew's CA bundle.
 
+### 6. Android: the candidate APK key (10 minutes, optional)
+
+Without it, candidates publish no APK and say so. With it, every candidate carries an APK that testers can install
+over the previous one. Create the PKCS12 keystore and back it up offline before anything else: a lost key forces every
+tester to uninstall, which deletes their wallets. Then set the four secrets in `release-signing` and pin its
+certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: without it no candidate is signed). The commands are in [`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md#the-candidate-android-key-owner-once).
+
 ## Each candidate
 
 1. The version bump, the notes and the pins of step 5 are on `main`, and `DW_SIGN_RC` is `1`
@@ -266,8 +283,12 @@ release-script tests use the same setup to exercise detached-signature verificat
   The saved revocation certificate has a colon in front of its `-----BEGIN` line, which the `sed` removes. The
   publish job still accepts only the pinned key. The key expires two years after it was made; replace it the same
   way before then.
+- **Android:** the candidate key cannot be replaced without every tester reinstalling. Restore it from its backup.
+  To change it on purpose, set `DW_ANDROID_RC_CERT_SHA256` to the new certificate's SHA-256, replace the four
+  secrets, and tell testers to reinstall (back up their recovery phrases first).
 - **Shutting CI signing down:** delete the `release-signing` environment, which removes every secret at once, and
-  revoke the Apple API key and CI's PGP key as above. A workflow that names a deleted environment creates it
+  revoke the Apple API key and CI's PGP key as above. Keep the Android keystore's backup: a later candidate APK must
+  still be signed with it. A workflow that names a deleted environment creates it
   again without its rules, but with nothing in it.
 
 ## Appendix: a cloud-held Windows key (not set up)

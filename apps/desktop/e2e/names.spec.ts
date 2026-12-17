@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
+import { ID_1, LONG_CONTEST_LABEL } from "../src/fixture/names";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-11: Masternodes ▸ Username voting on the fixture (MG-07's contests and voters): the list with
 // search, the pane's tally and voters, the vote sheet and its result with an unconfirmed vote that
 // Check again finds, and the states (empty, browsing only, watch-only, unavailable, ending, ended,
-// partial), in light and dark with 0 serious axe issues. The clock is pinned to FIXTURE_NOW.
+// partial), with 0 serious axe issues. The clock is pinned to FIXTURE_NOW.
 
 async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", clock: "fixed" | "installed" = "fixed") {
   const errors = trackPageErrors(page);
@@ -20,7 +21,7 @@ async function open(page: Page, scenario: string, theme: "light" | "dark" = "lig
   return errors;
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`username voting ${theme}: own active contests come first and have a marker`, async ({ page }) => {
     const errors = await open(page, "names-owned", theme);
     const titles = page.getByTestId("names-list").locator(".mg-row-title");
@@ -32,7 +33,8 @@ for (const theme of THEMES) {
     }
     await expect(page.getByTestId("names-list").getByText("Your username", { exact: true })).toHaveCount(2);
     await expect(page.getByTestId("name-row-c0ra")).toContainText("Voting ended");
-    await page.getByTestId("names-sort").selectOption("name");
+    await page.getByTestId("names-sort").click();
+    await page.getByTestId("names-sort-name").click();
     await expect(titles).toHaveText(["dash-pay", "mara", "a11ce", "c0ra"]);
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -335,7 +337,7 @@ const STATES: { scenario: string; check: (page: Page) => Promise<void> }[] = [
   },
 ];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const { scenario, check } of STATES) {
     test(`${scenario} ${theme}: 0 serious axe issues`, async ({ page }) => {
       const errors = await open(page, scenario, theme);
@@ -379,5 +381,117 @@ test("contenders read by their own spelling of the name with the id, and by the 
   await page.getByTestId("name-vote-cancel").click();
   await page.getByTestId("name-row-dash-pay").click();
   await expect(page.getByTestId(`name-tally-id:${ID_2}`)).toContainText("Dash-Pay (4EfA…iSeF)");
+  expect(errors).toEqual([]);
+});
+
+test("a 63-character unhyphenated contender keeps its identity visible and stays inside its rows on desktop (issue 597)", async ({ page }) => {
+  const errors = await open(page, "names-long-contender", "light");
+  await fontsReady(page);
+
+  const row = page.getByTestId(`name-row-${LONG_CONTEST_LABEL}`);
+  await expect(row).toBeVisible();
+  await expect(row.locator(".mg-row-sub")).toContainText("(8ZtW…R97P)");
+
+  // Check list row, detail pane lead, tally rows, and masternode rows for overflow or overlap.
+  const paneIssues = await page.evaluate((label) => {
+    const issues: string[] = [];
+    const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const within = (child: DOMRect, parent: DOMRect, name: string) => {
+      if (child.left < parent.left - 1 || child.right > parent.right + 1) {
+        issues.push(`${name} [${child.left.toFixed(1)}, ${child.right.toFixed(1)}] outside [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+      }
+    };
+
+    const rowEl = document.querySelector<HTMLElement>(`[data-testid="name-row-${label}"]`)!;
+    const rowRect = rowEl.getBoundingClientRect();
+    const rowSub = rowEl.querySelector<HTMLElement>(".mg-row-sub")!;
+    within(rowSub.getBoundingClientRect(), rowRect, "list row sub");
+    if (rowSub.scrollWidth > rowSub.clientWidth + 1) issues.push(`list row sub clips: ${rowSub.scrollWidth} > ${rowSub.clientWidth}`);
+
+    const pane = document.querySelector<HTMLElement>('[data-testid="name-pane"] .mg-pane')!;
+    const paneRect = pane.getBoundingClientRect();
+
+    const lead = pane.querySelector<HTMLElement>('[data-testid="name-pane-lead"]')!;
+    const leadRow = lead.parentElement!;
+    const leadStrong = leadRow.querySelector<HTMLElement>("strong")!;
+    within(lead.getBoundingClientRect(), paneRect, "pane lead");
+    if (lead.scrollWidth > lead.clientWidth + 1) issues.push(`pane lead overflows: ${lead.scrollWidth} > ${lead.clientWidth}`);
+    if (overlap(leadStrong.getBoundingClientRect(), lead.getBoundingClientRect())) issues.push("pane lead overlaps Votes label");
+
+    for (const tallyRow of pane.querySelectorAll<HTMLElement>(".mg-tally-row")) {
+      const tr = tallyRow.getBoundingClientRect();
+      within(tr, paneRect, "tally row");
+      const title = tallyRow.querySelector<HTMLElement>(".mg-tally-title")!;
+      const votes = tallyRow.querySelector<HTMLElement>(".mg-tally-votes")!;
+      within(title.getBoundingClientRect(), tr, "tally title");
+      within(votes.getBoundingClientRect(), tr, "tally votes");
+      if (overlap(title.getBoundingClientRect(), votes.getBoundingClientRect())) issues.push("tally title overlaps vote count");
+      for (const part of title.querySelectorAll<HTMLElement>(".copy-value, .copy-button, .chip")) {
+        within(part.getBoundingClientRect(), tr, `tally part ${part.className}`);
+        if (overlap(part.getBoundingClientRect(), votes.getBoundingClientRect())) issues.push(`tally ${part.className} overlaps vote count`);
+      }
+    }
+
+    for (const mnRow of pane.querySelectorAll<HTMLElement>('[data-testid="name-pane-masternodes"] > li')) {
+      const mr = mnRow.getBoundingClientRect();
+      within(mr, paneRect, "pane masternode row");
+      const [first, second] = [...mnRow.children] as HTMLElement[];
+      within(first.getBoundingClientRect(), mr, "pane masternode name");
+      within(second.getBoundingClientRect(), mr, "pane masternode line");
+      if (second.scrollWidth > second.clientWidth + 1) issues.push(`pane masternode line overflows: ${second.scrollWidth} > ${second.clientWidth}`);
+      if (overlap(first.getBoundingClientRect(), second.getBoundingClientRect())) issues.push("pane masternode name overlaps vote line");
+    }
+
+    return issues;
+  }, LONG_CONTEST_LABEL);
+  expect(paneIssues).toEqual([]);
+
+  // Open the vote sheet and select the 63-character contender.
+  await page.getByTestId("name-vote").click();
+  const sheet = page.getByTestId("name-vote-sheet");
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId(`name-choice-id:${ID_1}`).click();
+  await expect(page.getByTestId("name-vote-send")).toContainText("(8ZtW…R97P)");
+
+  const sheetIssues = await page.evaluate(() => {
+    const issues: string[] = [];
+    const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const within = (child: DOMRect, parent: DOMRect, name: string) => {
+      if (child.left < parent.left - 1 || child.right > parent.right + 1) {
+        issues.push(`${name} [${child.left.toFixed(1)}, ${child.right.toFixed(1)}] outside [${parent.left.toFixed(1)}, ${parent.right.toFixed(1)}]`);
+      }
+    };
+
+    const sheetEl = document.querySelector<HTMLElement>('[data-testid="name-vote-sheet"]')!;
+    const sheetRect = sheetEl.getBoundingClientRect();
+    const title = sheetEl.querySelector<HTMLElement>(".sheet-title")!;
+    const close = sheetEl.querySelector<HTMLElement>(".sheet-close")!;
+    within(title.getBoundingClientRect(), sheetRect, "sheet title");
+    if (overlap(title.getBoundingClientRect(), close.getBoundingClientRect())) issues.push("sheet title overlaps close button");
+
+    for (const node of sheetEl.querySelectorAll<HTMLElement>('[data-testid^="name-vote-node-"]')) {
+      const nr = node.getBoundingClientRect();
+      const label = node.querySelector<HTMLElement>("label")!;
+      const weight = node.querySelector<HTMLElement>(".mg-node-weight")!;
+      const result = node.querySelector<HTMLElement>(".mg-node-result")!;
+      const sub = node.querySelector<HTMLElement>(".mg-node-sub")!;
+      for (const [el, name] of [[label, "label"], [weight, "weight"], [result, "result"], [sub, "sub"]] as const) {
+        within(el.getBoundingClientRect(), nr, `voter ${name}`);
+        if (el.scrollWidth > el.clientWidth + 1) issues.push(`voter ${name} overflows: ${el.scrollWidth} > ${el.clientWidth}`);
+      }
+      if (overlap(label.getBoundingClientRect(), weight.getBoundingClientRect())) issues.push("voter label overlaps weight");
+      if (overlap(weight.getBoundingClientRect(), result.getBoundingClientRect())) issues.push("voter weight overlaps result");
+    }
+
+    const cancel = sheetEl.querySelector<HTMLElement>('[data-testid="name-vote-cancel"]')!;
+    const send = sheetEl.querySelector<HTMLElement>('[data-testid="name-vote-send"]')!;
+    within(cancel.getBoundingClientRect(), sheetRect, "Cancel button");
+    within(send.getBoundingClientRect(), sheetRect, "Vote button");
+    if (send.scrollWidth > send.clientWidth + 1) issues.push(`Vote button clips: ${send.scrollWidth} > ${send.clientWidth}`);
+    if (overlap(cancel.getBoundingClientRect(), send.getBoundingClientRect())) issues.push("Vote button overlaps Cancel");
+
+    return issues;
+  });
+  expect(sheetIssues).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -58,6 +58,8 @@ interface Open {
   host: string;
   template: Template;
   expiresAt: number;
+  /** The host shown, when `host` is a provider order's key. */
+  shownHost?: string;
 }
 
 interface State {
@@ -107,7 +109,7 @@ function requestOf(o: Open, paidTxid: string | null): Bip70Request {
   return {
     id: o.id,
     merchant: t.name ? { kind: "verified", name: t.name } : { kind: "unverified" },
-    requestHost: o.host,
+    requestHost: o.shownHost ?? o.host,
     memo: t.memo,
     outputs: t.outputs,
     total: t.outputs.reduce((n, x) => n + x.amount, 0),
@@ -117,6 +119,28 @@ function requestOf(o: Open, paidTxid: string | null): Bip70Request {
 }
 
 type SendHandlers = Required<Pick<Handlers, "new_tx_draft" | "draft_set_recipients" | "draft_broadcast">>;
+
+/** Opens a provider order's payment request (a CTX gift card's), keyed by `order`: drafted with
+ * `bip70_draft` and sent by the provider's broadcast (`ctx_gift_card_request_broadcast`). */
+export function openProviderRequest(world: World, order: string, shownHost: string, name: string | null, outputs: Bip70Output[], ack: Template["ack"], validSecs = 15 * 60): Bip70Request {
+  const state = stateOf(world);
+  for (const [id, o] of state.open) if (o.host === order) state.open.delete(id);
+  const o: Open = { id: `r${++state.seq}`, host: order, shownHost, template: { name, memo: null, outputs, ack }, expiresAt: nowSecs() + validSecs };
+  state.open.set(o.id, o);
+  return requestOf(o, state.paid.get(order) ?? null);
+}
+
+/** The provider order whose request the draft `draft` pays; none for any other draft. */
+export function providerOrderOfDraft(world: World, draft: number): string | null {
+  const state = stateOf(world);
+  const id = state.drafts.get(draft);
+  return id === undefined ? null : (state.open.get(id)?.host ?? null);
+}
+
+/** Whether the open request `requestId` is the provider order `order`'s. */
+export function isProviderRequest(world: World, requestId: string, order: string): boolean {
+  return stateOf(world).open.get(requestId)?.host === order;
+}
 
 export function paymentRequestHandlers(send: Handlers): Handlers {
   const s = send as SendHandlers;
@@ -150,6 +174,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
       if (nowSecs() >= o.expiresAt) throw err("uri.payment_request_expired", "payment request past its expiry");
       if (state.paid.has(o.host)) throw err("uri.payment_request_paid", "this payment request already has a payment");
       const handle = s.new_tx_draft({ walletId }, ctx);
+      ctx.world.send.drafts[handle].instantSend = true;
       s.draft_set_recipients({ draft: handle, recipients: o.template.outputs.map((x) => ({ ...x, subtractFeeFromAmount: false, label: null, message: null })) }, ctx);
       state.drafts.set(handle, requestId);
       return handle;

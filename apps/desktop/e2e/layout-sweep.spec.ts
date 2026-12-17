@@ -69,7 +69,7 @@ const STATES: Record<string, State> = {
       await page.getByTestId("tx-table").waitFor();
     },
   },
-  coinjoin: { scenario: "funded", go: navigate("coinJoin") },
+  coinjoin: { scenario: "coinjoin-enabled", go: navigate("coinJoin") },
   explore: { scenario: "funded", extra: EXPLORE_NETWORK, go: openExplore },
   marketplace: { scenario: "dashpay-registered", go: navigate("marketplace") },
   notifications: { scenario: "dashpay-registered", go: async (page) => (await navigate("notifications")(page), page.getByTestId("notifications-earlier").waitFor()) },
@@ -173,7 +173,7 @@ const STATES: Record<string, State> = {
   "sheet-wipe": { scenario: "funded", go: settings("security", ["settings-wipe", "settings-wipe-sentence"]) },
   "sheet-xpub": { scenario: "funded", go: settings("wallets", [`settings-wallet-${FIXTURE_WALLET_ID.slice(0, 8)}-xpub`, "settings-xpub-key"]) },
   "sheet-coinjoin-explainer": {
-    scenario: "funded",
+    scenario: "coinjoin-enabled",
     go: async (page) => {
       await navigate("coinJoin")(page);
       await page.getByTestId("coinjoin-explainer-open").click();
@@ -189,10 +189,9 @@ const STATES: Record<string, State> = {
     },
   },
   "sheet-voting-info": {
-    scenario: "dashpay-no-identity",
+    scenario: "dashpay-contest-pending",
     go: async (page) => {
-      await navigate("joinDashPay")(page);
-      await page.getByTestId("join-voting-info").click();
+      await page.getByTestId("dashpay-card-action").click();
       await page.getByTestId("voting-info").waitFor();
     },
   },
@@ -287,7 +286,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await masternodes("mn-facts")(page);
       await page.getByTestId("mn-page-more").click();
-      await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+      await page.getByRole("menuitem", { name: "Masternode keys" }).click();
       await page.getByTestId("mn-keys").waitFor();
     },
   },

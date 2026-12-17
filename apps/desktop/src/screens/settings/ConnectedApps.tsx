@@ -2,13 +2,17 @@
 // current identity whose session keys are still enabled on Dash Platform, and lets the user
 // disconnect an app after reviewing its Platform credit fee and entering their passphrase.
 
+import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
+import { AddressLine } from "../../components/AddressLine";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
-import { DetailRow } from "../../components/detail";
+import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import {
   ConnectedAppsModel,
@@ -44,11 +48,18 @@ function KeyItem({ item, detailed }: { item: ConnectedAppKey; detailed: boolean 
         <span>{connectedKeyText(item)}</span>
       </div>
       {detailed && contract !== null && (
-        <span className="connected-app-key-detail mono">
-          <bdi dir="ltr">{contract}</bdi>
-        </span>
+        <FoldOnPhone title={t("common.details")} testId="connected-app-key-details">
+          <span className="connected-app-key-detail">
+            <CopyValue value={contract} action={t("dashpay.connect.group.copyContract")} mono line ltr describe />
+          </span>
+        </FoldOnPhone>
       )}
-      {detailed && scope.kind === "group" && <GroupDetails group={scope.group} />}
+      {/* A phone keeps the ids behind Details; a window shows them here. */}
+      {detailed && scope.kind === "group" && (
+        <FoldOnPhone title={t("common.details")} testId="connected-app-key-details">
+          <GroupDetails group={scope.group} />
+        </FoldOnPhone>
+      )}
       {critical !== null && (
         <p className="sheet-warning connected-app-critical" role="note" data-testid="connected-app-critical">
           {critical}
@@ -74,6 +85,8 @@ function AppRow({
   onDisconnect: () => void;
 }) {
   const t = useT();
+  // A phone keeps the id to one line, its middle elided.
+  const compact = useCompact();
   const expiryDate = app.expiresAtMs !== null ? formatConnectDate(app.expiresAtMs, locale) : null;
   const expired = app.expiresAtMs !== null && blockTimeMs > 0 && app.expiresAtMs <= blockTimeMs;
   const approvedDate = formatConnectDate(app.approvedAtMs, locale);
@@ -89,7 +102,7 @@ function AppRow({
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
             <span className="connect-app-id-value">
               <bdi dir="ltr" className="mono" data-testid="connected-app-id">
-                {app.appId}
+                {compact ? <AddressLine address={app.appId} mono /> : app.appId}
               </bdi>
               <CopyIconButton text={app.appId} label={t("dashpay.connect.app.copyId")} size={16} />
             </span>
@@ -157,6 +170,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
       title={t("dashpay.connect.connected.sheetTitle")}
       width="medium"
       testId="disconnect-sheet"
+      grants={model.grants}
       closable={!model.disconnecting}
       onClose={() => model.closeDisconnect()}
     >
@@ -208,7 +222,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <div className="connected-app-keys-block" role="group" aria-label={t("dashpay.connect.connected.legacyKeysLabel")}>
             <p className="sheet-text">{t("dashpay.connect.connected.legacyKeysBody")}</p>
             {model.quote.keys.map((keyId) => (
-              <label key={keyId} className="checkbox-row">
+              <label key={keyId} className="check-row">
                 <input
                   type="checkbox"
                   checked={model.confirmedLegacyKeys.has(keyId)}
@@ -227,6 +241,8 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           </div>
         ) : (
           <>
+            {/* What a PIN step for Disconnect approves: the app, and its fee where there is one. */}
+            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: app.label }))} />
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
                 {disconnectErrorText(error, amount)}
@@ -265,7 +281,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <DashButton
             variant="filledBlue"
             size="large"
-            data-testid="disconnect-confirm"
+            data-testid="disconnect-confirm" arm
             disabled={shortfall === null && (model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed)}
             onClick={() => shortfall === null ? void model.confirmDisconnect() : setDismissed(null)}
           >
@@ -317,7 +333,7 @@ export function ConnectedAppsCard({
   const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
   const needsAttention = done?.hasUnresolvedKeys || done?.responseMayHaveLanded;
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => shown.briefWithUnit(duffs);
 
   return (
     <SettingsCard title={t("dashpay.connect.connected.title")} testId="connected-apps-card">
@@ -326,8 +342,10 @@ export function ConnectedAppsCard({
           ? t.rich("dashpay.connect.connected.intro", { who: <span className="verbatim">{`@${username}`}</span> })
           : t("dashpay.connect.connected.introSelf")}
       </p>
+      {/* A phone's actions are rows of the group, as every other Settings action is. */}
       <div className="identities-actions">
-        <DashButton
+        <ActionOnPhone
+          icon="walletConnect"
           variant="tintedBlue"
           size="small"
           ref={connectRef}
@@ -336,8 +354,11 @@ export function ConnectedAppsCard({
           onClick={() => setConnectOpen(true)}
         >
           {t("dashpay.connect.entry.open")}
-        </DashButton>
-        <DashButton
+        </ActionOnPhone>
+        <ActionOnPhone
+          icon="sync"
+          tone="green"
+          chevron={false}
           variant="tintedGray"
           size="small"
           data-testid="connected-apps-refresh"
@@ -345,7 +366,7 @@ export function ConnectedAppsCard({
           onClick={() => void query.refetch()}
         >
           {query.isFetching ? t("dashpay.connect.connected.checking") : t("dashpay.connect.connected.refresh")}
-        </DashButton>
+        </ActionOnPhone>
       </div>
       {model.disconnectedLabel !== null && done !== null && (
         <p
@@ -384,7 +405,6 @@ export function ConnectedAppsCard({
       ) : query.data.apps.length === 0 ? (
         <div className="identities-empty" data-testid="connected-apps-empty">
           <p>{t("dashpay.connect.connected.empty")}</p>
-          <p className="field-hint">{t("dashpay.connect.connected.emptySub")}</p>
         </div>
       ) : (
         <ul className="connected-apps-list" data-testid="connected-apps-list">

@@ -9,16 +9,20 @@ export const onboarding = {
   welcome: {
     title: "Welcome to DashPay Desktop",
     addTitle: "Add a wallet",
-    text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
-    restoreOnly:
-      "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
-    restoreOnlyAdd:
-      "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+    restoreOnly: "Restore your wallet with its recovery phrase.",
+    restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
+    /** As `restoreOnly`, where a Trezor can be connected (a computer). */
+    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.",
+    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
+    "restore@mobile": "I already have a wallet",
     restoreFile: "Restore from a file",
+    "restoreFile@mobile": "Restore from a backup file",
     words24: "Create a 24-word recovery phrase",
   },
+  /** A phone's step indicator in the create and restore flows. */
+  progress: "Step {step} of {count}",
   hardware: {
     name: "Trezor",
     start: "Use a hardware wallet",
@@ -93,7 +97,10 @@ export const onboarding = {
   },
   restore: {
     title: "Restore a wallet",
-    text: "Enter the wallet's recovery phrase: 12, 15, 18, 21 or 24 words.",
+    /** The restore step's closed options: they hold the extra recovery word, which a wallet made with
+     * one needs (left out, the restore opens another, empty wallet with no error). */
+    advanced: "Advanced options: BIP39 passphrase",
+    "advanced@mobile": "Advanced options: extra recovery word",
   },
   /** Restore from a file: a DashPay Desktop backup, or a Dash Core wallet.dat or dumpwallet file. */
   file: {
@@ -121,6 +128,7 @@ export const onboarding = {
     passphraseMissing: "Enter the file's passphrase.",
     /** `network`: the file's network, as the engine names it (mainnet, testnet). */
     otherNetwork: "This file is for {network}, not for the network this window uses.",
+    "otherNetwork@mobile": "This file is for {network}, not for the network the app is using.",
     unknownNetwork: "This file is for a network this version of DashPay Desktop doesn't know.",
     emptyBackup: "This backup holds no wallet.",
     psbtRefusal: "Open a partially signed transaction in Tools ▸ PSBT once a wallet is set up.",
@@ -141,26 +149,42 @@ export const onboarding = {
   },
   ready: {
     title: "Your wallet is ready",
-    restored: "DashPay Desktop now scans the blockchain for the wallet's transactions. This can take a while.",
+    restored: "Your transactions can take a while to appear.",
     /** A backup that held several wallets. */
-    restoredMany: "{count} wallets were restored. DashPay Desktop now scans the blockchain for their transactions. This can take a while.",
+    restoredMany: "{count} wallets were restored. Their transactions can take a while to appear.",
     created: "Keep your recovery phrase safe. It is the only way to restore this wallet.",
     /** Created with a BIP39 passphrase: the phrase alone restores a different, empty wallet. */
     createdWithBip39: "Keep your recovery phrase and your BIP39 passphrase safe. You need both to restore this wallet.",
+    "createdWithBip39@mobile": "Keep your recovery phrase and your extra recovery word safe. You need both to restore this wallet.",
     listFailed: "The wallet was saved, but the list of wallets could not be read.",
     retry: "Try again",
     open: "Open wallet",
   },
+  /** Creating or restoring on a phone (docs/design/MOBILE-UNLOCK.md). */
+  device: {
+    title: "Protect your wallet",
+    text: "Unlock this wallet with your fingerprint, face or this phone's screen lock. Nobody can open it without them.",
+    use: "Use this phone's lock",
+    orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
+    noLock: "This phone has no screen lock, so protect the wallet with a passphrase.",
+    /** The phone's own lock, named as the OS names it ("Face ID", "passcode"). */
+    useWith: "Protect with {method}",
+    usePassphrase: "Use a passphrase instead",
+    unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
+  },
+  /** A phone's app PIN (briefs/pin-unlock.md). */
+  pin: {
+    usePin: "Use a PIN instead",
+  },
   passphrase: {
     title: "Choose a passphrase",
-    text: "The passphrase encrypts the wallet on this computer. You need it to unlock the wallet and to send Dash.",
-    noPassphrase:
-      "Without a passphrase, the wallet's key is kept in this computer's secret store, and anyone who can use your account on this computer can spend your Dash.",
+    text: "You'll use it to unlock the wallet and to send Dash.",
+    noPassphrase: "Without a passphrase, anyone who can use your account on this computer can spend your Dash.",
+    "noPassphrase@mobile": "Without a passphrase, anyone who can use this device can spend your Dash.",
     skip: "Continue without a passphrase",
     empty: "Enter a passphrase.",
     mismatch: "The supplied passphrases do not match.",
     tooLong: "The passphrase is longer than 1024 characters.",
-    warning: "If you forget this passphrase, you can still restore the wallet with your recovery phrase.",
     strength: {
       weak: "Weak",
       fair: "Fair",
@@ -168,24 +192,40 @@ export const onboarding = {
       strong: "Strong",
     },
   },
+  backup: {
+    title: "Back up your wallet",
+    /** The one reason, under the title: the recovery phrase is irreversibly at stake. */
+    why: "Your recovery phrase is the only way back into this wallet.",
+    now: "Back up now",
+  },
   showPhrase: {
     title: "Your recovery phrase",
     writtenDown: "I have saved my recovery phrase somewhere safe",
+    "writtenDown@mobile": "I've saved my phrase somewhere safe",
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
-    text: "An optional BIP39 passphrase is added to your recovery phrase, and the wallet is made from both together. It is not the passphrase that unlocks DashPay Desktop.",
-    warning: "If you lose this passphrase, you lose your funds. It can't be recovered, and your recovery phrase alone won't restore this wallet.",
+    "title@mobile": "Advanced: add an extra word",
+    text: "Only if you know you need one. It is not the passphrase that unlocks the wallet.",
+    "text@mobile": "Only if you know you need one.",
+    warning: "If you lose this passphrase, you lose your funds: your recovery phrase alone won't restore this wallet.",
+    "warning@mobile": "If you lose this extra word, you lose your funds. Your recovery phrase alone won't restore this wallet.",
     acknowledgement: "I understand that I need this passphrase and my recovery phrase to restore this wallet",
+    "acknowledgement@mobile": "I understand that I need this extra word and my recovery phrase to restore this wallet",
     acknowledge: "Confirm that you understand the warning.",
     spaces: "The passphrase can't start or end with a space.",
     submit: "Add passphrase",
+    "submit@mobile": "Add extra word",
     added: "This wallet will be created with the passphrase you entered.",
+    "added@mobile": "This wallet will be created with the extra word you entered.",
     remove: "Remove passphrase",
+    "remove@mobile": "Remove extra word",
     unsaved: "Add the passphrase, or clear both passphrase fields, to continue.",
+    "unsaved@mobile": "Add the extra word, or clear both fields, to continue.",
   },
   verify: {
     title: "Verify your recovery phrase",
+    "title@mobile": "Verify your phrase",
     text: "Choose the words in the order of their numbers.",
     word: "Word {number}",
     words: "Words",
@@ -194,18 +234,25 @@ export const onboarding = {
   options: {
     custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",
+    "bip39Hint@mobile": "Only if the wallet was created with one.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
+    "coreCompat@mobile": "Dash Core phrase",
     scanFrom: "Scan the blockchain from",
+    "scanFrom@mobile": "Look for payments",
     genesis: "The beginning (slowest, finds every transaction)",
+    "genesis@mobile": "From the beginning",
     date: "The date the wallet was created",
+    "date@mobile": "From the wallet's date",
     dateLabel: "Wallet creation date",
     height: "A block height",
+    "height@mobile": "From a block height",
     heightLabel: "Block height",
     startsAt: "The scan starts at block {height}.",
     startsAtFirst: "The scan starts at the first block.",
     finish: "Restore wallet",
     birthDateInFuture: "The wallet creation date cannot be in the future.",
     birthDateMissing: "Enter a valid wallet creation date, or choose The beginning.",
+    "birthDateMissing@mobile": "Pick the wallet's date, or look from the beginning.",
     /** Before the date field is touched: nothing is wrong yet. */
     datePick: "Choose the date the wallet was created.",
     firstBlockSlow: "This can take a long time. If this recovery phrase belongs to a watch-only wallet already in DashPay Desktop, sending from that wallet is unavailable until the scan finishes.",
@@ -215,10 +262,16 @@ export const onboarding = {
     coreOnly:
       "A word is probably wrong. This recovery phrase fails the standard check and passes only Dash Core's older, weaker one. Compare every word with your written copy.",
     coreConfirm: "This recovery phrase came from Dash Core (dash-qt). Restore it with Dash Core compatibility.",
-    unknownWords: { one: "Word {words} is not in the word list.", other: "Words {words} are not in the word list." },
+    /** Under the phrase, where the eye is: the one word not in the list, as typed. */
+    unknownWord: "“{word}” isn't in the word list.",
+    unknownCount: { one: "{count} word isn't in the word list.", other: "{count} words aren't in the word list." },
   },
   forgot: {
     title: "Reset passphrase",
+    /** A phone whose build makes PIN wallets resets to a new PIN. */
+    titlePin: "Reset PIN",
+    resetPin: "Your PIN was reset.",
+    resettingPin: "Resetting the PIN…",
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
@@ -226,19 +279,21 @@ export const onboarding = {
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
     resetting: "Resetting the passphrase…",
-    unavailable: "No wallet's keys are in this vault, so there is nothing to recover.",
+    unavailable: "There's no wallet here to recover.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
   },
   recovery: {
     title: "Recovery phrase",
-    warning: "Anyone with your recovery phrase can take your Dash. Never share it, and make sure no one can see your screen.",
-    writeDown: "Write down these words in order and keep them somewhere safe. Anyone with them can spend your funds.",
+    warning: "Keep these words secret.",
+    writeDown: "Write these words down, in order, and keep them safe. Anyone with them can take your Dash.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",
     show: "Show recovery phrase",
+    backedUp: "Backed up",
     bip39: "This wallet also uses a BIP39 passphrase. You need it with the recovery phrase to restore the wallet.",
+    "bip39@mobile": "This wallet also needs your extra word. You need it with your recovery phrase to restore the wallet.",
   },
   preRelease: {
     title: "DashPay Desktop is an early release",
@@ -248,7 +303,7 @@ export const onboarding = {
   error: {
     generic: "Something went wrong.",
     withCode: "Something went wrong ({code}).",
-    walletOpening: "A wallet is still opening; close the network once it is open.",
+    walletOpening: "A wallet is still opening. Try again once it opens.",
   },
   /** The renderer's own text for a failure, by its code: the engine's `message` is never shown. */
   failure: {
@@ -263,12 +318,14 @@ export const onboarding = {
     not_implemented: "DashPay Desktop cannot do this yet.",
     io: "The file could not be read or written.",
     storage: "DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.",
+    "storage@mobile": "DashPay Desktop could not read or write its data. Check that this device has free storage, then try again or restart DashPay Desktop.",
     vault: {
       wallet_secret_exists: "This wallet's keys are already in the wallet.",
       locked: "Unlock the wallet and try again.",
       mixing_only: "Unlock the wallet fully and try again.",
       passphrase_rejected: "The wallet rejected this passphrase. Choose another one.",
       os_store_unavailable: "This computer has no secret store to keep an unencrypted wallet's key. Choose a passphrase instead.",
+      "os_store_unavailable@mobile": "This device has no secret store to keep an unencrypted wallet's key. Choose a passphrase instead.",
       recovery_mismatch: "This recovery phrase does not belong to the selected wallet.",
       no_secret: "This wallet has no recovery phrase.",
       no_vault: "This network has no wallet yet.",
@@ -279,20 +336,53 @@ export const onboarding = {
       credential_required: "Enter your wallet passphrase.",
       quick_unlock_limit_exceeded: "This payment exceeds your quick unlock spending limit. Enter your wallet passphrase.",
       grant_invalid: "The authorization expired. Try again.",
+      passphrase_stale: "Enter your passphrase. Biometric unlock asks for it at least once a week.",
+      quick_unlock_unavailable: "Biometric unlock was turned off on this phone. Enter your passphrase, then turn it on again in Security.",
+      throttled: "Too many wrong passphrases. Wait, then try again.",
     },
     backup: {
       already_exists: "A wallet in this backup is already in DashPay Desktop.",
       corrupt: "This file is not a DashPay Desktop backup, or it is damaged.",
       destination_unwritable: "The backup could not be written there: a file with that name exists, or the folder is read-only.",
+      "destination_unwritable@mobile": "The backup could not be saved there. Choose another place to save it.",
       network_mismatch: "This backup is of another network.",
       passphrase_required: "Enter the passphrase that protects the backup.",
       unsupported_version: "This backup was made by a newer DashPay Desktop.",
       vault_locked: "Unlock the wallet and try again.",
       wrong_passphrase: "The passphrase does not open this backup.",
     },
+    /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
+    app: {
+      device_unlock_unavailable: "Set a screen lock in the phone's settings, or choose a passphrase.",
+      device_unlock_cancelled: "Cancelled. Nothing changed.",
+      device_unlock_locked_out: "Too many attempts. Wait, then try again, or unlock another way.",
+      device_unlock_key_lost: "Restore this wallet with its recovery phrase to open it again.",
+      device_unlock_timeout: "The unlock prompt timed out. Try again.",
+      device_unlock_failed: "Couldn't unlock. Try again.",
+      /** Also after a device key the vault refused was set aside: a damaged vault file asks for a passphrase nobody chose. */
+      device_unlock_not_protected: "Enter your passphrase instead. If this wallet never had one, restore it with its recovery phrase.",
+      device_protected_backup: "Your recovery phrase is this wallet's backup. To make backup files, add a passphrase in Security.",
+      device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
+      device_unlock_required: "This wallet unlocks with the phone's lock.",
+      device_unlock_restart: "Close and reopen the app to finish.",
+      device_unlock_recovery_unfinished: "Finish restoring this wallet. Start recovery from the lock screen and enter your recovery phrase again.",
+      /** The app PIN (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"): the pad says most of it. */
+      pin_wrong: "Wrong PIN",
+      pin_wait: "Too many attempts. Wait, then try again.",
+      pin_destroyed: "Restore this wallet with its recovery phrase.",
+      /** The phone dropped the PIN's key for good (a security change): not a wrong PIN. */
+      pin_invalidated: "This phone's security changed, so the PIN no longer opens this wallet.",
+      pin_biometric_changed: "Enter your PIN.",
+      pin_biometric_unavailable: "Enter your PIN.",
+      pin_required: "Enter your PIN.",
+      pin_not_protected: "This wallet has no PIN.",
+      pin_rejected: "A PIN is 6 digits.",
+      pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
+    },
     compat: {
       corrupt: "The file is damaged.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
+      "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
@@ -306,27 +396,14 @@ export const onboarding = {
       wrong_passphrase: "The passphrase does not open this wallet.dat.",
     },
   },
-  /** Home's card and sheet for transfers funded on Core and not yet added on Platform. */
+  /** A balance's sheet and Home's line for transfers a restore found funded on Core and not yet added on Platform. */
   unfinished: {
-    title: "Unfinished transfers",
-    oneToPlatformAddress: "{amount} was funded on Core to add to your Platform address, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.",
-    oneToShielded: "{amount} was funded on Core for Shielded, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.",
-    /** Two or more: the card says "one" for a single transfer. */
-    severalMixed: "{count} transfers ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-    severalToPlatformAddress: "{count} transfers to your Platform address ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-    severalToShielded: "{count} transfers to Shielded ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
     running: "Finishing…",
-    /** "Check again" in these lines names the `checkAgain` button: keep the two the same. Transfers the
-     * wallet's own check with the network didn't settle. */
-    unchecked: {
-      one: "{count} transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.",
-      other: "{count} transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.",
+    /** Transfers the wallet's own check with the network didn't settle; `checkAgain` is the line's button. */
+    uncheckedLine: {
+      one: "{count} transfer couldn't be checked",
+      other: "{count} transfers couldn't be checked",
     },
-    /** While the wallet checks transfers a restore found with the network, on its own. */
-    verifying: "Checking transfers from before the restore with the network…",
-    /** A finish Platform confirmed: the transfer's own amount, which Platform's fee comes out of. */
-    addedShielded: "Your {amount} transfer was added to Shielded, less Platform's fee.",
-    addedPlatformAddress: "Your {amount} transfer was added to your Platform address, less Platform's fee.",
     finish: "Finish",
     finishAll: "Finish all",
     checkAgain: "Check again",
@@ -335,12 +412,9 @@ export const onboarding = {
     dismiss: "Dismiss",
     /** A transfer to Shielded Platform refused after a penalty, with a value left that can be moved. */
     recover: "Recover",
-    recoverOne: "{amount} is left on a transfer to Shielded that Platform refused. You can recover it to your Platform balance, minus Platform's fee.",
-    /** Two or more: the card says "one" for a single transfer. */
-    recoverSeveral: "{count} transfers to Shielded that Platform refused have {total} left. You can recover each to your Platform balance, minus Platform's fee.",
-    /** Mainnet, where this version does not recover: no Recover button anywhere. */
-    recoverOffOne: "{amount} is left on a transfer to Shielded that Platform refused. It's still yours. Recovery is unavailable on this network.",
-    recoverOffSeveral: "{count} transfers to Shielded that Platform refused have {total} left. They're still yours. Recovery is unavailable on this network.",
+    /** Home's line for what is left on refused transfers to Shielded. */
+    leftOne: "{amount} left on a refused transfer",
+    leftSeveral: "{count} refused transfers have {total} left",
     recoverConfirm: {
       title: "Recover leftover value",
       body: "Move the {amount} left on this transfer to your Platform balance? Platform's fee comes out of this amount.",
@@ -348,10 +422,7 @@ export const onboarding = {
       cancel: "Cancel",
     },
     sheet: {
-      title: "Unfinished transfers",
-      introShielded: "These transfers were funded on Core before the restore, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-      introOther: "These transfers were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
-      footer: "Nothing more is paid: finishing only adds money that's already locked.",
+      pendingTitle: "Pending transfers",
       close: "Close",
       kind: {
         shielded: "Shielded",

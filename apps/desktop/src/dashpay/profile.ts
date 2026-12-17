@@ -12,6 +12,7 @@ import { formatLocale, messageTable, t } from "../i18n";
 import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type InstantInputs } from "./instantOffer";
 import { REG_COPY } from "./registration";
 import { COPY, homeCard, namesState, temporaryLine, withTable, type CardModel, type NamesState, type StatusInputs } from "./status";
+import { initials } from "../contacts/model";
 
 const pr = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(prefix ? `dashpay.profile.${prefix}` : "dashpay.profile", keys);
 const cr = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(prefix ? `dashpay.credits.${prefix}` : "dashpay.credits", keys);
@@ -23,6 +24,7 @@ export const PROFILE_COPY = withTable(
     "loading",
     "noProfile",
     "editProfile",
+    "edit",
     "share",
     "usernames",
     "identity",
@@ -134,7 +136,7 @@ export function pageModel(i: StatusInputs): PageModel {
     return { kind: "ready", main: i.main, contest: s.kind === "contestPending" ? { label: s.label, endsAt: s.endsAt } : null };
   }
   const c = s ? homeCard(i) : null;
-  return c ? { kind: "card", card: c, noProfile: true } : { kind: "loading" };
+  return c ? { kind: "card", card: c, noProfile: s?.kind !== "startupIncomplete" } : { kind: "loading" };
 }
 
 /** The header (D4): the display name, else the username; @name or what the names state says
@@ -157,9 +159,9 @@ export function headerModel(main: IdentitySummary, contest: string | null = null
   const username = names === "named" ? `@${main.mainName}` : names === "none" ? none : names === "unknown" ? PROFILE_COPY.notLoaded : PROFILE_COPY.updating;
   const display = main.profile?.displayName?.trim() || null;
   const title = display ?? (main.mainName || username);
-  const initials = (Array.from(display ?? main.mainName ?? "?")[0] ?? "?").toUpperCase();
+  const letters = initials(display ?? main.mainName ?? "");
   const shareable = names === "named" && !main.namesUpdating && main.namesCheck === null;
-  return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials, shareable };
+  return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials: letters, shareable };
 }
 
 /** Add username shows only for an identity that already owns at least one username. */
@@ -230,6 +232,8 @@ export interface CreditsInputs {
   /** Locks a call answered `consumptionUnknown` this session (D15). */
   answeredUnknown: ReadonlySet<string>;
   amount: (duffs: number) => string;
+  /** The balance's own figure, a detail: the whole amount (`exact`), one tap from the profile row's short one. */
+  figure: (duffs: number) => string;
   /** The display's mask for a hidden amount. */
   masked: string;
   discreet: boolean;
@@ -256,7 +260,7 @@ export function creditsModel(main: IdentitySummary, i: CreditsInputs): CreditsMo
   let figure: string | null = null;
   let estimate: string | null = null;
   if (main.balance !== null) {
-    figure = creditBalance(main.balance, i.costs, i.discreet, i.amount, i.masked);
+    figure = creditBalance(main.balance, i.costs, i.discreet, i.figure, i.masked);
     if (i.costs) estimate = i.discreet ? PROFILE_COPY.credits.estimate(i.masked, i.masked) : estimateText(main.balance, i.costs);
   }
   const warning = level === "low" ? PROFILE_COPY.credits.low : level === "empty" ? PROFILE_COPY.credits.empty : null;

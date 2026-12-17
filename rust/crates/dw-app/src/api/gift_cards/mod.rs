@@ -49,8 +49,11 @@ pub(crate) struct GiftCards {
     serial: tokio::sync::Mutex<()>,
     /// Each order's quote window, on the monotonic clock from when its
     /// quote was created: a wall-clock change neither extends nor reopens
-    /// it, and a restart forgets it, so the order needs a new quote.
+    /// it within a run. A restart forgets it; a CTX order then resumes it
+    /// once, for what is left of the window its stored row recorded.
     quotes: Mutex<HashMap<[u8; 32], tokio::time::Instant>>,
+    /// Keys whose quote this run started or resumed: never resumed again.
+    quoted: Mutex<HashSet<[u8; 32]>>,
     tokens: Mutex<HashMap<(WalletScope, String), store::AccessToken>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
@@ -60,12 +63,21 @@ pub(crate) struct GiftCards {
     pub(super) ctx_staging: OnceLock<Result<ctx::Ctx, AppError>>,
     #[cfg(test)]
     pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
+    /// Tests: CTX orders are not paid through their payment request, as on
+    /// mainnet with the owner's switch off.
+    #[cfg(test)]
+    pub(super) ctx_request_pay_off: AtomicBool,
+    /// Tests: saving a CTX order fails, as on a full or read-only disk.
+    #[cfg(test)]
+    pub(super) ctx_saves_fail: AtomicBool,
     pub(super) ctx_logos: logo::Logos,
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     pub(super) ctx_detail_slots: tokio::sync::Semaphore,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
+    /// Wallets whose due CTX `Payment`s are being posted: one run at a time.
+    pub(super) ctx_posting: Mutex<HashSet<WalletScope>>,
     // --- Bitrefill ---
     pub(super) bitrefill: OnceLock<Result<bitrefill::Bitrefill, AppError>>,
     #[cfg(test)]
@@ -103,6 +115,7 @@ impl Default for GiftCards {
             piggy: OnceLock::new(),
             serial: tokio::sync::Mutex::new(()),
             quotes: Mutex::new(HashMap::new()),
+            quoted: Mutex::new(HashSet::new()),
             tokens: Mutex::new(HashMap::new()),
             migrated: AtomicBool::new(false),
             logos: logo::Logos::new(logo::PIGGY),
@@ -110,11 +123,16 @@ impl Default for GiftCards {
             ctx_staging: OnceLock::new(),
             #[cfg(test)]
             ctx_test: OnceLock::new(),
+            #[cfg(test)]
+            ctx_request_pay_off: AtomicBool::new(false),
+            #[cfg(test)]
+            ctx_saves_fail: AtomicBool::new(false),
             ctx_logos: logo::Logos::new(logo::CTX),
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_detail_slots: tokio::sync::Semaphore::new(4),
             ctx_keys: Mutex::new(HashSet::new()),
+            ctx_posting: Mutex::new(HashSet::new()),
             bitrefill: OnceLock::new(),
             #[cfg(test)]
             bitrefill_test: OnceLock::new(),
@@ -147,10 +165,33 @@ impl GiftCards {
     }
 
     pub(super) fn start_quote_for(&self, key: [u8; 32], secs: u64) {
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
         let now = tokio::time::Instant::now();
         let mut quotes = self.quotes();
         quotes.retain(|_, deadline| *deadline > now);
         quotes.insert(key, now + Duration::from_secs(secs));
+    }
+
+    /// Reopens an order's quote after a restart lost it, for what is left of
+    /// the window the stored order recorded, and never longer than a fresh
+    /// quote's. A key this run already quoted is never reopened, so a
+    /// wall-clock change cannot extend a window.
+    fn resume_quote(&self, key: [u8; 32], expires_at: u64) {
+        if self.quoted.lock().unwrap_or_else(|p| p.into_inner()).contains(&key) {
+            return;
+        }
+        let left = expires_at.saturating_sub(now()).min(INVOICE_WINDOW_SECS);
+        if left > 0 {
+            self.start_quote_for(key, left);
+        }
+    }
+
+    /// What a restart forgets: every quote window and CTX draft key.
+    #[cfg(test)]
+    pub(super) fn forget_run(&self) {
+        self.quotes().clear();
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 
     /// The order's quote deadline while it is still open.
@@ -681,6 +722,93 @@ pub struct GiftCardSecret {
     pin: Option<String>,
     #[serde(rename = "claimHost")]
     claim_host: Option<String>,
+    /// What a cashier scans, when the provider gives it.
+    barcode: Option<GiftBarcode>,
+    /// Other values the provider sent with the card, labelled.
+    extras: Vec<GiftCardField>,
+}
+
+/// A labelled value a provider sent with a delivered card that has no field
+/// of its own, shown rather than dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct GiftCardField {
+    pub label: String,
+    pub value: String,
+}
+
+/// A barcode symbology a provider names for a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BarcodeFormat {
+    Code128,
+    Code39,
+    Code93,
+    Qr,
+    Pdf417,
+    Aztec,
+    /// A symbology this app cannot draw: its content is still shown.
+    Other,
+}
+
+/// A card's barcode: the renderer draws it from the content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftBarcode {
+    format: BarcodeFormat,
+    content: String,
+}
+
+/// A barcode field a provider may send as a string, a number or something
+/// else: anything but a string or number reads as absent, so an unexpected
+/// shape never fails the order response it rides on.
+pub(super) fn lenient_barcode_field<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) if n.is_u64() || n.is_i64() => Some(n.to_string()),
+        _ => None,
+    }))
+}
+
+impl GiftBarcode {
+    /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content;
+    /// a type this app does not know still carries the content.
+    pub(crate) fn new(kind: &str, content: &str) -> Option<Self> {
+        let kind: String = kind.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let format = match kind.as_str() {
+            "code128" => BarcodeFormat::Code128,
+            "code39" => BarcodeFormat::Code39,
+            "code93" => BarcodeFormat::Code93,
+            "qr" | "qrcode" => BarcodeFormat::Qr,
+            "pdf417" => BarcodeFormat::Pdf417,
+            "aztec" => BarcodeFormat::Aztec,
+            _ => BarcodeFormat::Other,
+        };
+        let content = content.trim();
+        if content.is_empty() || content.chars().count() > 512 || content.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self { format, content: content.to_owned() })
+    }
+
+    /// PiggyCards' barcode link names its type and the card number:
+    /// `https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=…`.
+    /// Read, never fetched.
+    pub(crate) fn from_piggy_link(link: &str) -> Option<Self> {
+        let url = reqwest::Url::parse(link.trim()).ok()?;
+        if url.scheme() != "https" || url.host_str() != Some("piggy.cards") {
+            return None;
+        }
+        let query: HashMap<_, _> = url.query_pairs().collect();
+        if query.get("route").map(|r| r.as_ref()) != Some("tool/barcode") {
+            return None;
+        }
+        let text: String = query.get("text")?.chars().filter(|c| *c != ' ' && *c != '-').collect();
+        Self::new(query.get("type")?, &text)
+    }
 }
 
 #[derive(Serialize, TS)]
@@ -724,12 +852,26 @@ pub struct CtxOrder {
     pub(crate) cents: Option<u32>,
     pub(crate) status: CtxOrderStatus,
     pub(crate) invoice: Option<GiftInvoice>,
+    /// What CTX asks for through a payment request (BIP70) instead of
+    /// `invoice`: paid only as the request it fetches says, for exactly
+    /// this amount.
+    #[serde(default)]
+    pub(crate) request: Option<CtxPaymentRequest>,
     pub(crate) txid: Option<String>,
     #[serde(default)]
     pub(crate) payment_unknown: bool,
     pub(crate) created_at: u64,
     #[serde(default)]
     pub(crate) expires_at: u64,
+}
+
+/// A CTX order's payment request: the amount the order asks for and the
+/// host serving the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxPaymentRequest {
+    pub(crate) duffs: u64,
+    pub(crate) host: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -753,6 +895,49 @@ pub struct CtxOrderDetails {
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
+    /// What a cashier scans, once fulfilled and when CTX gives it.
+    barcode: Option<GiftBarcode>,
+    /// Other values CTX sent with the fulfilled card, labelled.
+    extras: Vec<GiftCardField>,
+    /// Why an unpaid order inside its quote window has no pay step, read
+    /// from CTX's answer just now.
+    invoice_problem: Option<CtxInvoiceProblem>,
+    /// The payment was sent but CTX was never told and still shows the
+    /// order unpaid, after every try.
+    payment_unacknowledged: bool,
+}
+
+/// When the wallet's CTX `Payment`s should be posted again.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxPaymentRetry {
+    /// Due ones whose order was read from CTX this run (and posted when
+    /// still unpaid there).
+    handled: u32,
+    /// UNIX seconds when the next kept `Payment` is due; none when none is
+    /// left to post (or no CTX sign-in to read its order with).
+    next_at: Option<u64>,
+    /// A due `Payment` could not be handled now (CTX out of reach, or one
+    /// still due after this run): try again later.
+    failed: bool,
+}
+
+impl CtxPaymentRetry {
+    pub(super) fn new(handled: u32, next_at: Option<u64>, failed: bool) -> Self {
+        Self { handled, next_at, failed }
+    }
+}
+
+/// What CTX's latest answer for an unpaid order lacked for the wallet to pay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CtxInvoiceProblem {
+    /// No Dash payment URL in the answer.
+    NoInvoice,
+    /// A Dash payment URL for another address or amount than the one shown.
+    Changed,
+    /// A payment URL this wallet does not pay.
+    Unreadable,
 }
 
 // --- Bitrefill types ---
@@ -846,6 +1031,12 @@ pub struct BitrefillCardSecret {
     pub pin: Option<String>,
     pub claim_host: Option<String>,
     pub instructions: Option<String>,
+    /// What a cashier scans, when Bitrefill gives it.
+    pub barcode: Option<GiftBarcode>,
+    /// The card's expiry as Bitrefill wrote it.
+    pub expires: Option<String>,
+    /// Every other value Bitrefill sent with the card, labelled.
+    pub extras: Vec<GiftCardField>,
 }
 
 #[derive(Serialize, TS)]
@@ -1237,6 +1428,10 @@ impl<'a> Context<'a> {
                     claim_host: (c.claim_link.as_deref())
                         .and_then(claim_url)
                         .and_then(|url| url.domain().map(str::to_owned)),
+                    barcode: c.barcode_link.as_deref().and_then(GiftBarcode::from_piggy_link),
+                    extras: (c.answer.into_iter())
+                        .map(|value| GiftCardField { label: "Answer".to_owned(), value })
+                        .collect(),
                 })
                 .collect()
         } else {
@@ -1396,7 +1591,12 @@ pub(super) async fn check_before_prepare(
         return Ok(None);
     }
     if let Some(request) = state.bip70.request_of_draft(draft, key) {
-        super::bip70::check_before_prepare(state, draft, request?).await?;
+        let request = request?;
+        if request.provider_link().is_some() {
+            let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
+            ctx_commands::check_request_fresh(state, wallet, &request).await?;
+        }
+        super::bip70::check_before_prepare(state, draft, request).await?;
         return Ok(None);
     }
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
@@ -1497,7 +1697,7 @@ commands! {
     fn gift_card_open_terms(state) -> () {
         active(&state).await?;
         let open_failed = || fail("Could not open the PiggyCards terms and conditions.");
-        tauri::async_runtime::spawn_blocking(|| open::that_detached(TERMS_URL))
+        tauri::async_runtime::spawn_blocking(|| crate::shell::open_detached(TERMS_URL))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 
@@ -1670,7 +1870,7 @@ commands! {
             .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
         check_active(&state, &ctx.session)?;
         let open_failed = || fail("Could not open the gift card redemption link.");
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 
@@ -1802,10 +2002,41 @@ commands! {
         ctx_commands::ctx_orders(&state, &wallet_id).await
     }
 
+    /// Posts this wallet's CTX `Payment`s that are due, and says when the next
+    /// one is. The wallet's kept orders are read first: with none due, nothing
+    /// is contacted (no sign-in refresh, no lookup). A due one has its order
+    /// read from CTX first, as Order Details does (a paid, fulfilled or
+    /// refunded order forgets it), then goes to its payment URL. One run per
+    /// wallet at a time; another call meanwhile does nothing.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    fn ctx_gift_card_post_due(state, wallet_id: String) -> CtxPaymentRetry {
+        ctx_commands::ctx_post_due(&state, &wallet_id).await
+    }
+
     /// Opens a Pay draft bound to a CTX order.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
     fn ctx_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         ctx_commands::ctx_draft(&state, &wallet_id, order_id).await
+    }
+
+    /// Fetches and verifies the payment request (BIP70) a CTX order asks to
+    /// be paid through, from CTX's own domain only, after CTX confirms the
+    /// order is unpaid at the price shown; refused outside the order's quote
+    /// window or once it has a payment. The request's total must be the
+    /// order's DASH price. A ready request is drafted with `bip70Draft` and
+    /// sent with `ctxGiftCardRequestBroadcast`.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    fn ctx_gift_card_open_request(state, wallet_id: String, order_id: String) -> crate::api::bip70::Bip70Open {
+        ctx_commands::ctx_open_request(&state, &wallet_id, order_id).await
+    }
+
+    /// Broadcasts a CTX order's payment request draft (CTX read again first:
+    /// unpaid, same price), at most one transaction per order and inside the
+    /// order's quote window, then posts the `Payment`; one CTX did not
+    /// acknowledge is kept with the order and posted again on later reads.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::next_receive_address")]
+    fn ctx_gift_card_request_broadcast(state, order_id: String, request_id: String, draft: u64, prepared: u64) -> crate::api::bip70::Bip70Payment {
+        ctx_commands::ctx_request_broadcast(&state, order_id, request_id, draft, prepared).await
     }
 
     /// Broadcasts a Pay draft bound to a CTX order.

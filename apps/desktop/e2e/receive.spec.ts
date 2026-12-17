@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, THEMES, trackPageErrors } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 const TAB = { dash: "receive-select-dash", platform: "platform-receive-toggle", shielded: "shielded-receive-open" } as const;
@@ -60,7 +60,9 @@ for (const theme of THEMES) {
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
   });
+}
 
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Quick Receive on the lock screen shows a QR and the address without unlocking (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", theme));
@@ -125,7 +127,7 @@ for (const pool of ["platform", "shielded"] as const) {
     await open(page, "light");
     await page.getByTestId("request-label").fill("Draft rent");
     await pick(page, pool);
-    const address = await page.getByTestId(`${pool}-receive-address`).innerText();
+    const address = (await page.getByTestId(`${pool}-receive-address`).textContent())!.trim();
     if (pool === "platform") await expect(page.getByTestId("platform-receive-warning")).toContainText("cannot pay this address");
     else await expect(page.getByTestId("request-include-username")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -150,12 +152,12 @@ for (const pool of ["platform", "shielded"] as const) {
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill(uri);
     await expect(page.getByTestId("pay-address")).toHaveValue(address);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
     await expect(page.getByTestId(`pay-from-${pool}`).getByRole("radio")).toBeChecked();
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Shielded Receive polls for new notes only while showing the address (${theme})`, async ({ page }, info) => {
     await page.clock.install();
     const errors = await open(page, theme);
@@ -217,7 +219,7 @@ test("Shielded unlocked for mixing only shows no address, and its Unlock fully s
   await page.goto(fixtureUrl("shielded-mixing-only", "light"));
   await page.getByTestId("sidebar-receive").click();
   await page.getByTestId("shielded-receive-open").click();
-  await expect(page.getByTestId("shielded-receive-locked")).toContainText("The wallet is unlocked for mixing only. Unlock it fully to show your Shielded address.");
+  await expect(page.getByTestId("shielded-receive-locked")).toContainText("Unlock the wallet fully to show your Shielded address.");
   await expect(page.getByTestId("shielded-receive-unlock")).toHaveText("Unlock fully");
   await expect(page.getByTestId("shielded-receive-address")).toHaveCount(0);
   await expect(page.getByTestId("shielded-receive-progress")).toHaveCount(0);

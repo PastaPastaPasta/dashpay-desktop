@@ -56,7 +56,7 @@ pub(super) fn wrap_aad(
     }
 }
 
-fn check_throttle(file: &VaultFile, now: u64) -> Result<(), VaultError> {
+pub(super) fn check_throttle(file: &VaultFile, now: u64) -> Result<(), VaultError> {
     if let Some(retry_after_secs) = retry_after(&file.throttle, now) {
         return Err(VaultError::Throttled { retry_after_secs });
     }

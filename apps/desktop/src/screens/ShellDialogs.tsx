@@ -48,7 +48,7 @@ export function OpenUriSheet({ network }: { network: string }) {
             {problem}
           </p>
         )}
-        <DashButton variant="filledWhiteBlue" type="submit" disabled={!text.trim()} data-testid="open-uri-open">
+        <DashButton variant="filledBlue" type="submit" disabled={!text.trim()} data-testid="open-uri-open">
           {tr("app.openUri.open")}
         </DashButton>
       </form>
@@ -59,7 +59,7 @@ export function OpenUriSheet({ network }: { network: string }) {
 export function AboutSheet({ launch }: { launch: LaunchInfo }) {
   const tr = useT();
   return (
-    <Sheet title={tr("app.about.title")} width="small" testId="about" onClose={close}>
+    <Sheet title={tr("app.about.title")} width="small" testId="about" slideOut onClose={close}>
       <dl className="about-list">
         <dt>{tr("app.about.version")}</dt>
         <dd data-testid="about-version">

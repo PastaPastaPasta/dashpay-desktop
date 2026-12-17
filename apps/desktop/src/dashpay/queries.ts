@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
@@ -209,14 +210,18 @@ export const platformSourceOf = (q: { data: RegistrationQuote | undefined; isErr
  * `availableDuffs` what the funding can spend now (DP1-09 D5); `undefined` while unread or when
  * the quote fails (J7). */
 export function useUsernameQuote(walletId: string, enabled: boolean, identityOnly = false) {
+  return useUsernameQuoteRead(walletId, enabled, identityOnly).data;
+}
+
+/** The same read, with whether it was refused. */
+export function useUsernameQuoteRead(walletId: string, enabled: boolean, identityOnly = false) {
   const b = useBackend();
-  const quote = useQuery({
+  return useQuery({
     queryKey: identityOnly ? identityQuoteKey(walletId, "core") : dashpayKeys.quote(walletId),
     queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("core") : QUOTE_REQUEST),
     enabled,
     retry: false,
   });
-  return quote.data;
 }
 
 const identityQuoteKey = (walletId: string, source: PaySource) => [...dashpayKeys.quote(walletId), { identityOnly: true, source }] as const;
@@ -309,12 +314,15 @@ export function useShownMainName(walletId: string | null, name: string | null): 
 export function useStatusInputs(walletId: string, network: NetworkInfo): { inputs: StatusInputs; retry: () => void } {
   const b = useBackend();
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
-  const main = mainIdentityOf(status.data);
-  const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
-  const registration = useStatusRegistration(walletId, status.data);
-  const instant = useInstantInputs(walletId, status.data);
-  const lock = useLockStatus().data;
   const sync = useSyncStatus().data;
+  const syncing = !!sync && isSyncing(sync);
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
+  const effective = effectiveDashPayStatus(walletId, status.data, sync);
+  const main = mainIdentityOf(effective);
+  const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
+  const registration = useStatusRegistration(walletId, effective);
+  const instant = useInstantInputs(walletId, effective);
+  const lock = useLockStatus().data;
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const summary = mainSummaryOf(identities, main);
@@ -325,14 +333,14 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   } : summary;
   return {
     inputs: {
-      status: status.data,
+      status: effective,
       // A refetch that failed is an error too: the answer cached before it may be wrong now (D24).
       statusError: status.isError,
       main: shown,
       registration,
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
-      syncPercent: sync && isSyncing(sync) ? syncPercent(sync) : null,
+      syncPercent: syncing ? syncPercent(sync) : null,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,
       discreet,

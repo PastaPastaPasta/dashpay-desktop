@@ -13,10 +13,12 @@ import type { ShieldedHold } from "../../api/queries";
 import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";
 import { failureText, Model } from "../../onboarding/model";
+import { ofBalance } from "../../transfer/ofBalance";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
 import { outsideShieldedSpend, shieldedErrorText } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
-import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { GrantModel, namedElsewhere, PAYMENT_PROMPT } from "../../tools/grant";
+import type { StepSummary } from "../../components/stepSummary";
 import { platformHoldText } from "../../api/platformHold";
 import type { CoinChoice } from "./model";
 import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
@@ -66,6 +68,16 @@ export interface FromInputs {
   live?: ReadonlySet<PaySource>;
   /** This build cannot spend from Shielded (shielded/spends.ts). */
   shieldedSpendsOff?: boolean;
+  /** What one payment from Shielded can take, in duffs, when it can't take every note; unset: all. */
+  shieldedMost?: number | null;
+  /** What of Home's Dash figure `coreDuffs` leaves out, in words (format/spendable.ts `coreGapText`). */
+  coreGap?: string | null;
+  /** What is in CoinJoin ("2.22 in CoinJoin"), said apart from `coreGap` on a phone, beside its action. */
+  coreGapCoinJoin?: string | null;
+  /** The source chosen now: Mixed stays listed while it is the choice, even with nothing to spend. */
+  chosen?: PaySource;
+  /** The compact layout: there Mixed is listed only while it can send something. */
+  compact?: boolean;
 }
 
 export interface FromRow {
@@ -79,6 +91,8 @@ export interface FromRow {
    * with a reason holds Review and says it. */
   reason: string | null;
   detail?: string;
+  /** What is in CoinJoin ("2.22 in CoinJoin"): the row offers the action that frees it beside it. */
+  freeable?: string;
   /** The Transfer move that comes first when this source pays the recipient through another balance. */
   next?: ReturnType<typeof nextMove>;
 }
@@ -109,6 +123,20 @@ function mixedUnsendable(duffs: number, available: number | undefined, failed = 
   return held > 0 ? t("pay.contact.from.mixedHeld") : t("pay.contact.from.mixedBusy");
 }
 
+/** Whether Mixed is a row. A phone lists it only while it can send something, its read failed (it says why), its
+ * balance waits on that read, or it is the choice: never as "Mixed 0.00", nor as coins held after mixing that it
+ * cannot send (those are in CoinJoin, said beside their action under the Dash wallet). A window lists it always. */
+const mixedListed = (i: FromInputs): boolean =>
+  i.mixedDuffs !== undefined &&
+  (!i.compact || i.chosen === "mixed" || !!i.mixedFailed || (i.mixedAvailable ?? 0) > 0 || (i.mixedAvailable === undefined && i.mixedDuffs > 0));
+
+/** What Pay's figure for one payment from Shielded is the most of: a payment to a contact or to a Dash
+ * address is a withdrawal to Core (`pool::unshield_plan`), with its document fee and bounds; one to a
+ * Shielded address is a send. */
+export function shieldedMostKind(contact: boolean, route: string | undefined): "core" | "send" {
+  return contact || route === "core" ? "core" : "send";
+}
+
 /** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
@@ -132,7 +160,9 @@ export function fromRows(i: FromInputs): FromRow[] {
   };
   const pool = (source: "shielded" | "platform", reading: PoolReading): FromRow => {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
-    return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs), next: routed(source).next };
+    const most = source === "shielded" && !i.discreet && duffs !== undefined ? (i.shieldedMost ?? null) : null;
+    const balance = most !== null && duffs !== undefined ? ofBalance(i.amount, most, duffs) : shown(duffs);
+    return { source, label: LABEL[source], balance, duffs, reason: poolReason(source, duffs), next: routed(source).next };
   };
   const coreRoute = routed("core");
   const mixedRoute = routed("mixed");
@@ -142,8 +172,8 @@ export function fromRows(i: FromInputs): FromRow[] {
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, next: coreRoute.next },
-    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap }), ...(i.coreGapCoinJoin && { freeable: i.coreGapCoinJoin }), next: coreRoute.next },
+    ...(mixedListed(i) ? [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }] : []),
     pool("shielded", i.shielded),
     pool("platform", i.platform),
   ];
@@ -225,6 +255,8 @@ export class ContactPayFlow extends Model {
    * of them is this payment); `null` when there was no such read, and then a row from `since` on
    * (seconds) counts. `lostAt`: when the reply was lost (ms). */
   unresolved: { source: PaymentSourceName; known: ReadonlySet<string> | null; since: number; lostAt: number } | null = null;
+  /** How a lost reply settled, while its result is still the one shown (`step` "lost"). */
+  settled: Exclude<LockResolutionName, "unknown"> | null = null;
   error: unknown = null;
   running = false;
   /** A read for `recheck` is running. */
@@ -252,9 +284,7 @@ export class ContactPayFlow extends Model {
     if (u === null || u.source !== "platform" || !rows || startedAt < u.lostAt) return null;
     const mine = rows.filter((r) => this.isMine(r) && (u.known ? !u.known.has(r.id) : r.at >= u.since));
     if (mine.some(isHeldOp)) return null;
-    this.unresolved = null;
-    this.changed();
-    return mine.some((r) => r.state === "done") ? "sent" : "notSent";
+    return this.settle(mine.some((r) => r.state === "done") ? "sent" : "notSent");
   }
 
   /** Settles a lost Shielded reply from reads that started at `startedAt` (ms): the contact's lock
@@ -268,9 +298,14 @@ export class ContactPayFlow extends Model {
     if (u === null || u.source !== "shielded" || u.known === null || lock === undefined || !items || startedAt < u.lostAt || lock !== null) return null;
     const known = u.known;
     const mine = items.filter((i) => i.source === "shielded" && i.direction === "sent" && !known.has(i.reference));
+    return this.settle(mine.length > 0 ? "sent" : "notSent");
+  }
+
+  private settle(r: Exclude<LockResolutionName, "unknown">) {
     this.unresolved = null;
+    if (this.step === "lost") this.settled = r;
     this.changed();
-    return mine.length > 0 ? "sent" : "notSent";
+    return r;
   }
 
   /** This contact's Shielded payouts as read now. */
@@ -305,6 +340,7 @@ export class ContactPayFlow extends Model {
     if (this.running) return;
     this.step = "confirm";
     this.outcome = null;
+    this.settled = null;
     this.error = null;
     this.grants.cancel();
     this.changed();
@@ -313,7 +349,10 @@ export class ContactPayFlow extends Model {
   /** `before`: the Platform activity as last read, to tell this payment's row from earlier ones (a
    * Shielded payment reads the contact's payments itself). `confirmUnrecorded`: the user chose to
    * send although a Shielded payment from before a restart may still go through. */
-  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false): Promise<void> {
+  async pay(quote: ContactPayQuoteInfo, note: string | null, before?: readonly PlatformActivity[] | null, confirmUnrecorded = false, said?: StepSummary): Promise<void> {
+    // What the press that starts this named (or the words its caller passed), taken before anything
+    // else is awaited.
+    const named = said ? namedElsewhere(said) : this.grants.pressed();
     if (this.running || this.unresolved !== null) return;
     let ran = false;
     const shielded = quote.source === "shielded";
@@ -332,7 +371,7 @@ export class ContactPayFlow extends Model {
         this.changed();
         const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded }, g.id);
         return shielded ? outsideShieldedSpend(this.walletId, pay) : pay();
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";
@@ -340,7 +379,10 @@ export class ContactPayFlow extends Model {
     } catch (e) {
       this.error = e;
       this.step = ran && !definitive(e) ? "lost" : "refused";
-      if (this.step === "lost") this.unresolved = { source: quote.source, known, since, lostAt: Date.now() };
+      if (this.step === "lost") {
+        this.unresolved = { source: quote.source, known, since, lostAt: Date.now() };
+        this.settled = null;
+      }
     } finally {
       this.running = false;
       // Balances, Activity and the contact's lock follow a payment as they follow a move.

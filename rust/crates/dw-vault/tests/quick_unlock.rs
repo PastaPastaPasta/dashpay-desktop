@@ -362,6 +362,22 @@ fn quick_unlock_never_issues_masternode_or_governance_grants() {
 }
 
 #[test]
+fn a_device_enrollment_never_opens_through_the_phone_biometric_unlock() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    drop(device_vault(&fixture, &device));
+    let vault = with_device(&fixture, &device);
+    allow_window(&vault);
+    let key = device.keys.lock().unwrap().values().next().unwrap().clone();
+    assert_eq!(
+        vault.unlock_quick(&key[..], UnlockScope::Full),
+        Err(VaultError::QuickUnlockUnavailable)
+    );
+    assert_eq!(vault.lock_state(), LockState::Locked);
+    assert!(!vault.signing_window_open());
+}
+
+#[test]
 fn device_unlock_preserves_backups_but_never_grants_ambient_authority() {
     let fixture = Fixture::new();
     let device = Arc::new(Device::default());
@@ -422,6 +438,54 @@ fn device_unlock_preserves_backups_but_never_grants_ambient_authority() {
     );
     assert_eq!(vault.lock_state(), LockState::Locked);
     vault.unlock(PASS, UnlockScope::Full).unwrap();
+}
+
+/// The phone's rule, beside the desktop's above: a phone biometric unlock (`unlock_quick`, a slot B
+/// with no device record) opens the post-unlock signing window, only where the user chose the
+/// window over "Confirm every payment", and only for payments up to the sealed limit. Purposes that
+/// need a credential still ask inside it; a suspend or a lock ends it.
+#[test]
+fn phone_biometric_unlock_opens_the_signing_window_only_where_allowed_and_up_to_the_limit() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    assert_eq!(
+        v.authorize(spend(1), Some(&wallet(1)), Credential::None)
+            .unwrap_err(),
+        VaultError::CredentialRequired
+    );
+    v.lock();
+
+    allow_window(&v);
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    assert!(v.signing_window_open());
+    let limit = v.quick_unlock_policy().spend_limit_duffs;
+    v.authorize(spend(limit), Some(&wallet(1)), Credential::None)
+        .unwrap();
+    assert_eq!(
+        v.authorize(spend(1), Some(&wallet(1)), Credential::None)
+            .unwrap_err(),
+        VaultError::CredentialRequired
+    );
+    for (purpose, wallet) in [
+        (GrantPurpose::RevealSecret, Some(wallet(1))),
+        (GrantPurpose::ChangeCredential, None),
+        (GrantPurpose::Wipe, None),
+        (GrantPurpose::Governance, Some(wallet(1))),
+    ] {
+        assert!(
+            v.authorize(purpose, wallet.as_ref(), Credential::None)
+                .is_err()
+        );
+    }
+
+    v.end_signing_window();
+    assert!(!v.signing_window_open());
+    v.lock();
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    assert!(v.signing_window_open());
+    v.lock();
+    assert!(!v.signing_window_open());
 }
 
 #[test]
@@ -1136,4 +1200,72 @@ fn a_damaged_limit_on_an_enrolled_vault_can_be_set_again() {
         v.authorize(spend(limit + 1), Some(&w), Credential::QuickUnlock(&key))
             .is_err()
     );
+}
+
+/// A phone's biometric unlock of a passphrase vault (docs/design/MOBILE-UNLOCK.md):
+/// slot B's key unlocks, under slot B's rules, and never stands in for the passphrase.
+#[test]
+fn slot_b_unlocks_while_the_passphrase_is_fresh() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    assert_eq!(v.lock_state(), LockState::Locked);
+    assert_eq!(
+        v.unlock_quick(&[7; 32], UnlockScope::Full),
+        Err(VaultError::QuickUnlockUnavailable)
+    );
+    assert!(matches!(
+        v.unlock_quick(&[7; 5], UnlockScope::Full),
+        Err(VaultError::InvalidArgument(_))
+    ));
+    assert_eq!(v.lock_state(), LockState::Locked);
+    assert_eq!(v.status().failed_attempts, 0);
+
+    v.unlock_quick(&key, UnlockScope::MixingOnly).unwrap();
+    assert_eq!(v.lock_state(), LockState::UnlockedMixingOnly);
+    v.lock();
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    assert_eq!(v.lock_state(), LockState::Unlocked);
+
+    // Unlocked by slot B, the passphrase is still asked where it always is.
+    assert_eq!(
+        v.authorize(
+            GrantPurpose::RevealSecret,
+            Some(&wallet(1)),
+            Credential::None
+        )
+        .unwrap_err(),
+        VaultError::CredentialRequired
+    );
+    v.lock();
+
+    fx.clock.advance(PASSPHRASE_MAX_AGE_SECS + 1);
+    assert_eq!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::PassphraseStale)
+    );
+    assert_eq!(v.lock_state(), LockState::Locked);
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    v.lock();
+    v.unlock_quick(&key, UnlockScope::Full).unwrap();
+    v.lock();
+
+    assert!(!v.remove_quick_unlock().unwrap().quick_unlock_enrolled);
+    assert_eq!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::QuickUnlockUnavailable)
+    );
+}
+
+#[test]
+fn slot_b_waits_out_the_passphrase_throttle() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    for _ in 0..3 {
+        assert!(v.unlock(b"wrong", UnlockScope::Full).is_err());
+    }
+    assert!(matches!(
+        v.unlock_quick(&key, UnlockScope::Full),
+        Err(VaultError::Throttled { .. })
+    ));
+    assert_eq!(v.lock_state(), LockState::Locked);
 }

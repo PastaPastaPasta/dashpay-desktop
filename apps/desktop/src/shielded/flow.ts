@@ -8,7 +8,7 @@
 
 import { verifyTip, TipChanged, type TipRecipient } from "../dashpay/tips";
 import { isAppError, type Backend } from "../api/backend";
-import type { AuthGrant, GrantRequest, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
+import type { AuthGrant, GrantRequest, ShieldedMoveOutcome, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
 import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_TEXT } from "../app/rescan";
 import { platformOp } from "../dashpay/topup";
@@ -17,7 +17,7 @@ import { failureText, Model } from "../onboarding/model";
 import { moveErrorText } from "../platform/move";
 import { SHIELDED_SYNC_COPY, syncingRefusal, type ShieldedWait } from "./syncing";
 import { spendsOffRefusal, spendsOffText } from "./spends";
-import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
+import { GrantModel, PAYMENT_PROMPT, type NamedRequest } from "../tools/grant";
 import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
 import { moveSteps, type MoveProgressEvent, type MoveProgressUpdate, type MoveStep } from "../transfer/progress";
@@ -25,7 +25,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type ShieldedApi = Pick<
   Backend,
-  "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
+  "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "shieldedMove" | "shieldedMoveFinish" | "shieldedMoveDismiss" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
 > & Partial<Pick<Backend, "dashpayTipAddresses">>;
 
 /** What a sheet is for: the moves, Pay's send from Shielded (`send`), and finishing a lock that was not
@@ -46,6 +46,59 @@ export type ShieldedRequest =
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
+
+/** A move of several transitions that stopped after some went: what moved, and what stays in Shielded
+ * (credits). Nothing more of it runs. */
+export class ShieldedMoveStopped extends Error {
+  constructor(readonly moved: string, readonly left: string, readonly cause: string | null) {
+    super("the move stopped part way");
+  }
+}
+
+/** A move's outcome as a spend's: one transfer, done or pending (the wallet finishes an unfinished one);
+ * a stop after some of it went is `ShieldedMoveStopped`, one before anything went its refusal. */
+export function moveSpend(o: ShieldedMoveOutcome): ShieldedSpendOutcome & { record?: string | null } {
+  const v = o.view;
+  if (v.state === "stopped") {
+    if (BigInt(v.movedCredits) === 0n && o.stopped) throw { code: o.stopped, message: o.stopped, data: null };
+    throw new ShieldedMoveStopped(v.movedCredits, v.leftCredits, o.stopped);
+  }
+  const done = v.state === "done";
+  return {
+    credits: v.credits,
+    balance: o.balance,
+    to: v.address,
+    state: done ? "done" : "pending",
+    ...(done ? {} : { pendingDispatch: o.pendingDispatch ?? "queued" }),
+    unresolved: o.unresolved,
+    pendingReason: o.pendingReason,
+    ...(o.record ? { record: o.record } : {}),
+  };
+}
+
+/** What a quiet finish (`finishQuietly`) came to. `refused.ran`: the call was made under a grant. */
+export type QuietFinish<T> = { kind: "ran"; outcome: T } | { kind: "needsUser" } | { kind: "busy" } | { kind: "refused"; error: unknown; ran: boolean };
+
+/** A flow's `resume` call (`call`) under a one-duff grant the vault issues with no credential:
+ * `needsUser` where it would ask. Only a call that ran settles (`settled`). */
+export async function quietResume<T>(grants: GrantModel, walletId: string, call: (grantId: string) => Promise<T>, settled: () => void, purpose = platformOp({ maxDuffs: 1, maxCredits: "0" })): Promise<QuietFinish<T>> {
+  let ran = false;
+  try {
+    const grant = await grants.obtainQuietly(purpose, walletId);
+    if (!grant) return { kind: "needsUser" };
+    ran = true;
+    try {
+      return { kind: "ran", outcome: await call(grant.id) };
+    } finally {
+      // Single use: spent by the call, or dropped if the call never redeemed it.
+      grants.revoke(grant);
+    }
+  } catch (error) {
+    return { kind: "refused", error, ran };
+  } finally {
+    if (ran) settled();
+  }
+}
 
 // A move ends on Platform's confirmation: the Shielded balance refreshes after it, in the background (Home's Shielded row says so).
 const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission"];
@@ -80,7 +133,6 @@ export const SHIELDED_COPY = {
         return t("transfer.shielded.card.why.refreshing");
       },
     },
-    unfinished: (amount: string) => t("transfer.shielded.card.unfinished", { amount }),
   },
   /** What payments that may still go through hold of the balance. */
   held: (amount: string, count: number) => t("transfer.shielded.held", { amount, count }),
@@ -150,6 +202,12 @@ export const SHIELDED_COPY = {
     get go() {
       return t("transfer.shielded.confirm.go");
     },
+    /** The confirm button names the move when it is the wallet's own: Shield or Unshield. */
+    goFor(request: ShieldedRequest | null): string {
+      if (request?.kind === "add") return t("transfer.shielded.confirm.shield");
+      if (request?.kind === "toPlatform" || (request?.kind === "out" && !request.to)) return t("transfer.shielded.confirm.unshield");
+      return t("transfer.shielded.confirm.go");
+    },
   },
   running: {
     get title() {
@@ -186,9 +244,6 @@ export const SHIELDED_COPY = {
       get text() {
         return t("transfer.shielded.done.checking.text");
       },
-      get row() {
-        return t("transfer.shielded.done.checking.row");
-      },
     },
     notApplied: {
       get title() {
@@ -219,7 +274,7 @@ export const SHIELDED_COPY = {
     },
     toPlatform: {
       get title() {
-        return t("transfer.outcome.movedToPlatform");
+        return t("transfer.shielded.done.toPlatform.title");
       },
       text: (addr: string) => t("transfer.shielded.done.toPlatform.text", { addr }),
     },
@@ -253,10 +308,16 @@ export const SHIELDED_COPY = {
   get fundingUnknown() {
     return t("transfer.shielded.fundingUnknown");
   },
-  /** A shield refused while an earlier lock of the wallet is committed and still to be sent
-   * (`platform.will_be_sent`): it clears once that lock lands, or Tools ▸ Repair settles its step. */
+  /** A shield refused while this install's own funding step is still to be sent (`platform.will_be_sent`
+   * with a step or unknown artifact): a restart resends it, and Tools ▸ Repair can settle it. */
   get fundingWillBeSent() {
     return t("transfer.shielded.fundingWillBeSent");
+  },
+  /** A shield refused while an earlier lock row has not been resumed yet (`platform.will_be_sent`
+   * with a 64-hex txid artifact, e.g. reconstructed by a restore): Tools ▸ Repair has no record
+   * for it; it clears on the next ChainLock, once Platform proves it used, or on restart. */
+  get fundingWillBeSentRow() {
+    return t("transfer.shielded.fundingWillBeSentRow");
   },
   get close() {
     return t("transfer.shielded.close");
@@ -350,10 +411,22 @@ export function tooManyNotesText(e: unknown, credits: (c: string) => string): st
   return d?.kind === "spendNotes" && BigInt(d.most) > 0n ? t("transfer.shielded.error.tooManyNotes", { amount: credits(d.most) }) : t("transfer.shielded.error.tooManyNotesShort");
 }
 
+/** A 64-hex txid artifact names an unresumed tracked lock row (`FundingBlock::Row(txid)`), which
+ * Tools ▸ Repair does not list; any step name (`shield/<k>/funding`, `shield/pay-…`) or an unknown
+ * / missing artifact falls through to the step copy that also points to Tools ▸ Repair. */
+const TXID_ARTIFACT = /^[0-9a-f]{64}$/i;
+
+function willBeSentText(data: Record<string, unknown> | null): string {
+  const artifact = data?.kind === "artifact" && typeof data.artifact === "string" ? data.artifact : null;
+  return artifact !== null && TXID_ARTIFACT.test(artifact) ? SHIELDED_COPY.fundingWillBeSentRow : SHIELDED_COPY.fundingWillBeSent;
+}
+
 /** A shielded refusal, by code. `credits` shows a credit figure as Dash, `duffs` a duff figure. `max`:
- * the refusal of a Core Max. */
-export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
+ * the refusal of a Core Max. `brief`: a phone's held two lines, where a spend's shortfall and the most
+ * one move takes say only what to do. */
+export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false, brief = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
+  if (e instanceof ShieldedMoveStopped) return BigInt(e.left) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) }) : t("transfer.shielded.error.movedOnly", { moved: credits(e.moved) });
   const held = platformHoldText(e);
   if (held) return held;
   if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
@@ -372,10 +445,13 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case SHIELDED_CODES.invalidAddress:
       return t("transfer.shielded.error.invalidAddress");
     case SHIELDED_CODES.insufficientFunds:
+      if (brief) return t("transfer.shielded.error.insufficientShort");
       return d?.kind === "credits" ? t("transfer.shielded.error.insufficient", { needed: credits(String(d.needed)), available: credits(String(d.available)) }) : t("transfer.shielded.error.insufficientShort");
     case SHIELDED_CODES.fundingInsufficient:
       return d?.kind === "duffs" ? t("transfer.shielded.error.fundingInsufficient", { needed: duffs(Number(d.needed)), available: duffs(Number(d.available)) }) : t("transfer.shielded.error.fundingInsufficientShort");
     case SHIELDED_CODES.belowMinimum:
+      // A move whose last transition would fall under the minimum: the most under it that moves.
+      if (d?.kind === "creditRange") return t("transfer.shielded.error.moveUpTo", { amount: credits(String(d.max)) });
       // The engine's minimum is in duffs for a shield, in credits for a spend.
       if (d?.kind !== "number") return t("transfer.shielded.error.largerAmount");
       return kind === "add" ? t("transfer.shielded.error.belowMinimumAdd", { amount: duffs(Number(d.value)) }) : t("transfer.shielded.error.belowMinimum", { amount: credits(String(d.value)) });
@@ -392,6 +468,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case SHIELDED_CODES.tooManyInputs:
       return t("transfer.shielded.error.tooManyInputs");
     case SHIELDED_CODES.tooManyNotes:
+      if (brief && d?.kind === "spendNotes" && BigInt(d.most as string) > 0n) return t("transfer.shielded.error.moveUpTo", { amount: credits(String(d.most)) });
       return tooManyNotesText(e, credits);
     case SHIELDED_CODES.shieldPending:
       return t("transfer.shielded.error.pending");
@@ -407,7 +484,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       if (kind === "add") return SHIELDED_COPY.fundingUnknown;
       return kind === "toPlatform" ? t("transfer.shielded.error.toPlatformUnknown") : moveErrorText(e, credits);
     case "platform.will_be_sent":
-      return kind === "add" ? SHIELDED_COPY.fundingWillBeSent : moveErrorText(e, credits);
+      return kind === "add" ? willBeSentText(d) : moveErrorText(e, credits);
     default:
       return moveErrorText(e, credits);
   }
@@ -724,9 +801,80 @@ export class ShieldedFlow extends Model {
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }
 
+  /** A quiet finish running (`finishQuietly`): the user's own calls wait for it, nothing else shows it. */
+  private quiet: Promise<unknown> | null = null;
+
+  get quietRunning(): boolean {
+    return this.quiet !== null;
+  }
+
+  /** The flow is the user's now (a call, its sheet, a result not seen yet): no quiet finish starts. */
+  get quietBlocked(): boolean {
+    return this.running || this.quiet !== null || this.open || this.unseen;
+  }
+
+  /** The wallet's own finish of the lock `txid`, with no sheet and no prompt: `resume`'s call under
+   * a grant the vault issues with no credential. `needsUser` where it would ask (the pending line's
+   * Finish then asks), `busy` while the flow is the user's. Leaves the flow's step, result and
+   * `running` alone; the user's own calls wait for it. Only a call that ran settles. */
+  finishQuietly(txid: string): Promise<QuietFinish<ShieldOutcome>> {
+    if (this.quietBlocked) return Promise.resolve({ kind: "busy" });
+    const call = quietResume(this.grants, this.walletId, (grantId) => this.api.resumeShield(this.walletId, txid, grantId), shieldedSettled);
+    this.quiet = call;
+    this.changed();
+    return call.finally(() => {
+      this.quiet = null;
+      this.changed();
+    });
+  }
+
+  /** The rest of the unfinished move `id`, under a grant of exactly what is left of its reviewed total
+   * (`remainingCredits`, the engine's figure): with no prompt (`quiet`, a grant the vault issues with no
+   * credential, `needsUser` where it would ask), or the user's Finish, which asks. Waits for the flow's
+   * own calls; `busy` while the flow is the user's for a quiet one. */
+  async finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string, named?: NamedRequest): Promise<QuietFinish<ShieldedMoveOutcome>> {
+    if (quiet && this.quietBlocked) return { kind: "busy" };
+    while (this.quiet) await this.quiet.catch(() => undefined);
+    const purpose = platformOp({ maxDuffs: 0, maxCredits: remainingCredits });
+    const run = async (): Promise<QuietFinish<ShieldedMoveOutcome>> => {
+      if (quiet) return quietResume(this.grants, this.walletId, (g) => this.api.shieldedMoveFinish(this.walletId, id, g), shieldedSettled, purpose);
+      try {
+        const got = await this.grants.withGrant(purpose, this.walletId, (g: AuthGrant) => this.api.shieldedMoveFinish(this.walletId, id, g.id), undefined, to, named);
+        return got ? { kind: "ran", outcome: got.value } : { kind: "needsUser" };
+      } catch (error) {
+        return { kind: "refused", error, ran: true };
+      } finally {
+        shieldedSettled();
+      }
+    };
+    const call = run();
+    this.quiet = call;
+    this.changed();
+    try {
+      const got = await call;
+      // A Finish that moved credits to Platform: the address balance is read now, as a done move's is.
+      if (got.kind === "ran" && got.outcome.view.to === "platform" && BigInt(got.outcome.view.movedCredits) > 0n) this.readPlatform();
+      return got;
+    } finally {
+      this.quiet = null;
+      this.changed();
+    }
+  }
+
+  /** Stops the move `id`: no transition of it runs again, and what is left stays in Shielded. */
+  async dismissMove(id: string): Promise<unknown> {
+    const view = await this.api.shieldedMoveDismiss(this.walletId, id);
+    shieldedSettled();
+    return view;
+  }
+
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user
    * confirmed going on while the wallet holds a spend whose record was lost (DEC-1057). */
   async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string, optimistic?: OptimisticShieldedMove | null): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
+    // A quiet finish of the wallet's own runs first: the call waits for it, never beside it.
+    while (this.quiet) await this.quiet.catch(() => undefined);
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;
@@ -753,7 +901,7 @@ export class ShieldedFlow extends Model {
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];
         this.changed();
         return this.call(request, g.id, confirmUnrecorded, coinSet);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.result = got.value;
         this.step = "done";
@@ -833,9 +981,11 @@ export class ShieldedFlow extends Model {
       case "send":
         return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, !!r.tip) };
       case "out":
-        return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to ?? null, grant, confirmUnrecorded, this.progressId) };
+        // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
+        if (r.to) return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to, grant, confirmUnrecorded, this.progressId) };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "core", r.credits, grant, confirmUnrecorded, this.progressId)) };
       case "toPlatform":
-        return { kind: "spend", outcome: await this.api.unshieldToPlatform(this.walletId, r.credits, null, grant, confirmUnrecorded, this.progressId) };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "platform", r.credits, grant, confirmUnrecorded, this.progressId)) };
     }
   }
 }

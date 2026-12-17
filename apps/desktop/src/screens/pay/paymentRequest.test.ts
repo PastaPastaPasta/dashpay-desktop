@@ -67,6 +67,7 @@ describe("payment request copy", () => {
       { kind: "wrongNetwork", requested: "main" },
       { kind: "unsupportedOutput" },
       { kind: "invalidAmount" },
+      { kind: "noPaymentUrl" },
     ];
     const texts = reasons.map(failureText);
     expect(new Set(texts).size).toBe(texts.length);
@@ -85,7 +86,7 @@ describe("payment request copy", () => {
   it("says the merchant's answer with the sent payment", () => {
     expect(ackNote({ kind: "acknowledged", memo: "Thanks" })).toBe("The merchant confirmed the payment: “Thanks”");
     expect(ackNote({ kind: "acknowledged", memo: null })).toBe("The merchant confirmed the payment.");
-    expect(ackNote({ kind: "notAcknowledged" })).toMatch(/sent, but the merchant may not have been notified/);
+    expect(ackNote({ kind: "notAcknowledged" })).toMatch(/Sent, but the merchant may not have been told/);
     expect(ackNote({ kind: "noPaymentUrl" })).toBeUndefined();
   });
 
@@ -197,7 +198,7 @@ describe("payment request panel", () => {
 describe("payment request confirm sheet", () => {
   const confirm = (facts: RequestFacts, r: Bip70Request) => {
     const spec = requestSpec(r)!;
-    const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000_000, totalSent: r.total, leftOver: 0 };
+    const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000_000, totalSent: r.total, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
     const draft: DraftApi = { paymentRequest: facts, estimate: vi.fn(), prepare: vi.fn(), broadcast: vi.fn(), abandon: vi.fn(), createUnsigned: vi.fn(), close: vi.fn() };
     return render(
       createElement(ConfirmSheet, {
@@ -229,6 +230,23 @@ describe("payment request confirm sheet", () => {
       expect(html).toContain(`<span class="address-full">${B}</span>`);
       expect(html).not.toContain('data-testid="pay-confirm-unsigned"');
       expect(html).not.toContain('data-testid="pay-confirm-request-expired"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows an unsigned request a provider's order named as that provider's, with no warning", () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const r = request({ merchant: { kind: "unverified" }, requestHost: "pay.ctx.com" });
+      const html = confirm({ merchant: r.merchant, requestHost: r.requestHost, memo: r.memo, expiresAt: r.expiresAt, provider: "CTX" }, r);
+      const t = text(html);
+      expect(html).toContain('data-testid="pay-confirm-request-name"');
+      expect(t).toContain("CTX");
+      expect(html).toContain('data-testid="pay-confirm-request-host"');
+      expect(t).toContain("pay.ctx.com");
+      expect(t).not.toContain("Not verified");
+      expect(html).not.toContain('data-testid="pay-confirm-request-unverified"');
     } finally {
       vi.useRealTimers();
     }

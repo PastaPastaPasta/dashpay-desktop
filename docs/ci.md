@@ -34,7 +34,9 @@ request runs at most the Linux checks: `lint`, `rust-linux` (only the changed pa
 account) were the bottleneck, so the macOS, Windows, deep-link and tauri-driver E2E jobs and
 Playwright run on every push to `main` that is not docs-only (each merge), on a 02:47 UTC schedule and on a
 dispatch. The release bundles build on a release tag, on the same schedule (builds, never publishes) and on a
-dispatch, not on each merge. To run everything for a branch before it
+dispatch, not on each merge. A release tag's run never waits for the macOS runners behind a scheduled build:
+it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
+`main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>` and `gh workflow run release.yml --ref <branch>`.
 
 **Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
@@ -112,7 +114,7 @@ nothing.
 
 | Job | Runner | Steps |
 |---|---|---|
-| Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py`: every tracked path can be checked out on Windows (no reserved device names such as `nul`, no trailing dot or space, none of `<>:"\|?*\` or control characters), since Git for Windows refuses the whole checkout otherwise; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then the same for the feature builds `-p dw-app --features selftest`, `-p dwcli --features mix-shield-test` and `-p dwcli --features platform-addr-fund` (the Nightly's dwcli tests build that feature, so a compile error in its code fails the pull request instead); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151): `Cargo.lock` against the RustSec database, so a new advisory against a locked crate fails the job until the lock is bumped. The ignores, each with its reason and when to drop it, are in `rust/deny.toml`: unmaintained crates with no compatible replacement (zbus 5's `zvariant`/`zbus_names`/`zvariant_derive`, `chrono` from the platform, tenderdash and rust-dashcore pins and tauri-utils, and `chrono-tz`/`chrono-tz-build` from dpp in the platform pin), plus RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 (AVX-512 backend only, which stable builds cannot enable; no patched 4.x, and dpp's ed25519-dalek 2.2 holds it on 4). Vulnerabilities are fixed by upgrading; `bans` only denies curve25519-dalek 5.0.x, since that advisory's ignore matches every version and 5.1.0 is the fix; licenses and sources are not checked |
+| Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py`: every tracked path can be checked out on Windows (no reserved device names such as `nul`, no trailing dot or space, none of `<>:"\|?*\` or control characters), since Git for Windows refuses the whole checkout otherwise. Files, directories and module names must also agree in case on Windows and macOS. `ci/github/windows-paths-test.py` covers those collisions; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then the same for the feature builds `-p dw-app --features selftest`, `-p dwcli --features mix-shield-test` and `-p dwcli --features platform-addr-fund` (the Nightly's dwcli tests build that feature, so a compile error in its code fails the pull request instead); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151): `Cargo.lock` against the RustSec database, so a new advisory against a locked crate fails the job until the lock is bumped. The ignores, each with its reason and when to drop it, are in `rust/deny.toml`: unmaintained crates with no compatible replacement (zbus 5's `zvariant`/`zbus_names`/`zvariant_derive`, `chrono` from the platform, tenderdash and rust-dashcore pins and tauri-utils, and `chrono-tz`/`chrono-tz-build` from dpp in the platform pin), plus RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 (AVX-512 backend only, which stable builds cannot enable; no patched 4.x, and dpp's ed25519-dalek 2.2 holds it on 4). Vulnerabilities are fixed by upgrading; `bans` only denies curve25519-dalek 5.0.x, since that advisory's ignore matches every version and 5.1.0 is the fix; licenses and sources are not checked |
 | Windows cross-check (mingw) | `ubuntu-24.04` | `linux-host-deps.sh mingw` (the MinGW-w64 C and C++ compilers), `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` and the same for `-p dw-app --features selftest` (the feature the Windows deep-link job builds on `main`): the Windows job's clippy, cross-compiled for the GNU target, so main lints the Windows code paths before the Windows job reports (two mains went red on 11-23 from code no pull request had compiled for Windows). It runs on `main`, nightly and a dispatch, not on pull requests, and is not a required check yet. It restores the Linux jobs' `ci-Linux` cache (the same key: the extra target does not change it) for the registry, git checkouts and host build scripts, and saves nothing: its own cache took 1.5 GB of the 10 GB and pushed `ci-Windows` out |
 | Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri binding validation. The first shard of each matrix compares the test identities and ignored status reported by `cargo nextest list` and `cargo test -- --list`. Hash partitions cover all runnable tests, including the dw-engine integration tests. The required `Rust tests (Linux)` check aggregates the shard and extra job results. |
 | Tauri renderer | `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest, including the per-facade command test and the fixture backend against a mocked IPC), then `pnpm build` and `pnpm build:fixture`, each checked by `scripts/check-bundle.mjs` (see "UI tests") |
@@ -527,7 +529,7 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 
 | Job | Runner | Output (staged by `ci/github/release-stage.sh` as `dashpay-desktop-<version>-<suffix>`) | Measured (cold cache, rel6) |
 |---|---|---|---|
-| macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: the job stages `macos-universal.dmg` ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), with no notarization and no secrets in this job. That staged file is the published candidate disk image only when `DW_RC_MACOS_SIGNING=0` and `DW_SIGN_RC` is not `1`. Otherwise it is not | 45 min (build 42) |
+| macOS | `macos-latest` | Two `macos-build` jobs, side by side, each run `pnpm tauri build --target <triple> --no-bundle` for `aarch64-apple-darwin` and `x86_64-apple-darwin` and upload the binary; the `macos` job joins them with `lipo` (failing unless the result holds both arm64 and x86_64) and runs `pnpm tauri bundle --target universal-apple-darwin --bundles dmg` with the same config merges, compiling nothing. It stages `macos-universal.dmg` ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), with no notarization and no secrets in this job. That staged file is the published candidate disk image only when `DW_RC_MACOS_SIGNING=0` and `DW_SIGN_RC` is not `1`. Otherwise it is not | 45 min (build 42) |
 | Windows | `windows-latest` | `pnpm tauri build --bundles nsis`: `windows-x64-setup.exe`, unsigned | 33 min (build 28) |
 | Linux | `ubuntu-22.04` | `pnpm tauri build --bundles appimage,deb`: `linux-x86_64.AppImage`, `linux-amd64.deb`. Built on 22.04, not 24.04, so both need glibc 2.35 at most and start on Ubuntu 22.04 and Debian 12 (#2155); `ci/github/linux-glibc-floor.sh 2.35` fails the job when the binary or any ELF file in the AppImage needs a newer `GLIBC_` symbol. The AppImage bundles 22.04's WebKitGTK (2.50.4, published January 2026 and the newest 22.04 has; 24.04 has 2.52.6); the `.deb` and the Flatpak use the system's or the runtime's | 16 min (build 13) |
 | Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`, which gives the metainfo the version as its release): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, `flatpak info` its version, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
@@ -576,7 +578,7 @@ as `release-v<version>`.
 **Triggers and publishing (DEC-1058).** The workflow runs on tags `v*` (no longer on pushes to `main`; the
 `main`-push publishing path below stays in the script but is historical), on pull requests that touch the release paths,
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
-has write permissions (`contents`, `id-token`, `attestations`), and its `if` admits a push to `main` or to a release
+has write permissions (`contents`, `id-token`, `attestations`; `preempt`'s `actions: write`, below, is used only to cancel runs), and its `if` admits a push to `main` or to a release
 tag only when the read-only `decide` job (`ci/github/release-decide.sh`) says `publish=true`: the trigger is a push
 to `main` or a tag `vX.Y.Z[-rc.N]`, in `PastaPastaPasta/dashwallet-desktop`, **and the commit is an ancestor of a
 freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a dry-run tag and a release tag on a
@@ -585,9 +587,18 @@ commit, like the workflow, so it cannot stop a tag whose own workflow file was e
 deployment policy or a tag ruleset in the repository settings. `release-publish.sh` repeats the ancestry check
 (second line). `decide` also gates the build: a branch push or pull request that changes only `docs/`, `*.md` or
 the unrelated workflows skips the build
-jobs and so `checksums` (`script-tests` still runs); main, tags and dispatches always build. A new push to a branch
-or pull request cancels that ref's running release build. Tags are never cancelled. A push to main no longer starts a
-release run. The `publish` job checks
+jobs and so `checksums` (`script-tests` still runs); tags always build, and `main` and dispatches do too unless a tag's run
+defers them (below). A new push to a branch
+or pull request cancels that ref's running release build. Tags are never cancelled. The concurrency group is per
+ref, so a tag's run and a scheduled build of `main` do not exclude each other (on 2026-12-14 v1.0.0-rc.44's macOS
+and iOS jobs queued an hour behind the nightly's): a tag's `preempt` job, the only job besides `publish` with a write
+permission (`actions: write`, enforced by `ci/github/workflow-lint.py`), cancels every unfinished scheduled run and
+dispatch on `main`, never a tag or pull request run; and `decide` (with `actions: read`) sets `build=false` on a
+scheduled run or a dispatch on `main` that starts while a tag's run (any `v*` tag, dry runs included) is unfinished,
+which also skips `script-tests-macos` (`ci/github/release-preempt.sh`, tested by `release-preempt-test.sh`). Both fail
+open: if the runs cannot be listed, everything builds as before. `main-result.yml` ignores such a deferred run: a green
+Release run whose `SHA256SUMS` job was skipped neither closes the red-main issue nor counts as the last green run. A
+push to main no longer starts a release run. The `publish` job checks
 out the full history, runs `ci/github/release-publish.sh` and publishes:
 
 - push to `main` (historical: no `main` push starts Release now, so `continuous` stays at the last merge built

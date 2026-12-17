@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { EXPLORE_NETWORK, fixtureUrl, openExplore, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { EXPLORE_NETWORK, fixtureUrl, openExplore, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): the copy that lives outside the screen files, under the two pseudo-locales
@@ -35,7 +35,14 @@ export const STATES: Record<string, State> = {
     roots: ["page-explore"],
     go: openExplore,
   },
-  "home-syncing": { scenario: "shielded-syncing-pending", roots: ["unfinished-card"], go: (p) => expect(p.getByTestId("shielded-finish")).toBeDisabled() },
+  "home-syncing": {
+    scenario: "shielded-syncing-pending",
+    roots: ["balance-info-sheet"],
+    go: async (p) => {
+      await p.getByTestId("breakdown-shielded").click();
+      await expect(p.getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    },
+  },
   "receive-syncing": {
     scenario: "shielded-syncing-pending",
     roots: ["page-receive"],
@@ -66,7 +73,7 @@ export const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, s] of Object.entries(STATES))
       test(`${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

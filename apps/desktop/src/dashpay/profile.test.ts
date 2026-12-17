@@ -42,7 +42,7 @@ const alice = (patch: Partial<IdentitySummary> = {}): IdentitySummary => ({
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
 
-const credits = (rest: Partial<CreditsInputs> = {}): CreditsInputs => ({ costs: COSTS, pending: [], stuck: [], toppingUp: false, unseen: false, answeredUnknown: new Set(), amount, masked: "***", discreet: false, ...rest });
+const credits = (rest: Partial<CreditsInputs> = {}): CreditsInputs => ({ costs: COSTS, pending: [], stuck: [], toppingUp: false, unseen: false, answeredUnknown: new Set(), amount, figure: amount, masked: "***", discreet: false, ...rest });
 
 const statusInputs = (rest: Partial<StatusInputs>): StatusInputs => ({
   status: { kind: "ready", main: "AliceId" },
@@ -65,12 +65,14 @@ describe("the page (IOS-069)", () => {
     expect(pageModel(statusInputs({ main: undefined })).kind).toBe("loading");
     expect(pageModel(statusInputs({ statusError: true }))).toMatchObject({ kind: "card", noProfile: false, card: { state: "error" } });
     expect(pageModel(statusInputs({ status: { kind: "noIdentity", reason: null }, main: undefined }))).toMatchObject({ kind: "card", noProfile: true, card: { state: "join" } });
+    expect(pageModel(statusInputs({ status: { kind: "startupIncomplete", startup: "starting" }, main: undefined }))).toMatchObject({ kind: "card", noProfile: false });
+    expect(pageModel(statusInputs({ status: { kind: "registering", draft: "reg-1" }, main: undefined }))).toMatchObject({ kind: "card", noProfile: true });
     expect(pageModel(statusInputs({}))).toMatchObject({ kind: "ready", contest: null });
     expect(pageModel(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 9, votePollMs: null } }))).toMatchObject({ kind: "ready", contest: { label: "al", endsAt: 9 } });
   });
 
   it("D4: the header's display name, @name, message and initials; the names states", () => {
-    expect(headerModel(alice())).toEqual({ title: "Alice Liddell", username: "@alice", names: "named", message: "Down the rabbit hole", initials: "A", shareable: true });
+    expect(headerModel(alice())).toEqual({ title: "Alice Liddell", username: "@alice", names: "named", message: "Down the rabbit hole", initials: "AL", shareable: true });
     expect(headerModel(alice({ profile: null }))).toMatchObject({ title: "alice", message: null, initials: "A" });
     expect(headerModel(alice({ profile: null, mainName: null, names: [] }))).toMatchObject({ title: PROFILE_COPY.noUsername, username: PROFILE_COPY.noUsername, initials: "?" });
     expect(headerModel(alice({ profile: null, mainName: null, names: [] }), "al").username).toBe("@al · Pending");
@@ -89,6 +91,14 @@ describe("credits (IOS-069, AND-078)", () => {
     const m = creditsModel(alice(), credits());
     expect(m).toMatchObject({ level: "ok", figure: "1.845 tDASH", updating: false, warning: null, topUp: { disabled: false, primary: false } });
     expect(m.estimate).toBe("≈ 1,961 contact requests · 1,537 profile updates");
+  });
+
+  it("C-18: the balance's figure is its own form, the whole amount; pending rows keep the short one", () => {
+    const short = (duffs: number) => `${(duffs / 1e8).toFixed(2)} tDASH`;
+    const exact = (duffs: number) => `${(duffs / 1e8).toFixed(8).replace(/0+$/, "")} tDASH`;
+    const m = creditsModel(alice({ balance: "184512345678" }), credits({ amount: short, figure: exact, pending: [lock({ duffs: 5_123_456 })] }));
+    expect(m.figure).toBe("1.84512345 tDASH");
+    expect(m.pending[0].title).toBe(PROFILE_COPY.pending.title("0.05 tDASH"));
   });
 
   it("#1772: a count of one reads singular", () => {
@@ -175,13 +185,13 @@ describe("the Home card's credits states (S19, S20, D8)", () => {
     const low = homeCard(statusInputs({ main: alice({ creditLevel: "low" }) }));
     expect(low).toMatchObject({
       state: "lowCredits",
-      title: "Your identity balance is low",
-      lines: ["Top up your username's identity balance to keep editing your profile and adding contacts."],
+      title: "Your DashPay balance is low",
+      lines: ["Top up your username's DashPay balance to keep editing your profile and adding contacts."],
       action: { kind: "buyCredits", label: "Top up" },
     });
-    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your identity balance is fully depleted" });
-    expect(PROFILE_COPY.credits.title).toBe("Identity balance");
-    expect(PROFILE_COPY.credits.tooltip).toBe("Your identity balance pays Dash Platform fees for your username, profile and contacts. It's separate from your Platform address funds.");
+    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your DashPay balance is fully depleted" });
+    expect(PROFILE_COPY.credits.title).toBe("DashPay balance");
+    expect(PROFILE_COPY.credits.tooltip).toBe("Your DashPay balance pays for your username, profile and contacts.");
     expect(homeCard(statusInputs({}))).toBeNull();
     // Names not known yet: no card (DP1-08 D23).
     expect(homeCard(statusInputs({ main: alice({ creditLevel: "low", mainName: null, namesUpdating: true }) }))).toBeNull();
@@ -248,13 +258,13 @@ describe("the request card (IOS-068, AND-071)", () => {
     expect(requestModel("al", 5, undefined, false, none, date)).toMatchObject({ instant: false });
     const short = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, ON);
     expect(short).toMatchObject({ instant: false, short: true });
-    expect(short.lines.at(-1)).toBe("Your identity balance cannot cover an instant username.");
+    expect(short.lines.at(-1)).toBe("Your DashPay balance cannot cover an instant username.");
     const failed = requestModel("al", 5, undefined, false, none, date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failed).toMatchObject({ instant: false, failed: "al2" });
     expect(failed.lines.at(-1)).toBe(INSTANT_COPY.failure("al2"));
     const failedShort = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failedShort).toMatchObject({ instant: false, short: true, failed: null });
-    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Your identity balance cannot cover an instant username."]);
+    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Your DashPay balance cannot cover an instant username."]);
     // Registrations not read yet: nothing offered.
     expect(requestModel("al", 5, undefined, false, none, date, { ...ON, asked: undefined })).toMatchObject({ instant: false, short: false, failed: null });
     const owned = requestModel("al", 5, contest({ temporaryName: "al2" }), false, alice({ mainName: "al2", names: ["al2"] }), date, { ...ON, asked: { label: "al2", outcome: "owned" } });

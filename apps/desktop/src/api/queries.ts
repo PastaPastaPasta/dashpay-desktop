@@ -1,21 +1,25 @@
 // Server state lives in TanStack Query. Keys mirror the dw-app commands, so an engine
 // signal names exactly the queries to refetch (events.ts).
 
+import { mark } from "../app/startup";
+import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
+import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
 import type { Backend } from "./backend";
 import type { GrantPurposeSpec } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
+import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
-import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
+import { pendingCoreDuffs } from "../format/spendable";
 import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
-import { catchUpArrival } from "../components/emptyStates";
+import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 
 /** A history query without its paging fields. */
@@ -31,6 +35,8 @@ export function useBackend(): Backend {
 
 export const keys = {
   network: ["network"] as const,
+  /** Home's last Shielded and Platform figures of a wallet (app/lastPools.ts). */
+  homePools: (walletId: string) => ["homePools", walletId] as const,
   /** The network's `restored` (storeOpen.ts): seeded by the open, read again while it is `true`. */
   restored: ["restored"] as const,
   /** What RESTORED still waits for, read while it is set and again on each sync. */
@@ -42,9 +48,13 @@ export const keys = {
   upgradeNotice: ["upgradeNotice"] as const,
   lockStatus: ["lockStatus"] as const,
   quickUnlockProvider: ["quickUnlockProvider"] as const,
+  /** Each wallet's recovery-phrase backup, as dw-app records it (app/phraseBackup.ts). */
+  phraseBackups: ["phraseBackups"] as const,
   lastLockReport: ["lastLockReport"] as const,
   /** Reads `leases`, `dispatchStatus` and `lockStatus` (lockReport.ts). */
   lockReconcile: ["lockReconcile"] as const,
+  deviceUnlock: ["deviceUnlock"] as const,
+  pinProbe: ["pinProbe"] as const,
   /** A lock's drain in progress, set by the event bridge (no engine query). */
   lockDrain: ["lockDrain"] as const,
   wallets: ["wallets"] as const,
@@ -55,6 +65,8 @@ export const keys = {
   shieldedAll: ["dashpay", "shielded"] as const,
   shieldedHistory: (walletId: string) => ["dashpay", "shielded", "history", walletId] as const,
   shieldedAddress: (walletId: string) => ["dashpay", "shielded", "address", walletId] as const,
+  shieldedMost: (walletId: string, kind: string) => ["dashpay", "shielded", "most", walletId, kind] as const,
+  shieldedMoves: (walletId: string) => ["dashpay", "shielded", "moves", walletId] as const,
   unfinishedTransfers: (walletId: string) => ["dashpay", "unfinished", walletId] as const,
   unfinishedTransfersAll: ["dashpay", "unfinished"] as const,
   shieldedQuote: (walletId: string, request: string) => ["shieldedQuote", walletId, request] as const,
@@ -84,6 +96,12 @@ export const keys = {
    * change invalidates it by name. */
   droppedNotices: (walletId: string) => ["droppedNotices", walletId] as const,
   history: (walletId: string, filter: HistoryFilter, limit: number) => ["history", walletId, filter, limit] as const,
+  /** Every Core asset unlock that pays the wallet, read once: what a payout's name is checked against
+   * (history/payoutNames.ts). Outside the history's key, like `droppedNotices`; a history change
+   * invalidates it by name, after the lists. */
+  payoutUnlocks: (walletId: string) => ["payoutUnlocks", walletId] as const,
+  /** The wallet's Core asset locks, which a Shielded add may pair with (history/shieldLocks.ts). */
+  shieldLocks: (walletId: string) => ["shieldLocks", walletId] as const,
   txDetailAll: (walletId: string) => ["txDetail", walletId] as const,
   txDetail: (walletId: string, txid: string) => ["txDetail", walletId, txid] as const,
   /** Under the detail's key, so `historyChanged` refreshes the actions with the facts. */
@@ -125,7 +143,7 @@ export const keys = {
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
   tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
-  tipBalance: (walletId: string, identity: string) => ["dashpay", "tipBalance", walletId, identity] as const,
+  shieldedTipAddress: (walletId: string, identity: string) => ["dashpay", "shieldedTipAddress", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
   dashpayStatusAll: ["dashpay", "status"] as const,
@@ -169,6 +187,7 @@ export function useOpenNetwork(enabled = true) {
     queryFn: async () => {
       const since = lockGeneration();
       const { network, lock, notice } = await b.openNetwork();
+      mark("network");
       seedLockStatus(client, lock, since);
       seedRestored(client, network);
       seedUpgradeNotice(client, notice);
@@ -280,6 +299,35 @@ export function usePlatformAddresses(walletId: string) {
 
 export const PENDING_MOVE_REFETCH_MS = 30_000;
 
+/** One entry per source record: the engine may list a record twice while its reads overlap. */
+export function uniqueIncoming(list: IncomingTransfer[]): IncomingTransfer[] {
+  const seen = new Set<string>();
+  return list.filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
+}
+
+/** Money on its way between the wallet's own balances (`incoming_transfers`), one entry per source record id.
+ * Under the balance's key: whatever refreshes the Dash balance refreshes it, a new Shielded or Platform reading
+ * reads it again, and it is read again while any is on its way. */
+export function useIncomingTransfers(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  // The engine's four routes are read apart from the balances: a new reading of any balance reads them again.
+  useEffect(() => {
+    // The Dash balance's own key family already covers it.
+    const balances = [keys.shieldedStatus(walletId), keys.platformAddresses(walletId)].map((k) => hashKey(k));
+    return client.getQueryCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "success" && balances.includes(e.query.queryHash))
+        void client.invalidateQueries({ queryKey: [...keys.balance(walletId), "incoming"], exact: true });
+    });
+  }, [client, walletId]);
+  return useQuery({
+    queryKey: [...keys.balance(walletId), "incoming"] as const,
+    queryFn: async () => uniqueIncoming(await b.incomingTransfers(walletId)),
+    refetchInterval: (q) => ((q.state.data?.length ?? 0) > 0 ? PENDING_MOVE_REFETCH_MS : false),
+    retry: false,
+  });
+}
+
 /** How soon Platform activity is read again: while a move or send is pending or may still land (it settles in the engine within minutes). */
 // Refresh while an outgoing operation can still execute or an incoming credit is awaiting proof.
 export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | null | undefined): number | false =>
@@ -288,12 +336,18 @@ export const platformActivityRefetchMs = (data: readonly PlatformActivity[] | nu
 /** The Platform-address activity rows, newest first; `null` while dw-app has no such command. */
 export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({
+  const client = useQueryClient();
+  const q = useQuery({
     ...useSoftwareWalletRead(walletId, keys.platformActivity(walletId), enabled),
     queryFn: () => b.platformActivity(walletId),
     retry: false,
-    refetchInterval: (q) => platformActivityRefetchMs(q.state.data),
+    refetchInterval: (query) => platformActivityRefetchMs(query.state.data),
   });
+  // A timed 30s background poll while a Platform move is pending does not invalidate the query:
+  // mark it so an empty filtered Activity list doesn't flash "Loading transactions".
+  const state = client.getQueryState(keys.platformActivity(walletId));
+  const backgroundPoll = q.isFetching && !q.isPending && !q.isError && state?.isInvalidated !== true && platformActivityRefetchMs(q.data) !== false;
+  return { ...q, backgroundPoll };
 }
 
 /** What "Move to Dash wallet" would take and pay out, read while its sheet asks to confirm. */
@@ -487,6 +541,13 @@ export function useUnfinishedTransfers(walletId: string) {
   return useQuery({ ...useSoftwareWalletRead(walletId, keys.unfinishedTransfers(walletId)), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
 }
 
+/** The account's activity with its moves of several transitions folded (history/shieldedMoves.ts). A
+ * moves read that fails leaves the rows as they are. */
+export async function readShieldedHistoryWithMoves(backend: Pick<Backend, "shieldedHistory" | "shieldedMoves">, walletId: string, signal: AbortSignal) {
+  const [records, moves] = await Promise.all([readShieldedHistory(backend, walletId, signal), Promise.resolve().then(() => backend.shieldedMoves(walletId)).catch(() => null)]);
+  return records && moves?.length ? withShieldedMoves(records, moves) : records;
+}
+
 export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistory">, walletId: string, signal: AbortSignal) {
   const limit = 500;
   const rows = new Map<string, ShieldedActivity>();
@@ -500,9 +561,11 @@ export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistor
   }
 }
 
-export function useShieldedHistory(walletId: string) {
+/** The account's activity, each move of several transitions as one row (history/shieldedMoves.ts): the
+ * moves are read with the rows, so a move's rows are one from the first frame. */
+export function useShieldedHistory(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({ ...useSoftwareWalletRead(walletId, keys.shieldedHistory(walletId)), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.shieldedHistory(walletId), enabled), queryFn: ({ signal }) => readShieldedHistoryWithMoves(b, walletId, signal), retry: false });
 }
 
 /** A quote of either kind, with the grant it asks for. */
@@ -528,6 +591,32 @@ export function shieldedHold(status: ShieldedStatus | null | undefined): Shielde
   return { count: status.heldSpends.filter((h) => BigInt(h.credits) > 0n).length, credits: status.held, duffs: creditsToDuffs(status.held) };
 }
 
+/** The most a spend of `kind` moves out of Shielded now, and whether that takes every note (`null`
+ * while it can't be read: a figure the screen then leaves alone). */
+export function useShieldedMost(walletId: string, kind: ShieldedSpendKind, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.shieldedMost(walletId, kind),
+    queryFn: async (): Promise<ShieldedMost | null> => (b.shieldedMost ? b.shieldedMost(walletId, kind) : null),
+    enabled,
+    retry: false,
+  });
+}
+
+/** What a move out of Shielded can take of the balance, when it can't take all of it: `most` (duffs) of
+ * the spendable balance, fee out. `null` when it takes every note, or isn't read. */
+export function shieldedMostShort(most: ShieldedMost | null | undefined, one: boolean): number | null {
+  if (!most) return null;
+  if (one ? most.oneEvery : most.wholeEvery) return null;
+  return creditsToDuffs(one ? most.one : most.whole);
+}
+
+/** The wallet's moves out of Shielded of several transitions (`null`: the command is absent). */
+export function useShieldedMoves(walletId: string) {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.shieldedMoves(walletId), queryFn: () => b.shieldedMoves(walletId), retry: false });
+}
+
 /** What `request` costs and buys, read while the sheet asks to confirm it. */
 export function useShieldedQuote(walletId: string, request: ShieldedRequest | null) {
   const b = useBackend();
@@ -542,10 +631,12 @@ export function useShieldedQuote(walletId: string, request: ShieldedRequest | nu
           return { kind: "spend", quote: await b.shieldedSendQuote(walletId, request.to, request.credits) };
         }
         case "out": {
-          return { kind: "spend", quote: await b.unshieldQuote(walletId, request.credits, request.to ?? null) };
+          // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
+          const quote = request.to ? await b.unshieldQuote(walletId, request.credits, request.to) : await b.shieldedMoveQuote(walletId, "core", request.credits);
+          return { kind: "spend", quote };
         }
         case "toPlatform": {
-          return { kind: "spend", quote: await b.unshieldToPlatformQuote(walletId, request.credits, null) };
+          return { kind: "spend", quote: await b.shieldedMoveQuote(walletId, "platform", request.credits) };
         }
         default:
           throw new Error("nothing to quote");
@@ -691,6 +782,19 @@ export function scanHeightsStale(owner: object) {
   scanStale.set(owner, (scanStale.get(owner) ?? 0) + 1);
 }
 
+/** The scan-height query function: if a sync event invalidates scan heights while this read is in
+ * flight, schedules one trailing invalidation once it settles (exported for unit tests). */
+export function scanHeightFetcher(b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) {
+  return async ({ signal }: { signal?: AbortSignal }) => {
+    const asked = scanStale.get(b) ?? 0;
+    try {
+      return await b.walletScanHeight(walletId);
+    } finally {
+      if (!signal?.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(invalidate, 0);
+    }
+  };
+}
+
 /** This wallet's filter checkpoint. A sync event reads it again. A read with no answer cached yet
  * is not restarted by an invalidation (TanStack hands it the read already out), so a read that an
  * event overtook reads once more after it settles. */
@@ -699,35 +803,68 @@ export function useWalletScanHeight(walletId: string) {
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.scanHeight(walletId),
-    queryFn: async ({ signal }) => {
-      const asked = scanStale.get(b) ?? 0;
-      try {
-        return await b.walletScanHeight(walletId);
-      } finally {
-        if (!signal.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(() => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) }), 0);
-      }
-    },
+    queryFn: scanHeightFetcher(b, walletId, () => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) })),
     retry: false,
   });
 }
 
-/** Whether this wallet's empty lists are final (`catchUpArrival`), and the way to read again what
- * could not be read. */
+/** Whether this wallet's empty lists are final (`catchUpArrival`), whether its row list is caught up
+ * as the status bar shows it (`settled`, held across a new block's scan-height read by
+ * `keepsSettled`), and the way to read again what could not be read. */
 export function useWalletCatchUp(walletId: string) {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
-  const arrival = catchUpArrival({
-    status: sync.raw,
-    failed: sync.isError,
-    scanPending: scan.isPending,
-    scanFailed: scan.isError,
-    scanHeight: scan.data,
-  });
+  const scanReading = { failed: sync.isError, scanPending: scan.isPending, scanFailed: scan.isError, scanHeight: scan.data };
+  const arrival = catchUpArrival({ status: sync.raw, ...scanReading });
+  const [last, setLast] = useState({ walletId, settled: false });
+  const settled =
+    catchUpArrival({ status: sync.data, ...scanReading }) === "settled" ||
+    keepsSettled({
+      wasSettled: last.walletId === walletId && last.settled,
+      status: sync.data,
+      failed: sync.isError,
+      rereading: scan.isFetching && !scan.isPending && !scan.isError,
+      scanHeight: scan.data,
+    });
+  if (last.walletId !== walletId || last.settled !== settled) setLast({ walletId, settled });
   const recheck = () => {
     if (sync.isError) void sync.refetch();
     if (scan.isError) void scan.refetch();
   };
-  return { arrival, recheck };
+  return { arrival, settled, recheck };
+}
+
+// Whether the device is online, heard from the window's start: a change before a screen that reads
+// it mounts is not lost.
+let deviceOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+const onlineListeners = new Set<() => void>();
+if (typeof window !== "undefined") {
+  const heard = (online: boolean) => () => {
+    deviceOnline = online;
+    for (const l of onlineListeners) l();
+  };
+  window.addEventListener("online", heard(true));
+  window.addEventListener("offline", heard(false));
+}
+const subscribeOnline = (l: () => void) => {
+  onlineListeners.add(l);
+  return () => void onlineListeners.delete(l);
+};
+
+/** The device is offline, or SPV has run with no peer for `NO_PEERS_MS`. */
+export function useNoConnection(sync: SyncStatus | null | undefined): boolean {
+  const online = useSyncExternalStore(subscribeOnline, () => deviceOnline, () => true);
+  const since = useRef<number | null>(null);
+  const now = Date.now();
+  since.current = noPeersSince(sync, since.current, now);
+  const ends = since.current === null ? null : since.current + NO_PEERS_MS;
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (ends === null || ends <= Date.now()) return;
+    const timer = setTimeout(() => wake((n) => n + 1), ends - Date.now() + 1);
+    return () => clearTimeout(timer);
+  }, [ends]);
+  return !online || (ends !== null && now >= ends);
 }
 
 /** What Home's balance line needs of this wallet's sync: its catch-up, read errors whatever is
@@ -736,7 +873,9 @@ export function useHeroSync(walletId: string): HeroSync {
   const sync = useSyncStatus();
   const scan = useWalletScanHeight(walletId);
   const { arrival } = useWalletCatchUp(walletId);
+  const offline = useNoConnection(sync.raw);
   const reading: HeroReading = {
+    offline,
     walletId,
     arrival,
     running: !!sync.raw?.running,
@@ -941,7 +1080,10 @@ export function useDashPayShell(walletId: string | undefined) {
     queryFn: () => b.dashpayStatus(walletId!),
     enabled: !!walletId,
   });
-  const main = mainIdentityOf(status.data);
+  const sync = useSyncStatus().data;
+  useEffect(() => settleCreatedWallet(walletId, status.data), [walletId, status.data]);
+  const effective = effectiveDashPayStatus(walletId, status.data, sync);
+  const main = mainIdentityOf(effective);
   const identities = useQuery({
     queryKey: keys.identities(walletId ?? ""),
     queryFn: () => b.identities(walletId!),
@@ -961,7 +1103,7 @@ export function useDashPayShell(walletId: string | undefined) {
     enabled: !!walletId && main !== null,
   });
   return {
-    status: status.isError ? undefined : status.data,
+    status: status.isError ? undefined : effective,
     main: mainSummaryOf(identities, main),
     unread: unread.data ?? null,
     requests: requests.data ?? 0,
@@ -1042,6 +1184,36 @@ export function useDustProtection() {
 export function useSpendUnconfirmedChange() {
   const b = useBackend();
   return useQuery({ queryKey: keys.spendUnconfirmedChange, queryFn: () => b.spendUnconfirmedChange() });
+}
+
+/** The wallet's unconfirmed Dash as a normal payment sees it. With "Spend unconfirmed funds" on
+ * (the default; owner ruling 2026-12-12) the wallet's own unconfirmed Dash is `spendable`: the
+ * engine's Available and Max count it. Dash someone else sent that is neither locked nor confirmed
+ * is `confirming` either way, as is all of it with the setting off; a refusal it would cover says
+ * it is still confirming. */
+export function usePaymentPending(walletId: string): { spendable: number; confirming: number } {
+  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const on = useSpendUnconfirmedChange().data !== false;
+  const received = receivedPendingDuffs(useUtxos(walletId, on && pending > 0).data);
+  if (!on) return { spendable: 0, confirming: pending };
+  // Until the coins are read, either part may be all of it.
+  if (received === undefined) return { spendable: pending, confirming: pending };
+  const confirming = Math.min(pending, received);
+  return { spendable: pending - confirming, confirming };
+}
+
+/** Dash someone else sent that is neither locked nor confirmed, kept out of no balance. */
+export function receivedPendingDuffs(coins: readonly Utxo[] | undefined): number | undefined {
+  return coins?.reduce((total, coin) => total + (coin.receivedUnconfirmed && coin.excluded === null ? coin.amount : 0), 0);
+}
+
+/** What a normal payment spends of confirmed or InstantSend-locked Dash (`usePlainSpendable` less the
+ * unconfirmed Dash it may count): the bound of the moves that need final coins (Transfer, Mixing).
+ * `undefined` while unread. */
+export function useConfirmedPlainSpendable(walletId: string): number | undefined {
+  const plain = usePlainSpendable(walletId).data;
+  const pending = usePaymentPending(walletId).spendable;
+  return plain === undefined ? undefined : Math.max(0, plain - pending);
 }
 
 /** Node facts (the data directory); read again each time a tab that shows them opens. */

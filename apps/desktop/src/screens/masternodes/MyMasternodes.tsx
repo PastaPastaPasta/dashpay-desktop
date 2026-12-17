@@ -7,8 +7,10 @@
 import { Fragment, useEffect, useState } from "react";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { openActivity, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
+import { DetailPane } from "../../components/DetailPane";
 import { CopyIconButton } from "../../components/copy";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -64,6 +66,8 @@ interface MyMasternodesProps {
   /** Track a masternode… was chosen in the page's header. */
   tracking: boolean;
   onTrackClose: () => void;
+  /** Opens Track a masternode (the empty list's one action). */
+  onTrack?: () => void;
 }
 
 /** The watch-only notice, which also gives Set up a masternode its reason (MasternodesPage). */
@@ -124,10 +128,11 @@ function MyMasternodesBody({
   setSelected,
   onAddKey,
   onOpenSession,
+  onTrack,
 }: MyMasternodesProps & {
   actions: InProgressActions;
   selected: string | null;
-  setSelected: (hash: string) => void;
+  setSelected: (hash: string | null) => void;
   onAddKey: (hash: string) => void;
 }) {
   const list = useMasternodes(wallet.walletId);
@@ -196,16 +201,12 @@ function MyMasternodesBody({
         {!ops.isSuccess && progress}
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
-          <p>{MnText.emptyText}</p>
-          {o.collateralCoins.length > 0 && <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p>}
-          <ul className="mg-empty-points">
-            {MnText.emptyPoints.map(([title, text]) => (
-              <li key={title}>
-                <strong>{title}</strong>
-                <span>{text}</span>
-              </li>
-            ))}
-          </ul>
+          {o.collateralCoins.length > 0 ? <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p> : <p data-testid="mn-empty-line">{MnText.emptyLine}</p>}
+          {onTrack && (
+            <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-track" onClick={onTrack}>
+              {t("masternodes.myMasternodes.track.menu")}
+            </DashButton>
+          )}
         </section>
       </>
     );
@@ -215,7 +216,7 @@ function MyMasternodesBody({
   const visible = all.flatMap((g) => (g.id === "retired" && !retiredOpen ? [] : g.rows));
   const current = visible.find((r) => r.proTxHash === selected) ?? visible[0] ?? null;
   const s = summary(o);
-  const amount = (duffs: number) => <AmountText text={shown.compact(duffs)} unitName={shown.name} />;
+  const amount = (duffs: number) => <AmountText text={shown.brief(duffs)} unitName={shown.name} />;
   return (
     <>
       {watchNotice}
@@ -229,7 +230,6 @@ function MyMasternodesBody({
         <div data-testid="mn-summary-payouts">
           <span className="mg-summary-label">{t("masternodes.myMasternodes.summary.payoutsLabel")}</span>
           <span className="mg-summary-value">{amount(s.payouts)}</span>
-          <span className="mg-summary-note">{t("masternodes.myMasternodes.summary.payoutsNote")}</span>
           {s.unattributed !== null && (
             <>
               <span className="mg-summary-value" data-testid="mn-summary-unattributed">
@@ -285,7 +285,11 @@ function MyMasternodesBody({
           ])}
           {all.every((g) => g.id === "attention") && progress}
         </div>
-        {current && <MasternodePane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />}
+        {current && (
+          <DetailPane chosen={selected === current.proTxHash} title={rowName(current)} testId="mn-detail-sheet" onClose={() => setSelected(null)}>
+            <MasternodePane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />
+          </DetailPane>
+        )}
       </div>
     </>
   );
@@ -332,6 +336,7 @@ export function MasternodePane({
   };
   const [sheet, setSheet] = useState<"change-keys" | "operator" | "untrack" | null>(null);
   const d = detail.isError ? undefined : detail.data;
+  const compact = useCompact();
   const name = rowName(row);
   const blocked = voteBlocked(row, wallet.watchOnly);
   const outpoint = row.collateral.kind === "known" ? row.collateral.outpoint : null;
@@ -360,7 +365,8 @@ export function MasternodePane({
         </div>
         <div className="mg-pane-actions">
           <div className="mg-actions">
-            {(row.mine || row.tracked) && (
+            {/* A phone leads with the banned notice, which says why it cannot vote (audit C-32). */}
+            {(row.mine || row.tracked) && !(compact && row.status === "pose_banned") && (
               <DashButton variant="tintedBlue" size="small" data-testid="mn-vote" disabled={blocked !== null} why={blocked} onClick={onVote}>
                 {MnText.vote}
               </DashButton>
@@ -403,7 +409,6 @@ export function MasternodePane({
         {row.status === "pose_banned" && (
           <p className="mg-notice mg-notice-danger mn-banned-notice" data-testid="mn-banned">
             <strong>{MnText.banned}</strong> {MnText.bannedText(row.bannedSeenAt === null ? null : shortDate(row.bannedSeenAt))}
-            {canChange && <> {t("masternodes.myMasternodes.bannedMove")}</>}
           </p>
         )}
         {detail.isError && <p className="mg-field-error" data-testid="mn-detail-failed">{mnErrorText(detail.error)}</p>}
@@ -477,7 +482,7 @@ function Facts({ row, detail, shown }: { row: MasternodeRow; detail: MasternodeD
       {row.service && fact("service", t("masternodes.myMasternodes.fact.service"), row.service)}
       {reg?.registeredHeight != null && fact("registered", t("masternodes.myMasternodes.fact.registered"), t("masternodes.myMasternodes.fact.registeredValue", { height: reg.registeredHeight }))}
       {row.mine && reg?.payoutAddress && fact("payout", t("masternodes.myMasternodes.fact.payout"), <>
-        <span className="mono">{shortAddress(reg.payoutAddress)}</span> <span className="mg-muted">{MnText.payoutProvenance}</span>
+        <span className="mono">{shortAddress(reg.payoutAddress)}</span>
       </>)}
       {reg?.operatorReward ? fact("operator-share", t("masternodes.myMasternodes.fact.operatorShare"), isSharedRow(row) ? t("masternodes.shared.session.operatorShareValue", { share: percentText(reg.operatorReward / 100) }) : operatorShare(reg.operatorReward)) : null}
       {list && fact("voting", t("masternodes.myMasternodes.fact.voting"), <span className="mono">{shortAddress(list.votingAddress)}</span>)}
@@ -498,9 +503,9 @@ function Facts({ row, detail, shown }: { row: MasternodeRow; detail: MasternodeD
           last.unattributed ? (
             last.timestamp !== null && shortDate(last.timestamp)
           ) : last.timestamp !== null ? (
-            t.rich("masternodes.myMasternodes.fact.lastPayoutValue", { amount: <AmountText text={shown.compact(last.amount)} unitName={shown.name} />, date: shortDate(last.timestamp) })
+            t.rich("masternodes.myMasternodes.fact.lastPayoutValue", { amount: <AmountText text={shown.brief(last.amount)} unitName={shown.name} />, date: shortDate(last.timestamp) })
           ) : (
-            <AmountText text={shown.compact(last.amount)} unitName={shown.name} />
+            <AmountText text={shown.brief(last.amount)} unitName={shown.name} />
           ),
         )}
       {fact("pose", t("masternodes.myMasternodes.fact.pose"), <>
@@ -536,7 +541,7 @@ function Payouts({ payouts, row, rows, name, shown }: { payouts: ReturnType<type
         <div key={g.heading} data-testid={g.flagged ? "mn-payouts-flagged" : "mn-payouts-attributed"}>
           <h3 className="mg-section-title">{g.heading}</h3>
           <p className="mg-small">
-            {t.rich("masternodes.myMasternodes.payoutsIn", { amount: <AmountText text={shown.compact(g.total)} unitName={shown.name} />, count: g.count })} ·{" "}
+            {t.rich("masternodes.myMasternodes.payoutsIn", { amount: <AmountText text={shown.brief(g.total)} unitName={shown.name} />, count: g.count })} ·{" "}
             <DashButton
               variant="tintedBlue"
               size="small"
@@ -583,7 +588,6 @@ function RenameSheet({ row, onClose }: { row: MasternodeRow; onClose: () => void
         <label className={`mg-field ${error ? "has-error" : ""}`}>
           {t("masternodes.myMasternodes.renameName")}
           <input data-testid="mn-rename-input" value={label} maxLength={MAX_LABEL} placeholder={rowName({ ...row, label: null })} autoComplete="off" data-autofocus onChange={(e) => setLabel(e.target.value)} />
-          <span className="mg-field-help">{t("masternodes.myMasternodes.renameHelp")}</span>
           {error && (
             <span className="mg-field-error" role="alert" data-testid="mn-rename-error">
               {error}

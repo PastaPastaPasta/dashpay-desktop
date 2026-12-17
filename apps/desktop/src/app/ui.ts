@@ -10,7 +10,10 @@ export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
-export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** `currency`: a phone's Local currency page (its Settings hub row); a window shows it in General. */
+export type SettingsTab = "general" | "currency" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
+export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** Pay's two ways (DASHPAY §4): to a contact, or to an address. */
 
@@ -70,6 +73,8 @@ export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } |
 
 export interface UiState {
   route: Route;
+  /** The compact layout's More hub covers the route (app/navigation.ts); every navigation closes it. */
+  more: boolean;
   /** Kept until cleared on Activity, replaced by a navigation that sets one. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
@@ -79,6 +84,10 @@ export interface UiState {
   dexPrefill: DexPrefill | null;
   /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
   dexOrderId: string | null;
+  /** The phone's full-screen scanner is open over the page (components/ScanScreen.tsx). */
+  scanner: boolean;
+  /** Pay opens its review once the payment a scan filled in is ready; Pay clears it once taken. */
+  payReview: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   /** Counts the entries that opened a fresh Activity (openActivity). */
@@ -89,11 +98,19 @@ export interface UiState {
   payCoins: string[] | null;
   /** The selected contact and the wallet identity that pays them. */
   payContact: { walletId: string; identity: string; contact: string } | null;
+  /** Another open wallet selected as Pay's recipient. */
+  payWallet: { walletId: string; targetWalletId: string } | null;
   toolsTab: ToolsTab;
   /** Pay's Create Unsigned (U-05 D18): the PSBT Tools ▸ PSBT opens with, and whether it reached
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** The card (its test id) Settings opens at, as a search result asks; Settings clears it once there. */
+  settingsFocus: string | null;
+  /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
+  exploreTab: ExploreTabId | null;
+  /** The Spend & buy screen showing: on a phone each is a screen of its own, titled by its name. */
+  exploreShown: ExploreTabId;
   focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
@@ -103,6 +120,10 @@ export interface UiState {
   appConnect: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin } | null;
   /** Requests that arrived while one was shown, in order: never swapped in under the user. */
   appConnectQueue: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin }[];
+  /** The `dashpay://sign` request "Sign for an app" shows: its inbox id and optional return host. */
+  appSign: { linkId: string; returnsTo: string | null } | null;
+  /** Signing requests that arrived while one was shown, in order. */
+  appSignQueue: { linkId: string; returnsTo: string | null }[];
   /** The wallet the window shows; `null` = the first. */
   walletId: string | null;
   /** Txid whose detail sheet is open. */
@@ -111,6 +132,8 @@ export interface UiState {
   /** The wallet Show Recovery Phrase opens on when Settings ▸ Wallets picked one; `null`: the
    * window's wallet. */
   recoveryWallet: string | null;
+  /** The recovery phrase sheet is the backup: the phrase, then its check. */
+  recoveryBackup: boolean;
   /** The role Masternode keys opens on (`null`: owner). */
   mnKeysRole: MasternodeKeyRoleName | null;
   /** Onboarding covers the shell: the first wallet, or Wallet ▸ Add Wallet… (U-02 D1). Only
@@ -150,7 +173,8 @@ export interface UiState {
   system: ThemeName;
 }
 
-/** dw-app's `UiSettings::default()`: what a missing settings file reads as. */
+/** dw-app's `UiSettings::default()` on a computer: what a missing settings file reads as until the
+ * engine answers (a phone's Auto-Lock default is settings/autoLock.ts `defaultAutoLockSecs`). */
 export const DEFAULT_PREFS: UiSettings = {
   theme: null,
   unit: "dash",
@@ -170,6 +194,7 @@ export const DEFAULT_PREFS: UiSettings = {
   bitrefillGiftCardsNetworks: [],
   cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
+  homeShortcuts: {},
 };
 
 /** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */
@@ -186,27 +211,37 @@ function savedSidebarCollapsed(): boolean {
 
 let state: UiState = {
   route: "home",
+  more: false,
   activityFilter: null,
   payPrefill: null,
   payRequest: null,
   dexPrefill: null,
   dexOrderId: null,
+  scanner: false,
+  payReview: false,
   payLinks: 0,
   activityLinks: 0,
   contactPrefill: null,
   payCoins: null,
   payContact: null,
+  payWallet: null,
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  settingsFocus: null,
+  exploreTab: null,
+  exploreShown: "spend",
   focusUpdates: false,
   invitation: null,
   appConnect: null,
   appConnectQueue: [],
+  appSign: null,
+  appSignQueue: [],
   walletId: null,
   detail: null,
   dialog: null,
   recoveryWallet: null,
+  recoveryBackup: false,
   mnKeysRole: null,
   onboarding: false,
   forgotPassphrase: false,
@@ -241,7 +276,7 @@ export const ui = {
 
 /** A view holding unsaved work (DP4-03 D11): asked before `navigate` leaves for `route`; `true`
  * when it holds the navigation, which it runs with `go` once the user agrees. */
-export type LeaveGuard = (route: Route, go: () => void) => boolean;
+export type LeaveGuard = (route: Route | "more", go: () => void) => boolean;
 let leaveGuard: LeaveGuard | null = null;
 
 /** Installs `guard` until the returned function removes it. */
@@ -254,24 +289,39 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
 
 /** The toolbar's wallet switch: a route filter (a node's payouts), the coins Coin Selection put in
  * Pay and the contact picked on it belong to the wallet they came from; a payment link stays (PAY-6). */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null });
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null, payContact: null, payWallet: null });
 
 /** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
  * payee and form unless the caller names a contact or fills the form (openPayForm). */
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
-  const go = () => ui.set({ route, detail: null, dexOrderId: null, ...patch });
+  const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, dexOrderId: null, exploreTab: null, ...patch });
   if (!leaveGuard?.(route, go)) go();
+}
+
+/** Opens Spend & buy on one product's tab. */
+export const openExplore = (tab: ExploreTabId) => navigate("explore", { exploreTab: tab });
+
+/** Opens the compact layout's More hub over the route, as `navigate` does: a view holding unsaved
+ * work is asked first. */
+export function openMore() {
+  const go = () => ui.set({ more: true, detail: null });
+  if (!leaveGuard?.("more", go)) go();
 }
 
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
-export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payReview"> = {}) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payWallet: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
+}
+
+/** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
+export function openScanner() {
+  ui.set({ scanner: true });
 }
 
 /** Opens a fresh Pay form to a contact the user picked elsewhere. */
 export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 /** Opens a fresh Activity: the whole history, or the route filter given, with none of the filters
@@ -282,7 +332,7 @@ export function openActivity(patch: Pick<Partial<UiState>, "detail" | "activityF
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
 export function openPaymentRequest(request: PaymentRequestLink) {
-  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1 });
+  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payWallet: null, payLinks: ui.get().payLinks + 1 });
 }
 
 export function useUi<T>(select: (s: UiState) => T): T {
@@ -297,7 +347,13 @@ export function useSecretScreen(active = true): Protection {
   useEffect(() => {
     if (!active) return;
     ui.set({ secrets: ui.get().secrets + 1 });
-    return () => ui.set({ secrets: ui.get().secrets - 1 });
+    // Released a frame after the view is gone, so no frame of it is drawn unprotected; a secret view
+    // that replaces this one counts before then, so the protection never drops between them.
+    return () => {
+      const release = () => ui.set({ secrets: ui.get().secrets - 1 });
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
+      else release();
+    };
   }, [active]);
   // Before the shell has heard of this view, whatever the store says is about the last one.
   return useUi((s) => (s.secrets > 0 ? s.protection : "pending"));

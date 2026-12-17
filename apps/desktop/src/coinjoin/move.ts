@@ -3,7 +3,7 @@
 // address of the same wallet; the outcome shows what moved, what remains, and a chunk whose
 // broadcast outcome is unknown, whose Try again sends the same signed transaction again. Into
 // Shielded it is one asset lock of every coin, applied as any add to Shielded (a lock not applied
-// yet is finished from Unfinished transfers on Home); above `SHIELD_MOVE_MAX_COINS` (50) coins the coins are combined first inside the
+// yet is pending on Shielded's row and finished from there); above `SHIELD_MOVE_MAX_COINS` (50) coins the coins are combined first inside the
 // CoinJoin account, then moved once that round confirms. The plan step reads the plan,
 // the confirm step asks for a spend grant of its total (U-05's GrantModel). Mixing has to stop
 // first: the engine refuses while it runs and the sheet offers Stop Mixing. One flow per wallet,
@@ -65,13 +65,6 @@ export const MOVE_COPY = {
   card: {
     get title() {
       return t("coinjoin.move.card.title");
-    },
-    get text() {
-      return t("coinjoin.move.card.text");
-    },
-    /** Where the network has Shielded. */
-    get textShielded() {
-      return t("coinjoin.move.card.textShielded");
     },
     get open() {
       return t("coinjoin.move.card.open");
@@ -743,6 +736,8 @@ export class ReturnToCoreFlow extends Model {
   }
 
   async returnNow() {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { plan } = this;
     if (this.running || !plan || this.step !== "confirm") return;
     this.running = true;
@@ -753,7 +748,7 @@ export class ReturnToCoreFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.returnFromMixing(this.walletId, plan.quoteId, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.result = got.value;
         this.step = "done";

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, openTransfer, platformMoveWhy, trackPageErrors } from "./helpers";
+import { armed, authorize, finishFromBalance, fixtureUrl, openTransfer, pendingCaption, platformMoveWhy, trackPageErrors } from "./helpers";
 
 // 0.2 X1b slice 1 on the fixture backend: Receive on Platform, and Pay ▸ To an address paying a
 // Platform address from the Platform balance (quote with the fee bound, Max, confirm, outcomes,
@@ -64,10 +64,9 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-fee-source")).not.toBeEmpty();
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.01006500 tDASH");
     await expect(page.getByTestId("platform-send-retry-note")).toHaveCount(0);
-    await expect(page.getByTestId("platform-send-fee-source")).toContainText("it can be more: up to everything that address holds then (0.29000000 tDASH after this payment, plus anything sent to it later)");
+    await expect(page.getByTestId("platform-send-fee-source")).toContainText("but can be up to what that address holds (0.29000000 tDASH after this payment, plus anything sent to it later)");
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     await expect(page.getByTestId("platform-send-outcome-text")).toContainText("About 0.01006500 tDASH left your Platform balance");
     await page.getByTestId("platform-send-done").click();
@@ -85,8 +84,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("pay-continue").click();
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_send"));
     const sheet = page.getByTestId("platform-send-sheet");
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-body")).toHaveAttribute("data-step", "running");
     await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
     await sheet.getByRole("button", { name: "Close", exact: true }).click();
@@ -107,8 +105,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("pay-amount").fill("0.25");
     await page.getByTestId("pay-fee-line").waitFor();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     // The payment's events reach the form behind the result: wait until the app is quiet again.
     const calls = () => page.evaluate(() => [...window.__dwFixture!.calls]);
@@ -149,9 +146,8 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-recipient")).toHaveText("0.39993500 tDASH");
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.40000000 tDASH");
     await expect(page.getByText("Recipient gets, about")).toBeVisible();
-    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("which may be more than the estimate");
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("so the recipient gets a little less");
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     // The send emptied the balance: the result stays until it is closed.
     await page.getByTestId("platform-send-done").click();
@@ -163,13 +159,12 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Waiting for Platform");
-    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Do not pay again");
+    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Don't pay again");
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill(PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("hero").waitFor();
@@ -202,8 +197,7 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Did not go through");
     await expect(page.getByTestId("platform-send-outcome-text")).toContainText("may still go through");
     await expect(page.getByTestId("platform-send-view")).toBeVisible();
@@ -225,13 +219,12 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Did not go through");
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill("tdash1sq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
     await page.getByTestId("platform-send-intro").waitFor();
-    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it to finish, or press Retry that payment");
+    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it, or retry that same payment");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
   });
 
@@ -240,14 +233,12 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Did not go through");
     await page.getByTestId("platform-send-retry").click();
     await expect(page.getByTestId("platform-send-confirm-to")).toHaveText(PAYEE);
     await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText("0.01000000 tDASH");
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send").length)).toBe(2);
     await page.getByTestId("platform-send-done").click();
@@ -278,8 +269,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-fee-line").waitFor();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send").length)).toBe(1);
   });
@@ -289,8 +279,7 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Did not go through");
     // Platform takes the held payment after all, before Activity has been read again.
     const credits = () => page.evaluate(() => window.__dwFixture!.world.pending.platform!.addresses.reduce((n, a) => n + BigInt(a.credits), 0n).toString());
@@ -301,8 +290,7 @@ test.describe("Pay from Platform", () => {
     expect(await credits()).toBe("38993500000");
     await page.getByTestId("platform-send-retry").click();
     await expect(page.getByTestId("platform-send-retry-note")).toHaveText("This retries your earlier payment. If that one went through, nothing more is sent.");
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     await expect(page.getByTestId("platform-send-outcome-text")).toContainText("left your Platform balance");
     // Paid once: the recipient's debit was taken by the landed send only.
@@ -321,15 +309,13 @@ test.describe("Pay from Platform", () => {
     await page.evaluate(() => {
       window.__dwFixture!.world.pending.platform!.addresses[1].credits = "50000000000";
     });
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-refusal")).toHaveText("Balances changed since you reviewed this payment; review it again.");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "send").length)).toBe(0);
     await page.getByTestId("platform-send-refused-back").click();
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("platform-send-confirm-fee-source")).toHaveText(second);
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "send").length)).toBe(1);
   });
@@ -339,8 +325,7 @@ test.describe("Pay from Platform", () => {
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-retry")).toBeVisible();
     await page.evaluate(() => {
       const p = window.__dwFixture!.world.pending.platform!;
@@ -365,8 +350,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-to")).toHaveText(PAYEE);
     await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText("0.01000000 tDASH");
     await expect(page.getByTestId("platform-send-retry-note")).toBeVisible();
-    await page.getByTestId("platform-send-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-send-go"));
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send").length)).toBe(1);
     await page.getByTestId("platform-send-done").click();
@@ -379,8 +363,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await expect(page.getByTestId("platform-move-view")).toHaveCount(0);
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
   });
 
@@ -399,14 +382,14 @@ test.describe("Pay from Platform", () => {
     await open(page, "platform-move-failed-may-land");
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
-    await expect(page.getByTestId("pay-problem")).toHaveText("A move to your Dash wallet may still go through. Wait for it to finish, or move again from Transfer on Home.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("A move to your Dash wallet may still go through. Wait for it, or move again from Transfer.");
     await expect(page.getByTestId("platform-send-earlier")).toHaveCount(0);
   });
 
   test("a held send keeps Pay from Platform back", async ({ page }) => {
     await open(page, "platform-send-held");
     await payTo(page, PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("platform-send-waiting-view")).toBeVisible();
   });
 
@@ -439,7 +422,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
     const confirm = page.getByTestId("platform-fund-confirm");
-    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash wallet/);
+    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash\s*To/);
     await expect(page.getByTestId("platform-fund-confirm-to-label")).toHaveText("Your Platform address");
     const to = page.getByTestId("platform-fund-confirm-to");
     await expect(to.locator("bdi")).toHaveAttribute("title", "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");
@@ -451,13 +434,12 @@ test.describe("Home", () => {
     await expect(confirm).toContainText("Platform fee");
     await expect(confirm).toContainText(/You’ll receive (about|at least)/);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("platform-fund-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await authorize(page, page.getByTestId("platform-fund-go"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await expect(page.getByTestId("platform-fund-body")).toContainText("New balance");
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("platform-fund-finish")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund").length)).toBe(1);
     expect(errors).toEqual([]);
   });
@@ -467,18 +449,16 @@ test.describe("Home", () => {
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-fund-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Locked, not applied");
+    await authorize(page, page.getByTestId("platform-fund-go"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Not added yet");
     await expect(page.getByTestId("platform-fund-outcome-text")).toHaveText(
-      "Your 0.50000000 tDASH is locked, but adding it to Platform stopped before it was applied. Choose Finish: it adds the same locked Dash, not more.",
+      "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
     );
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("platform-fund-outcome-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await authorize(page, page.getByTestId("platform-fund-outcome-finish"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
     expect(calls).toEqual(["platform_fund", "resume_platform_fund"]);
     expect(errors).toEqual([]);
@@ -486,53 +466,59 @@ test.describe("Home", () => {
 
   test("a Finish refused before its apply offers Finish on the same lock again", async ({ page }) => {
     const errors = await open(page, "paddr-fund-resume-ended");
-    await page.getByTestId("platform-fund-finish").click();
-    await authorize(page);
+    await authorize(page, () => finishFromBalance(page, "platform"));
     await expect(page.getByTestId("platform-fund-refusal")).toHaveText(
-      "Your 0.50000000 tDASH is locked, but adding it to Platform stopped before it was applied. Choose Finish: it adds the same locked Dash, not more.",
+      "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
     );
     await expect(page.getByTestId("platform-fund-refused-back")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("platform-fund-refused-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await authorize(page, page.getByTestId("platform-fund-refused-finish"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
     expect(calls).toEqual(["resume_platform_fund", "resume_platform_fund"]);
     expect(errors).toEqual([]);
   });
 
-  test("credits moved from Shielded read as From Shielded in Activity, never as sent or received", async ({ page }) => {
+  test("credits moved from Shielded read as Unshield in Activity, never as sent or received", async ({ page }) => {
     const errors = await open(page, "paddr-from-shielded");
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     const row = page.locator('[data-txid="platform:fromShielded:from-shielded-5a5a"]');
-    await expect(row).toContainText("From Shielded");
+    await expect(row).toContainText("Unshield");
     await expect(row).not.toContainText("Received");
     await expect(row).not.toContainText("Sent");
     expect(errors).toEqual([]);
   });
 
-  test("a lock waiting for its proof stays as Pending: Finish applies it", async ({ page }) => {
+  test("a lock waiting for its proof is pending on Platform's row, with no card and no Finish", async ({ page }) => {
     const errors = await open(page, "paddr-fund-proof-waiting");
-    await expect(page.getByTestId("platform-fund-unfinished")).toContainText("was locked to add to Platform and is not applied yet.");
-    await expect(page.getByTestId("platform-fund-finish")).toHaveText("Finish");
-    await page.getByTestId("platform-fund-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await page.getByTestId("breakdown-platform").click();
+    await expect(page.getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("pending-finish")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("an add ready to finish where every payment asks: the Platform sheet's Finish applies it", async ({ page }) => {
+    const errors = await open(page, "home-pending-fund-ask");
+    await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
+    await authorize(page, () => finishFromBalance(page, "platform"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     expect(errors).toEqual([]);
   });
 
   test("a lock below the Platform fee says why, has no Finish, and Add from Dash wallet still opens and quotes", async ({ page }) => {
     const errors = await open(page, "paddr-fund-too-small");
     // Nothing to do on Home: Add from Dash wallet names the lock.
-    for (const id of ["platform-fund-stuck", "platform-fund-finish", "platform-fund-unfinished", "unfinished-card", "platform-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    for (const id of ["platform-fund-stuck", "pending-finish", "transfer-attention", "platform-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await openTransfer(page, "coreToPlatform");
     const row = page.getByTestId("platform-fund-stuck");
-    await expect(row).toHaveText("0.00005000 tDASH was locked to add to Platform, but it's worth less than the Platform fee, so it can't be added.");
+    await expect(row).toHaveText("0.00005000 tDASH is worth less than the Platform fee, so it can't be added.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await page.getByTestId("transfer-amount").fill("0.5");
@@ -549,19 +535,18 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.0001");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("Too small to add: the smallest amount is 0.00056001 tDASH.");
+    await armed(page.getByTestId("platform-fund-go"));
     await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
   });
 
-  test("a lock that may already be applied says Checking, and Check again resumes it", async ({ page }) => {
+  test("a lock that may already be applied asks on Home in one line, and Check again resumes it", async ({ page }) => {
     await open(page, "paddr-fund-checking");
-    const row = page.getByTestId("platform-fund-checking");
-    await expect(row).toContainText("Checking.");
-    await expect(row).toContainText("This amount may already be on your Platform addresses. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
-    await expect(page.getByTestId("platform-fund-finish")).toHaveText("Check again");
-    await page.getByTestId("platform-fund-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    const row = page.getByTestId("pending-checking");
+    await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Platform/);
+    await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
+    await authorize(page, page.getByTestId("pending-checking-action"));
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-checking")).toHaveCount(0);
+    await expect(page.getByTestId("pending-checking")).toHaveCount(0);
   });
 });

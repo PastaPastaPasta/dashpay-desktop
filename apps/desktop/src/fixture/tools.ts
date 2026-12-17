@@ -506,9 +506,9 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     // coin of the main balance. A network without Shielded has none.
     stuck_shield_fundings: ({ walletId }, { world }): StuckShieldFunding[] => {
       const w = wallet(world, walletId);
-      const priced = (step: string, mixed: boolean, coins: Utxo[]): StuckShieldFunding => ({
+      const priced = (step: string, mixed: boolean, coins: Utxo[], state: StuckShieldFunding["state"] = "maybeSent"): StuckShieldFunding => ({
         step,
-        state: "maybeSent",
+        state,
         repair: { mixed, inputs: coins.length, totalDuffs: coins.reduce((n, u) => n + u.amount, 0), feeDuffs: selfSpendFee(coins.length) },
         blocked: null,
       });
@@ -518,6 +518,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
         ...(world.pending.shielded?.shieldUnknown === "blocked"
           ? [{ step: SHIELD_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "noKnownLock" as const, retryLater: false } }]
           : []),
+        ...(world.pending.shielded?.shieldWillBeSent === "step" ? [priced(SHIELD_STEP, false, mainBalanceCoins(w), "willBeSent")] : []),
+        ...(world.pending.shielded?.shieldWillBeSent === "drainStep" ? [priced(DRAIN_STEP, true, coinJoinAccount(w), "willBeSent")] : []),
       ];
     },
     resolve_stuck_funding: ({ walletId, step, grant: grantId }, { world }) => {
@@ -528,17 +530,20 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       const r = world.dashpay.registrations.find((x) => x.draft === draft);
       // A move into Shielded's (fixture/shielded.ts): its CoinJoin coins go back, its fee within the grant.
       const drain = step === DRAIN_STEP && world.coinjoin.drainUnknown === "stuck";
+      const drainWillBeSent = step === DRAIN_STEP && world.pending.shielded?.shieldWillBeSent === "drainStep";
       const plain = step === SHIELD_STEP && world.pending.shielded?.shieldUnknown === true;
-      const shield = drain || plain;
+      const plainWillBeSent = step === SHIELD_STEP && world.pending.shielded?.shieldWillBeSent === "step";
+      const shield = drain || drainWillBeSent || plain || plainWillBeSent;
       if (!shield && !topUp && (!r || r.waiting !== "fundingUnknown")) throw fail("stuck_funding", "funding state is known", { kind: "stuckFunding", refusal: { kind: "notStuck", status: null }, retryLater: false });
       const g = grant(world, grantId, walletId, ["spend"]);
       if (!g) throw fail("vault.grant_invalid", "grant invalid");
       const w = wallet(world, walletId);
-      const fee = selfSpendFee((drain ? coinJoinAccount(w) : mainBalanceCoins(w)).length);
+      const fee = selfSpendFee((drain || drainWillBeSent ? coinJoinAccount(w) : mainBalanceCoins(w)).length);
       if (shield && g.grant.purpose.kind === "spend" && g.grant.purpose.maxDuffs < fee) throw fail("send.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: g.grant.purpose.maxDuffs, outflow: fee });
       useGrant(world, grantId);
       if (drain) world.coinjoin.drainUnknown = undefined;
       else if (plain) world.pending.shielded!.shieldUnknown = undefined;
+      else if (drainWillBeSent || plainWillBeSent) world.pending.shielded!.shieldWillBeSent = undefined;
       else if (topUp) world.dashpay.credits!.stuck = world.dashpay.credits!.stuck.filter((x) => x !== topUp);
       else r!.waiting = null;
       return { txid: txidOf(step) };

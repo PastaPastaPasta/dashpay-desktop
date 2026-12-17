@@ -5,7 +5,7 @@ import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID, SECOND_WALLET_ID } from 
 import { FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../src/fixture/settings";
 import { SecurityText } from "../src/settings/security";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { SETTINGS_VIEWS, showSettingsView } from "./settings";
 import { PAYEE } from "./wallet";
 
@@ -91,7 +91,7 @@ test.describe("General", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
     // A launch theme wins and says so.
     await settings(page, "general", "funded", "light");
-    await expect(page.getByTestId("settings-display")).toContainText("Light is in use for this session. Your choice below applies the next time DashPay Desktop starts normally.");
+    await expect(page.getByTestId("settings-display")).toContainText("Light until the next start.");
   });
 
   test("QT141_resetOptionsAsksFirst", async ({ page }) => {
@@ -101,6 +101,8 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-reset-sheet")).toContainText("Confirm options reset");
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
+    // The early-release notice already acknowledged is not asked again.
+    await expect(page.getByTestId("pre-release-notice")).toHaveCount(0);
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
@@ -137,8 +139,10 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-network-choice")).toBeVisible();
     // MP-01 brought the local currency: a 0.1 install has not seen the disclosure, so it is off.
     await expect(page.getByTestId("settings-currency-on")).not.toBeChecked();
-    await expect(page.getByTestId("settings-currency")).toContainText("rates.ctx.com");
-    await expect(page.getByTestId("settings-proxy")).toContainText("Tor and SOCKS5 proxy support are coming soon.");
+    await page.getByTestId("settings-currency-privacy").click();
+    await expect(page.getByTestId("settings-currency-privacy-sheet")).toContainText("rates.ctx.com");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-proxy")).toHaveCount(0);
     await expect(page.getByTestId("settings-data-dir")).toContainText("/home/user/.local/share/dashwallet");
   });
 });
@@ -227,13 +231,28 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-autohide")).toBeChecked();
   });
 
+  test("the spending limit says what it counts and what 0 does, behind its ⓘ", async ({ page }) => {
+    await settings(page, "security");
+    const label = await page.locator('label[for$="-spend-limit"]').boundingBox();
+    const tip = await page.getByTestId("settings-spend-limit-info").boundingBox();
+    const gap = tip!.x - (label!.x + label!.width);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(12);
+    await page.getByTestId("settings-spend-limit-info").click();
+    await expect(page.getByTestId("settings-spend-limit-info-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.");
+  });
+
   test("IOS009_deleteAllWithTypedSentence", async ({ page }) => {
     const errors = await settings(page, "security", "two-wallets");
     await page.getByTestId("settings-wipe").click();
+    // Continue stays off until the sentence is typed as shown.
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
     await page.getByTestId("settings-wipe-sentence").fill("I accept");
-    await page.getByTestId("settings-wipe-continue").click();
-    await expect(page.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
+    await page.getByTestId("settings-wipe-sentence").press("Enter");
+    await expect(page.getByTestId("settings-wipe-passphrase-field")).toHaveCount(0);
     await page.getByTestId("settings-wipe-sentence").fill(SecurityText.wipeAcceptPhrase);
+    await expect(page.getByTestId("settings-wipe-continue")).toBeEnabled();
     await page.getByTestId("settings-wipe-continue").click();
     await page.getByTestId("settings-wipe-passphrase-field").fill(PASS);
     await page.getByTestId("settings-wipe-passphrase-submit").click();
@@ -354,9 +373,9 @@ test.describe("Wallets", () => {
 
   test("the Remove wallet warning matches the wallet's recovery material", async ({ page }) => {
     for (const [summary, warning] of [
-      [{ hasMnemonic: true, legacyIssued: false }, "recovery phrase and its BIP39 passphrase"],
-      [{ hasMnemonic: false, legacyIssued: false }, "Only a wallet backup or export"],
-      [{ hasMnemonic: true, legacyIssued: true }, "Only a wallet backup or export"],
+      [{ hasMnemonic: true, legacyIssued: false }, "recovery phrase (and BIP39 passphrase, if set)"],
+      [{ hasMnemonic: false, legacyIssued: false }, "Only a backup made before removal"],
+      [{ hasMnemonic: true, legacyIssued: true }, "Only a backup made before removal"],
     ] as const) {
       await page.goto(fixtureUrl("two-wallets", "light"));
       await page.getByTestId("toolbar").waitFor();
@@ -372,6 +391,8 @@ test.describe("Wallets", () => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${A}-remove`).click();
     await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
+    // One warning: the question that says the same is not shown under it.
+    await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("To restore it");
     await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
     await page.getByTestId(`${B}-remove`).click();
     await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
@@ -381,10 +402,10 @@ test.describe("Wallets", () => {
   });
 
   for (const [reason, text] of [
-    ["inFlight", "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed."],
+    ["inFlight", "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed."],
     [
       "carriedOver",
-      "DashPay Desktop can't tell whether an earlier Shielded payment from this wallet went through, so nothing was removed. You can keep using this wallet, but this version may not be able to remove it.",
+      "An earlier Shielded payment from this wallet hasn't settled, so nothing was removed. You can keep using this wallet.",
     ],
   ] as const) {
     test(`a removal refused (${reason}) says why and removes nothing`, async ({ page }) => {
@@ -415,7 +436,7 @@ test.describe("Wallets", () => {
     await page.getByTestId("settings-remove-passphrase-field").fill(PASS);
     await page.getByTestId("settings-remove-passphrase-submit").click();
     await expect(page.getByTestId("settings-remove-sheet")).toContainText("Wait before removing this wallet");
-    await expect(page.getByTestId("settings-remove-awaiting")).toContainText("isn't final on the network yet");
+    await expect(page.getByTestId("settings-remove-awaiting")).toContainText("isn't final yet");
     await expect(page.getByTestId("settings-remove-anyway")).toHaveText("Remove anyway");
     // Cancel leaves the wallet in place.
     await page.getByTestId("settings-remove-awaiting-cancel").click();
@@ -532,8 +553,8 @@ test.describe("Backups", () => {
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("The latest automatic backup failed");
     const year = new Date(failedAt * 1000).getUTCFullYear();
-    await expect(row).toContainText(new RegExp(`DashPay Desktop could not write an automatic backup of Main on [^.]*${year}`));
-    await expect(row).toContainText("and that DashPay Desktop can write to it.");
+    await expect(row).toContainText(new RegExp(`Couldn't back up Main automatically on [^.]*${year}`));
+    await expect(row).toContainText("and check the backup folder has free space.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await row.getByTestId("settings-backup-failed-back-up").click();
     await expect(page.getByTestId("settings-backup-sheet")).toContainText("Back up Main");
@@ -608,7 +629,7 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-show-folder-error")).toContainText("The backup folder couldn't be opened.");
     await page.evaluate(() => (window.__dwFixture!.world.settings.backupFolderMissing = true));
     await page.getByTestId("settings-show-folder").click();
-    await expect(page.getByTestId("settings-show-folder-error")).toContainText("There's no backup folder yet.");
+    await expect(page.getByTestId("settings-show-folder-error")).toContainText("No backups yet.");
     // Once it opens again, the message goes.
     await page.evaluate(() => {
       const s = window.__dwFixture!.world.settings;
@@ -779,7 +800,7 @@ test.describe("About", () => {
 });
 
 test.describe("axe", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const view of SETTINGS_VIEWS)
       test(`axe settings-${view} ${theme}`, async ({ page }) => {
         const errors = trackPageErrors(page);

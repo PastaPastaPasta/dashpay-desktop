@@ -6,7 +6,27 @@ import { runTrezorOperation, type TrezorPromptApi } from "./trezorPrompt";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
-import type { AddressPurposeName, ChosenNetwork, DisplayUnit, FeeMode, OutPoint, JsonValue } from "./generated/types";
+import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
+import { device } from "../app/device";
+import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
+
+/** A vault is about to be sealed under `passphrase` by dw-app, which refuses one of the app's own
+ * credential markers (`\0dw:…`): a routing slip fails here, before any call is made. */
+function sealing<T>(passphrase: string, call: () => Promise<T>): Promise<T> {
+  if (passphrase.startsWith("\u0000dw:")) return Promise.reject({ code: "invalid_argument", message: "a credential marker is not a passphrase", data: null } satisfies AppError);
+  return call();
+}
+
+/** Old or new is a PIN marker: change PIN, PIN to passphrase, or passphrase or device lock to PIN.
+ * A change that went through stays done when the status cannot be read after it: `null` then. */
+function changePin(oldPassphrase: string, newPassphrase: string): Promise<LockStatus | null> {
+  if (!isPinCredential(newPassphrase)) return sealing(newPassphrase, () => cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase));
+  const pin = pinOf(newPassphrase);
+  const statusAfter = () => cmd.lockStatus().catch(() => null);
+  if (isPinCredential(oldPassphrase)) return cmd.changePin(pinOf(oldPassphrase), pin).then(statusAfter);
+  if (isDeviceCredential(oldPassphrase)) return cmd.deviceToPin(pin, devicePrompt("confirm")).then(statusAfter);
+  return cmd.passphraseToPin(oldPassphrase, pin);
+}
 
 // Read once, when the module loads: the fixture backend's mock IPC installs its own
 // `__TAURI_INTERNALS__` later, and must not make Tauri-only tools look reachable.
@@ -57,7 +77,21 @@ export class IpcBackend implements Backend {
     private readonly clock: () => Date = () => new Date(),
     /** The fixture's fixed locale; the system's (`undefined`) otherwise. */
     private readonly baseLocale: string | undefined = undefined,
+    /** The fixture build's choice of whether it makes PIN wallets. */
+    private readonly fixturePin: boolean = true,
   ) {}
+
+  /** PIN wallets: the fixture's choice; in the app, a phone (docs/design/MOBILE-UNLOCK.md, "App PIN"). */
+  get pinSupported(): boolean {
+    return this.kind === "fixture" ? this.fixturePin : device.info.mobile;
+  }
+
+  /** A PIN flow: the app's PIN commands; the fixture build's phone takes the PIN marker in its
+   * passphrase commands (src/fixture/phone.ts). */
+  #pin<T>(fixture: () => Promise<T>, app: () => Promise<T>): Promise<T> {
+    if (!this.pinSupported) return Promise.reject({ code: "app.pin_unavailable", message: "no app PIN here", data: null } satisfies AppError);
+    return this.kind === "fixture" ? fixture() : app();
+  }
 
   /** The base locale, or the language chosen in Settings when it is not the system's (MP-14). */
   get locale(): string | undefined {
@@ -74,24 +108,90 @@ export class IpcBackend implements Backend {
   listWallets = () => cmd.listWallets();
   lockStatus = () => cmd.lockStatus();
   recentNotices = () => cmd.recentNotices();
-  unlock = (passphrase: string) => cmd.unlock(passphrase);
-  unlockMixingOnly = (passphrase: string) => cmd.unlockMixingOnly(passphrase);
+  // The device marker (app/deviceUnlock.ts) becomes the device commands: the engine shows the
+  // system prompt. It is never sent as a passphrase.
+  unlock = (passphrase: string) =>
+    isPinCredential(passphrase)
+      ? this.#pin(() => cmd.unlock(passphrase), () => cmd.unlockWithPin(pinOf(passphrase), false))
+      : isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(false, devicePrompt(this.#pinWallet ? "pinUnlock" : "biometricUnlock"))
+        : cmd.unlock(passphrase);
+  unlockMixingOnly = (passphrase: string) =>
+    isPinCredential(passphrase)
+      ? this.#pin(() => cmd.unlockMixingOnly(passphrase), () => cmd.unlockWithPin(pinOf(passphrase), true))
+      : isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(true, devicePrompt(this.#pinWallet ? "pinUnlock" : "biometricUnlock"))
+        : cmd.unlockMixingOnly(passphrase);
   lock = () => cmd.lock();
   autoLock = () => cmd.autoLock();
   lastLockReport = () => cmd.lastLockReport();
   leases = () => cmd.leases();
-  createVault = cmd.createVault;
+  createVault = (passphrase: string | null) =>
+    isPinCredential(passphrase)
+      ? this.#pin(() => cmd.createVault(passphrase), () => cmd.createVaultWithPin(pinOf(passphrase)))
+      : isDeviceCredential(passphrase)
+        ? cmd.createVaultWithDevice(devicePrompt("create"))
+        : passphrase === null
+          ? cmd.createVault(null)
+          : sealing(passphrase, () => cmd.createVault(passphrase));
+  /** The last status read named a PIN wallet: its biometric prompts go back to the pad, not to a passphrase. */
+  #pinWallet = false;
+  deviceUnlockStatus = () =>
+    orAbsent(cmd.deviceUnlockStatus()).then((status) => {
+      this.#pinWallet = status?.pin === true;
+      return status;
+    });
+  deviceUnlockPinProbe = () => orAbsent(cmd.deviceUnlockPinProbe());
+  enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
+  removeBiometricUnlock = () => cmd.removeBiometricUnlock();
+  setPinBiometric = (pin: string, on: boolean) =>
+    this.#pin(
+      async () => {
+        // The fixture: both ways take the PIN itself, under its counter.
+        const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
+        if (on)
+          return cmd.enrollBiometricUnlock(grant.id, devicePrompt("pinEnroll")).catch(async (e: unknown) => {
+            await cmd.revokeGrant(grant.id).catch(() => null);
+            throw e;
+          });
+        await cmd.revokeGrant(grant.id).catch(() => null);
+        return cmd.removeBiometricUnlock();
+      },
+      () => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("pinEnroll")),
+    );
+  dropPhraseCheck = cmd.dropPhraseCheck;
+  resetPinWithBiometric = (newPin: string) =>
+    this.#pin(
+      () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
+      () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
+    );
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
-  authorize = cmd.authorize;
-  authorizeSet = cmd.authorizeSet;
-  authorizePlatformSend = (...a: Parameters<typeof cmd.authorizePlatformSend>) => orUnavailable(cmd.authorizePlatformSend(...a));
+  authorize = (purpose: GrantPurposeSpec, walletId: string | null, credential: CredentialSpec) => cmd.authorize(purpose, walletId, engineCredential(credential));
+  authorizeSet = (purposes: GrantPurposeSpec[], walletId: string | null, credential: CredentialSpec) => cmd.authorizeSet(purposes, walletId, engineCredential(credential));
+  authorizePlatformSend = (walletId: string, operation: string, credential: CredentialSpec) => orUnavailable(cmd.authorizePlatformSend(walletId, operation, engineCredential(credential)));
   beginFlow = cmd.beginFlow;
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
-  recoverWithMnemonic = cmd.recoverWithMnemonic;
+  phraseBackups = cmd.phraseBackups;
+  checkNewPhrase = cmd.checkNewPhrase;
+  confirmPhraseBackup = cmd.confirmPhraseBackup;
+  adoptPhraseBackups = cmd.adoptPhraseBackups;
+  recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
+    isPinCredential(newPassphrase)
+      ? this.#pin(
+          () => cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase),
+          () => cmd.recoverWithPin(walletId, mnemonic, bip39Passphrase, pinOf(newPassphrase)),
+        )
+      : isDeviceCredential(newPassphrase)
+        ? cmd.recoverWithDevice(walletId, mnemonic, bip39Passphrase, devicePrompt("create"))
+        : sealing(newPassphrase, () => cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase));
   dispatchStatus = cmd.dispatchStatus;
   balance = (walletId: string) => cmd.balance(walletId);
   syncStatus = () => cmd.syncStatus();
@@ -124,6 +224,12 @@ export class IpcBackend implements Backend {
   unshieldToCore: Backend["unshieldToCore"] = (walletId, credits, to, grant, confirmed, progressId) => orUnavailable(cmd.unshieldToCore(walletId, credits, to, grant, confirmed, progressId ?? null));
   unshieldToPlatformQuote = (...a: Parameters<typeof cmd.unshieldToPlatformQuote>) => orUnavailable(cmd.unshieldToPlatformQuote(...a));
   unshieldToPlatform: Backend["unshieldToPlatform"] = (walletId, credits, to, grant, confirmed, progressId) => orUnavailable(cmd.unshieldToPlatform(walletId, credits, to, grant, confirmed, progressId ?? null));
+  shieldedMoveQuote = (...a: Parameters<typeof cmd.shieldedMoveQuote>) => orUnavailable(cmd.shieldedMoveQuote(...a));
+  shieldedMost = (...a: Parameters<typeof cmd.shieldedMost>) => orUnavailable(cmd.shieldedMost(...a));
+  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null));
+  shieldedMoveFinish: Backend["shieldedMoveFinish"] = (walletId, id, grant, progressId) => orUnavailable(cmd.shieldedMoveFinish(walletId, id, grant, progressId ?? null));
+  shieldedMoveDismiss = (...a: Parameters<typeof cmd.shieldedMoveDismiss>) => orUnavailable(cmd.shieldedMoveDismiss(...a));
+  shieldedMoves = (walletId: string) => orAbsent(cmd.shieldedMoves(walletId));
   shieldedHistory = (walletId: string, offset: number, limit: number) => orAbsent(cmd.shieldedHistory(walletId, offset, limit));
   platformAddresses = (walletId: string) => orAbsent(cmd.platformAddresses(walletId));
   platformActivity = (walletId: string) => orAbsent(cmd.platformActivity(walletId));
@@ -146,10 +252,17 @@ export class IpcBackend implements Backend {
   sendRouteDismiss = cmd.sendRouteDismiss;
   platformFund: Backend["platformFund"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.platformFund(walletId, amount, grant, progressId ?? null));
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
+  incomingTransfers = (walletId: string) => cmd.incomingTransfers(walletId);
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;
   setTxLabel = cmd.setTxLabel;
+  homePools = cmd.homePools;
+  setHomePools = cmd.setHomePools;
+  txNotes = cmd.txNotes;
+  setTxNote = cmd.setTxNote;
+  setTxTaxCategory = cmd.setTxTaxCategory;
+  importTxNotes = cmd.importTxNotes;
   abandonTransaction = cmd.abandonTransaction;
   resendTransaction = cmd.resendTransaction;
   openTxInExplorer = cmd.openTxInExplorer;
@@ -211,6 +324,9 @@ export class IpcBackend implements Backend {
   ctxGiftCardDetails = cmd.ctxGiftCardDetails;
   ctxGiftCardOrders = cmd.ctxGiftCardOrders;
   ctxGiftCardDraft = cmd.ctxGiftCardDraft;
+  ctxGiftCardOpenRequest = cmd.ctxGiftCardOpenRequest;
+  ctxGiftCardRequestBroadcast = cmd.ctxGiftCardRequestBroadcast;
+  ctxGiftCardPostDue = cmd.ctxGiftCardPostDue;
   ctxGiftCardBroadcast = cmd.ctxGiftCardBroadcast;
   bitrefillGiftCardAccount = cmd.bitrefillGiftCardAccount;
   bitrefillGiftCardResume = cmd.bitrefillGiftCardResume;
@@ -245,6 +361,8 @@ export class IpcBackend implements Backend {
   dexAssets = cmd.dexAssets;
   dexSellMax = cmd.dexSellMax;
   dexQuote = cmd.dexQuote;
+  dexPreviewAssets = cmd.dexPreviewAssets;
+  dexPreviewQuote = cmd.dexPreviewQuote;
   dexOrders = cmd.dexOrders;
   dexRefreshOrder = cmd.dexRefreshOrder;
   dexPrepareSellDraft = cmd.dexPrepareSellDraft;
@@ -266,7 +384,7 @@ export class IpcBackend implements Backend {
   deviceApprovalEligible = cmd.deviceApprovalEligible;
   enrollQuickUnlock = cmd.enrollQuickUnlock;
   removeQuickUnlock = cmd.removeQuickUnlock;
-  unlockWithDevice = cmd.unlockWithDevice;
+  quickUnlock = cmd.quickUnlock;
   setQuickUnlockSpendLimit = cmd.setQuickUnlockSpendLimit;
   uiSettings = () => cmd.uiSettings();
   setUiSettings = cmd.setUiSettings;
@@ -289,10 +407,20 @@ export class IpcBackend implements Backend {
   ratesCurrencies = () => cmd.ratesCurrencies();
   setRatesSettings = cmd.setRatesSettings;
   refreshRates = () => cmd.refreshRates();
-  encryptVault = cmd.encryptVault;
-  changePassphrase = cmd.changePassphrase;
+  encryptVault = (newPassphrase: string, grantId: string) => sealing(newPassphrase, () => cmd.encryptVault(newPassphrase, grantId));
+  // Old and new may each be a PIN marker: change PIN, PIN to passphrase, passphrase or device lock to
+  // PIN (docs/design/MOBILE-UNLOCK.md, "App PIN").
+  changePassphrase = (oldPassphrase: string, newPassphrase: string) =>
+    isPinCredential(oldPassphrase) || isPinCredential(newPassphrase)
+      ? this.#pin(
+          () => (isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase)),
+          () => changePin(oldPassphrase, newPassphrase),
+        )
+      : sealing(newPassphrase, () =>
+          isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase),
+        );
   setPaymentAuthentication = cmd.setPaymentAuthentication;
-  destroyVault = cmd.destroyVault;
+  destroyVault = (credential: CredentialSpec) => cmd.destroyVault(engineCredential(credential));
   walletLoadStates = () => cmd.walletLoadStates();
   loadWallet = cmd.loadWallet;
   unloadWallet = cmd.unloadWallet;
@@ -368,7 +496,10 @@ export class IpcBackend implements Backend {
   tokenBalances = cmd.tokenBalances;
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;
+  tokenAddCancel = cmd.tokenAddCancel;
   tokenRemove = cmd.tokenRemove;
+  shieldedTokenQuote = cmd.shieldedTokenQuote;
+  tokenTransfer = cmd.tokenTransfer;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;
   frequentContacts = cmd.frequentContacts;
@@ -410,6 +541,12 @@ export class IpcBackend implements Backend {
   appConnectList = cmd.appConnectList;
   appConnectDisconnectQuote = cmd.appConnectDisconnectQuote;
   appConnectDisconnect = cmd.appConnectDisconnect;
+  appSignSheet = cmd.appSignSheet;
+  appSignApprove = cmd.appSignApprove;
+  appSignRetryBroadcast = cmd.appSignRetryBroadcast;
+  appSignDeny = cmd.appSignDeny;
+  appSignReturn = cmd.appSignReturn;
+  appSignDismiss = cmd.appSignDismiss;
   shellSync = cmd.shellSync;
   warnings = () => cmd.warnings();
   consoleCommands = () => cmd.consoleCommands();
@@ -450,8 +587,7 @@ export class IpcBackend implements Backend {
   dashpayAvatar = cmd.dashpayAvatar;
   dashpayTipAddresses = cmd.dashpayTipAddresses;
   dashpayUpdateTipAddress = cmd.dashpayUpdateTipAddress;
-  dashpayTipBalance = cmd.dashpayTipBalance;
-  dashpayCollectTips = cmd.dashpayCollectTips;
+  dashpayPreviewTipAddress = cmd.dashpayPreviewTipAddress;
   dashpayProfileLimits = cmd.dashpayProfileLimits;
   dashpayUpdateProfile = cmd.dashpayUpdateProfile;
   dashpayPrepareAvatar = cmd.dashpayPrepareAvatar;

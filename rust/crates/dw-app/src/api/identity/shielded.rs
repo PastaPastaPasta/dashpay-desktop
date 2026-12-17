@@ -1023,28 +1023,6 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct TipBalance {
-    pub address: String,
-    pub pending: bool,
-    #[ts(type = "string")]
-    #[serde(with = "crate::dto::credits")]
-    pub spendable: u64,
-    pub quote: Option<ShieldedSpendQuote>,
-}
-
-impl From<engine::TipBalance> for TipBalance {
-    fn from(b: engine::TipBalance) -> Self {
-        Self {
-            address: b.address,
-            pending: b.pending,
-            spendable: b.spendable,
-            quote: b.quote.map(Into::into),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -1149,6 +1127,239 @@ mod tests {
             let text = value.to_string();
             assert!(!text.contains("5a5a"), "{text}");
             assert!(!text.contains(&outpoint.to_string()), "{text}");
+        }
+    }
+}
+
+/// Where a move out of Shielded goes: the wallet's own Dash wallet or its
+/// own Platform address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ShieldedMoveTo {
+    Core,
+    Platform,
+}
+
+impl From<ShieldedMoveTo> for engine::ShieldedMoveTo {
+    fn from(to: ShieldedMoveTo) -> Self {
+        match to {
+            ShieldedMoveTo::Core => Self::Core,
+            ShieldedMoveTo::Platform => Self::Platform,
+        }
+    }
+}
+mirror_enum!(engine::ShieldedMoveTo => ShieldedMoveTo { Core, Platform });
+
+/// Which spend `shieldedMost` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ShieldedSpendKind {
+    Send,
+    Core,
+    Platform,
+}
+
+impl From<ShieldedSpendKind> for engine::ShieldedSpendKind {
+    fn from(kind: ShieldedSpendKind) -> Self {
+        match kind {
+            ShieldedSpendKind::Send => Self::Send,
+            ShieldedSpendKind::Core => Self::Core,
+            ShieldedSpendKind::Platform => Self::Platform,
+        }
+    }
+}
+
+/// The most a spend moves out of the Shielded balance now, fee out:
+/// `one` in one transition, `whole` in a move of several (to the wallet's
+/// own Dash wallet or Platform address); each `…Every` says it takes every
+/// spendable note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldedMost {
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub one: u64,
+    pub one_every: bool,
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub whole: u64,
+    pub whole_every: bool,
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub spendable: u64,
+}
+
+impl From<engine::ShieldedMost> for ShieldedMost {
+    fn from(m: engine::ShieldedMost) -> Self {
+        let engine::ShieldedMost {
+            one,
+            one_every,
+            whole,
+            whole_every,
+            spendable,
+        } = m;
+        ShieldedMost {
+            one,
+            one_every,
+            whole,
+            whole_every,
+            spendable,
+        }
+    }
+}
+
+/// Where a move out of Shielded stands. `pending`: a transition's result
+/// is not known yet and the wallet finishes it; `unfinished`: transitions
+/// are left that the wallet runs (`shieldedMoveFinish`); `stopped`: no more
+/// will run, and what did not move stays in Shielded; `unreadable`: a
+/// record another version of the app wrote, which this one never runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ShieldedMoveState {
+    Done,
+    Pending,
+    Unfinished,
+    Stopped,
+    Unreadable,
+}
+
+mirror_enum!(engine::ShieldedMoveState => ShieldedMoveState { Done, Pending, Unfinished, Stopped, Unreadable });
+
+/// A move out of Shielded, as one transfer however many transitions it
+/// takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldedMoveView {
+    /// `null` for a move of one transition.
+    pub id: Option<String>,
+    pub to: ShieldedMoveTo,
+    /// The address every transition pays.
+    pub address: String,
+    /// What arrives once every transition is done.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub credits: u64,
+    /// The sum of every transition's fee.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub fee_credits: u64,
+    /// What the done transitions moved.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub moved_credits: u64,
+    /// What of the notes of the transitions not done is still in Shielded
+    /// now, read from the notes.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub left_credits: u64,
+    /// What is left to sign (amounts and fees) while `unfinished`; else 0.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub remaining_credits: u64,
+    /// For a move to the Dash wallet, what reaches it in all.
+    pub expected_duffs: Option<u64>,
+    pub transitions: u32,
+    pub done_transitions: u32,
+    pub state: ShieldedMoveState,
+    pub created_at: u64,
+    /// Each transition's amount, in order.
+    #[ts(type = "string[]")]
+    pub steps: Vec<String>,
+    /// The ids of the activity rows of the transitions handed off: the rows
+    /// that are this move's.
+    pub activities: Vec<String>,
+    /// An unfinished move's next transition would sign now as reviewed; while
+    /// it would not (a note received since takes its notes' place), Finish
+    /// would only refuse.
+    pub can_finish: bool,
+    /// An unfinished move waits for its address to be the wallet's again: a
+    /// sync resolves it.
+    pub resolving: bool,
+}
+
+impl From<engine::ShieldedMoveView> for ShieldedMoveView {
+    fn from(v: engine::ShieldedMoveView) -> Self {
+        let engine::ShieldedMoveView {
+            id,
+            to,
+            address,
+            credits,
+            fee_credits,
+            moved_credits,
+            left_credits,
+            remaining_credits,
+            expected_duffs,
+            transitions,
+            done_transitions,
+            state,
+            created_at,
+            steps,
+            activities,
+            can_finish,
+            resolving,
+        } = v;
+        ShieldedMoveView {
+            id,
+            to: to.into(),
+            address,
+            credits,
+            fee_credits,
+            moved_credits,
+            left_credits,
+            remaining_credits,
+            expected_duffs,
+            transitions,
+            done_transitions,
+            state: state.into(),
+            created_at,
+            steps: steps.iter().map(u64::to_string).collect(),
+            activities,
+            can_finish,
+            resolving,
+        }
+    }
+}
+
+/// What a move call did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldedMoveOutcome {
+    pub view: ShieldedMoveView,
+    /// The shielded balance after.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub balance: u64,
+    /// The code of the refusal that stopped the move, when one did.
+    pub stopped: Option<String>,
+    /// Broadcast evidence while a transition is pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pending_dispatch: Option<PendingDispatch>,
+    pub unresolved: Option<UnresolvedSpend>,
+    pub pending_reason: Option<ShieldedPendingReason>,
+    /// A move of one transition to Platform: its `fromShielded` row.
+    pub record: Option<String>,
+}
+
+impl From<engine::ShieldedMoveOutcome> for ShieldedMoveOutcome {
+    fn from(o: engine::ShieldedMoveOutcome) -> Self {
+        let engine::ShieldedMoveOutcome {
+            view,
+            balance,
+            stopped,
+            unresolved,
+            pending_reason,
+            record,
+        } = o;
+        ShieldedMoveOutcome {
+            pending_dispatch: (view.state == engine::ShieldedMoveState::Pending)
+                .then_some(PendingDispatch::Queued),
+            view: view.into(),
+            balance,
+            stopped,
+            unresolved: unresolved.map(Into::into),
+            pending_reason: pending_reason.map(Into::into),
+            record,
         }
     }
 }

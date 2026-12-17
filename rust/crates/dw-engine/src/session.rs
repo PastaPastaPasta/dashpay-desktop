@@ -514,6 +514,7 @@ pub struct NetworkSession {
     /// exercised directly.
     #[cfg(test)]
     pub(crate) psbt_broadcaster: Mutex<Option<Arc<dyn crate::send::psbt::PsbtBroadcaster>>>,
+    pub(crate) address_issue: tokio::sync::Mutex<()>,
     /// "Include my username in payment requests" vs the URIs that read it
     /// (`receive.rs`, DP3-03b D20).
     pub(crate) username_gate: crate::receive::UsernameGate,
@@ -1123,6 +1124,7 @@ impl NetworkSession {
             route_auto: Default::default(),
             #[cfg(test)]
             psbt_broadcaster: Mutex::new(None),
+            address_issue: Default::default(),
             username_gate: Default::default(),
             withdrawal_nonces: Default::default(),
             opened_at: crate::events::unix_now(),
@@ -1513,25 +1515,39 @@ impl NetworkSession {
     }
 
     /// Runs `fut` on the engine runtime; a panic becomes `EngineError::Internal`.
-    pub(crate) async fn on_runtime<T, F>(&self, fut: F) -> Result<T, EngineError>
+    /// Boxed as it is called, so a caller's future holds a pointer, not `fut`.
+    pub(crate) fn on_runtime<T, F>(
+        &self,
+        fut: F,
+    ) -> impl Future<Output = Result<T, EngineError>> + Send + '_
     where
         F: Future<Output = Result<T, EngineError>> + Send + 'static,
         T: Send + 'static,
     {
-        // Tests: a held app.sqlite job and the gate's holds stay with the
-        // spawned task.
-        #[cfg(test)]
-        let fut = {
-            let mut fut: TestRun<T> = Box::pin(fut);
-            if let Ok(pause) = crate::coins::HOLD_APPDB_JOB.try_with(Arc::clone) {
-                fut = Box::pin(crate::coins::HOLD_APPDB_JOB.scope(pause, fut));
-            }
-            if let Ok(holds) = crate::coins::GATE_HOLDS.try_with(Arc::clone) {
-                fut = Box::pin(crate::coins::GATE_HOLDS.scope(holds, fut));
-            }
-            fut
-        };
-        self.rt.spawn(fut).await?
+        let fut = Box::pin(fut);
+        async move {
+            // Tests: a held app.sqlite job and the gate's holds stay with the
+            // spawned task.
+            #[cfg(test)]
+            let fut = {
+                let mut fut: TestRun<T> = fut;
+                if let Ok(pause) = crate::coins::HOLD_APPDB_JOB.try_with(Arc::clone) {
+                    fut = Box::pin(crate::coins::HOLD_APPDB_JOB.scope(pause, fut));
+                }
+                if let Ok(holds) = crate::coins::GATE_HOLDS.try_with(Arc::clone) {
+                    fut = Box::pin(crate::coins::GATE_HOLDS.scope(holds, fut));
+                }
+                fut
+            };
+            // The caller's read bound, read as the call is first polled.
+            let task = match crate::platform::trust::WaitBound::current() {
+                Some(bound) => {
+                    (self.rt).spawn(crate::platform::trust::WaitBound::scope(bound, fut))
+                }
+                None => self.rt.spawn(fut),
+            };
+            task.await?
+        }
     }
 
     /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.

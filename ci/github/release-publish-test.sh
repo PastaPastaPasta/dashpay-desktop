@@ -558,6 +558,108 @@ fp_double "the Flatpak back over none" seed_nofp "$dist" old-nofp new
 fi
 export DIST=$dist
 
+# --- the phone test builds (release.yml android, android-sign, ios): a keyless candidate publishes the signed APK and the
+# unsigned IPA with an install section in its notes, names each one that is missing and why, and nothing else takes them.
+APK_CERT=$(printf '%064x' 3054)
+phone_dist() { # phone_dist SRC DST VERSION [apk] [ipa] [extra-name...]: SRC plus those phone files, and their SHA256SUMS
+  local src=$1 dst=$2 v=$3 x
+  shift 3
+  rm -rf "$dst"; cp -R "$src" "$dst"; rm -f "$dst/SHA256SUMS"
+  for x in "$@"; do
+    case "$x" in
+      apk) echo apk > "$dst/dashpay-mobile-$v-android-arm64.apk"; echo '{}' > "$dst/dashpay-mobile-$v-android-sbom-gradle.cdx.json" ;;
+      apk-only) echo apk > "$dst/dashpay-mobile-$v-android-arm64.apk" ;;
+      ipa) echo ipa > "$dst/dashpay-mobile-$v-ios-arm64.ipa" ;;
+      *) echo other > "$dst/$x" ;;
+    esac
+  done
+  (cd "$dst" && sha256sum dashpay-* > SHA256SUMS)
+}
+APK=dashpay-mobile-0.1.0-rc.1-android-arm64.apk
+APK_SBOM=dashpay-mobile-0.1.0-rc.1-android-sbom-gradle.cdx.json
+IPA=dashpay-mobile-0.1.0-rc.1-ios-arm64.ipa
+notes_before=$(notes_sum)
+tag_bundles 0.1.0-rc.1; phone_dist "$work/tagdist" "$work/ph" 0.1.0-rc.1 apk ipa; fs_reset
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "phone builds, candidate: the APK and the IPA are published and attested with the rest (11 assets), as a prerelease" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 11 && -f "$OUT/attest/$APK" && -f "$OUT/attest/$APK_SBOM" && -f "$OUT/attest/$IPA" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$OUT/attest/$APK" && log_has "$OUT/attest/$IPA" && log_has "--prerelease"'
+check "phone builds, candidate: the notes are the notes file plus an install section with the APK certificate; the file is unchanged" \
+  'log_has "--notes-file $OUT/release-notes.md" && head -n "$(wc -l < "$here/../../docs/release/0.1.0-notes.md")" "$OUT/release-notes.md" | cmp -s - "$here/../../docs/release/0.1.0-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$APK)" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$IPA)" "$OUT/release-notes.md" && grep -qF "unsigned" "$OUT/release-notes.md" && [[ $(notes_sum) == "$notes_before" ]]'
+check "phone builds, candidate: the notes say these are test builds that open mainnet, and never that the IPA ran on a device" \
+  'grep -qF "for testers only" "$OUT/release-notes.md" && grep -qF "opens mainnet" "$OUT/release-notes.md" && grep -qF "Not yet run on a device" "$OUT/release-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=11 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "phone builds, candidate, rerun: the complete 11-asset release is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
+fs_reset
+DIST=$work/ph run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "an APK without its certificate SHA-256 (DW_ANDROID_CERT_SHA256): refused"
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$(tr a-f A-F <<<"$APK_CERT") run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "an APK certificate SHA-256 that is not 64 lowercase hex digits: refused"
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT DW_ANDROID_MISSING=failed run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "an APK that DW_ANDROID_MISSING says is missing: refused"
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "an IPA that DW_IOS_MISSING says is missing: refused"
+phone_dist "$work/tagdist" "$work/ph-ipa" 0.1.0-rc.1 ipa; fs_reset
+DIST=$work/ph-ipa DW_ANDROID_MISSING=unconfigured run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "no candidate Android key: the IPA alone (9 assets), a ::warning::, and the notes say the key is not configured" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 && ! -e "$OUT/attest/$APK" ]] && ! log_has "$APK" && grep -qF "::warning::v0.1.0-rc.1 publishes no Android APK: the candidate signing key is not configured" "$work/prep.out" && grep -qF "no APK in this candidate. The candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "/$IPA)" "$OUT/release-notes.md"'
+fs_reset
+DIST=$work/ph-ipa DW_ANDROID_MISSING=failed run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "a failed Android build or signing: the IPA alone, and the notes say the job failed" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && grep -qF "no APK in this candidate: its build or signing job failed" "$OUT/release-notes.md"'
+fs_reset
+DIST=$work/ph-ipa run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "the IPA without an Android verdict: published, the notes name only what is there" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && ! grep -qF "**Android**" "$OUT/release-notes.md" && grep -qF "**iOS**" "$OUT/release-notes.md"'
+phone_dist "$work/tagdist" "$work/ph-apk" 0.1.0-rc.1 apk; fs_reset
+DIST=$work/ph-apk DW_ANDROID_CERT_SHA256=$APK_CERT DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "a failed iOS build: the APK and its SBOM (10 assets), a ::warning::, and the notes say the iOS job failed" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && ! -e "$OUT/attest/$IPA" ]] && grep -qF "::warning::v0.1.0-rc.1 publishes no iOS IPA" "$work/prep.out" && grep -qF "no IPA in this candidate: its build job failed" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md"'
+fs_reset
+DIST=$work/tagdist DW_ANDROID_MISSING=unconfigured DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "neither phone file: the eight desktop assets, and the notes name both missing files" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && grep -qF "candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "no IPA in this candidate" "$OUT/release-notes.md"'
+no_flatpak "$work/tagdist" "$work/nofp"; phone_dist "$work/nofp" "$work/ph-nofp" 0.1.0-rc.1 apk ipa; fs_reset
+DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "no Flatpak, both phone files: 6 + 3 files and SHA256SUMS (10 assets); the notes have the Flatpak line and the phone section" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 ]] && grep -qF "$FP_NOTE" "$OUT/release-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
+phone_dist "$work/nofp" "$work/ph-nofp-bad" 0.1.0-rc.1 apk ipa; (cd "$work/ph-nofp-bad" && sha256sum dashpay-desktop-* > SHA256SUMS); fs_reset
+DIST=$work/ph-nofp-bad DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "no Flatpak, and a SHA256SUMS that leaves the phone files out: refused"
+phone_dist "$work/tagdist" "$work/ph-bad" 0.1.0-rc.1 apk ipa; (cd "$work/ph-bad" && sha256sum dashpay-desktop-* "$IPA" > SHA256SUMS); fs_reset
+DIST=$work/ph-bad DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "a SHA256SUMS that leaves the APK out: refused"
+phone_dist "$work/tagdist" "$work/ph-nosbom" 0.1.0-rc.1 apk-only ipa; fs_reset
+DIST=$work/ph-nosbom DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "an APK without its Gradle SBOM: refused"
+phone_dist "$work/tagdist" "$work/ph-sbom" 0.1.0-rc.1 ipa "$APK_SBOM"; fs_reset
+DIST=$work/ph-sbom DW_ANDROID_MISSING=unconfigured run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "the Gradle SBOM without its APK: refused"
+phone_dist "$work/tagdist" "$work/ph-x86" 0.1.0-rc.1 ipa dashpay-mobile-0.1.0-rc.1-android-x86_64.apk; fs_reset
+DIST=$work/ph-x86 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "a phone file other than the arm64 APK and IPA: refused"
+phone_dist "$work/tagdist" "$work/ph-old" 0.1.0-rc.1 dashpay-mobile-0.1.0-rc.0-ios-arm64.ipa; fs_reset
+DIST=$work/ph-old run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "a phone file of another version: refused"
+DIST=$work/tagdist DW_ANDROID_MISSING=lost run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "DW_ANDROID_MISSING other than unconfigured or failed: refused"
+DIST=$work/tagdist DW_IOS_MISSING=yes run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "DW_IOS_MISSING other than 1: refused"
+DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT DW_SIGN_RC=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "phone builds on a signed candidate (DW_SIGN_RC=1): refused"
+tag_bundles 0.1.0; phone_dist "$work/tagdist" "$work/ph-stable" 0.1.0 apk ipa; fs_reset
+DIST=$work/ph-stable DW_ALLOW_UNSIGNED_STABLE=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "phone builds on a stable tag (even an unsigned override): refused"
+check "the stable refusal says phone builds belong to a keyless candidate" 'grep -qF "belong to a keyless release candidate only" "$work/prep.out"'
+DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 DW_IOS_MISSING=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "DW_IOS_MISSING on a stable tag: refused"
+phone_dist "$dist" "$work/ph-main" "$ver" ipa; fs_reset; unset FAKE_CONT_RELEASE
+DIST=$work/ph-main run push refs/heads/main "$c2" "$ver"
+refused "phone builds on a push to main: refused"
+DIST=$dist DW_ANDROID_MISSING=unconfigured run push refs/heads/main "$c2" "$ver"
+refused "DW_ANDROID_MISSING on a push to main: refused"
+DIST=$work/ph-main run workflow_dispatch refs/heads/main "$c2" "$ver"
+refused "a dispatch with the IPA publishes nothing"
+
 # --- a stable release's update files: the macOS app archive and the owner-signed stable update manifest, published
 # with the release (immutable releases take no later upload; docs/release/STABLE-UPDATES.md), and only on the signed
 # path, where release-attach.sh verified them. A stable release never carries latest.json.
@@ -700,6 +802,16 @@ fs_reset; unset FAKE_CONT_RELEASE FAKE_RCFEED_RELEASE
 rc_run "$work/rcfeed"
 check "rc feed: the candidate's release carries latest.json and the notarized app archive (10 files), a prerelease, never Latest" \
   '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-desktop-$rcv-macos-universal.app.tar.gz" ]] && log_has "release create v$rcv " && log_has "--prerelease" && log_has "--latest=false"'
+# The default candidate: the update feed and the phone builds together.
+rm -rf "$work/tagdist.keep"; cp -R "$work/tagdist" "$work/tagdist.keep"
+echo apk > "$work/tagdist/dashpay-mobile-$rcv-android-arm64.apk"
+echo '{}' > "$work/tagdist/dashpay-mobile-$rcv-android-sbom-gradle.cdx.json"
+echo ipa > "$work/tagdist/dashpay-mobile-$rcv-ios-arm64.ipa"
+(cd "$work/tagdist" && sha256sum dashpay-* > SHA256SUMS)
+fs_reset; rc_run "$work/rcfeed" DW_ANDROID_CERT_SHA256="$APK_CERT"
+check "rc feed and phone builds: the feed, the APK with its SBOM and the IPA (13 files), the feed still verified, the notes with the phone section" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 13 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-mobile-$rcv-ios-arm64.ipa" ]] && log_has "release create v$rcv " && log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && grep -qF "## Phone test builds" "$OUT/release-notes.md"'
+rm -rf "$work/tagdist"; mv "$work/tagdist.keep" "$work/tagdist"
 check "rc feed: then creates the rolling dashpay-desktop-rc-feed prerelease with latest.json, never Latest, after the candidate's release" \
   'log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && [[ $(line_of "release create dashpay-desktop-rc-feed") -gt $(line_of "release create v$rcv ") ]] && grep "release create dashpay-desktop-rc-feed" "$LOG" | grep -q -- "--prerelease --latest=false"'
 seed_rc_feed 0.1.0-rc.2
@@ -1036,6 +1148,26 @@ tbrc 1 0 "$work/tb-rc-retired/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 refuses a retired key as the candidate key" '[[ $tbs -ne 0 && "$TB" == *"ED322B963B527B21"* ]]'
 tbrc 0 0 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=0 is the plain build" '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri build --bundles appimage"* && "$TB" != *config* ]]'
+# A leading `bundle` packages what `tauri build --no-bundle` compiled, with the same config merges and refusals.
+tbb() { # tbb RC ENABLE_UPDATER TAURI_CONF [EXTRA_ARGS...]: runs `tauri-build.sh bundle`; sets $tbs, $TB
+  local rc=$1 en=$2 tc=$3
+  shift 3
+  tbs=0
+  TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_RC_UPDATER=$rc DW_ENABLE_UPDATER=$en TAURI_SIGNING_PRIVATE_KEY= \
+    TAURI_CONF=$tc GITHUB_ENV=$work/tb-env "$here/tauri-build.sh" bundle --target universal-apple-darwin --bundles dmg "$@" 2>&1) || tbs=$?
+}
+tbb 0 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: the plain bundle runs tauri bundle, not tauri build" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin --bundles dmg"* && "$TB" != *"tauri build"* && "$TB" != *config* ]]'
+tbb 1 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build bundle: DW_RC_UPDATER=1 bundles with the candidate feed config the build compiled in" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json"
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 bundles with the stable manifest config" \
+  '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri bundle --target universal-apple-darwin"* && "$TB" == *"tauri.updater.conf.json"* ]]'
+tbb 0 1 "$work/tb-empty/tauri.conf.json" --config '{"plugins":{"updater":{"pubkey":"evil"}}}'
+check "tauri-build bundle: DW_ENABLE_UPDATER=1 refuses a minisign key in --config" \
+  '[[ $tbs -ne 0 && "$TB" == *"inline --config JSON"* && "$TB" != *"pnpm tauri"* ]]'
 python3 -I - "$here/../../rust/crates/dw-app" <<'PY' > "$work/rc-conf.out" 2>&1 && rc_conf=0 || rc_conf=$?
 import json, sys
 from pathlib import Path
@@ -1109,6 +1241,20 @@ check "decide: no candidate feed without CI macOS signing (DW_RC_MACOS_SIGNING=0
   '[[ "$(DW_RC_MACOS_SIGNING=0 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") $(DW_SIGN_RC=1 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") $(rc_feed push refs/tags/v0.1.0-rc.1 "$side" "") $(rc_feed push refs/tags/v0.1.0 "$c2" "") $(rc_feed push refs/tags/v0.0.0-rel8 "$c2" "") $(rc_feed push refs/heads/main "$c2" "") $(rc_feed schedule refs/heads/main "$c2" "") $(rc_feed workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false false false" ]]'
 check "decide: a signcheck rehearsal signs the candidate feed too and publishes nothing" \
   '[[ $(rc_feed push refs/tags/v0.0.0-signcheck.1 "$c2" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(DW_RC_UPDATER=0 rc_feed push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false ]]'
+mobile() { decide "$@" > /dev/null; sed -n 's/^mobile=//p' "$work/decide.out"; }
+sign_android() { decide "$@" > /dev/null; sed -n 's/^sign_android=//p' "$work/decide.out"; }
+check "decide: the phone apps build on a candidate, the schedule, a dispatch, a dry run, a signcheck and a branch" \
+  '[[ "$(mobile push refs/tags/v0.1.0-rc.1 "$c2" "") $(mobile schedule refs/heads/main "$c2" "") $(mobile workflow_dispatch refs/heads/dw/x "$c2" "") $(mobile workflow_dispatch refs/heads/main "$c2" "") $(mobile push refs/tags/v0.0.0-rel8 "$c2" "") $(mobile push refs/tags/v0.0.0-signcheck.1 "$c2" "") $(mobile push refs/heads/dw/x "$code" "$c2")" == "true true true true true true true" ]]'
+check "decide: no phone apps on a stable tag (on main or off it, signed or not), a signed candidate, a push to main, a pull request or a docs-only push" \
+  '[[ "$(mobile push refs/tags/v0.1.0 "$c2" "") $(mobile push refs/tags/v0.1.0 "$side" "") $(DW_ALLOW_UNSIGNED_STABLE=1 mobile push refs/tags/v0.1.0 "$c2" "") $(DW_SIGN_RC=1 mobile push refs/tags/v0.1.0-rc.1 "$c2" "") $(mobile push refs/heads/main "$c2" "$c1") $(mobile pull_request refs/pull/9/merge "$code" "$c2") $(mobile push refs/heads/dw/x "$newer" "$c2")" == "false false false false false false false" ]]'
+check "decide: CI's Android key signs a keyless candidate on main (sign_android), whatever DW_RC_MACOS_SIGNING says, and a signcheck rehearsal" \
+  '[[ "$(sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(DW_RC_MACOS_SIGNING=0 sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$c2" "")" == "true true true" ]]'
+check "decide: no Android signing off main, on a signed candidate, a stable tag, a dry run, main, a schedule, a dispatch or a signcheck elsewhere" \
+  '[[ "$(sign_android push refs/tags/v0.1.0-rc.1 "$side" "") $(DW_SIGN_RC=1 sign_android push refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.1.0 "$c2" "") $(sign_android push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_android push refs/heads/main "$c2" "") $(sign_android schedule refs/heads/main "$c2" "") $(sign_android workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$side" "") $(sign_android push refs/tags/v0.0.0-signcheck.1 "$c2" "" someone/dashwallet-desktop)" == "false false false false false false false false false" ]]'
+check "decide: under DECIDE_DEFER=true (a release tag's run is unfinished) the schedule and a dispatch on main build nothing, phone apps included" \
+  '[[ "$(DECIDE_DEFER=true decide schedule refs/heads/main "$c2" "") $(DECIDE_DEFER=true decide workflow_dispatch refs/heads/main "$c2" "") $(DECIDE_DEFER=true mobile schedule refs/heads/main "$c2" "") $(DECIDE_DEFER=true mobile workflow_dispatch refs/heads/main "$c2" "")" == "false false false false false false" ]]'
+check "decide: DECIDE_DEFER=true never stops a tag, a dispatch on another ref or a pull request" \
+  '[[ "$(DECIDE_DEFER=true decide push refs/tags/v0.1.0-rc.1 "$c2" "") $(DECIDE_DEFER=true mobile push refs/tags/v0.1.0-rc.1 "$c2" "") $(DECIDE_DEFER=true decide workflow_dispatch refs/heads/dw/x "$c2" "") $(DECIDE_DEFER=true decide pull_request refs/pull/9/merge "$code" "$c2")" == "true true true false true false true" ]]'
 check "decide: a docs-only pull request does not build" '[[ $(decide pull_request refs/pull/9/merge "$newer" "$c2") == "false false" ]]'
 check "decide: a code change builds" '[[ $(decide push refs/heads/dw/x "$code" "$c2") == "false true" ]]'
 check "decide: a docs-only push after a code push on the branch still builds (measured from main, not the last push)" '[[ $(decide push refs/heads/dw/x "$docsafter" "$code") == "false true" ]]'
@@ -3006,7 +3152,25 @@ gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", t
 assert gated and gated.count("detached") == 7 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
     f"signing-input/wait steps must key on detached, the candidate feed's on rc_feed: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
-assert upd == ["signed_stable"] * 3, f"DW_ENABLE_UPDATER must follow signed_stable on all three builds: {upd}"
+assert upd == ["signed_stable"] * 4, \
+    f"DW_ENABLE_UPDATER must follow signed_stable on the macOS build and bundle, Windows and Linux: {upd}"
+# The universal macOS app: each architecture compiles in its own macos-build job, and the macos job lipos the two
+# and bundles them with the same config merges, without compiling.
+mb = re.search(r"(?m)^  macos-build:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert mb, "macos-build job not found"
+assert "ci/github/tauri-build.sh --target \"$TARGET\" --no-bundle" in mb.group(1), "macos-build must compile without bundling"
+assert re.findall(r"- target: (\S+)", mb.group(1)) == ["aarch64-apple-darwin", "x86_64-apple-darwin"], \
+    "macos-build must build aarch64-apple-darwin and x86_64-apple-darwin"
+assert "    if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}\n" in mb.group(1)
+mjob = re.search(r"(?m)^  macos:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text).group(1)
+assert "    needs: [decide, macos-build]\n" in mjob, "the macos job must need macos-build"
+assert "ci/github/tauri-build.sh bundle --target universal-apple-darwin --bundles dmg" in mjob, \
+    "the macos job must bundle the universal app"
+for banned in ("--no-bundle", "pinned-sources", "rustup target add"):
+    assert banned not in mjob, f"the macos job compiles nothing ({banned})"
+for job in (mb.group(1), mjob):
+    rc = re.findall(r"DW_RC_UPDATER: (.*)", job)
+    assert rc == ["${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}"], f"DW_RC_UPDATER must follow rc_feed: {rc}"
 # CI macOS signing of candidates: decide outputs sign_macos; macos-sign is the only job in release-signing, builds
 # nothing, and replaces dist-macos; checksums waits for it and stops when it fails.
 assert "DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}" in d.group(1), "decide step does not pass DW_RC_MACOS_SIGNING"
@@ -3017,8 +3181,8 @@ job = ms.group(1)
 assert "    needs: [decide, macos]\n" in job, "macos-sign must need decide and macos"
 assert "    if: ${{ needs.decide.outputs.sign_macos == 'true' && github.event_name == 'push' }}\n" in job, "macos-sign must key on sign_macos"
 assert "    environment: release-signing\n" in job, "macos-sign must use the release-signing environment"
-assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing", "release-signing"], \
-    "only macos-sign and dashpay-desktop-rc-feed may use an environment in release.yml"
+assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing"] * 3, \
+    "only macos-sign, dashpay-desktop-rc-feed and android-sign may use an environment in release.yml"
 for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources"):
     assert banned not in job, f"macos-sign must build nothing and install nothing ({banned})"
 assert "ci/release/sign-macos-dmg.sh --dmg \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job
@@ -3029,7 +3193,8 @@ assert mj and "name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-uns
     "the macos job must keep a candidate's unsigned dmg out of dist-*"
 assert re.search(r"- name: Remove the keychain and the API key\n\s+if: always\(\)\n\s+run: ci/release/ci-signing-keys.sh cleanup\n", job), "macos-sign must always clean up its keys"
 ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
-assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]\n" in ck.group(1), "checksums must need macos-sign"
+assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom, android, android-sign, ios]\n" in ck.group(1), \
+    "checksums must need macos-sign and the phone jobs"
 ck_if = re.search(r"(?m)^    if: \$\{\{ (.*) \}\}$", ck.group(1))
 assert ck_if, "checksums has no if:"
 ck_if = ck_if.group(1)
@@ -3044,17 +3209,60 @@ for want in ("!cancelled()", "needs.decide.result == 'success'", "needs.macos.re
              "needs.decide.outputs.detached != 'true'))"):
     assert want in ck_if, f"checksums if: lacks {want}"
 assert "flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}" in ck.group(1), "checksums must output flatpak_missing"
-assert 'if [[ "$FLATPAK_RESULT" == success ]]; then' in ck.group(1) and "rm -f ./*.flatpak" in ck.group(1) and "::warning::" in ck.group(1), \
-    "checksums must count 7 files after a Flatpak, 6 without (dropping a failed job's bundle) and warn"
+assert "merge-multiple: false" in ck.group(1) and \
+    'python3 -I ci/github/release-checksums.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$VERSION"' in ck.group(1), \
+    "checksums must validate each dist-* artifact separately before staging"
 assert m.group(1).count("DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}\n") == 2, \
     "prepare and publish must both get DW_FLATPAK_MISSING"
+# The phone builds: decide outputs mobile and sign_android; android and ios build without a secret; android-sign alone
+# holds the candidate Android key, in release-signing, builds nothing, and passes its verdict through checksums.
+assert "mobile: ${{ steps.kind.outputs.mobile }}" in d.group(1) and "sign_android: ${{ steps.kind.outputs.sign_android }}" in d.group(1)
+def job_of(name):
+    j = re.search(r"(?m)^  " + re.escape(name) + r":\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+    assert j, f"{name} job not found"
+    return j.group(1)
+for name in ("android", "ios"):
+    b = job_of(name)
+    assert "    if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}\n" in b, f"{name} must key on mobile"
+    assert "secrets." not in b and "environment:" not in b, f"{name} must hold no secret"
+    assert "cache: 'false'" in b and "persist-credentials: false" in b
+an, asg, io = job_of("android"), job_of("android-sign"), job_of("ios")
+assert 'ci/github/android-sdk.sh "$RUNNER_TEMP/android-sdk" all >> "$GITHUB_ENV"' in an
+assert 'ci/github/android-release-build.sh "$RUNNER_TEMP/android" "$VERSION"' in an
+assert re.search(r"name: android-unsigned-apk\n\s+path: \$\{\{ runner\.temp \}\}/android/\n", an), "the unsigned APK stays out of dist-*"
+assert 'ci/github/ios-release-build.sh "$RUNNER_TEMP/dist" "$VERSION"' in io
+assert "    needs: [decide, android]\n" in asg
+assert "    if: ${{ needs.decide.outputs.sign_android == 'true' && github.event_name == 'push' }}\n" in asg
+assert "    environment: release-signing\n" in asg
+for banned in ("tauri", "pnpm", "rustup", "cargo", "npm ", "setup-node", "pinned-sources", "gradlew", "apt-get", "pip", "brew"):
+    assert banned not in asg, f"android-sign must build nothing ({banned})"
+sign_steps = [st for st in re.split(r"(?m)^      - ", asg)[1:] if "secrets." in st]
+assert len(sign_steps) == 1 and "ci/github/android-sign.sh" in sign_steps[0], "only the signing step may see the Android key"
+assert sorted(re.findall(r"secrets\.(\w+)", asg)) == ["ANDROID_RC_KEYSTORE_B64", "ANDROID_RC_KEYSTORE_PASSWORD",
+    "ANDROID_RC_KEY_ALIAS", "ANDROID_RC_KEY_PASSWORD"], "android-sign sees exactly the four ANDROID_RC_* secrets"
+assert not [x for x in re.findall(r"secrets\.(\w+)", text.replace(asg, "")) if x.startswith("ANDROID_RC_")], "no other job may see the Android key"
+assert asg.index("android-sdk.sh") < asg.index("secrets."), "the build tools come before the key"
+assert re.search(r"if: \$\{\{ steps\.verify\.outputs\.signed == 'true' \}\}\n\s+with:\n\s+name: dist-android\n", asg), \
+    "only a verified signed APK reaches dist-android"
+assert asg.index("android-apk-check.sh") < asg.index("secrets."), "the unsigned APK is parsed before the key is in reach"
+verify_step = [st for st in re.split(r"(?m)^      - ", asg)[1:] if "android-sign.sh verify" in st]
+assert len(verify_step) == 1 and "secrets." not in verify_step[0], "the signed APK is verified without the key"
+for k in ("android_missing: ${{ steps.sums.outputs.android_missing }}", "ios_missing: ${{ steps.sums.outputs.ios_missing }}",
+          "android_cert_sha256: ${{ needs.android-sign.outputs.cert_sha256 }}"):
+    assert k in ck.group(1), f"checksums must output {k}"
+for k in ("DW_ANDROID_MISSING: ${{ needs.checksums.outputs.android_missing }}\n",
+          "DW_ANDROID_CERT_SHA256: ${{ needs.checksums.outputs.android_cert_sha256 }}\n",
+          "DW_IOS_MISSING: ${{ needs.checksums.outputs.ios_missing }}\n"):
+    assert m.group(1).count(k) == 2, f"prepare and publish must both get {k.strip()}"
+for want in ("needs.android", "needs.ios"):
+    assert want not in ck_if, "a phone job never stops checksums"
 # The candidate update feed: decide reads DW_RC_UPDATER and outputs rc_feed; every build embeds the candidate feed on
 # it; macos-sign packs the notarized app; dashpay-desktop-rc-feed alone holds the candidate key, in release-signing,
 # builds nothing, and gates publish, which hands its feed to release-publish.sh.
 assert "DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}" in d.group(1), "decide step does not pass DW_RC_UPDATER"
 assert "rc_feed: ${{ steps.kind.outputs.rc_feed }}" in d.group(1), "decide does not output rc_feed"
 rcu = re.findall(r"DW_RC_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' && '1' \|\| '0' \}\}", text)
-assert rcu == ["rc_feed"] * 3, f"DW_RC_UPDATER must follow rc_feed on all three builds: {rcu}"
+assert rcu == ["rc_feed"] * 4, f"DW_RC_UPDATER must follow rc_feed on the macOS build and bundle, Windows and Linux: {rcu}"
 assert "ci/release/pack-notarized-app.sh \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job, "macos-sign must pack the notarized app"
 assert re.search(r"name: dashpay-desktop-rc-feed-macos\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed-macos/\n\s+if-no-files-found: error\n", job)
 rf = re.search(r"(?m)^  dashpay-desktop-rc-feed:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
@@ -3073,7 +3281,7 @@ assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == 
     "no other job may see the candidate key"
 assert "persist-credentials: false" in feed_job
 assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
-assert "    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
+assert "    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
 assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \
     "publish must stop when the candidate feed fails"
 assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and publish must both get the feed"
@@ -3082,7 +3290,8 @@ assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'da
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
 # It names each job instead of failure(), which the flatpak job (an ancestor through checksums) would trip.
 assert ("    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && "
-        "needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && "
+        "needs.script-tests.result == 'success' && needs.script-tests-macos.result == 'success' && "
+        "needs.dashpay-desktop-rc-feed.result != 'failure' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"
 PY
 check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \
@@ -3130,6 +3339,16 @@ check "release-sign.yml: the YubiKey's Windows signature is required, attached a
 if [[ $order_rc -ne 0 ]]; then cat "$work/sign-order.out" >&2; fi
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
   '! grep -qE -- "--skip-win-chain-verify|--allow-non-darwin" "$here/../../.github/workflows/release-publish-signed.yml"'
+
+# --- mobile-version.sh: a phone build's version code orders candidates, releases and dev builds
+mv_code() { "$here/mobile-version.sh" code "$1" 2>/dev/null; }
+check "mobile version code: rc.1 < rc.2 < rc.10 < the release < the next version's dev build and candidate" \
+  '[[ $(mv_code 1.0.0-rc.1) -lt $(mv_code 1.0.0-rc.2) && $(mv_code 1.0.0-rc.2) -lt $(mv_code 1.0.0-rc.10) && $(mv_code 1.0.0-rc.10) -lt $(mv_code 1.0.0) && $(mv_code 1.0.0) -lt $(mv_code 1.0.1-dev.3.gabcdef0) && $(mv_code 1.0.1-dev.3.gabcdef0) -lt $(mv_code 1.0.1-rc.1) && $(mv_code 1.0.1) -lt $(mv_code 1.1.0-rc.1) && $(mv_code 1.99.99) -lt $(mv_code 2.0.0-rc.1) ]]'
+check "mobile version code: the exact values, and at least 1 for a dry run" \
+  '[[ "$(mv_code 1.0.0-rc.3) $(mv_code 1.0.0) $(mv_code 1.0.0-dev.57.g1a2b3c4) $(mv_code 0.0.0-rel8) $(mv_code 2.3.4-rc.12)" == "10000003 10000999 10000000 1 20304012" ]]'
+check "mobile version code: refuses what would overflow its fields or Google Play's limit" \
+  '! mv_code 1.100.0 && ! mv_code 1.0.100 && ! mv_code 1.0.0-rc.999 && ! mv_code 1.0.0-rc.0 && ! mv_code 210.0.0 && ! mv_code 1.0 && [[ $(mv_code 209.99.99) -eq 2099999999 ]]'
+check "mobile short version: X.Y.Z" '[[ $("$here/mobile-version.sh" short 1.2.3-rc.4) == 1.2.3 ]]'
 
 # --- release-version.sh
 cd "$here/../.."

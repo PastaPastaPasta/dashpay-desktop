@@ -31,7 +31,7 @@ function HistoryRow({ event, network }: { event: MarketplaceHistoryEvent; networ
       <span className="marketplace-history-date">{date}</span>
       {event.price != null && (
         <span className="marketplace-history-price">
-          {fmt.compact(creditsToDuffs(event.price))} {fmt.name}
+          {fmt.brief(creditsToDuffs(event.price))} {fmt.name}
         </span>
       )}
     </li>

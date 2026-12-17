@@ -114,6 +114,8 @@ export const TRANSFER_COPY = {
     return t("transfer.platformToCoreIntro");
   },
   fee: (fee: string, receive: string) => t("transfer.fee", { fee, receive }),
+  /** A phone's line: the fee already says how close it is ("< $0.01", "about 0.0011 DASH"). */
+  feePhone: (fee: string) => t("transfer.feePhone", { fee }),
   get quoting() {
     return t("transfer.quoting");
   },
@@ -207,6 +209,9 @@ export interface Pools {
   /** `null`: this dw-app has no Shielded commands; `undefined`: still being read. `duffs` is `null`
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
+  /** What a move from Shielded to each end can take, in duffs, when it can't take every note (the
+   * ceiling of transitions, or notes worth less than their fee); `null`: all of it; `undefined` or unset: not read. */
+  shieldedMost?: { core: number | null | undefined; platform: number | null | undefined };
   /** `null`: this dw-app has no Platform addresses; `undefined`: still being read. `duffs`: what a
    * move of everything would take. */
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
@@ -214,6 +219,12 @@ export interface Pools {
   coreSyncing?: boolean;
   /** Every coin is held until a rescan (app/rescanHold.ts): the Dash wallet offers nothing until then. */
   rescanHold?: boolean;
+  /** What of Home's Dash figure `core` leaves out, in Home's own amounts, said under the From figure
+   * (payments/coreGap.ts). */
+  coreGapText?: string | null;
+  /** On a phone, what is in CoinJoin ("2.22 in CoinJoin", payments/coinJoinMoney), said apart from `coreGapText`
+   * beside the action that frees it. */
+  coreGapCoinJoin?: string | null;
 }
 
 export function coreUnavailable(pools: Pools): string | null {
@@ -249,9 +260,31 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
+/** Whether `pool` is offered as a source: it holds something, or something the sheet explains
+ * (Platform dust or a held move, Dash coins not movable yet, a rescan hold). An empty pool is not. */
+export function offeredAsSource(pool: Pool, pools: Pools): boolean {
+  switch (pool) {
+    case "core":
+      return (pools.coreBalance ?? pools.core) !== 0 || !!pools.rescanHold;
+    case "mixed":
+      return !!pools.mixed && (pools.mixed.duffs > 0 || pools.mixed.movable > 0);
+    case "shielded":
+      return pools.shielded?.duffs !== 0;
+    case "platform": {
+      const p = pools.platform;
+      return !p || p.duffs !== 0 || p.dust || p.block !== null || !!p.mainnet?.held;
+    }
+    case "mixing":
+      return false;
+  }
+}
+
 /** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
-export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
-  const available: Pool[] = ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core", compact = false): Pool[] {
+  // A phone lists Mixed while it has something to move (or is the choice): never as "Mixed 0.00", nor as coins held
+  // after mixing that it cannot move (those are in CoinJoin, said with their action under From). A window, always.
+  const mixed = !!pools.mixed && (!compact || pools.mixed.movable > 0 || from === "mixed");
+  const available: Pool[] = ["core", ...(end === "from" && mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
   return end === "to" ? available.filter((pool) => pool !== from) : available;
 }
 
@@ -617,6 +650,16 @@ export const MAX_DERIVE = {
   shieldedToPlatform: shieldedSpendMax,
 } as const;
 
+/** What a move from Shielded to `to` can take, in duffs, when it can't take every note: the line under
+ * the amount ("Up to 14.80 DASH per move"). `null` when it takes all of it. */
+export function shieldedLimit(pools: Pick<Pools, "shieldedMost">, to: Pool): number | null {
+  return (to === "core" || to === "platform" ? pools.shieldedMost?.[to] : null) ?? null;
+}
+
+/** The routes whose form holds the line for Shielded's limit: those from Shielded and their swaps, so a
+ * swap moves nothing. */
+export const HOLDS_LIMIT: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToCore", "shieldedToPlatform", "coreToShielded", "platformToShielded"]);
+
 /** The routes funded from the Dash wallet: their Max is the engine's Core Max (`{kind: "all"}`), one
  * lock of every coin in the wallet's account 0 with the fee out of it, so no change stays behind. */
 export type CoreRouteId = "coreToShielded" | "coreToPlatform";
@@ -634,16 +677,18 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 export type AmountRouteId = Exclude<RouteId, "platformToCore" | "coreToMixing">;
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own): every
- * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). */
-export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+ * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). `phone` says
+ * the fee as a phone does (`phoneFee`, which says how close it is) and what arrives with `fmt`; a
+ * window says both with `fmt`. */
+export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string, phone?: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
-  const credits = (c: bigint) => fmt(Number(c / CREDITS_PER_DUFF));
+  const duffs = (c: bigint) => Number(c / CREDITS_PER_DUFF);
   const f = reviewFigures({ route, quote: state.quote } as ReviewQuote);
-  return TRANSFER_COPY.fee(credits(f.fees), credits(f.received));
+  return phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
-export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
+export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "shieldedMoveQuote" | "platformFundQuote">;
 
 export interface Lines {
   coreToShielded: QuoteLine<ShieldQuote>;
@@ -676,13 +721,16 @@ export class TransferModel extends Model {
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
   private mixingView: object | null = null;
-  /** The text Max last filled on each route: discreet mode masks it while the field still holds it. */
+  /** The text Max last filled on each route, while Max holds there. */
   readonly maxText: Partial<Record<AmountRouteId, string>> = {};
+  /** The text Max last filled on each route until the user edits the amount: discreet mode masks it while the field
+   * still holds it, even once Max no longer holds (the balance it read changed). */
+  readonly maskText: Partial<Record<AmountRouteId, string>> = {};
   readonly lines: Lines;
 
   constructor(
     readonly flows: Flows,
-    api: Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote" | "platformShieldQuote">,
+    api: Pick<Backend, "shieldQuote" | "shieldedMoveQuote" | "platformFundQuote" | "platformShieldQuote">,
     walletId: string,
     timers: Timers = WINDOW_TIMERS,
   ) {
@@ -690,8 +738,8 @@ export class TransferModel extends Model {
     this.lines = {
       coreToShielded: new QuoteLine((d) => api.shieldQuote(walletId, this.amountOf("coreToShielded", d)), timers),
       coreToPlatform: new QuoteLine((d) => api.platformFundQuote(walletId, this.amountOf("coreToPlatform", d)), timers),
-      shieldedToCore: new QuoteLine((d) => api.unshieldQuote(walletId, String(BigInt(d) * CREDITS_PER_DUFF), null), timers),
-      shieldedToPlatform: new QuoteLine((d) => api.unshieldToPlatformQuote(walletId, String(BigInt(d) * CREDITS_PER_DUFF), null), timers),
+      shieldedToCore: new QuoteLine((d) => api.shieldedMoveQuote(walletId, "core", String(BigInt(d) * CREDITS_PER_DUFF)), timers),
+      shieldedToPlatform: new QuoteLine((d) => api.shieldedMoveQuote(walletId, "platform", String(BigInt(d) * CREDITS_PER_DUFF)), timers),
       platformToShielded: new QuoteLine((d) => api.platformShieldQuote(walletId, this.platformAmount(d)), timers),
     };
     this.wholeQuote = {
@@ -703,13 +751,22 @@ export class TransferModel extends Model {
   }
 
   private readonly wholeQuote: Record<WholeRouteId, () => Promise<ShieldQuote | PlatformFundQuote | PlatformShieldQuote>>;
-  /** What each Core Max filled, in duffs, and the source balance it read. */
-  private readonly maxAt: Partial<Record<CoreRouteId, { duffs: number; basis: number }>> = {};
+  /** What each Max filled, in duffs, the source balance it read and what else bounds that figure (`bound`: from the
+   * Dash wallet the coins it takes, from Shielded the most one move takes; `null` while it is not read). */
+  private readonly maxAt: Partial<Record<AmountRouteId, { duffs: number; basis: number; bound: string | null }>> = {};
 
   /** The field of `route` still holds the amount its Max filled: Continue sends a whole-source Max. */
   isMax(route: WholeRouteId): boolean {
     const filled = this.maxText[route];
     return filled !== undefined && filled === this.flowOf(route).text;
+  }
+
+  /** Max holds on `route`: the field holds `text`, what Max filled, for the same source balance (`basis`) and `bound`.
+   * While it holds Continue sends the whole source (`isMax`); once what Max would fill changes, `typed` forgets it.
+   * A bound not read (`null`), at Max or now, is no change: only one read value giving way to another is. */
+  holdsMax(route: AmountRouteId, text: string, basis: number | null, bound: string | null = null): boolean {
+    const at = this.maxAt[route];
+    return at !== undefined && this.maxText[route] === text && at.basis === basis && (at.bound === null || bound === null || at.bound === bound);
   }
 
   /** The amount typed on `route`: what Max filled stays a Core Max until it is edited. */
@@ -722,10 +779,17 @@ export class TransferModel extends Model {
     return this.isMax("platformToShielded") ? { kind: "all" } : { kind: "credits", credits: String(BigInt(duffs) * CREDITS_PER_DUFF) };
   }
 
-  /** The amount on `route` was edited: it is no longer Max's. */
+  /** The user edited the amount on `route`: it is no longer Max's, and discreet mode shows what they type. */
   edited(route: AmountRouteId) {
+    this.forgetMax(route);
+    delete this.maskText[route];
+  }
+
+  /** What Max would fill on `route` changed: the field's figure is an amount of its own (still masked in discreet
+   * mode until the user edits it). */
+  private forgetMax(route: AmountRouteId) {
     delete this.maxText[route];
-    if (isCoreRoute(route)) delete this.maxAt[route];
+    delete this.maxAt[route];
   }
 
   /** The route whose flow the sheet opened (its form edits that flow's amount). */
@@ -830,7 +894,12 @@ export class TransferModel extends Model {
   }
 
   togglePicker(end: "from" | "to") {
-    this.picking = this.picking === end ? null : end;
+    this.setPicking(this.picking === end ? null : end);
+  }
+
+  setPicking(end: "from" | "to" | null) {
+    if (this.picking === end) return;
+    this.picking = end;
     this.changed();
   }
 
@@ -992,26 +1061,37 @@ export class TransferModel extends Model {
   /** The amount typed on `route` (`null`: none, or the route can't run), with the source pool's
    * balance (`basis`): the fee line quotes it, except on a route quoted only on Continue, where
    * typing only clears what Max left. */
-  typed(route: AmountRouteId, amount: number | null, basis?: number | null) {
+  typed(route: AmountRouteId, amount: number | null, basis?: number | null, bound: string | null = null) {
     const line = this.lineOf(route);
-    // A Core Max is the field's figure only for the balance it read: another amount or another
-    // balance makes the figure an amount of its own.
-    const at = isCoreRoute(route) ? this.maxAt[route] : undefined;
-    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis)) this.edited(route);
+    // Max is the field's figure only for what it read, from any source: another amount, balance or bound makes the
+    // figure an amount of its own, and Continue sends that figure, never the whole new balance.
+    const at = this.maxAt[route];
+    if (at && amount !== null && (amount !== at.duffs || basis !== at.basis)) this.forgetMax(route);
+    else this.bounded(route, bound);
     if (QUOTE_ON_CONTINUE.has(route) && line.quotedAt(amount, basis)) return;
     line.set(QUOTE_ON_CONTINUE.has(route) ? null : amount, basis);
   }
 
+  /** What bounds Max's figure on `route` beside its balance is now `bound` (`null`: not read). One read value giving
+   * way to another forgets Max; a bound read only after Max is the one its figure already met, so it is taken. It
+   * never touches the quote line: a Max still being quoted keeps its answer. */
+  bounded(route: AmountRouteId, bound: string | null) {
+    const at = this.maxAt[route];
+    if (!at || bound === null) return;
+    if (at.bound === null) at.bound = bound;
+    else if (at.bound !== bound) this.forgetMax(route);
+  }
+
   /** Max on `route`: `probe` is the pool's whole balance in duffs. The field is filled (`fill`, the
    * amount in duffs) only from the last quote that took it; `text` is how the field shows that amount. */
-  async max(route: AmountRouteId, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
+  async max(route: AmountRouteId, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string, bound: string | null = null): Promise<void> {
     const line = this.lineOf(route);
     const got = isWholeRoute(route)
       ? await line.maxWhole(probe, this.wholeQuote[route], (q) => (route === "platformToShielded" ? Number(BigInt((q as PlatformShieldQuote).credits) / CREDITS_PER_DUFF) : (q as ShieldQuote | PlatformFundQuote).duffs))
       : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
-    if (text) this.maxText[route] = text(got);
-    if (isCoreRoute(route)) this.maxAt[route] = { duffs: got, basis: probe };
+    if (text) this.maxText[route] = this.maskText[route] = text(got);
+    this.maxAt[route] = { duffs: got, basis: probe, bound };
     fill(got);
   }
 }

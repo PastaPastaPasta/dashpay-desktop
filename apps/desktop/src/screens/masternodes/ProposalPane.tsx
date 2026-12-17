@@ -67,7 +67,7 @@ export function ProposalPane({
         <dl className="mg-facts">
           <dt>{t("masternodes.governance.pane.asksFor")}</dt>
           <dd>
-            {t.rich("masternodes.governance.ask", { amount: <AmountText text={shown.compact(row.paymentAmount)} unitName={shown.name} />, payments: askSpan(row) })}
+            {t.rich("masternodes.governance.ask", { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} />, payments: askSpan(row) })}
           </dd>
           <dt>{t("masternodes.governance.pane.paidTo")}</dt>
           <dd className="copy-value">
@@ -78,7 +78,7 @@ export function ProposalPane({
           </dd>
           <dt>{t("masternodes.governance.pane.link")}</dt>
           <dd className="copy-value">
-            <span className="mg-pane-link" title={GovText.linkNote} data-testid="proposal-pane-link">
+            <span className="mg-pane-link" data-testid="proposal-pane-link">
               {linkText(row.url)}
             </span>
             <CopyIconButton text={row.url} label={t("masternodes.governance.pane.copyLink")} />
@@ -96,7 +96,6 @@ export function ProposalPane({
             <span className="l-abstain">{votes.legend.abstain}</span>
             <span className="l-threshold">{t("masternodes.governance.numbersSheet.fundingLine")}</span>
           </div>
-          <p className="mg-muted mg-small mg-flush">{votes.range}</p>
         </div>
         {nodes && nodes.length > 0 && (
           <div>

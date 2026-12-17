@@ -68,10 +68,14 @@ pub enum FlowKindName {
     /// A DPNS marketplace trade (buy, list, delist, transfer) under a
     /// `platformOp` grant's credits.
     MarketplaceTrade,
+    TokenTransfer,
     /// One App Connect login under an `appConnect` grant.
     AppConnect,
     /// Disconnecting one App Connect login under an `appDisconnect` grant.
     AppDisconnect,
+    /// Signing one external Platform state transition (`dashpay://sign`) under
+    /// an `appSign` grant.
+    AppSign,
 }
 
 mirror_enum!(FlowKind => FlowKindName {
@@ -79,14 +83,14 @@ mirror_enum!(FlowKind => FlowKindName {
     AcceptAndPay, PrivateDetails, EnableDashPayKeys, ContactPayment, Voting,
     MasternodeRegistration, KeyChange, SharedMasternode, Dissolution, Proposal,
     PlatformAddressMove, PlatformAddressSend, Shield, PlatformAddressFund, ShieldedSpend, ShieldDrain,
-    MasternodeWithdraw, ContactPayFromBalance, MarketplaceTrade, AppConnect, AppDisconnect
+    MasternodeWithdraw, ContactPayFromBalance, MarketplaceTrade, TokenTransfer, AppConnect, AppDisconnect, AppSign
 });
 mirror_enum!(FlowKindName => FlowKind {
     Registration, TopUp, Withdraw, NameRegistration, ProfileEdit, ContactRequest, Accept,
     AcceptAndPay, PrivateDetails, EnableDashPayKeys, ContactPayment, Voting,
     MasternodeRegistration, KeyChange, SharedMasternode, Dissolution, Proposal,
     PlatformAddressMove, PlatformAddressSend, Shield, PlatformAddressFund, ShieldedSpend, ShieldDrain,
-    MasternodeWithdraw, ContactPayFromBalance, MarketplaceTrade, AppConnect, AppDisconnect
+    MasternodeWithdraw, ContactPayFromBalance, MarketplaceTrade, TokenTransfer, AppConnect, AppDisconnect, AppSign
 });
 
 /// A lease budget: `funding`, `spend` and `masternode` are duffs, `credits`

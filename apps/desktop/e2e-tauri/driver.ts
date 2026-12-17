@@ -107,7 +107,13 @@ export class WebDriver {
   click = (el: string) => this.call<null>("POST", this.s(`/element/${el}/click`), {});
   type = (el: string, text: string) => this.call<null>("POST", this.s(`/element/${el}/value`), { text });
   clear = (el: string) => this.call<null>("POST", this.s(`/element/${el}/clear`), {});
-  press = async (css: string) => void (await this.click(await this.waitFor(css)));
+  /** Clicks the first match of `css` once it shows and has armed: a confirming action
+   * (`DashButton`'s `arm`, QT-059) ignores a click for its first moments (`data-arming`). */
+  press = async (css: string) => {
+    const el = await this.waitFor(css);
+    await poll(TIMEOUT_MS, `${css} to arm`, async () => ((await this.call<string | null>("GET", this.s(`/element/${el}/attribute/data-arming`))) === null ? true : undefined));
+    await this.click(el);
+  };
   fill = async (css: string, text: string) => void (await this.type(await this.waitFor(css), text));
   script = <T>(script: string, args: unknown[] = []) => this.call<T>("POST", this.s("/execute/sync"), { script, args });
   /** `script` gets a callback as its last argument and answers through it. */

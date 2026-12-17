@@ -5,10 +5,12 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend } from "../api/tauri";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, type ScenarioName } from "../fixture/scenarios";
 import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fixture/settings";
 import { WRONG_PASSPHRASE } from "../onboarding/model";
+import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
 import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
 
@@ -172,6 +174,18 @@ describe("import a wallet file (D21)", () => {
       summary: "A DashPay Desktop backup of 2 wallets.",
     });
   });
+
+  it("names the app as a phone does on a phone", () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo(iphone, "") });
+    try {
+      expect(importPlan({ kind: "dwBackup", network: null, walletCount: 1, createdAt: 0, formatVersion: 9 }, "testnet").summary).toBe("A DashPay backup of 1 wallet.");
+      expect(FilesText.unknownFile).toBe("DashPay does not recognise this file. It reads DashPay backups, dumpwallet files and wallet.dat files.");
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
+  });
 });
 
 describe("import keys", () => {
@@ -190,6 +204,21 @@ describe("import keys", () => {
     expect(model.done?.lines).toEqual([FilesText.imported(0)]);
   });
 
+  it("an imported wallet is never treated as created here, even with an id Create marked (issue 2398)", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    noteCreatedWallet("seeded");
+    const report = { walletId: "seeded", labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0 };
+    const model = new ImportKeysModel({ importKeyMaterial: async () => report } as unknown as ConstructorParameters<typeof ImportKeysModel>[0]);
+    await model.run("hdSeed", "0f".repeat(64), "");
+    expect(model.done?.walletIds).toEqual(["seeded"]);
+    expect(isCreatedWallet("seeded")).toBe(false);
+  });
+
   it("QT108_theEnginesRefusalIsShownByCode", async () => {
     const model = new ImportKeysModel(b);
     await model.run("descriptors", '{"not":"descriptors"}', "");
@@ -198,7 +227,7 @@ describe("import keys", () => {
 });
 
 describe("backups to keep (D30)", () => {
-  const backup = (walletId: string, n: number) => ({ path: `/b/${walletId}-${n}.dwbackup`, walletId, createdAt: 100 - n, automatic: true, sizeBytes: 1 });
+  const backup = (walletId: string, n: number) => ({ path: `/b/${walletId}-${n}.dwbackup`, walletId, createdAt: 100 - n, automatic: true, sizeBytes: 1, shared: null });
   // Newest first, as automaticBackups lists them: A has 3, B has 1.
   const list = [backup("A", 1), backup("B", 1), backup("A", 2), backup("A", 3)];
 
@@ -288,7 +317,7 @@ describe("export for Dash Core", () => {
 describe("Show Folder's refusals", () => {
   const err = (code: string) => ({ code, message: code, data: null });
   it("says there is no folder yet before the first automatic backup", () => {
-    expect(folderErrorText(err("app.backup_folder_missing"))).toBe("There's no backup folder yet. DashPay Desktop creates it with the first automatic backup.");
+    expect(folderErrorText(err("app.backup_folder_missing"))).toBe("No backups yet. The first automatic backup creates the folder.");
   });
   it("points to the path's copy button when the folder exists but won't open", () => {
     expect(folderErrorText(err("app.folder_open"))).toBe("The backup folder couldn't be opened. Copy its path and open it in your file manager.");

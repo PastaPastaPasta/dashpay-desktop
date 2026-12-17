@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAddressBalance, PlatformAddressRow, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
+import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, PRESETS, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
 import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 
@@ -72,6 +72,26 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(topUpCredits(10, { creditsPerDuff: 1000, topUpFee: "50000000" })).toBe(0n);
   });
 
+  it("the choice before Other amount outlives Confirm, and a fresh top-up starts from the first preset", () => {
+    const { flow } = setup();
+    flow.begin("A");
+    flow.choose({ kind: "preset", duffs: PRESETS[1] });
+    flow.choose({ kind: "other", text: "" });
+    flow.choose({ kind: "other", text: "0.5" });
+    flow.next(50_000_000);
+    flow.back();
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[1] });
+    flow.chooseSource("platform");
+    flow.choose({ kind: "max" });
+    flow.choose({ kind: "other", text: "" });
+    expect(flow.beforeOther).toEqual({ kind: "max" });
+    flow.chooseSource("core");
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[0] });
+    flow.close();
+    flow.begin("A");
+    expect(flow.beforeOther).toEqual({ kind: "preset", duffs: PRESETS[0] });
+  });
+
   it("T1 → T2 → T3 → T4: pays under the quote's platformOp grant; one call at a time (D14)", async () => {
     const { flow, vault, calls, finishTopUp } = setup();
     flow.begin("A");
@@ -134,7 +154,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(outcomeText(applied, balance)).toEqual({ title: "Funds added", text: "+4950000. Your balance is 189450000000 cr." });
     expect(outcomeText({ txid: "a", state: { kind: "proofWaiting" } }, balance).title).toBe("Payment sent");
     expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The funds were not added yet");
-    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your identity balance");
+    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your DashPay balance");
   });
 
   it("D17: refusal copy by code, DP3-04's gate codes included; discreet hides what is available", () => {
@@ -142,10 +162,10 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(topUpErrorText(insufficient, amount)).toBe("Not enough Dash: 0.0500226 tDASH needed, 0.01 tDASH available.");
     expect(topUpErrorText(insufficient, amount, true)).toBe("Not enough Dash: 0.0500226 tDASH needed.");
     expect(topUpErrorText(appError("credits.below_minimum", { kind: "limit", duffs: 1_000_000 }), amount)).toBe("The smallest top-up is 0.01 tDASH.");
-    expect(topUpErrorText(appError("platform.context_unavailable"), amount)).toBe("Waiting for the network to sync and verify this identity. Try again shortly.");
-    expect(topUpErrorText(appError("platform.trust_mismatch"), amount)).toBe("This identity's data could not be verified against the network. Nothing was paid.");
+    expect(topUpErrorText(appError("platform.context_unavailable"), amount)).toBe("Still syncing. Try again shortly.");
+    expect(topUpErrorText(appError("platform.trust_mismatch"), amount)).toBe("Couldn't verify with the network. Nothing was paid.");
     expect(topUpErrorText(appError("platform.will_be_sent"), amount)).toBe("The payment is still being sent. Try again in a minute.");
-    expect(topUpErrorText(appError("rescan_interrupted"), amount)).toBe("The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.");
+    expect(topUpErrorText(appError("rescan_interrupted"), amount)).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
   });
 
   it("review r3 R3-m2: a refusal with a detail shows the detail (the 50-coin bound and its advice)", () => {
@@ -322,7 +342,7 @@ describe("the top-up from Platform (C-routes D-C3, C3-8)", () => {
     flow.next(5_000_000);
     await flow.payFromPlatform({ credits: "5000000000", grant: { maxDuffs: 0, maxCredits: "5003000000" }, inputs: [INPUT_0] });
     expect([flow.step, amountCanChange(flow.error)]).toEqual(["refused", true]);
-    expect(fromPlatformErrorText(flow.error, (d) => `${d}`)).toBe("What you can pay from your Platform addresses changed since you reviewed this top-up. Review it again.");
+    expect(fromPlatformErrorText(flow.error, (d) => `${d}`)).toBe("What you can pay from Platform changed. Review it again.");
     flow.back();
     expect([flow.step, flow.error]).toEqual(["amount", null]);
   });

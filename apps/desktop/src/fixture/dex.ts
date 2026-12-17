@@ -1,5 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError, DexAsset, DexCatalog, DexOrder } from "../api/generated/types";
+import type { AppError, DexAsset, DexCatalog, DexOrder, DexQuote, DexQuoteRequest } from "../api/generated/types";
 import { EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
@@ -289,6 +289,122 @@ function reconcileFixtureBuyOrders(orders: DexOrder[], walletId: string, world: 
   }
 }
 
+function quoteWith(world: World, state: DexState, walletId: string, request: DexQuoteRequest): DexQuote {
+  const asset = FIXTURE_ASSETS.find((a) => a.id.toUpperCase() === request.assetId.toUpperCase());
+  if (!asset) throw fail("Selected swap asset is not available.");
+  const amt = Number(request.amount);
+  if (!Number.isFinite(amt) || amt <= 0) throw fail("Enter a positive amount.");
+
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = now + 1_800;
+
+  if (request.direction === "buy") {
+    if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
+    const minimum = NEAR_BUY_MINIMUMS[asset.id];
+    if (minimum !== undefined && amt < minimum) {
+      throw fail(`The minimum for this swap is ${fmtAmount(minimum, asset.decimals)} ${asset.symbol}.`);
+    }
+    if (!request.dry || request.address?.trim()) {
+      const err = validateDexAddress(asset.chain, request.address ?? "");
+      if (err) throw fail(err);
+    }
+    const usd = amt * asset.priceUsd;
+    const expectedDash = (usd / DASH_PRICE_USD) * 0.994;
+    const minDash = expectedDash * 0.99;
+    const depositAddr = asset.exampleAddress ?? "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+    let orderId: string | null = null;
+
+    if (!request.dry) {
+      state.seq += 1;
+      const uniqueAddr = `${depositAddr}`;
+      const id = `fixture-buy-${state.seq}`;
+      const order: DexOrder = {
+        id,
+        direction: "buy",
+        provider: "near",
+        assetId: asset.id,
+        symbol: asset.symbol,
+        chain: asset.chain,
+        fromAmount: fmtAmount(amt, 8),
+        expectedToAmount: fmtAmount(expectedDash, 6),
+        actualToAmount: null,
+        toAddress: NEAR_DASH_DEPOSIT,
+        refundAddress: request.address ?? null,
+        depositAddress: uniqueAddr,
+        depositMemo: null,
+        dashTxid: null,
+        outboundTxHash: null,
+        explorerUrl: `https://explorer.near-intents.org/transactions/${uniqueAddr}`,
+        refundReason: null,
+        status: "awaitingDeposit",
+        createdAt: now,
+        expiresAt,
+        updatedAt: now,
+      };
+      walletOrders(state, walletId).unshift(order);
+      orderId = id;
+    }
+
+    return {
+      direction: "buy",
+      provider: "near",
+      assetId: asset.id,
+      fromAmount: fmtAmount(amt, 8),
+      expectedToAmount: fmtAmount(expectedDash, 6),
+      minToAmount: fmtAmount(minDash, 6),
+      estimatedSeconds: 45,
+      feeSummary: null,
+      requiresMemo: false,
+      depositAddress: request.dry ? null : depositAddr,
+      depositMemo: null,
+      expiresAt,
+      orderId,
+    };
+  }
+
+  // Sell DASH -> external asset
+  if (!request.dry || request.address?.trim()) {
+    const err = validateDexAddress(asset.chain, request.address ?? "");
+    if (err) throw fail(err);
+  }
+  if (request.exactOutput && !asset.nearAssetId) throw fail("Fixed receive amounts require a NEAR Intents route.");
+  const rate = DASH_PRICE_USD / asset.priceUsd * 0.994;
+  const fromAmount = request.exactOutput ? fmtAmount(Math.ceil(amt / rate * 1.02 * 1e8) / 1e8, 8) : fmtAmount(amt, 8);
+  const expectedOut = amt * rate;
+  const minOut = expectedOut * 0.99;
+  const useMaya = !request.exactOutput && (asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya"));
+  const min = useMaya ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
+  const max = asset.id.startsWith("ARB.USDC-") ? 100 * 100_000_000 : null;
+  const amountDuffs = toDuffs(fromAmount);
+  if (amountDuffs < min || (max !== null && amountDuffs > max)) {
+    throw {
+      ...fail("Swap amount outside the provider limits."),
+      data: { kind: "dexSellLimit", duffs: amountDuffs < min ? min : max!, minimum: amountDuffs < min },
+    } satisfies AppError;
+  }
+  const provider = useMaya ? "maya" : "near";
+  const destAddr = request.address?.trim() || asset.exampleAddress || "";
+  const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
+  const depositAddress = useMaya ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
+  if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt));
+
+  return {
+    direction: "sell",
+    provider,
+    assetId: asset.id,
+    fromAmount,
+    expectedToAmount: request.exactOutput ? request.amount : fmtAmount(expectedOut, 6),
+    minToAmount: request.exactOutput ? request.amount : fmtAmount(minOut, 6),
+    estimatedSeconds: useMaya ? 120 : 35,
+    feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
+    requiresMemo: memo !== null,
+    depositAddress: request.dry ? null : depositAddress,
+    depositMemo: memo,
+    expiresAt,
+    orderId: null,
+  };
+}
+
 export function dexHandlers(send: Handlers): Handlers {
   const handlers: Handlers = {
     dex_assets: (_, { world }): DexCatalog => {
@@ -301,122 +417,12 @@ export function dexHandlers(send: Handlers): Handlers {
       };
     },
 
-    dex_quote: ({ walletId, request }, { world }) => {
-      const state = dexState(world);
-      const asset = FIXTURE_ASSETS.find((a) => a.id.toUpperCase() === request.assetId.toUpperCase());
-      if (!asset) throw fail("Selected swap asset is not available.");
-      const amt = Number(request.amount);
-      if (!Number.isFinite(amt) || amt <= 0) throw fail("Enter a positive amount.");
+    dex_quote: ({ walletId, request }, { world }) => quoteWith(world, dexState(world), walletId, request),
 
-      const now = Math.floor(Date.now() / 1000);
-      const expiresAt = now + 1_800;
-
-      if (request.direction === "buy") {
-        if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
-        const minimum = NEAR_BUY_MINIMUMS[asset.id];
-        if (minimum !== undefined && amt < minimum) {
-          throw fail(`The minimum for this swap is ${fmtAmount(minimum, asset.decimals)} ${asset.symbol}.`);
-        }
-        if (!request.dry || request.address?.trim()) {
-          const err = validateDexAddress(asset.chain, request.address ?? "");
-          if (err) throw fail(err);
-        }
-        const usd = amt * asset.priceUsd;
-        const expectedDash = (usd / DASH_PRICE_USD) * 0.994;
-        const minDash = expectedDash * 0.99;
-        const depositAddr = asset.exampleAddress ?? "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
-        let orderId: string | null = null;
-
-        if (!request.dry) {
-          state.seq += 1;
-          const uniqueAddr = `${depositAddr}`;
-          const id = `fixture-buy-${state.seq}`;
-          const order: DexOrder = {
-            id,
-            direction: "buy",
-            provider: "near",
-            assetId: asset.id,
-            symbol: asset.symbol,
-            chain: asset.chain,
-            fromAmount: fmtAmount(amt, 8),
-            expectedToAmount: fmtAmount(expectedDash, 6),
-            actualToAmount: null,
-            toAddress: NEAR_DASH_DEPOSIT,
-            refundAddress: request.address ?? null,
-            depositAddress: uniqueAddr,
-            depositMemo: null,
-            dashTxid: null,
-            outboundTxHash: null,
-            explorerUrl: `https://explorer.near-intents.org/transactions/${uniqueAddr}`,
-            refundReason: null,
-            status: "awaitingDeposit",
-            createdAt: now,
-            expiresAt,
-            updatedAt: now,
-          };
-          walletOrders(state, walletId).unshift(order);
-          orderId = id;
-        }
-
-        return {
-          direction: "buy",
-          provider: "near",
-          assetId: asset.id,
-          fromAmount: fmtAmount(amt, 8),
-          expectedToAmount: fmtAmount(expectedDash, 6),
-          minToAmount: fmtAmount(minDash, 6),
-          estimatedSeconds: 45,
-          feeSummary: null,
-          requiresMemo: false,
-          depositAddress: request.dry ? null : depositAddr,
-          depositMemo: null,
-          expiresAt,
-          orderId,
-        };
-      }
-
-      // Sell DASH -> external asset
-      if (!request.dry || request.address?.trim()) {
-        const err = validateDexAddress(asset.chain, request.address ?? "");
-        if (err) throw fail(err);
-      }
-      if (request.exactOutput && !asset.nearAssetId) throw fail("Fixed receive amounts require a NEAR Intents route.");
-      const rate = DASH_PRICE_USD / asset.priceUsd * 0.994;
-      const fromAmount = request.exactOutput ? fmtAmount(Math.ceil(amt / rate * 1.02 * 1e8) / 1e8, 8) : fmtAmount(amt, 8);
-      const expectedOut = amt * rate;
-      const minOut = expectedOut * 0.99;
-      const useMaya = !request.exactOutput && (asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya"));
-      const min = useMaya ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
-      const max = asset.id.startsWith("ARB.USDC-") ? 100 * 100_000_000 : null;
-      const amountDuffs = toDuffs(fromAmount);
-      if (amountDuffs < min || (max !== null && amountDuffs > max)) {
-        throw {
-          ...fail("Swap amount outside the provider limits."),
-          data: { kind: "dexSellLimit", duffs: amountDuffs < min ? min : max!, minimum: amountDuffs < min },
-        } satisfies AppError;
-      }
-      const provider = useMaya ? "maya" : "near";
-      const destAddr = request.address?.trim() || asset.exampleAddress || "";
-      const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
-      const depositAddress = useMaya ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
-      if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt));
-
-      return {
-        direction: "sell",
-        provider,
-        assetId: asset.id,
-        fromAmount,
-        expectedToAmount: request.exactOutput ? request.amount : fmtAmount(expectedOut, 6),
-        minToAmount: request.exactOutput ? request.amount : fmtAmount(minOut, 6),
-        estimatedSeconds: useMaya ? 120 : 35,
-        feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
-        requiresMemo: memo !== null,
-        depositAddress: request.dry ? null : depositAddress,
-        depositMemo: memo,
-        expiresAt,
-        orderId: null,
-      };
-    },
+    // The preview on a network where swaps don't run: the same assets, a dry quote, nothing kept.
+    dex_preview_assets: (): DexCatalog => ({ assets: FIXTURE_ASSETS, dashPriceUsd: DASH_PRICE_USD, mayaGlobalHalt: false, nearError: null }),
+    dex_preview_quote: ({ request }, { world }) =>
+      quoteWith(world, { orders: new Map(), seq: 0, quotes: new Set(), drafts: new Map(), paid: new Map() }, "preview", { ...request, dry: true }),
 
     dex_sell_max: ({ walletId, assetId, address, limit }, ctx) => {
       const gross = send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);

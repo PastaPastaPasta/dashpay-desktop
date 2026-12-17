@@ -3392,6 +3392,87 @@ fn test_QT_127_update_share_sends_an_operation() {
     assert_eq!(ops.len(), 1);
 }
 
+#[test]
+fn abandoned_share_payout_change_releases_the_fee_input_and_can_still_confirm() {
+    use crate::masternodes::ProTxOperationState;
+
+    let f = fx(3, true);
+    let (_, registration) = dissolve::listed(&f);
+    let wallet = f.wallets[0];
+    f.credit(0, 9, COIN);
+    let request = UpdateShareRequest {
+        pro_tx_hash: registration.to_string(),
+        share_index: 0,
+        reward: RewardChoice::NewAddress,
+    };
+    let update = || {
+        f.run(
+            f.mn()
+                .update_share(wallet, request.clone(), f.grant(0, COIN)),
+        )
+    };
+    let operation = update().unwrap();
+    assert_eq!(operation.state, ProTxOperationState::Sent);
+    let tx = f.net.sent()[0].clone();
+    let fee_inputs: Vec<_> = tx.input.iter().map(|input| input.previous_output).collect();
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| locks.contains(input)));
+
+    f.run(f.session.write_marks(
+        wallet,
+        vec![(
+            format!("abandoned:{}", tx.txid()),
+            Some(dashcore::consensus::encode::serialize_hex(&tx)),
+        )],
+    ))
+    .unwrap();
+    f.follow();
+    let state = || {
+        f.run(f.mn().operations(wallet))
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == operation.id)
+            .unwrap()
+            .state
+    };
+    assert_eq!(state(), ProTxOperationState::Abandoned);
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| !locks.contains(input)));
+
+    let resend = || {
+        f.run(
+            f.mn()
+                .resend_operation(wallet, operation.id.clone(), f.grant(0, COIN)),
+        )
+    };
+    assert!(matches!(
+        resend(),
+        Err(MasternodesError::OperationState { state }) if state == "abandoned"
+    ));
+    assert!(matches!(
+        update(),
+        Err(MasternodesError::UpdatePending { operation: id }) if id == operation.id
+    ));
+
+    f.session.hub.history.with_wallet(wallet, |history| {
+        let txid = tx.txid();
+        history.mark_abandoned(&[(txid, tx.clone())]);
+        history.txs.get_mut(&txid).unwrap().instant_locked = true;
+    });
+    assert_eq!(state(), ProTxOperationState::Sent);
+    assert!(matches!(
+        resend(),
+        Err(MasternodesError::OperationState { state }) if state == "abandoned"
+    ));
+    assert_eq!(f.net.sent().len(), 1);
+
+    dissolve::confirm(&f, 0, tx, 101);
+    f.tip(101);
+    assert_eq!(state(), ProTxOperationState::Confirmed { height: 101 });
+    let locks = f.locked(0);
+    assert!(fee_inputs.iter().all(|input| !locks.contains(input)));
+}
+
 /// The id of wallet 0's one session.
 fn only_session(f: &Fx) -> String {
     f.run(f.mn().shared_sessions(f.wallets[0])).unwrap()[0]

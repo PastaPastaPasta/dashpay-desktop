@@ -1454,7 +1454,7 @@ impl MoveRecord {
     }
 
     /// What its inputs give: a send's amount (for Max, before the fee).
-    fn given(&self) -> u64 {
+    pub(crate) fn given(&self) -> u64 {
         self.inputs.iter().map(|i| i.credits).sum()
     }
 
@@ -1556,7 +1556,7 @@ impl MoveRecord {
 
     /// Its inputs at their signed nonces: two moves with one key cannot
     /// both execute.
-    fn key(&self) -> Vec<(String, u32)> {
+    pub(crate) fn key(&self) -> Vec<(String, u32)> {
         let mut key: Vec<_> = (self.inputs.iter())
             .map(|i| (i.address.clone(), i.nonce))
             .collect();
@@ -4305,6 +4305,26 @@ pub(crate) async fn contact_quote(
     Ok((planned, duffs))
 }
 
+/// What [`super::incoming`] reads, as stored: the move records, the
+/// `FromShielded` records and the baseline's balances.
+pub(crate) async fn incoming_records(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+) -> Result<(Vec<MoveRecord>, Vec<FromShieldedRecord>, Option<Snapshot>), PlatformError> {
+    let store = Store::of(session, wallet_id)?;
+    let moves = store.moves().await?;
+    let shielded = store.shielded_records().await?;
+    let baseline = store.baseline().await?.map(|b| b.balances);
+    Ok((moves, shielded, baseline))
+}
+
+/// The cached balances [`balance`] reads, by bech32m.
+pub(crate) async fn cached_balances(wallet: &PlatformWallet, network: Network) -> Snapshot {
+    (cached(wallet).await.into_iter())
+        .map(|(a, c)| (bech32m(&a, network), c))
+        .collect()
+}
+
 /// The wallet's move records as stored.
 pub(crate) async fn records(
     session: &NetworkSession,
@@ -5488,6 +5508,7 @@ pub(crate) async fn next_receive(
     session: &NetworkSession,
     wallet: &PlatformWallet,
 ) -> Result<(PlatformAddress, u32), PlatformError> {
+    let _issue = session.address_issue.lock().await;
     let handed_out = retire_handed_out(session, wallet).await?;
     let key = key_wallet::account::account_collection::PlatformPaymentAccountKey {
         account: ACCOUNT,
@@ -5523,7 +5544,8 @@ pub(crate) async fn next_receive(
 /// out, which the account keeps in memory only: every index below the
 /// highest receive address handed out (that one stays Receive's until it
 /// is funded) and every fallback the wallet's Shielded-funded registrations
-/// were given ([`fallback_address`]), each derived first if a reload has
+/// were given ([`fallback_address`]) and every published tip address,
+/// each derived first if a reload has
 /// not yet. Their durable record is the wallet's local scope of
 /// `app.sqlite`, and the rows' own funding for a fallback given before it.
 /// Returns that highest index.
@@ -5533,12 +5555,17 @@ async fn retire_handed_out(
 ) -> Result<Option<u32>, PlatformError> {
     use super::registration_rows::{Decoded, Funding};
     let id = WalletId(wallet.wallet_id()).to_string();
-    let (rows, recorded, handed_out) = (session.appdb_op(move |db| {
+    let (rows, recorded, handed_out, tips) = (session.appdb_op(move |db| {
         let scope = dw_appdb::local_scope(&id);
         let recorded =
             db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?;
         let handed_out = db.setting(&scope, dw_appdb::DP_PLATFORM_RECEIVE_HANDED_OUT)?;
-        Ok((db.registration_rows(&id)?, recorded, handed_out))
+        Ok((
+            db.registration_rows(&id)?,
+            recorded,
+            handed_out,
+            db.settings_with_prefix(&scope, "tip.platform/")?,
+        ))
     }))
     .await
     .map_err(PlatformError::from)?;
@@ -5552,7 +5579,7 @@ async fn retire_handed_out(
         Decoded::Known(Funding::Shielded { fallback, .. }) => Some(fallback),
         _ => None,
     });
-    let deepest = (recorded.iter())
+    let deepest = (recorded.iter().chain(tips.iter()))
         .map(|(_, value)| index(value))
         .collect::<Result<Vec<u32>, _>>()?
         .into_iter()
@@ -5562,8 +5589,36 @@ async fn retire_handed_out(
         key.strip_prefix(dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)
             .map(str::to_owned)
     });
-    let fallbacks: BTreeSet<PlatformAddress> =
-        named.chain(given).filter_map(|a| parse(&a)).collect();
+    let published = tips
+        .iter()
+        .filter_map(|(key, _)| key.strip_prefix("tip.platform/").and_then(parse));
+    let mut fallbacks: BTreeSet<PlatformAddress> = named
+        .chain(given)
+        .filter_map(|a| parse(&a))
+        .chain(published)
+        .collect();
+    {
+        let info = crate::wallet_read::info_of(wallet).await?;
+        for identity in info
+            .identity_manager
+            .wallet_managed_identities(&wallet.wallet_id())
+        {
+            if let Some(bytes) = identity
+                .dashpay()
+                .profile
+                .as_ref()
+                .and_then(|p| p.platform_payment_address.as_deref())
+                && let Some(address) = platform_wallet::profile_payment_address_to_string(
+                    platform_wallet::ProfilePaymentAddressKind::Platform,
+                    bytes,
+                    session.vault.network(),
+                )
+                && let Some(address) = parse(&address)
+            {
+                fallbacks.insert(address);
+            }
+        }
+    }
     if deepest.is_none() && fallbacks.is_empty() {
         return Ok(None);
     }
@@ -5634,6 +5689,48 @@ async fn with_payment_pool<T>(
     f(&mut account.addresses, &key_wallet::KeySource::Public(xpub))
 }
 
+pub(super) async fn platform_tip_address(
+    session: &NetworkSession,
+    wallet: &PlatformWallet,
+    confirm: Option<&str>,
+) -> Result<String, PlatformError> {
+    if !session.platform.enabled() {
+        return Err(PlatformError::FeatureOff {
+            feature: "platform".into(),
+        });
+    }
+    let network = session.vault.network();
+    address_sends_open(network)?;
+    let _issue = session.address_issue.lock().await;
+    retire_handed_out(session, wallet).await?;
+    let (address, index) = with_payment_pool(wallet, |pool, source| {
+        let mut preview = pool.clone();
+        let map = |e: key_wallet::Error| PlatformError::Internal {
+            detail: e.to_string(),
+        };
+        let current = preview.next_unused(source).map_err(map)?;
+        preview.mark_used(&current);
+        let next = preview.next_unused(source).map_err(map)?;
+        let index = preview
+            .address_index(&next)
+            .ok_or(PlatformError::Unavailable)?;
+        let address = PlatformAddress::try_from(next).map_err(|e| PlatformError::Internal {
+            detail: e.to_string(),
+        })?;
+        Ok((bech32m(&address, network), index))
+    })
+    .await?;
+    if confirm == Some(&address) {
+        let scope = dw_appdb::local_scope(&WalletId(wallet.wallet_id()).to_string());
+        let key = format!("tip.platform/{address}");
+        session
+            .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&index.to_string())))
+            .await?;
+        retire_handed_out(session, wallet).await?;
+    }
+    Ok(address)
+}
+
 /// A new registration's fallback (C-funding F13), published beside the
 /// identity it creates, so never an address handed out before: once the
 /// account's marks of what was handed out are restored, under one lock of
@@ -5648,6 +5745,7 @@ pub(crate) async fn fallback_address(
     wallet: &PlatformWallet,
     network: Network,
 ) -> Result<String, PlatformError> {
+    let _issue = session.address_issue.lock().await;
     retire_handed_out(session, wallet).await?;
     if let Some(address) = unpublished_fallback(session, wallet).await? {
         return Ok(address);

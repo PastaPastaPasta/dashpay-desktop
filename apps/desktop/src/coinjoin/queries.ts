@@ -6,10 +6,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { CoinJoinSettings, CoinJoinStatus, NetworkInfo } from "../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance } from "../api/queries";
-import { useUi } from "../app/ui";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
+import { navigate, useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
+import { turnOffWhenQuiet } from "./phoneGuard";
 import { actionFailureText, coinjoinView, sameMarks, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
+
+/** CoinJoin has one Mix button that turns it on for the amount it names, and no on switch: a phone or
+ * tablet in any orientation, and a narrow window. */
+export function useOneMixButton(): boolean {
+  return useCompact() || device.info.mobile;
+}
 
 /** dw-coinjoin's fixed values: they never change while the app runs. */
 export function useCoinJoinLimits() {
@@ -39,7 +48,13 @@ export function useSaveCoinJoinSettings() {
 /** An amount as the CoinJoin surfaces show it ("1.2345 tDASH"). */
 export function useCoinJoinAmount(network: NetworkInfo) {
   const display = useDisplay(network);
-  return (duffs: number) => `${display.compact(duffs)} ${display.name}`;
+  return (duffs: number) => display.briefWithUnit(duffs);
+}
+
+/** A balance on the CoinJoin page: the phone's short form ("9.11 tDASH"), every digit in a window. */
+export function useCoinJoinBalance(network: NetworkInfo) {
+  const display = useDisplay(network);
+  return (duffs: number) => `${display.brief(duffs)} ${display.name}`;
 }
 
 /** What discreet mode shows in place of an amount; `null` while amounts show. */
@@ -53,7 +68,7 @@ export function useMaskedAmount(network: NetworkInfo): string | null {
 export function useCoinJoinView(walletId: string, network: NetworkInfo): { view: CoinJoinView; status: CoinJoinStatus | undefined; retry: () => void } {
   useT();
   const status = useCoinJoinStatus(walletId);
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const total = settledBalance(useBalance(walletId).data ?? null)?.total;
   const start = useSyncExternalStore(subscribe, () => starts.get(walletId));
@@ -86,7 +101,8 @@ export function useCoinJoinStatus(walletId: string, enabled = true) {
 }
 
 /** Start or Stop Mixing for the wallet (D9): one call at a time; the failure's text until the next
- * press; the status is read again either way. */
+ * press; the status is read again either way. A phone starts only from its Mix form, which names an
+ * amount: Start opens it. A phone's Stop also turns CoinJoin off. */
 export function useMixingAction(walletId: string, network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
@@ -95,10 +111,15 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
   const [problem, setProblem] = useState<string | null>(null);
   const run = async (kind: "start" | "stop") => {
     if (busy) return false;
+    if (kind === "start" && device.info.mobile) {
+      navigate("coinJoin");
+      return true;
+    }
     setBusy(true);
     setProblem(null);
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
+      if (kind === "stop" && device.info.mobile) await turnOffWhenQuiet(b, [walletId]).catch(() => null);
       return true;
     } catch (e) {
       setProblem(actionFailureText(e, amount));

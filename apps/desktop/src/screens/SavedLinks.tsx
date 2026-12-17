@@ -53,7 +53,6 @@ export function SavedLinksSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={SavedLinksText.title} width="small" testId="saved-links" onClose={onClose}>
-      <p className="sheet-text">{SavedLinksText.intro}</p>
       {links.isError ? (
         <p className="form-problem" role="alert" data-testid="saved-links-error">
           {SavedLinksText.loadFailed} {errorMessage(links.error)}
@@ -98,7 +97,7 @@ export function SavedLinksSheet({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="saved-links-later" onClick={onClose}>
+        <DashButton variant="tintedGray" size="large" data-testid="saved-links-later" data-dismiss onClick={onClose}>
           {SavedLinksText.later}
         </DashButton>
       </div>

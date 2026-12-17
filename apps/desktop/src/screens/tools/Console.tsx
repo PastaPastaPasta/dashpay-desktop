@@ -4,11 +4,20 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { SelectMenu } from "../../components/SelectMenu";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
+
+/** The nearest box around `el` that scrolls up and down. */
+function scrollingParent(el: HTMLElement): HTMLElement | null {
+  for (let a = el.parentElement; a; a = a.parentElement) if (/(auto|scroll)/.test(getComputedStyle(a).overflowY) && a.scrollHeight > a.clientHeight) return a;
+  return document.scrollingElement as HTMLElement | null;
+}
 
 /** `model` is the page's, one per window wallet: lines, history and font size outlive a tab
  * change (D1, D8). */
@@ -21,9 +30,22 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
   // The command names once; the wallets whenever the list changes.
   useEffect(() => void model.load(wallets), [model]);
   useEffect(() => model.setWallets(wallets), [model, wallets]);
+  const compact = useCompact();
   useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [model.entries.length]);
+    const el = log.current;
+    if (!el) return;
+    if (!compact) return void el.scrollTo({ top: el.scrollHeight });
+    // A phone's log is as tall as what it holds and the page scrolls: the newest entry comes into
+    // view above the pinned command line, from its start when it is taller than the room.
+    const last = el.lastElementChild;
+    const bar = el.parentElement?.querySelector(".action-bar");
+    const page = scrollingParent(el);
+    if (!last || !bar || !page) return;
+    const entry = last.getBoundingClientRect();
+    const view = page.getBoundingClientRect();
+    const by = Math.min(entry.bottom - bar.getBoundingClientRect().top, entry.top - view.top);
+    if (by > 0) page.scrollBy({ top: Math.ceil(by) });
+  }, [model.entries.length, compact]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -58,24 +80,24 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
     <div className="tool-stack console" data-testid="tools-console">
       <div className="console-bar">
         {model.showsWalletSelector && (
-          <label className="inline-field">
-            {t("tools.console.wallet")}
-            <select data-testid="console-wallet" value={model.walletId ?? ""} onChange={(e) => model.selectWallet(e.target.value || null)}>
-              <option value="">{t("tools.console.noWallet")}</option>
-              {model.wallets.map((w) => (
-                <option key={w.walletId} value={w.walletId}>
-                  {walletDisplayName(w)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="inline-field">
+            <span id={`${id}-wallet`}>{t("tools.console.wallet")}</span>
+            <SelectMenu
+              testId="console-wallet"
+              label={t("tools.console.wallet")}
+              labelledBy={`${id}-wallet`}
+              value={model.walletId ?? ""}
+              options={[{ value: "", label: t("tools.console.noWallet"), testId: "console-wallet-none" }, ...model.wallets.map((w) => ({ value: w.walletId, label: walletDisplayName(w) }))]}
+              onChange={(v) => model.selectWallet(v || null)}
+            />
+          </div>
         )}
         <span className="console-font" role="group" aria-label={t("tools.console.fontSize")}>
           <DashButton variant="tintedGray" size="small" data-testid="console-font-smaller" aria-label={t("tools.console.fontSmaller")} disabled={model.fontSize <= FONT_SIZES.min} onClick={() => model.setFontSize(model.fontSize - 1)}>
-            {t("tools.console.fontSmallerButton")}
+            <span className="console-font-glyph" aria-hidden="true" data-glyph={t("tools.console.fontSmallerButton")} />
           </DashButton>
           <DashButton variant="tintedGray" size="small" data-testid="console-font-larger" aria-label={t("tools.console.fontLarger")} disabled={model.fontSize >= FONT_SIZES.max} onClick={() => model.setFontSize(model.fontSize + 1)}>
-            {t("tools.console.fontLargerButton")}
+            <span className="console-font-glyph" aria-hidden="true" data-glyph={t("tools.console.fontLargerButton")} />
           </DashButton>
         </span>
         <DashButton variant="tintedGray" size="small" data-testid="console-clear" onClick={() => model.clear()}>
@@ -99,6 +121,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           </div>
         ))}
       </div>
+      {/* On a phone the command line pins above the keyboard. */}
+      <ActionBar className="action-bar-inline">
       <form
         className="console-input"
         onSubmit={(e) => {
@@ -116,6 +140,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           value={line}
           autoComplete="off"
           autoCapitalize="off"
+          autoCorrect="off"
+          enterKeyHint="send"
           spellCheck={false}
           list={`${id}-commands`}
           aria-invalid={!!model.error}
@@ -132,6 +158,7 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           {model.running ? t("tools.console.running") : t("tools.console.run")}
         </DashButton>
       </form>
+      </ActionBar>
       {model.error && (
         <p id={`${id}-error`} className="form-problem" role="alert" data-testid="console-error">
           {model.error}

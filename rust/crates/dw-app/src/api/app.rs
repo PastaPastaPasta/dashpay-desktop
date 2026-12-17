@@ -15,8 +15,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(crate) const RELEASES_URL: &str =
     "https://github.com/PastaPastaPasta/dashwallet-desktop/releases";
 
-/// The project pages Settings ▸ About links to. The renderer names one; the
-/// URL is fixed here, so it cannot open anything else (`open_project_link`).
+/// The project pages Settings ▸ About links to, and the Play Store page the
+/// Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+/// The renderer names one; the URL is fixed here, so it cannot open anything
+/// else (`open_project_link`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectLinkName {
@@ -26,6 +28,10 @@ pub enum ProjectLinkName {
     Issues,
     /// Dash's website.
     Website,
+    /// Android System WebView in the Play Store (the app's Android WebView is
+    /// too old to run it). The Play Store app takes the link where it is
+    /// installed; elsewhere it opens in the browser.
+    WebViewUpdate,
 }
 
 impl ProjectLinkName {
@@ -34,6 +40,9 @@ impl ProjectLinkName {
             Self::SourceCode => "https://github.com/PastaPastaPasta/dashwallet-desktop",
             Self::Issues => "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
             Self::Website => "https://www.dash.org",
+            Self::WebViewUpdate => {
+                "https://play.google.com/store/apps/details?id=com.google.android.webview"
+            }
         }
     }
 }
@@ -46,7 +55,7 @@ pub(crate) async fn open_official(url: String) -> Result<(), AppError> {
             format!("not a release page: {url}"),
         ));
     }
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
         .await
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))
@@ -78,13 +87,21 @@ commands! {
     }
 
     /// A start-up milestone of the renderer (`shell`: the window's first
-    /// frame; `first-paint`: the first Overview frame with data). Returns
-    /// milliseconds since the top of `main` and logs them (U5 cold start).
+    /// frame; `lock`: the lock screen's; `ready`: the first frame worth
+    /// showing, when a phone's launch screen comes down; `first-paint`: the
+    /// first Overview frame with data). Returns milliseconds since the top of
+    /// `main` and logs them (U5 cold start).
     #[facade()]
     fn startup_mark(state, mark: String) -> u64 {
         let ms = state.started.elapsed().as_millis() as u64;
         if mark == "shell" {
             crate::shell::webview_health::renderer_drew();
+        }
+        // The launch screen a phone keeps up comes down; the native call waits
+        // for the main thread, so not on this one.
+        if mark == "ready" {
+            let device = state.shell.device();
+            std::thread::spawn(move || device.launch_done());
         }
         // Escaped: the harness reads these lines, so a mark cannot forge one.
         eprintln!("dw-app: startup {} {ms}", mark.escape_debug());
@@ -136,7 +153,7 @@ commands! {
         let _ = state;
         let url = link.url();
         let failed = |e: String| AppError::app(AppCode::BrowserOpen, e).with(ErrorData::Link { url: url.into() });
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(e.to_string()))
@@ -179,6 +196,7 @@ mod tests {
             ("sourceCode", ProjectLinkName::SourceCode),
             ("issues", ProjectLinkName::Issues),
             ("website", ProjectLinkName::Website),
+            ("webViewUpdate", ProjectLinkName::WebViewUpdate),
         ] {
             let line = format!("{name}: \"{}\",", link.url());
             assert!(

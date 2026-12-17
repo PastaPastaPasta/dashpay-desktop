@@ -1,25 +1,27 @@
 // The details of a Shielded or Platform-address row in Activity. Such a row has no Core transaction,
 // so the sheet shows its own activity record, from the reads Activity already holds.
 
+import { summaryMark } from "../components/stepSummary";
 import { useId } from "react";
 import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
 import { errorMessage, hasCode } from "../api/backend";
 import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";
-import { ui } from "../app/ui";
+import { ui, useUi } from "../app/ui";
 import { AmountText, DashButton, Icon } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
-import { detailBoundDate, detailDate, isProblem, rowDate, shownAmount } from "../format/tx";
+import { contactName, detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { DETAIL_ICON } from "../components/txDetailIcon";
 import { useModel } from "../onboarding/model";
 import { cancelFor, cancelResult, cancelResultText, CANCEL_COPY, recipientOf, type CancelKind, type PlatformCancelFlow } from "../platform/cancel";
 import { addressSendsOff } from "../platform/mainnetOff";
 import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "../platform/move";
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
-import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
+import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
 import { useT } from "../i18n";
 
 function Address({ value }: { value: string }) {
@@ -47,10 +49,13 @@ const movesInstead = (e: unknown) => hasCode(e, "credits.send_out_of_range") || 
  * offered where the cancel is refused. */
 export function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: PlatformCancelFlow; record: PlatformActivity; kind: CancelKind; activity: readonly PlatformActivity[] | null | undefined; network: NetworkInfo; onMove: () => void }) {
   useModel(flow);
+  const t = useT();
   const outcomeId = useId();
   const display = useDisplay(network);
+  // Active cancellation confirmation always shows the real quoted amount and fee before authorization.
   const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
+  const whom = contactName(record.contact) ?? record.to;
   const { step, quote } = flow;
   const refusal = (e: unknown) => {
     if (hasCode(e, "platform.restored")) return CANCEL_COPY.restoreRefusal(kind);
@@ -96,7 +101,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
       </div>
     );
   return (
-    <div className="tx-actions" data-testid="platform-cancel-confirm">
+    <div className="tx-actions" data-testid="platform-cancel-confirm" {...summaryMark(t("components.pinStep.cancelTransfer", { amount: credits(record.credits) }), whom ? t("components.pinStep.tail.cancel", { who: whom }) : "")}>
       <p className="topup-title">{CANCEL_COPY.title(kind)}</p>
       {flow.quoteError ? (
         <p className="form-problem" role="alert" data-testid="platform-cancel-quote-error">
@@ -118,7 +123,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
         {movesInstead(flow.quoteError) ? (
           <MoveButton onMove={move} />
         ) : (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" arm disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
             {CANCEL_COPY.confirm(kind)}
           </DashButton>
         )}
@@ -162,11 +167,12 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const t = useT();
   const backend = useBackend();
   const display = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
   const unit = display.name;
   const { row } = found;
   const replaced = isReplacedRow(row);
   const unknown = isSettledUnknownRow(row);
-  const shown = shownAmount(row.amount, row.txType);
+  const shown = shownAmount(row.amount, figureType(row));
   const date = rowDate(row);
   const whenText = date ? detailDate(date, backend.locale) : detailBoundDate(row, backend.locale);
   const status = unknown
@@ -177,6 +183,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         ? SourceRowText.mayLand
         : t(row.status.kind === "confirmed" ? "activity.sourceDetail.status.confirmed" : row.status.kind === "notAccepted" ? "activity.sourceDetail.status.notAccepted" : "activity.sourceDetail.status.pending");
   const problem = !replaced && !unknown && !isMayLandRow(row) && isProblem(row.status);
+  // The row's icon, one per move (A-25); a replaced, unsettled or may-still-land row is not drawn as failed here.
+  const iconKind = problem ? "error" : txIcon(figureType(row), { ...row.status, kind: "confirmed" }, row.amount, row.purpose);
   const fee = found.record.feeCredits;
   const hasFacts =
     fee !== null ||
@@ -186,7 +194,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
-        ? t("activity.sourceDetail.refusal.held", { amount: display.withUnit(Math.abs(shown.duffs)) })
+        ? t("activity.sourceDetail.refusal.held", { amount: discreet ? display.masked() : display.briefLine(Math.abs(shown.duffs)) })
         : t("activity.sourceDetail.refusal.heldNoAmount")
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")
@@ -201,14 +209,14 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
     found.record.kind !== "shieldFromCore";
   return (
     <>
-      <div className="tx-detail-summary" data-testid="source-detail-summary">
-        <Icon id={problem ? "txDetailError" : row.amount < 0 || row.category === "sent" ? "txDetailSent" : "txDetailReceived"} size={50} />
+      <div className="tx-detail-summary" data-testid="source-detail-summary" data-icon={iconKind}>
+        <Icon id={DETAIL_ICON[iconKind]} size={50} />
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={activityRowTitle(row)} data-testid="source-detail-title">
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={discreet ? display.masked() : rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
@@ -227,6 +235,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         {pendingShieldedSpend && (
           <p className="tx-detail-note" data-testid="source-detail-pending-note">
             {t("activity.sourceDetail.pendingShieldedSpend")}
+          </p>
+        )}
+        {row.amountUnknown && (
+          <p className="tx-detail-note" data-testid="source-detail-amount-unknown">
+            {t("activity.sourceDetail.amountUnknown")}
           </p>
         )}
       </div>
@@ -261,7 +274,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
           )}
           {fee !== null && (
             <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
-              <AmountText text={display.full(creditsToDuffs(fee))} unitName={unit} glyph={false} />
+              <AmountText text={discreet ? display.masked() : display.exact(creditsToDuffs(fee))} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
           {row.blockHeight !== null && (
@@ -287,7 +300,7 @@ export function SourceDetailSheet({ walletId, txid, network }: { walletId: strin
   useModel(cancel);
   return (
     <>
-    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
+    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" grants={cancel.grants} focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
       {found ? (
         <Body found={found} network={network} walletId={walletId} />
       ) : read.isError ? (

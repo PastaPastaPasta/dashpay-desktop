@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use nusb::transfer::{In, Interrupt, Out};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use nusb::{Endpoint, MaybeFuture};
 use prost::Message;
 use zeroize::{Zeroize, Zeroizing};
@@ -17,12 +19,50 @@ pub(crate) trait Link {
     }
 }
 
+// nusb enumerates USB devices only on the desktop OSes: a phone never opens one.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub(crate) struct Usb<'scope>(
+    std::convert::Infallible,
+    std::marker::PhantomData<&'scope ()>,
+);
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+impl<'scope> Usb<'scope> {
+    pub fn open(interaction: Interaction<'scope>) -> Result<Self> {
+        if (interaction.cancelled)() {
+            return Err(Error::Cancelled);
+        }
+        Err(Error::Missing)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+impl Link for Usb<'_> {
+    fn cancelled(&self) -> bool {
+        match self.0 {}
+    }
+
+    fn send(&mut self, _packet: &[u8; 64], _timeout: Duration) -> Result<()> {
+        match self.0 {}
+    }
+
+    fn receive(&mut self, _timeout: Duration) -> Result<[u8; 64]> {
+        match self.0 {}
+    }
+
+    fn begin_cleanup(&mut self) {
+        match self.0 {}
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) struct Usb<'scope> {
     reader: Endpoint<Interrupt, In>,
     writer: Endpoint<Interrupt, Out>,
     interaction: Interaction<'scope>,
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl<'scope> Usb<'scope> {
     pub fn open(interaction: Interaction<'scope>) -> Result<Self> {
         if (interaction.cancelled)() {
@@ -46,6 +86,7 @@ impl<'scope> Usb<'scope> {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl Link for Usb<'_> {
     fn cancelled(&self) -> bool {
         (self.interaction.cancelled)()

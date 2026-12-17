@@ -19,7 +19,7 @@ describe("display unit", () => {
       `1${T}250${T}000.00`,
       `125${T}000${T}000`,
     ]);
-    expect(shown("milliDash").compact(-AMOUNT, true)).toBe("-1250.00");
+    expect(shown("milliDash").compact(-AMOUNT, true)).toBe("\u22121250.00");
     expect(["dash", "milliDash", "microDash", "duffs"].map((u) => shown(u as "dash").name)).toEqual(["tDASH", "mtDASH", "μtDASH", "tduffs"]);
     expect(display({ unit: "milliDash", decimalDigits: 2 }, MAINNET).withUnit(AMOUNT)).toBe("1250.00000 mDASH");
   });
@@ -69,3 +69,89 @@ describe("display unit", () => {
   });
 });
 
+
+describe("a phone's shortened amounts (W4)", () => {
+  const phone = (decimalDigits = 2) => display({ unit: "dash", decimalDigits }, TESTNET, true);
+  const desk = display({ unit: "dash", decimalDigits: 2 }, TESTNET, false);
+
+  it("a window shows every amount exactly, as before", () => {
+    expect(desk.brief(3_219_698_287)).toBe("32.19698287");
+    expect(desk.exact(25_000_000)).toBe("0.25000000");
+    expect(desk.shortens).toBe(false);
+  });
+
+  it("a phone shortens balances and keeps payments exact, trimmed", () => {
+    expect(phone().brief(3_219_698_287)).toBe("32.19");
+    expect(phone().brief(-12_345_678, true)).toBe("\u22120.1234");
+    expect(phone().brief(-226, true)).toBe("\u2066\u2212\u2060<0.0001\u2069");
+    expect(phone().briefWithUnit(226)).toBe("\u2066<0.0001\u2069 tDASH");
+    expect(phone().exact(25_000_000)).toBe("0.25");
+    expect(phone().exact(25_000_226)).toBe("0.25000226");
+    expect(phone().exact(226)).toBe("0.00000226");
+    expect(phone().shortens).toBe(true);
+  });
+
+  it("a chosen precision is kept; 8 shows every duff and nothing is shortened", () => {
+    expect(phone(5).brief(3_219_698_287)).toBe("32.19698");
+    expect(phone(8).brief(3_219_698_287)).toBe("32.19698287");
+    expect(phone(8).shortens).toBe(false);
+  });
+});
+
+describe("a phone's hidden amount", () => {
+  it("is dots, whatever the unit; a window keeps dash-qt's #.##", () => {
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, true).masked()).toBe("••••");
+    expect(display({ unit: "duffs", decimalDigits: 2 }, TESTNET, true).masked()).toBe("••••");
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).masked()).toBe("#.##");
+  });
+});
+
+describe("withUnit on a phone", () => {
+  it("keeps every duff without padding zeros; a window keeps dash-qt's eight decimals", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    expect(phone.withUnit(20_000_000)).toBe("0.20 tDASH");
+    expect(phone.withUnit(20_000_123)).toBe("0.20000123 tDASH");
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).withUnit(20_000_000)).toContain("0.20000000");
+  });
+});
+
+describe("briefParts", () => {
+  it("shows Home's rows cut down at the total's decimals, and the total as the rows shown added up", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    // The iOS judge's Home: Dash 7.8711 and Shielded 1.1373392 with 0.0116 on its way to it.
+    const split = phone.briefParts(787_110_000 + 113_733_920 + 1_160_000, [787_110_000, 113_733_920 + 1_160_000]);
+    expect(split.parts).toEqual([
+      { text: "7.87", duffs: 787_000_000 },
+      { text: "1.14", duffs: 114_000_000 },
+    ]);
+    expect(split.total).toEqual({ text: "9.01", duffs: 901_000_000 });
+    expect(phone.briefParts(787_110_000 + 113_733_920, [787_110_000, 113_733_920]).total.text).toBe("9.00");
+    expect(phone.briefParts(60_000_000, [40_004_000, 19_996_000])).toEqual({
+      total: { text: "0.5999", duffs: 59_990_000 },
+      parts: [
+        { text: "0.40", duffs: 40_000_000 },
+        { text: "0.1999", duffs: 19_990_000 },
+      ],
+    });
+    expect(phone.briefParts(165_010_000, [100_000, 125_000_000, 39_910_000])).toEqual({
+      total: { text: "1.64", duffs: 164_000_000 },
+      parts: [
+        { text: "\u2066<0.01\u2069", duffs: 0 },
+        { text: "1.25", duffs: 125_000_000 },
+        { text: "0.39", duffs: 39_000_000 },
+      ],
+    });
+    const window = display({ unit: "dash", decimalDigits: 2 }, TESTNET, false);
+    expect(window.briefParts(902_003_920, [787_110_000, 114_893_920]).parts.map((p) => p.duffs)).toEqual([787_110_000, 114_893_920]);
+  });
+});
+
+describe("shownDuffs", () => {
+  it("is the figure brief shows on a phone, so a currency figure beside it is of that; a window shows every duff", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    expect(phone.brief(109_800_000)).toBe("1.09");
+    expect(phone.shownDuffs(109_800_000)).toBe(109_000_000);
+    expect(display({ unit: "dash", decimalDigits: 4 }, TESTNET, true).shownDuffs(109_876_543)).toBe(109_870_000);
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).shownDuffs(109_800_000)).toBe(109_800_000);
+  });
+});

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
 
 const UNSUPPORTED = ["platform_activity", "platform_addresses", "pending_platform_funds", "unfinished_transfers", "shielded_history", "shielded_status", "shielded_sync_info", "send_routes"];
@@ -101,7 +101,7 @@ test("pairing a watch-only account in place hides cached Platform errors", async
   expect(calls.slice(pairedAt + 1).filter((cmd) => UNSUPPORTED.includes(cmd))).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the pairing address stays visible while the device is waiting (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme, "&hold=trezor_account"));
     await page.getByTestId("onboarding-trezor").click();

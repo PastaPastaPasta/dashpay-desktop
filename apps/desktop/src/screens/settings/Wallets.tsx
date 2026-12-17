@@ -3,10 +3,11 @@
 // list, Rename, Remove (D18), the extended public key and a watch-only wallet.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
+import { ActionOnPhone, CompactOnly, RegularOnly, SwitchRow } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
@@ -46,17 +47,20 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
     <>
       <SettingsCard title={t("settings.wallets.title")} testId="settings-wallet">
         <div className="card-actions">
-          <DashButton variant="filledBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
+          <ActionOnPhone icon="plus" variant="filledBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
             {t("settings.wallets.addWallet")}
-          </DashButton>
+          </ActionOnPhone>
           {!restoreOnly && (
-            <DashButton variant="tintedBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
+            <ActionOnPhone icon="eye" tone="gray" variant="tintedBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
               {t("settings.wallets.addWatchOnly")}
-            </DashButton>
+            </ActionOnPhone>
           )}
-          <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-            {t("settings.wallets.showPhrase")}
-          </DashButton>
+          {/* A phone has each wallet's own Recovery phrase row below. */}
+          <RegularOnly>
+            <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null, recoveryBackup: false })}>
+              {t("settings.wallets.showPhrase")}
+            </DashButton>
+          </RegularOnly>
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.wallets.list")} testId="settings-wallets">
@@ -129,79 +133,105 @@ function WalletItem({
         : row.loaded && !removable
           ? WalletsText.openAnotherToRemove
           : null;
+  const remove = (
+    <ActionOnPhone variant="plainRed" size="small" data-testid={`${testId}-remove`} disabled={busy || !removable} onClick={() => onSheet("remove")}>
+      {t("settings.wallets.remove")}
+    </ActionOnPhone>
+  );
   return (
     <li className="settings-wallet" data-testid={testId} aria-labelledby={`${id}-name`}>
       <div className="settings-wallet-head">
         <span id={`${id}-name`} className="settings-wallet-name">
           <WalletName name={displayName} />
         </span>
-        <span className="field-hint" data-testid={`${testId}-state`}>
-          {row.loaded ? t("settings.wallets.open") : t("settings.wallets.closed")}
-        </span>
+        {/* A phone has no open and closed wallets to tell apart, only one that is not open yet. */}
+        {row.loaded ? (
+          <RegularOnly>
+            <span className="field-hint" data-testid={`${testId}-state`}>
+              {t("settings.wallets.open")}
+            </span>
+          </RegularOnly>
+        ) : (
+          <span className="field-hint" data-testid={`${testId}-state`}>
+            {t("settings.wallets.closed")}
+          </span>
+        )}
         {row.watchOnly && <Chip tone="info">{t(row.trezor ? "onboarding.hardware.name" : "settings.wallets.watchOnly")}</Chip>}
       </div>
-      <span className="mono field-hint">{row.walletId}</span>
+      <RegularOnly>
+        <span className="mono field-hint">{row.walletId}</span>
+      </RegularOnly>
       {!model.fallback && (
-        <>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid={`${testId}-startup`}
-              checked={row.loadOnStartup}
-              disabled={busy || !untickable}
-              aria-describedby={untickable ? undefined : `${id}-startup-why`}
-              onChange={(e) => void model.setStartup(row.walletId, e.target.checked).then(() => onChanged())}
-            />
+        <RegularOnly>
+          <SwitchRow
+            data-testid={`${testId}-startup`}
+            checked={row.loadOnStartup}
+            disabled={busy || !untickable}
+            aria-describedby={untickable ? undefined : `${id}-startup-why`}
+            onChange={(e) => void model.setStartup(row.walletId, e.target.checked).then(() => onChanged())}
+          >
             {t("settings.wallets.openAtStart")}
-          </label>
+          </SwitchRow>
           {!untickable && (
             <span id={`${id}-startup-why`} className="field-hint" data-testid={`${testId}-startup-why`}>
               {WalletsText.oneOpensAtStart}
             </span>
           )}
-        </>
+        </RegularOnly>
       )}
       {/* The group names the wallet the buttons act on ("Remove…" of which wallet). */}
       <div className="settings-wallet-actions" role="group" aria-labelledby={`${id}-name`}>
         {!model.fallback &&
           (row.loaded ? (
-            <DashButton
-              variant="tintedGray"
-              size="small"
-              data-testid={`${testId}-close`}
-              disabled={busy || !closable}
-              title={closable ? undefined : WalletsText.openAnotherFirst}
-              onClick={() => void closeWallet()}
-            >
-              {t("settings.wallets.closeWallet")}
-            </DashButton>
+            <RegularOnly>
+              <DashButton
+                variant="tintedGray"
+                size="small"
+                data-testid={`${testId}-close`}
+                disabled={busy || !closable}
+                title={closable ? undefined : WalletsText.openAnotherFirst}
+                onClick={() => void closeWallet()}
+              >
+                {t("settings.wallets.closeWallet")}
+              </DashButton>
+            </RegularOnly>
           ) : (
-            <DashButton variant="tintedBlue" size="small" data-testid={`${testId}-open`} disabled={busy} onClick={() => void model.open(row.walletId).then(() => onChanged())}>
+            <ActionOnPhone icon="wallet" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid={`${testId}-open`} disabled={busy} onClick={() => void model.open(row.walletId).then(() => onChanged())}>
               {t("settings.wallets.openWallet")}
-            </DashButton>
+            </ActionOnPhone>
           ))}
-        <DashButton variant="tintedGray" size="small" data-testid={`${testId}-rename`} disabled={busy || !row.loaded} onClick={() => onSheet("rename")}>
+        <ActionOnPhone icon="pencil" variant="tintedGray" size="small" data-testid={`${testId}-rename`} disabled={busy || !row.loaded} onClick={() => onSheet("rename")}>
           {t("settings.wallets.rename")}
-        </DashButton>
+        </ActionOnPhone>
         {row.loaded && row.hasMnemonic && (
-          <DashButton
+          <ActionOnPhone
+            icon="key"
             variant="tintedGray"
             size="small"
             data-testid={`${testId}-phrase`}
             disabled={busy}
-            onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId })}
+            onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: row.walletId, recoveryBackup: false })}
           >
             {t("settings.wallets.phrase")}
-          </DashButton>
+          </ActionOnPhone>
         )}
-        <DashButton variant="tintedGray" size="small" data-testid={`${testId}-xpub`} disabled={busy || !row.loaded} onClick={() => onSheet("xpub")}>
+        <ActionOnPhone icon="code" tone="gray" variant="tintedGray" size="small" data-testid={`${testId}-xpub`} disabled={busy || !row.loaded} onClick={() => onSheet("xpub")}>
           {t("settings.wallets.xpub")}
-        </DashButton>
-        <DashButton variant="plainRed" size="small" data-testid={`${testId}-remove`} disabled={busy || !removable} onClick={() => onSheet("remove")}>
-          {t("settings.wallets.remove")}
-        </DashButton>
+        </ActionOnPhone>
+        <RegularOnly>{remove}</RegularOnly>
       </div>
-      {hint && <span className="field-hint">{hint}</span>}
+      {hint && (
+        <RegularOnly>
+          <span className="field-hint">{hint}</span>
+        </RegularOnly>
+      )}
+      {/* A phone's destructive row is a group of its own, under the wallet's. */}
+      <CompactOnly>
+        <div className="settings-wallet-danger">
+          {remove}
+          {row.loaded && !removable && <span className="field-hint">{WalletsText.openAnotherToRemove}</span>}
+        </div>
+      </CompactOnly>
     </li>
   );
 }
@@ -222,8 +252,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
       >
         <div className="form-field">
           <label htmlFor={`${id}-name`}>{t("settings.wallets.name")}</label>
-          <input id={`${id}-name`} aria-describedby={`${id}-hint`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-          <Hint id={`${id}-hint`}>{t("settings.wallets.renameHint")}</Hint>
+          <input id={`${id}-name`} className="verbatim" data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <Problem text={model.error} testId="settings-rename-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-rename-save" disabled={model.busy !== null}>
@@ -279,13 +308,11 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      {row.loaded && <RemoveFunded row={row} displayName={displayName} network={network} />}
-      <p className="sheet-warning" role="note">
-        {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
-      </p>
+      <RemoveWarning row={row} displayName={displayName} network={network} />
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"
+          pinOnly
           error={model.message}
           busy={model.busy}
           disabled={model.lock.blocked}
@@ -305,23 +332,42 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   );
 }
 
-/** What the wallet holds, as Home's total counts it; nothing while that is zero, or while a part
- * of it is still being read or could not be read (a partial total is not what it holds). */
-function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
+/** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
+ * A closed wallet's balance is not read. */
+function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
   const t = useT();
+  const question = (
+    <p className="sheet-warning" role="note">
+      {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
+    </p>
+  );
+  return row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question;
+}
+
+function FundedWarning({ row, displayName, network, question }: { row: WalletRow; displayName: string; network: NetworkInfo; question: ReactNode }) {
+  const t = useT();
+  const funded = useFundedAmount(row, network);
+  if (!funded) return question;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
+      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount: funded })}
+    </p>
+  );
+}
+
+/** What the wallet holds, as Home's total counts it; null while that is zero, or while a part
+ * of it is still being read or could not be read (a partial total is not what it holds). */
+function useFundedAmount(row: WalletRow, network: NetworkInfo) {
   const balance = settledBalance(useBalance(row.walletId).data ?? null);
   const { shieldedDisplay: shielded, platform } = usePoolBalances(row.walletId);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const partial = [shielded, platform].some((r) => r === "loading" || r === "failed");
-  const total = balance && !partial ? homeBalance(balance, shielded, platform).total : 0;
+  // As Home counts it: what the engine reports on its way from Platform or Shielded included.
+  const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
+  const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
   if (total <= 0) return null;
-  const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
-  return (
-    <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
-      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount })}
-    </p>
-  );
+  return <AmountText text={discreet ? shown.masked() : shown.brief(total)} unitName={shown.name} glyph={false} />;
 }
 
 function XpubSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: () => void }) {
@@ -374,7 +420,6 @@ function WatchOnlySheet({ onClose }: { onClose: (message?: string) => void }) {
           void model.add(xpub, name);
         }}
       >
-        <p className="sheet-text">{WalletsText.watchOnlyHint}</p>
         <div className="form-field">
           <label htmlFor={`${id}-xpub`}>{t("settings.wallets.watchOnlyField")}</label>
           <input id={`${id}-xpub`} className="mono" data-testid="settings-watch-only-xpub" data-autofocus autoComplete="off" spellCheck={false} value={xpub} onChange={(e) => setXpub(e.target.value)} />

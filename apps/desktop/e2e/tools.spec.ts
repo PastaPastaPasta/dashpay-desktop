@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize as answerGrant, fixtureUrl, fontsReady, openToolsTab as tools, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-05: Tools ▸ Information, Console, Peers, Repair, Address Book, Sign/Verify, PSBT and Coin
@@ -44,14 +44,9 @@ async function hold(page: Page, cmd: CommandName) {
 }
 
 /** The passphrase sheet of a pending grant, answered. */
-async function authorize(page: Page, passphrase = "demo") {
-  const sheet = page.getByTestId("grant-sheet");
-  await sheet.locator("input[type=password]").fill(passphrase);
-  await sheet.locator("input[type=password]").press("Enter");
-  await expect(sheet).toHaveCount(0);
-}
+const authorize = (page: Page, passphrase = "demo") => answerGrant(page, "pending", passphrase);
 
-/** Sign's Choose…, the book's `label` row chosen, and its address once the field shows it. The choice
+/** Sign's Choose, the book's `label` row chosen, and its address once the field shows it. The choice
  * reaches the field an effect later than the click, so a read right after the click could see the old
  * value: on CI's Chromium it read "" (U-05 D44). */
 async function chooseToSign(page: Page, label: string) {
@@ -73,7 +68,7 @@ test.describe("Information", () => {
     await expect(page.getByTestId("tools-information")).toContainText("Requires full-node data source");
     // The DashPay card is DP6-03's (e2e/dashpay-info.spec.ts).
     await expect(page.getByTestId("information-dashpay")).toBeVisible();
-    await expect(page.getByTestId("information-traffic-not-yet").locator("p")).toHaveText("Network traffic details are coming soon.");
+    await expect(page.getByTestId("information-traffic-not-yet")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });
@@ -144,7 +139,7 @@ test.describe("Peers", () => {
     await expect(page.getByTestId("peer-detail")).toContainText("/Dash Core:23.1.2/");
     await page.getByTestId("peers-rotate").click();
     await expect(page.getByTestId("peers-notice")).toBeVisible();
-    await expect(page.getByTestId("peers-administration")).toContainText("node administration");
+    await expect(page.getByTestId("peers-administration")).toContainText("Use a Dash Core node to disconnect or ban peers");
   });
 });
 
@@ -185,7 +180,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-drop-unconfirmed").click();
     await page.getByTestId("repair-confirm-ok").click();
     await expect(page.getByTestId("repair-outcome")).toHaveText(
-      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet… and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
     );
   });
 
@@ -195,7 +190,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-drop-unconfirmed").click();
     await page.getByTestId("repair-confirm-ok").click();
     await expect(page.getByTestId("repair-outcome")).toHaveText(
-      "The wallet is catching up with the network. You can remove unconfirmed transactions once it has finished.",
+      "The wallet is catching up. Try again once it's done.",
     );
   });
 
@@ -217,7 +212,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-confirm-ok").click();
     await authorize(page);
     await expect(page.getByTestId("repair-outcome")).toBeVisible();
-    await expect(page.getByTestId("repair-asset-locks-not-yet").locator("p")).toHaveText("Sending or cancelling unfinished transfers is coming soon.");
+    await expect(page.getByTestId("repair-asset-locks-not-yet")).toHaveCount(0);
   });
 
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
@@ -255,6 +250,22 @@ test.describe("Address Book", () => {
     await expect(page.getByTestId(`address-book-entry-${PAYEE}`)).toContainText("Carol B");
     await page.getByTestId(`address-book-delete-${PAYEE}`).click();
     await expect(page.getByTestId(`address-book-entry-${PAYEE}`)).toHaveCount(0);
+  });
+
+  test("a saved edit closes the editor and leaves a reload error on the Address Book tab", async ({ page }) => {
+    await open(page);
+    await tools(page, "addressBook");
+    await page.locator("[data-testid^=address-book-edit-]").first().click();
+    await page.getByTestId("address-book-label").fill("Alice B.");
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", "none"));
+    await page.getByTestId("address-book-save").click();
+    await expect(page.getByTestId("address-book-editor")).toHaveCount(0);
+    await expect(page.getByTestId("address-book-problem")).toHaveText("Something went wrong (internal).");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "save_address_book_entry"))).toHaveLength(1);
+    await page.evaluate(() => window.__dwFixture!.fail("address_book", null));
+    await tools(page, "information");
+    await tools(page, "addressBook");
+    await expect(page.getByTestId("address-book-table")).toContainText("Alice B.");
   });
 
   test("QT095_QT096: wildcard search, receiving entries without New or Delete, CSV export, QR", async ({ page }) => {
@@ -355,6 +366,26 @@ test.describe("Sign/Verify", () => {
     await page.getByTestId("verify-verify").click();
     await expect(page.getByTestId("verify-result")).toContainClass("form-problem");
     await expect(page.getByTestId("verify-result")).not.toContainClass("form-ok");
+
+    await page.getByTestId("verify-address").press("Tab");
+    const verifyChoose = page.getByTestId("verify-choose");
+    await expect(verifyChoose).toBeFocused();
+    await verifyChoose.press("Enter");
+    const picker = page.getByRole("dialog", { name: "Sending addresses" });
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toBeVisible();
+    await expect(picker.getByText("Payroll")).toHaveCount(0);
+    await picker.getByTestId("address-book-search").fill("Bob");
+    await expect(picker.getByRole("button", { name: "Choose Alice" })).toHaveCount(0);
+    const bob = picker.getByRole("button", { name: "Choose Bob's shop" });
+    const bobAddress = await world(page, (w) =>
+      w.tools.addressBook[w.wallets[0].summary.walletId].find((row) => row.label === "Bob's shop")?.address
+    );
+    expect(bobAddress).toBeTruthy();
+    await bob.click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByTestId("verify-address")).toHaveValue(bobAddress!);
+    await expect(page.getByTestId("sign-address")).toHaveValue(address);
+    await expect(page.getByTestId("verify-result")).toBeEmpty();
     await page.getByTestId("verify-clear").click();
     await expect(page.getByTestId("verify-result")).toBeEmpty();
   });
@@ -459,10 +490,11 @@ test.describe("PSBT", () => {
     await expect(page.getByTestId("psbt-status")).toContainText("Transaction still needs signature(s).");
     await expect(page.getByTestId("psbt-sign")).toBeDisabled();
     await page.getByTestId("psbt-save").click();
-    await expect(page.getByTestId("psbt-message")).toHaveText("PSBT saved to disk.");
+    await expect(page.getByTestId("psbt-message")).toHaveText("PSBT saved.");
     const saved = await world(page, (w) => w.tools.files.saved.at(-1)!);
     expect(saved).toMatchObject({ purpose: "psbt", data: FOREIGN });
     expect(saved.path).toMatch(/\.psbt$/);
+    await expect(page.getByTestId("psbt-external-signer-not-yet")).toHaveCount(0);
   });
 
   test("QT076_QT077_D18: Pay's Create Unsigned copies the PSBT and opens it here", async ({ page }) => {
@@ -498,9 +530,13 @@ test.describe("PSBT", () => {
     });
     await page.getByTestId("pay-confirm-unsigned").click();
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed. Review it again.");
+    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
     expect(await copied(page)).toBeUndefined();
     await expect(page.getByTestId("tools-tabs")).toHaveCount(0);
+    await page.getByTestId("pay-result-review").click();
+    await page.getByTestId("pay-confirm-unsigned").click();
+    await expect(page.getByTestId("tools-tabs")).toBeVisible();
+    expect(await copied(page)).toBeDefined();
   });
 
   test("QT076_D37: Create Unsigned copies nothing when its PSBT cannot be checked", async ({ page }) => {
@@ -515,6 +551,7 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-confirm-unsigned").click();
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
     await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed. Review it again.");
+    await expect(page.getByTestId("pay-result-review")).toHaveCount(0);
     expect(await copied(page)).toBeUndefined();
     await expect(page.getByTestId("tools-tabs")).toHaveCount(0);
   });
@@ -526,6 +563,8 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-confirm")).toContainText("this creates a PSBT to sign in the wallet that holds the keys.");
+    await expect(page.getByTestId("pay-confirm")).not.toContainText("Do you want to send this payment?");
     await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
@@ -586,7 +625,7 @@ test.describe("Coin Selection", () => {
     const errors = await open(page, "restore-holds");
     await tools(page, "coinSelection");
     const held = page.getByTestId(`coin-${"4e".repeat(4)}-1`);
-    const line = "DashPay Desktop can't yet tell whether the payment that sent this coin will confirm, so the coin isn't counted in your spendable balance or offered for spending until it does.";
+    const line = "This coin isn't spendable until the payment that sent it confirms.";
     await expect(held.getByTitle(line, { exact: true })).toHaveText("Pending");
     await expect(held.locator("input[type=checkbox]")).toBeDisabled();
     await expect(held.locator("input[type=checkbox]")).toHaveAccessibleDescription(line);
@@ -596,6 +635,7 @@ test.describe("Coin Selection", () => {
     // Pay's coin control shows it the same way.
     await page.getByTestId("coins-pay").click();
     await expect(page.getByTestId("page-pay")).toBeVisible();
+    await page.getByTestId("coin-choose").click();
     const inPay = page.getByTestId(`coin-${"4e".repeat(4)}-1`);
     await expect(inPay.getByTitle(line, { exact: true })).toHaveText("Pending");
     await expect(inPay.locator("input[type=checkbox]")).toBeDisabled();
@@ -623,11 +663,13 @@ test.describe("Coin Selection", () => {
     await expect(page.getByTestId("pay-more-options-toggle")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByTestId("pay-advanced")).toBeVisible();
     await expect(page.getByTestId("coin-choice-selected")).toBeChecked();
+    await expect(page.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
+    await page.getByTestId("coin-choose").click();
     await expect(page.getByTestId("coin-table").locator("tbody input:checked")).toHaveCount(2);
   });
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const tab of TABS) {
     test(`axe: Tools ▸ ${tab}, ${theme}`, async ({ page }) => {
       await open(page, "tools-stuck-funding", theme);

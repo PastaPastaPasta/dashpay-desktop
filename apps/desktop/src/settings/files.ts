@@ -4,60 +4,93 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
+import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
+import { forgetCreatedWallet } from "../app/createdWallet";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
-  backedUp: (path: string) => `The backup was written to ${path}.`,
-  backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
-  backupUnlocked: "The backup is protected with your wallet passphrase.",
+  backedUp: (path: string) => t("settings.backups.backedUp", { path }),
+  get backupPassphraseHint() {
+    return t("settings.backups.files.backupPassphraseHint");
+  },
+  get backupUnlocked() {
+    return t("settings.backups.files.backupUnlocked");
+  },
   /** QT-078. */
-  psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",
-  unknownFile: "DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.",
-  otherNetwork: (name: string) => `This file is for ${name}, not for the network this window uses.`,
-  emptyBackup: "This backup holds no wallet.",
-  restored: (n: number) => (n === 1 ? "The wallet was restored." : `${n} wallets were restored.`),
+  get psbtFile() {
+    return t("settings.backups.files.psbtFile");
+  },
+  get unknownFile() {
+    return t("settings.backups.files.unknownFile");
+  },
+  otherNetwork: (name: string) => t("onboarding.file.otherNetwork", { network: name }),
+  get emptyBackup() {
+    return t("settings.backups.files.emptyBackup");
+  },
+  restored: (n: number) => t("settings.backups.files.restored", { count: n }),
   /** QT-107. */
-  imported: (labels: number) => (labels === 1 ? "The wallet was imported with 1 label." : `The wallet was imported with ${labels} labels.`),
-  keysNotImported: (n: number) =>
-    n === 1
-      ? "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core."
-      : `${n} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.`,
-  labelsNotImported: (n: number) =>
-    n === 1
-      ? "1 address-book label was not imported."
-      : `${n} address-book labels were not imported.`,
-  scriptsNotImported: (n: number) => (n === 1 ? "1 script was not imported." : `${n} scripts were not imported.`),
+  imported: (labels: number) => t("settings.backups.files.imported", { count: labels }),
+  keysNotImported: (n: number) => t("settings.backups.files.keysNotImported", { count: n }),
+  labelsNotImported: (n: number) => t("settings.backups.files.labelsNotImported", { count: n }),
+  scriptsNotImported: (n: number) => t("settings.backups.files.scriptsNotImported", { count: n }),
   /** QT-108. */
-  invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
-  invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
-  invalidDescriptors: "Paste the whole output of listdescriptors true.",
+  get invalidSeedHex() {
+    return t("settings.backups.files.invalidSeedHex");
+  },
+  get invalidXprv() {
+    return t("settings.backups.files.invalidXprv");
+  },
+  get invalidDescriptors() {
+    return t("settings.backups.files.invalidDescriptors");
+  },
   /** QT-109. */
-  exported: (keys: number, path: string) => `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`,
-  exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
+  exported: (keys: number, path: string) =>
+    device.info.capabilities.fileManager
+      ? t("settings.backups.files.exportedFile", { keys: String(keys), path })
+      : t("settings.backups.files.exportedShare", { keys: String(keys) }),
+  get exportWarning() {
+    return t("settings.backups.files.exportWarning");
+  },
   /** D30: a lower count deletes files at once. */
-  keepTitle: "Delete automatic backups?",
+  get keepTitle() {
+    return t("settings.backups.files.keepTitle");
+  },
   /** Only what the engine's prune guarantees (D46): each wallet keeps its newest `keep` as they
    * are when it prunes. A backup written since the list was read counts among those, so a listed
    * one can go that the list says stays: `shown`, the count by the list, is an estimate. */
-  keepDeletes: (keep: number, shown: number | null, dir: string) => {
-    const what =
-      keep === 0
-        ? `Turning automatic backups off deletes every automatic backup in ${dir} now, and no new ones are made.`
-        : `Keeping ${keep} for each wallet deletes all but each wallet's newest ${keep === 1 ? "automatic backup" : `${keep} automatic backups`} in ${dir} now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too.`;
-    return shown === null ? what : `${what} The list shown counts ${shown === 0 ? "none" : shown} of them; there can be more.`;
+  keepDeletes: (keep: number, shown: number | null, dir?: string | null) => {
+    if (keep === 0) {
+      if (!dir) {
+        if (shown === null) return t("settings.backups.files.keepOffDefault");
+        return shown === 0 ? t("settings.backups.files.keepOffDefaultCountNone") : t("settings.backups.files.keepOffDefaultCount", { shown: String(shown) });
+      }
+      if (shown === null) return t("settings.backups.files.keepOff", { dir });
+      return shown === 0 ? t("settings.backups.files.keepOffCountNone", { dir }) : t("settings.backups.files.keepOffCount", { dir, shown: String(shown) });
+    }
+    if (!dir) {
+      if (shown === null) return t("settings.backups.files.keepCountDefault", { count: keep });
+      return shown === 0 ? t("settings.backups.files.keepCountDefaultShownNone", { count: keep }) : t("settings.backups.files.keepCountDefaultShown", { count: keep, shown: String(shown) });
+    }
+    if (shown === null) return t("settings.backups.files.keepCount", { count: keep, dir });
+    return shown === 0 ? t("settings.backups.files.keepCountShownNone", { count: keep, dir }) : t("settings.backups.files.keepCountShown", { count: keep, dir, shown: String(shown) });
   },
-  keepConfirm: "Delete backups",
+  get keepConfirm() {
+    return t("settings.backups.files.keepConfirm");
+  },
   warnings: {
-    mnemonicNotCoreCompatible:
-      "Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.",
-    coinJoinAccountNotScannedByLegacyCore: "Dash Core before v20 does not scan the CoinJoin account: mixed coins may not show there.",
+    get mnemonicNotCoreCompatible() {
+      return t("settings.backups.files.warningMnemonicNotCoreCompatible");
+    },
+    get coinJoinAccountNotScannedByLegacyCore() {
+      return t("settings.backups.files.warningCoinJoinLegacy");
+    },
   } satisfies Record<CoreExportWarningName, string>,
 };
 
@@ -118,6 +151,16 @@ export class BackupModel extends Model {
     this.changed();
   }
 
+  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  get unsure(): boolean {
+    return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user says the backup left the phone: the backup reminder is done. */
+  savedIt() {
+    if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
+  }
+
   /** `passphrase` and `confirmation` are `null` on an encrypted vault. */
   async backup(walletId: string, name: string, passphrase: string | null, confirmation: string | null) {
     if (this.working) return;
@@ -131,7 +174,8 @@ export class BackupModel extends Model {
     this.changed();
     try {
       this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      const shared = this.done.shared;
+      if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }
@@ -174,27 +218,27 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
         ...base,
         refusal:
           info.network === null
-            ? FilesText.otherNetwork("a network this version does not know")
+            ? FilesText.otherNetwork(t("settings.backups.files.unknownNetwork"))
             : (other(info.network) ?? (info.walletCount === 0 ? FilesText.emptyBackup : null)),
-        passphrase: "Backup passphrase",
-        summary: info.walletCount === 1 ? "A DashPay Desktop backup of 1 wallet." : `A DashPay Desktop backup of ${info.walletCount} wallets.`,
+        passphrase: t("settings.backups.files.backupPassphrase"),
+        summary: t("settings.backups.files.summaryBackup", { count: info.walletCount }),
       };
     case "dumpWallet":
-      return { ...base, refusal: otherFamily(info.network), named: true, summary: "A Dash Core dumpwallet file." };
+      return { ...base, refusal: otherFamily(info.network), named: true, summary: t("settings.backups.files.summaryDumpWallet") };
     case "walletDatSqlite":
     case "walletDatBdb": {
       const encrypted = info.kind === "walletDatSqlite" ? info.encrypted : info.encrypted === true;
       return {
         ...base,
-        passphrase: encrypted ? "wallet.dat passphrase" : null,
+        passphrase: encrypted ? t("settings.backups.files.walletDatPassphrase") : null,
         named: true,
-        summary: encrypted ? "An encrypted Dash Core wallet.dat." : "A Dash Core wallet.dat.",
+        summary: encrypted ? t("settings.backups.files.summaryWalletDatEncrypted") : t("settings.backups.files.summaryWalletDat"),
       };
     }
     case "psbt":
-      return { ...base, refusal: FilesText.psbtFile, summary: "A partially signed transaction." };
+      return { ...base, refusal: FilesText.psbtFile, summary: t("settings.backups.files.summaryPsbt") };
     case "unknown":
-      return { ...base, refusal: FilesText.unknownFile, summary: "An unknown file." };
+      return { ...base, refusal: FilesText.unknownFile, summary: t("settings.backups.files.summaryUnknown") };
   }
 }
 
@@ -329,6 +373,7 @@ export class ImportFileModel extends Model {
             : await this.api.importWalletDat(this.path, plan.passphrase ? passphrase : null, options(name));
         this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       }
+      this.done.walletIds.forEach(forgetCreatedWallet);
       this.#go("done");
     } catch (e) {
       this.failure = e;
@@ -352,10 +397,10 @@ export class ImportFileModel extends Model {
 
 export type KeyKind = KeyMaterialInput["kind"];
 
-export const KEY_KINDS: { kind: KeyKind; label: string }[] = [
-  { kind: "hdSeed", label: "HD seed (hex)" },
-  { kind: "xprv", label: "Extended private key" },
-  { kind: "descriptors", label: "listdescriptors true" },
+export const KEY_KINDS: { kind: KeyKind; readonly label: string }[] = [
+  { kind: "hdSeed", get label() { return t("settings.backups.keyKinds.hdSeed"); } },
+  { kind: "xprv", get label() { return t("settings.backups.keyKinds.xprv"); } },
+  { kind: "descriptors", get label() { return t("settings.backups.keyKinds.descriptors"); } },
 ];
 
 /** The material, or why it is not one; checked before it reaches the engine. */
@@ -397,6 +442,7 @@ export class ImportKeysModel extends Model {
     try {
       const report = await this.api.importKeyMaterial(material, options(name));
       this.done = { walletIds: [report.walletId], lines: importLines(report), report };
+      forgetCreatedWallet(report.walletId);
     } catch (e) {
       this.error = failureText(e);
     }
@@ -518,8 +564,12 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
-      this.step = "done";
+      const done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
+      if (done.shared === false) this.step = "confirm";
+      else {
+        this.done = done;
+        this.step = "done";
+      }
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
       this.error = failureText(e);

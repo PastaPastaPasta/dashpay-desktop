@@ -117,8 +117,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.update_profile",
     "DashPay.tip_addresses",
     "DashPay.update_tip_address",
-    "DashPay.tip_balance",
-    "DashPay.collect_tips",
+    "DashPay.preview_tip_address",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -148,6 +147,7 @@ const IMPLEMENTED: &[&str] = &[
     // Release 0.1 (lane E2): the Platform addresses.
     "DashPay.platform_addresses",
     "DashPay.platform_activity",
+    "DashPay.incoming_transfers",
     "DashPay.sync_platform_addresses",
     "DashPay.move_to_core_quote",
     "DashPay.move_to_core",
@@ -188,6 +188,12 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.unshield_to_core",
     "DashPay.unshield_to_platform_quote",
     "DashPay.unshield_to_platform",
+    "DashPay.shielded_move_quote",
+    "DashPay.shielded_most",
+    "DashPay.shielded_move",
+    "DashPay.shielded_move_finish",
+    "DashPay.shielded_move_dismiss",
+    "DashPay.shielded_moves",
     "DashPay.shielded_history",
     // 0.2 RECOVERY: unfinished transfers.
     "DashPay.unfinished_transfers",
@@ -203,6 +209,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_list",
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
+    // DIP pasta-app-connect: dashpay://sign transition signing.
+    "DashPay.app_sign_sheet",
+    "DashPay.app_sign_approve",
+    "DashPay.app_sign_retry_broadcast",
     // #1386: marketplace browse.
     "DashPay.refresh_usernames",
     "DashPay.search_marketplace_names",
@@ -213,23 +223,30 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.delist_name",
     "DashPay.purchase_name",
     "DashPay.transfer_name",
-    // #1608: Platform tokens, read-only.
+    // Platform tokens.
     "DashPay.token_balances",
     "DashPay.token_history",
     "DashPay.add_token",
+    "DashPay.cancel_add_token",
     "DashPay.remove_token",
+    "DashPay.token_transfer",
+    "DashPay.shielded_token_quote",
+    "DashPay.shielded_token_transfer",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
 /// file there must join this list or `NOT_FACADE`.
 const FACADE: &[&str] = &[
     "app_connect.rs",
+    "app_sign.rs",
+    "app_sign_describe.rs",
     "contacts.rs",
     "credits.rs",
     "dashpay.rs",
     "errors.rs",
     "flows.rs",
     "identity.rs",
+    "incoming.rs",
     "invitations.rs",
     "marketplace.rs",
     "names.rs",
@@ -280,6 +297,8 @@ const NOT_FACADE: &[&str] = &[
     "app_connect_net.rs",
     "app_connect_plan.rs",
     "app_connect_tests.rs",
+    "app_sign_net.rs",
+    "app_sign_tests.rs",
     "attribution.rs",
     "avatar.rs",
     "avatar_cache.rs",
@@ -312,6 +331,7 @@ const NOT_FACADE: &[&str] = &[
     "identity_reads.rs",
     "identity_tests.rs",
     "identity_writes.rs",
+    "incoming_tests.rs",
     "input0.rs",
     "input0_tests.rs",
     "invitation_check.rs",
@@ -329,6 +349,7 @@ const NOT_FACADE: &[&str] = &[
     "names_check.rs",
     "names_net.rs",
     "notifications_tests.rs",
+    "own_unlock_tests.rs",
     "payment_locks.rs",
     "payments_tests.rs",
     "private_details.rs",
@@ -349,6 +370,7 @@ const NOT_FACADE: &[&str] = &[
     "platform_top_up_tests.rs",
     "protocol.rs",
     "provenance.rs",
+    "read_bound_tests.rs",
     "recovery.rs",
     "recovery_tests.rs",
     "requests.rs",
@@ -383,6 +405,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_import_tests.rs",
     "shielded_kept.rs",
     "shielded_kept_tests.rs",
+    "shielded_move.rs",
     "shielded_payout.rs",
     "shielded_pool.rs",
     "shielded_release.rs",
@@ -1000,6 +1023,8 @@ fn check_domain<E: std::fmt::Debug>(
         let expected = match (name, variant.as_str()) {
             ("ContactError", "IsSelf") => "self".to_string(),
             ("PlatformError", "SessionOff") => "unavailable".to_string(),
+            // A move's last transition under the minimum is a minimum's refusal too.
+            ("ShieldedError", "MoveUnderMinimum") => "below_minimum".to_string(),
             (_, v) => snake(v),
         };
         assert_eq!(
@@ -1269,12 +1294,14 @@ fn error_codes_match_the_contract() {
                 max: 0,
                 most: 0,
             },
+            ShieldedError::MoveUnderMinimum { min: 0, most: 0 },
             ShieldedError::PoolTooSmall {
                 notes: 0,
                 required: 0,
             },
             ShieldedError::UnrecordedSpend,
             ShieldedError::TipPending,
+            ShieldedError::SpendPending,
             ShieldedError::SpendRefused,
             ShieldedError::MixingActive,
             ShieldedError::NothingToMove,
@@ -1286,6 +1313,35 @@ fn error_codes_match_the_contract() {
             },
         ],
         ShieldedError::code,
+    );
+
+    check_domain(
+        &enums,
+        "SignError",
+        &[
+            SignError::Network,
+            SignError::Unsupported,
+            SignError::Invalid,
+            SignError::Stale,
+            SignError::UnknownIdentity { identity: s() },
+            SignError::WrongWallet {
+                wallet_id: s(),
+                wallet_name: s(),
+                identity: s(),
+                username: None,
+            },
+            SignError::NoEligibleKey,
+            SignError::Answered,
+            SignError::Credits {
+                needed: 0,
+                available: 0,
+            },
+            SignError::BroadcastFailed,
+            SignError::OutcomeUnknown,
+            SignError::NothingToRetry,
+            SignError::Rejected,
+        ],
+        SignError::code,
     );
 
     let mut checked = [
@@ -1300,6 +1356,7 @@ fn error_codes_match_the_contract() {
         "ProfileError",
         "RegistrationError",
         "ShieldedError",
+        "SignError",
     ]
     .to_vec();
     checked.sort_unstable();
@@ -1631,19 +1688,36 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         }
         // #1608 tokens: an unknown wallet is refused.
         for refused in [
-            dp.token_balances(id58()).await.map(drop),
+            dp.token_balances(Some(id58())).await.map(drop),
             dp.token_history(id58(), id58()).await.map(drop),
-            dp.add_token(id58()).await.map(drop),
+            dp.add_token(id58(), s()).await.map(drop),
             dp.remove_token(id58()).await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
         }
-        // A malformed identity or token is refused before anything else.
+        // Invalid identities, tokens, amounts and notes fail before the wallet is opened.
+        let recipient = || "11111111111111111111111111111112".to_owned();
         for refused in [
-            dp.token_balances(s()).await.map(drop),
+            dp.token_balances(Some(s())).await.map(drop),
             dp.token_history(id58(), s()).await.map(drop),
-            dp.add_token(s()).await.map(drop),
+            dp.add_token(s(), s()).await.map(drop),
+            dp.cancel_add_token(s(), s()).await,
             dp.remove_token(s()).await,
+            dp.token_transfer(id58(), id58(), 1, s(), None, s())
+                .await
+                .map(drop),
+            dp.token_transfer(id58(), id58(), 1, id58(), None, s())
+                .await
+                .map(drop),
+            dp.token_transfer(id58(), id58(), 0, recipient(), None, s())
+                .await
+                .map(drop),
+            dp.token_transfer(id58(), id58(), 1 << 48, recipient(), None, s())
+                .await
+                .map(drop),
+            dp.token_transfer(id58(), id58(), 1, recipient(), Some("é".repeat(1025)), s())
+                .await
+                .map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         }
@@ -1786,6 +1860,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         for refused in [
             dp.platform_addresses().await.map(drop),
             dp.platform_activity().await.map(drop),
+            dp.incoming_transfers().await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
             dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
@@ -1830,6 +1905,16 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.unshield_to_platform(1, None, s(), false, None)
                 .await
                 .map(drop),
+            dp.shielded_move_quote(ShieldedMoveTo::Core, 1)
+                .await
+                .map(drop),
+            dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
+            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None)
+                .await
+                .map(drop),
+            dp.shielded_move_finish(s(), s(), None).await.map(drop),
+            dp.shielded_move_dismiss(s()).await.map(drop),
+            dp.shielded_moves().await.map(drop),
             dp.shielded_history(0, 10).await.map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");

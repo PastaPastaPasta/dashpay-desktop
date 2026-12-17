@@ -35,7 +35,7 @@ const details = (main: IdentitySummary, contest: string | null = null) =>
     createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileDetails, { walletId: "w", main, contest })),
   );
 
-describe("Add extra username and primary-name chooser on My Profile", () => {
+describe("Add extra username and primary-name chooser on My profile", () => {
   beforeEach(() => {
     resetWizards();
     ui.set({ route: "profile" });
@@ -89,7 +89,7 @@ describe("Add extra username and primary-name chooser on My Profile", () => {
     const check = { valid: true, normalized: "a11ce", contested: true, rules: [] };
     const own = { kind: "taken" as const, owner: "ID1" };
     const other = { kind: "taken" as const, owner: "ID2" };
-    expect(availabilityLine(check, own, false, "ID1")).toEqual({ text: "This identity already owns this username", tone: "problem" });
+    expect(availabilityLine(check, own, false, "ID1")).toEqual({ text: "You already own this username", tone: "problem" });
     expect(availabilityLine(check, other, false, "ID1")).toEqual({ text: "Username taken", tone: "problem" });
     expect(canChoose(check, own, false)).toBe(false);
   });

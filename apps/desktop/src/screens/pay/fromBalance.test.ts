@@ -21,7 +21,7 @@ function namesItself(node: ReactNode): boolean {
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
-const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 0, mixedAvailable: 0, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
+const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 1e8, mixedAvailable: 1e8, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
 
 describe("the From step (C-funding P16)", () => {
   it("shows the hand-picked coins in the Dash wallet row under coin control, the plain pool otherwise", () => {
@@ -34,17 +34,32 @@ describe("the From step (C-funding P16)", () => {
     expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 1e8 })[1]).toMatchObject({
       source: "mixed", balance: "2 tDASH", detail: "1 tDASH available to send", reason: null,
     });
-    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 })[1]).toMatchObject({
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0, chosen: "mixed" })[1]).toMatchObject({
       source: "mixed", reason: "No fully mixed funds available to send.",
     });
   });
 
+  it("lists Mixed on a phone only while it can send something, says why it cannot, or is the choice: never \"Mixed 0.00\"", () => {
+    const sources = (i: Partial<FromInputs>) => fromRows({ ...base, compact: true, ...i }).map((r) => r.source);
+    expect(sources({ mixedDuffs: 0, mixedAvailable: 0 })).toEqual(["core", "shielded", "platform"]);
+    // A balance held after mixing that none of can be sent: in CoinJoin (said under the Dash wallet), not a source.
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: 0, mixedHeld: 4e8 })).toEqual(["core", "shielded", "platform"]);
+    // Its read failed, or waits with a balance there: listed (it says why, or is read soon).
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined, mixedFailed: true })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 0, mixedAvailable: 0, chosen: "mixed" })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: 1e8 })).toEqual(["core", "mixed", "shielded", "platform"]);
+    // A window lists its four tiles always.
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 }).map((r) => r.source)).toEqual(["core", "mixed", "shielded", "platform"]);
+  });
+
   it("says why a Mixed balance none of which can be sent cannot pay, never that there are no mixed funds (#2085)", () => {
-    const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, ...i })[1];
+    // Listed as the choice: once picked, it says why it cannot pay.
+    const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, chosen: "mixed", ...i })[1];
     expect(mixed({ mixedAvailable: 0, mixedHeld: 4_200_042_000 })).toMatchObject({
-      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
+      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.",
     });
-    expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now: they are still confirming, locked in Coin Control, or held by mixing or a payment in progress.");
+    expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now. They're confirming, locked, or in use.");
     expect(mixed({ mixedAvailable: undefined })).toMatchObject({ reason: null, detail: undefined });
     expect(mixed({ mixedAvailable: undefined, mixedFailed: true }).reason).toBe("Could not read what Mixed can send.");
     expect(mixed({ mixedAvailable: 1e8, mixedHeld: 4_100_042_000 })).toMatchObject({ reason: null, detail: "1 tDASH available to send" });
@@ -55,7 +70,7 @@ describe("the From step (C-funding P16)", () => {
   it("lists the four sources in order", () => {
     expect(fromRows(base).map((r) => [r.source, r.label, r.balance])).toEqual([
       ["core", "Dash wallet", "5 tDASH"],
-      ["mixed", "Mixed", "0 tDASH"],
+      ["mixed", "Mixed", "1 tDASH"],
       ["shielded", "Shielded balance", "2 tDASH"],
       ["platform", "Platform balance", "3 tDASH"],
     ]);
@@ -75,7 +90,7 @@ describe("the From step (C-funding P16)", () => {
     ]);
     expect(rows("platform")).toEqual([
       ["core", "Dash wallet can't send to a Platform address directly. Move funds to your Platform balance, then send from there.", "coreToPlatform"],
-      ["mixed", "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, then from there to your Platform balance.", "mixedToShielded"],
+      ["mixed", "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.", "mixedToShielded"],
       ["shielded", "Shielded balance can't send to a Platform address directly. Move funds to your Platform balance, then send from there.", "shieldedToPlatform"],
       ["platform", null, null],
     ]);
@@ -99,7 +114,7 @@ describe("the From step (C-funding P16)", () => {
 
   it("offers Shielded but not Platform for a mainnet contact", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", null, "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, null, null, "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
     expect(chosenReason(rows, "shielded")).toBeNull();
     expect(fromRows({ ...base, live: liveSources("mainnet"), shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
@@ -115,12 +130,12 @@ describe("the From step (C-funding P16)", () => {
   });
 
   it("leaves Accept and pay to the Dash wallet", () => {
-    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
   });
 
   it("says an empty balance has nothing to pay with, in MG's words", () => {
     expect(fromRows({ ...base, platform: 0 }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
-    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
   });
 
   it("shows no balance in discreet mode or while unread", () => {
@@ -139,7 +154,7 @@ describe("the From step (C-funding P16)", () => {
 });
 
 describe("a Shielded payment waiting on a hold", () => {
-  const HELD = "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can send from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.";
+  const HELD = "Part of your Shielded balance is held by an earlier payment that may still go through. You can send from Shielded once it settles.";
   const live = new Set(["core", "shielded", "platform"] as const);
   const hold = { count: 1, credits: "300000000000", duffs: 3e8 };
   const short = (needed: string, available: string) => appError("shielded.insufficient_funds", { kind: "credits", needed, available });
@@ -149,13 +164,13 @@ describe("a Shielded payment waiting on a hold", () => {
     expect(shielded({ shielded: 0, shieldedHold: hold })).toBe(HELD);
     expect(shielded({ shielded: 0 })).toBe("No balance to send from.");
     expect(shielded({ shieldedHold: hold })).toBeNull();
-    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and pay can only use your Dash wallet balance.");
     expect(fromRows({ ...base, live, platform: 0, shieldedHold: hold }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
   });
 
   it("more notes than one move carries says how much fits", () => {
     const many = appError("shielded.too_many_notes", { kind: "spendNotes", notes: 7, max: 6, most: "59940000000" });
-    expect(fromErrorText(many, "70000000000", credits)).toBe(`That takes too many separate Shielded amounts for one move. Up to ${credits("59940000000")} fits in one move: move that first, then the rest.`);
+    expect(fromErrorText(many, "70000000000", credits)).toBe(`That's too many Shielded amounts for one move. Move up to ${credits("59940000000")} first, then the rest.`);
   });
 
   it("a shortfall the held amount would cover is the hold's, with no Try again", () => {
@@ -173,7 +188,7 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
     const sent = outcomeText("sent", "@bob");
     expect(plain(sent.text)).toBe("The payment is on its way to @bob’s wallet.");
     expect(namesItself(sent.text)).toBe(true);
-    expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We could not confirm this payment. It may still go through. Do not pay again until this is settled." });
+    expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We couldn't confirm this payment. It may still go through. Don't pay again until it's settled." });
     expect(outcomeText("notSent", "@bob").title).toBe("Payment not sent");
   });
 
@@ -288,6 +303,42 @@ describe("a payment from a balance's flow", () => {
     rows = Promise.resolve([payout({})]);
     expect(await flow.recheck()).toBe("sent");
     expect([flow.unresolved, flow.checking]).toEqual([null, false]);
+  });
+
+  it("a lost reply's result takes how it settled while it is still shown, from the same reads, and drops it with the sheet", async () => {
+    let rows: Promise<PlatformActivity[] | null> = Promise.reject(new Error("offline"));
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => rows);
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled]).toEqual(["lost", null]);
+    expect(await flow.recheck()).toBeNull();
+    rows = Promise.resolve([payout({ state: "pending", mayLand: true })]);
+    expect(await flow.recheck()).toBeNull();
+    expect(flow.settled).toBeNull();
+    rows = Promise.resolve([payout({})]);
+    expect(await flow.recheck()).toBe("sent");
+    expect([flow.step, flow.settled]).toEqual(["lost", "sent"]);
+    flow.reset();
+    expect([flow.step, flow.settled]).toEqual(["confirm", null]);
+    const failed = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await failed.pay(QUOTE, null, []);
+    expect(await failed.recheck()).toBe("notSent");
+    expect(failed.settled).toBe("notSent");
+    // Settled after its sheet closed: nothing is shown, so nothing is kept.
+    const later = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({})]));
+    await later.pay(QUOTE, null, []);
+    later.reset();
+    expect(await later.recheck()).toBe("sent");
+    expect(later.settled).toBeNull();
+  });
+
+  it("a reply lost again after an earlier one settled shows unknown, never the earlier settlement", async () => {
+    const flow = payFlow(() => Promise.reject(appError("internal")), undefined, () => Promise.resolve([payout({ state: "failed", mayLand: false })]));
+    await flow.pay(QUOTE, null, []);
+    expect(await flow.recheck()).toBe("notSent");
+    expect([flow.step, flow.settled, flow.unresolved]).toEqual(["lost", "notSent", null]);
+    // Paid again from there, with no reset in between: this reply is lost too and nothing has settled it.
+    await flow.pay(QUOTE, null, []);
+    expect([flow.step, flow.settled, flow.unresolved !== null]).toEqual(["lost", null, true]);
   });
 
   it("no payment starts while a lost reply is unsettled", async () => {

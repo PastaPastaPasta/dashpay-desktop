@@ -208,9 +208,15 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
+    pub(crate) app_sign: super::app_sign::PendingSignBroadcasts,
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The token adds checking now (`tokens.rs`).
+    pub(crate) token_adds: super::tokens::TokenAdds,
+    /// Tests: `bounded_read::READ_BUDGET` while `None`.
+    #[cfg(test)]
+    pub(crate) read_budget: Mutex<Option<Duration>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -256,6 +262,18 @@ pub(crate) struct PlatformRuntime {
     /// runs meanwhile. Apart from `shielded_passes` so a lock's drain waits
     /// for the passes only, not for a spend's network call.
     pub(crate) shielded_spends: tokio::sync::RwLock<()>,
+    /// The background shielded passes a spend waiting in
+    /// `shielded_pool::hold_passes` may take the turn of (#2295).
+    pub(crate) shielded_pass_preempt: Mutex<super::shielded_pool::PassPreempt>,
+    /// Tests: run once each, inside the pass's preemptible scope, at the
+    /// next pass to reach their phase.
+    #[cfg(test)]
+    pub(crate) pass_probes: Mutex<
+        std::collections::VecDeque<(
+            super::shielded_pool::PassPhase,
+            super::shielded_pool::PassProbe,
+        )>,
+    >,
     /// Held to read by each shielded call that signs (a send, an unshield,
     /// a shield, its "Check again") from before it enters the session to
     /// its end; to write by an in-app close from its check of the wallets
@@ -296,6 +314,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_calls: std::sync::Mutex<
         std::collections::HashMap<WalletId, std::sync::Weak<tokio::sync::Mutex<()>>>,
     >,
+    /// Each wallet's running moves out of Shielded, which hand transitions
+    /// off (`shielded_move::Moving`).
+    pub(crate) shielded_moving: std::sync::Mutex<std::collections::HashMap<WalletId, u32>>,
     /// The addresses each wallet's running fund applies hold
     /// (`platform_moves::FundHold`).
     pub(crate) fund_holds: super::platform_moves::FundHolds,
@@ -345,6 +366,8 @@ pub(crate) struct PlatformRuntime {
     pub(crate) registrations: Arc<super::registration_flow::Flows>,
     /// The quoted Platform sends not yet sent (`platform_moves::SendOps`).
     pub(crate) send_ops: super::platform_moves::SendOps,
+    /// When each move to Shielded was first read done (`incoming.rs`).
+    pub(crate) incoming: super::incoming::Handovers,
     /// A test's network for the invitation checks (DP5-02).
     #[cfg(test)]
     pub(crate) invitation_net: Mutex<Option<Arc<dyn super::invitation_check::InvitationNet>>>,
@@ -619,7 +642,7 @@ pub(crate) fn prompt_free(state: LockState) -> bool {
     )
 }
 
-pub(super) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -659,7 +682,11 @@ impl PlatformRuntime {
             shielded_receive_check: Arc::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
+            app_sign: Default::default(),
             auto_checks: Default::default(),
+            token_adds: Default::default(),
+            #[cfg(test)]
+            read_budget: Mutex::new(None),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
@@ -683,6 +710,9 @@ impl PlatformRuntime {
             #[cfg(test)]
             release_net: Mutex::new(None),
             shielded_spends: tokio::sync::RwLock::new(()),
+            shielded_pass_preempt: Mutex::default(),
+            #[cfg(test)]
+            pass_probes: Mutex::default(),
             close_preflight: tokio::sync::RwLock::new(()),
             wallet_loads: tokio::sync::RwLock::new(()),
             #[cfg(test)]
@@ -696,6 +726,7 @@ impl PlatformRuntime {
             #[cfg(test)]
             hold_settle_retain: std::sync::Mutex::default(),
             shielded_calls: std::sync::Mutex::default(),
+            shielded_moving: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
             unshield_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
@@ -715,6 +746,7 @@ impl PlatformRuntime {
             avatars: Default::default(),
             registrations: Default::default(),
             send_ops: Default::default(),
+            incoming: Default::default(),
             #[cfg(test)]
             invitation_net: Mutex::new(None),
             contests: Default::default(),
@@ -1213,8 +1245,10 @@ impl PlatformRuntime {
         self.registrations.forget_wallet(*id);
         self.contests.forget(id);
         self.balances.forget(id);
+        self.incoming.forget(id);
         self.payments.forget(id);
         self.absence_expiries.forget(id);
+        self.app_sign.clear_wallet(*id);
     }
 
     /// Takes wallet `id` out of `manager` (a removal, an unload, a restore's

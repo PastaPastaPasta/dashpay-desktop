@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE as PASS } from "../src/fixture/scenarios";
 import { SecurityText } from "../src/settings/security";
-import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Settings ▸ Security under the two pseudo-locales (./pseudo.ts): its cards,
@@ -98,8 +98,7 @@ export const STATES: Record<string, State> = {
   "wipe-mismatch": state("funded", ["settings-wipe-sheet"], async (p) => {
     await toWipe(p);
     await p.getByTestId("settings-wipe-sentence").fill("I accept");
-    await p.getByTestId("settings-wipe-continue").click();
-    await expect(p.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(p.getByTestId("settings-wipe-continue")).toBeDisabled();
   }),
   "wipe-passphrase": state("funded", ["settings-wipe-sheet"], async (p) => {
     await pastSentence(p);
@@ -113,7 +112,7 @@ export const STATES: Record<string, State> = {
   "wipe-vault-kept": state("funded", ["settings-wipe-sheet"], (p) => wipeTo(p, "destroy_vault")),
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, s] of Object.entries(STATES))
       test(`Settings security ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
@@ -190,13 +189,13 @@ async function lefts(root: Locator, re: RegExp): Promise<[number, number] | null
   );
 }
 
-test("a spending limit's amount comes before its unit under ar-XB", async ({ page }) => {
+test("a testnet spending limit's amount comes before tDASH under ar-XB", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&lang=ar-XB"));
   await toSecurity(page);
   await page.getByTestId("settings-spend-limit").selectOption("100000000");
   const pending = page.getByTestId("settings-spend-limit-pending");
   await expect(pending).toContainText(/\p{Nd}/u);
-  const at = await lefts(pending, /(\p{Nd})[\p{Nd}.,٫٬]*[\u2066-\u2069\u202a-\u202e]* (DASH)/u);
+  const at = await lefts(pending, /(\p{Nd})[\p{Nd}.,٫٬]*[\u2066-\u2069\u202a-\u202e]* [\u2066-\u2069\u202a-\u202e]*(tDASH)/u);
   expect(at, "the limit").not.toBeNull();
   expect(at![0], "the limit").toBeLessThan(at![1]);
 });

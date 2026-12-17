@@ -17,7 +17,7 @@ const AREAS: Record<string, string[]> = {
 
   lock: ["screens/LockScreen.tsx"],
 
-  settings: ["screens/settings/About.tsx", "screens/settings/CoinJoin.tsx", "screens/settings/ConnectedApps.tsx", "screens/settings/General.tsx", "screens/settings/Identities.tsx", "screens/settings/LocalCurrency.tsx", "screens/settings/Privacy.tsx", "screens/settings/Security.tsx", "screens/settings/SettingsPage.tsx", "screens/settings/Updates.tsx", "screens/settings/Wallets.tsx", "screens/settings/parts.tsx"],
+  settings: ["screens/settings/About.tsx", "screens/settings/Backups.tsx", "screens/settings/CoinJoin.tsx", "screens/settings/ConnectedApps.tsx", "screens/settings/General.tsx", "screens/settings/Identities.tsx", "screens/settings/LocalCurrency.tsx", "screens/settings/Privacy.tsx", "screens/settings/Security.tsx", "screens/settings/SettingsPage.tsx", "screens/settings/Updates.tsx", "screens/settings/Wallets.tsx", "screens/settings/parts.tsx"],
 
   components: ["components/basics.tsx", "components/button.tsx", "components/coins.tsx", "components/copy.tsx", "components/detail.tsx", "components/ReviewSummary.tsx", "components/TransferOutcome.tsx", "components/emptyArt.tsx", "components/history.tsx", "components/passphrase.tsx", "components/phrase.tsx", "components/qr.tsx", "components/sheet.tsx", "components/toast.tsx"],
 
@@ -27,7 +27,7 @@ const AREAS: Record<string, string[]> = {
 
   home: ["screens/Overview.tsx", "screens/UnfinishedTransfersCard.tsx", "screens/ProtocolAdvisoryBanner.tsx", "screens/RestoredBanner.tsx", "screens/DroppedNoticeBanner.tsx", "screens/RestoredStatePanel.tsx"],
 
-  activity: ["screens/SourceDetailSheet.tsx"],
+  activity: ["screens/Transactions.tsx", "screens/SourceDetailSheet.tsx", "screens/ActivityFilters.tsx"],
 
   receive: ["screens/Receive.tsx"],
 
@@ -48,6 +48,8 @@ const AREAS: Record<string, string[]> = {
   transfer: ["screens/TransferSheet.tsx", "screens/PlatformMoveSheet.tsx", "screens/PlatformFundSheet.tsx", "screens/ShieldedSheet.tsx"],
 
   walletconnect: ["walletconnect"],
+
+  explore: ["screens/explore", "screens/giftCards/Barcode.tsx"],
 };
 
 export const CONVERTED = Object.values(AREAS).flat();
@@ -57,27 +59,6 @@ const ALLOWED: Record<string, string[]> = {
   // URLs and the wallet file extension are data, including when used as a tooltip.
   "format/explorer.ts": ["https://insight.dash.org/insight/tx/", "https://insight.testnet.networks.dash.org/insight/tx/"],
   "format/walletName.ts": [".dash"],
-  // Existing Activity copy pending its catalog conversion (#2074). Allow individual strings
-  // so new copy in these modules still fails the check.
-  "format/tx.ts": [
-    "Sent to yourself", "Received with", "Received from", "Received via CoinJoin",
-    "Sent to", "Payment to yourself", "Mined", "CoinJoin Mixing", "CoinJoin Collateral Payment",
-    "CoinJoin Make Collateral Inputs", "CoinJoin Create Denominations", "CoinJoin Send", "Platform Transfer",
-    "Dust Receive", "Data", "Masternode Registration", "Masternode Update", "Asset Lock", "Other", "(n/a)",
-    "Received", "Sent", "Internal transfer", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
-    "Dash Platform funding", "Added to Shielded", "Pending", "InstantSend", "Conflicted", "Abandoned",
-    "Not accepted", "Locked", "Today", "Yesterday", "Username @", "to", "from",
-  ],
-  "history/sourceRows.ts": [
-    "Received on Platform", "Sent from Platform", "Moved to Dash wallet", "Sent to a Platform address",
-    "Identity balance top-up", "Moved from Dash wallet", "From Shielded", "Moved to Shielded",
-    "Recovered from an unfinished transfer", "Username payment refund", "Added to Shielded", "Moved to Platform",
-    "Sent to Platform", "Received in Shielded", "Sent from Shielded", "Paid from Shielded", "Paid from Platform",
-    "Cancel of an earlier move", "Cancel of an earlier payment",
-    "Replaced by a retry", "May still go through",
-  ],
-  // The route header's hidden " to " between two pool names: needs a whole-sentence key (#2074).
-  "screens/TransferSheet.tsx": ["to"],
   // The brand, the wordmark's name in every language (glossary).
   "components/basics.tsx": ["Dash"],
   // The Open URI field's placeholder: the dash: scheme, typed as is in every language.
@@ -89,8 +70,6 @@ const ALLOWED: Record<string, string[]> = {
 
 /** Messages that take another message as a value on purpose: `file: [the value's key, …]`. Say why. */
 const ALLOWED_FRAGMENTS: Record<string, string[]> = {
-  // The rates disclosure is a whole sentence, set before or after another whole sentence.
-  "fiat/consent.tsx": ["rates.disclosure"],
   // A choice's note and its vote count, set side by side with "·": no sentence around them.
   "screens/masternodes/NameVoteSheet.tsx": ["masternodes.names.sheet.choiceNote.…"],
 };

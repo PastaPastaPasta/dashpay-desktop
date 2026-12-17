@@ -1,8 +1,8 @@
 // The shared sheet's Enter on a finished result (issue 1585), without a DOM: the held-Enter hold on an
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
-import { describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, placeFocus, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AUTOFOCUS, dropSelectionIn, keepFocusIn, moreBelow, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -214,5 +214,76 @@ describe("dropSelectionIn (issue 1635)", () => {
       expect(s.removeAllRanges).not.toHaveBeenCalled();
     }
     expect(() => dropSelectionIn(panel, null)).not.toThrow();
+  });
+});
+
+describe("takePress", () => {
+  const inside = { closest: () => null } as unknown as Element;
+  const inStep = { closest: () => ({}) } as unknown as Element;
+  const outside = { closest: () => null } as unknown as Element;
+  const host = (openedAt: number): SheetHost => ({ panel: { contains: (el: Element) => el === inside || el === inStep } as HTMLElement, slot: {} as HTMLElement, openedAt, grants: [] });
+  const at = (ms: number) => vi.spyOn(performance, "now").mockReturnValue(ms);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("lets the press in the review ask once: a second grant from the same tap does not ask by itself", () => {
+    at(10_000);
+    notePress(inside, 9_000);
+    const review = host(1_000);
+    expect(takePress(review)).toBe(true);
+    expect(takePress(review)).toBe(false);
+  });
+
+  it("takes no press from elsewhere, unless that press just opened the review", () => {
+    at(10_000);
+    notePress(outside, 9_000);
+    expect(takePress(host(1_000))).toBe(false);
+    expect(takePress(host(20_000))).toBe(false);
+    expect(takePress(host(9_400))).toBe(true);
+  });
+
+  it("takes no press in a credential step (a PIN key, its Cancel), nor one that opened the review from there", () => {
+    at(10_000);
+    notePress(inStep, 9_000);
+    expect(takePress(host(1_000))).toBe(false);
+    expect(takePress(host(9_400))).toBe(false);
+  });
+
+  it("takes no press from long ago", () => {
+    at(100_000);
+    notePress(inside, 60_000);
+    expect(takePress(host(1_000))).toBe(false);
+  });
+});
+
+describe("a pinned footer over content (A-56)", () => {
+  it("knows content runs on under the body's end, to within a pixel", () => {
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 0, clientHeight: 600 })).toBe(true);
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 299.5, clientHeight: 600 })).toBe(false);
+    expect(moreBelow({ scrollHeight: 600, scrollTop: 0, clientHeight: 600 })).toBe(false);
+  });
+});
+
+describe("focus that leaves a sheet for nothing comes back to it", () => {
+  function world(active: "body" | "other") {
+    const body = { id: "body" };
+    const doc = { body, activeElement: active === "body" ? body : { id: "other" } };
+    const panel = { ownerDocument: doc, isConnected: true, closest: () => null, focus: vi.fn() };
+    const inside = { closest: () => panel };
+    return { panel, inside, doc };
+  }
+  const now = (run: () => void) => run();
+  it("puts focus on the panel when a control inside it lost focus to nothing", () => {
+    const { panel, inside } = world("body");
+    keepFocusIn({ relatedTarget: null, target: inside as never }, panel as never, () => false, now);
+    expect(panel.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+  it("leaves focus that went somewhere, a covered sheet, and a window that lost focus", () => {
+    const a = world("body");
+    keepFocusIn({ relatedTarget: {} as never, target: a.inside as never }, a.panel as never, () => false, now);
+    keepFocusIn({ relatedTarget: null, target: a.inside as never }, a.panel as never, () => true, now);
+    const b = world("other");
+    keepFocusIn({ relatedTarget: null, target: b.inside as never }, b.panel as never, () => false, now);
+    expect(a.panel.focus).not.toHaveBeenCalled();
+    expect(b.panel.focus).not.toHaveBeenCalled();
   });
 });

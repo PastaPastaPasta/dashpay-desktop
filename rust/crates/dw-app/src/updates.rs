@@ -219,8 +219,12 @@ pub fn movable_only(exe: &Path) -> bool {
 /// OpenPGP key, and the candidate track sets its own key. The shipped config
 /// has no endpoint; `tauri-build.sh` adds the stable feed on a stable tag
 /// and the candidate feed on a release candidate. The stable feed counts
-/// only while the build pins the owner key ([`owner_keys`]).
+/// only while the build pins the owner key ([`owner_keys`]). Android and
+/// iOS read none: their app stores update them.
 pub fn build_channels(config: &tauri::Config) -> Channels {
+    if cfg!(mobile) {
+        return Channels::default();
+    }
     channels_for(config, owner_keys().is_ok())
 }
 
@@ -347,6 +351,20 @@ pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R, tauri_plugin_update
     tauri_plugin_updater::Builder::new()
         .default_version_comparator(|current, release| is_offered(&current, &release.version))
         .build()
+}
+
+/// Register the updater only for release builds whose configuration has a
+/// pinned update feed. Keeping this decision beside the plugin prevents a
+/// startup change from accidentally enabling an unreviewed updater path.
+pub fn register<R: Runtime>(
+    builder: tauri::Builder<R>,
+    config: &tauri::Config,
+) -> tauri::Builder<R> {
+    if build_has_updater(config) {
+        builder.plugin(plugin())
+    } else {
+        builder
+    }
 }
 
 /// Where this run is in finding and installing an update.

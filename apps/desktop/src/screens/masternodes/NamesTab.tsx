@@ -3,12 +3,14 @@
 // voters, and Vote. The vote sheet lives here, so a list that re-reads or re-sorts under it keeps
 // it (MG-09 D31). The D-rows are docs/design/MG-11-contested-voting-ui.md's.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
+import { SelectMenu } from "../../components/SelectMenu";
 import { CopyIconButton } from "../../components/copy";
+import { DetailPane } from "../../components/DetailPane";
 import { nodeName, type NodeNames } from "../../governance/model";
 import {
   contestChip,
@@ -39,6 +41,7 @@ const TALLY_BAR: Record<string, string> = { lock: "mg-tally-lock", abstain: "mg-
 
 export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const sortLabel = useId();
   const names = useContestedNames(wallet.walletId);
   const nodeNames = useNodeNames(wallet.walletId);
   const [search, setSearch] = useState("");
@@ -118,16 +121,10 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                   }}
                 />
               </label>
-              <label className="filter-select">
-                <span>{t("masternodes.names.sortBy")}</span>
-                <select data-testid="names-sort" value={sort} onChange={(e) => setSort(e.target.value as NameSort)}>
-                  {NAME_SORTS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="filter-select">
+                <span id={sortLabel}>{t("masternodes.names.sortBy")}</span>
+                <SelectMenu testId="names-sort" label={t("masternodes.names.sortBy")} labelledBy={sortLabel} align="end" value={sort} options={NAME_SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+              </div>
             </div>
             {listed.length === 0 ? (
               <EmptyState testId="names-no-match" title={t("masternodes.names.noMatch", { search: search.trim() })} message={NameText.normalized} />
@@ -145,17 +142,19 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
                   </section>
                 </div>
                 {current && (
-                  <NamePane
-                    contest={current}
-                    names={data}
-                    nodeNames={nodeNames}
-                    watchOnly={wallet.watchOnly}
-                    now={now}
-                    onVote={() => {
-                      setSelected(current.label);
-                      setVoteOn({ contest: current, names: data });
-                    }}
-                  />
+                  <DetailPane chosen={selected === current.label} title={<span className="verbatim">{current.label}</span>} testId="name-detail-sheet" onClose={() => setSelected(null)}>
+                    <NamePane
+                      contest={current}
+                      names={data}
+                      nodeNames={nodeNames}
+                      watchOnly={wallet.watchOnly}
+                      now={now}
+                      onVote={() => {
+                        setSelected(current.label);
+                        setVoteOn({ contest: current, names: data });
+                      }}
+                    />
+                  </DetailPane>
                 )}
               </div>
             )}
@@ -167,9 +166,6 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
 
   return (
     <>
-      <p className="mg-muted mg-small mg-names-intro" data-testid="names-intro">
-        {NameText.intro}
-      </p>
       {body}
       {voteOn && (
         <NameVoteSheet
@@ -190,7 +186,7 @@ function ContestRowButton({ contest, names, now, current, onSelect }: { contest:
   const t = useT();
   const row = contestRow(contest, names.voters, now);
   return (
-    <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`name-row-${row.label}`} onClick={onSelect}>
+    <button type="button" className="mg-row mg-row-wide mg-name-row" aria-current={current ? "true" : undefined} data-testid={`name-row-${row.label}`} onClick={onSelect}>
       <span className="mg-row-text">
         <span className="mg-row-title verbatim">{row.label}</span>
         <span className="mg-row-sub">
@@ -247,7 +243,7 @@ export function NamePane({
           </Notice>
         )}
         <div className="mg-stack">
-          <div className="mg-spread mg-small">
+          <div className="mg-spread mg-small mg-name-lead-row">
             <strong>{t("masternodes.names.pane.votesWeighted")}</strong>
             <span className="mg-muted" data-testid="name-pane-lead">
               {tally.lead}
@@ -259,7 +255,7 @@ export function NamePane({
                 <span className="mg-tally-title">
                   {r.identity ? (
                     <span className="copy-value">
-                      <span className={r.named ? undefined : "mono"} title={r.identity}>
+                      <span className={r.named ? "mg-identity" : "mg-identity mono"} title={r.identity}>
                         {r.title}
                       </span>
                       <CopyIconButton text={r.identity!} label={t("masternodes.names.pane.copyIdentity", { identity: shortIdentity(r.identity!) })} title={t("masternodes.names.pane.copyIdentityTitle")} size={16} />
@@ -281,7 +277,6 @@ export function NamePane({
               {NameText.partial}
             </p>
           )}
-          <p className="mg-muted mg-small mg-flush">{NameText.counts}</p>
         </div>
         {names.voters.length > 0 && (
           <div>

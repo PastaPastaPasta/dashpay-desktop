@@ -33,7 +33,7 @@ let kept: Set<unknown> | undefined;
 
 export const keptWhileLocked = (key: QueryKey): boolean => {
   if (key[0] === keys.receiveAddress("_")[0]) return key.length === 3 && key[2] === keys.receiveAddress("_")[2];
-  return (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.quickUnlockProvider[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0]])).has(key[0]);
+  return (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.quickUnlockProvider[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0], keys.deviceUnlock[0]])).has(key[0]);
 };
 
 /** Removes every query the lock screen does not read. A read still under way is cancelled with
@@ -221,7 +221,9 @@ export function followLockStatus(client: QueryClient): () => void {
  * lock status is read): Quit, Restart, Report a problem and the restore's calls, which run before the
  * stores open and touch no keys or funds. A first run reads the network choice and makes it
  * before any network is open, so no lock status is read and the gate stays closed: the switch
- * itself opens the chosen network and closes the vault of the one it leaves (issue 1867). */
+ * itself opens the chosen network and closes the vault of the one it leaves (issue 1867).
+ * Scan to pay reads a QR code on the lock screen: the image's decoder and an address's class read
+ * nothing of a wallet, and a link's routing is the intake an OS link gets while locked. */
 export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "launchInfo",
   "openNetwork",
@@ -233,8 +235,16 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "lock",
   "unlock",
   "quickUnlockProvider",
-  "unlockWithDevice",
+  "quickUnlock",
   "unlockMixingOnly",
+  // A PIN the phone dropped is set again from the lock screen, behind the PIN's biometric prompt:
+  // an unlock path like the biometric unlock above. dw-app refuses it for any PIN that still works
+  // and returns no secret.
+  "resetPinWithBiometric",
+  "deviceUnlockStatus",
+  // Forgot's new credential on the lock screen asks whether a new PIN can be kept: a throwaway
+  // item no wallet holds, written and deleted; it reads and returns nothing of a wallet.
+  "deviceUnlockPinProbe",
   "lastLockReport",
   "leases",
   "dispatchStatus",
@@ -260,6 +270,9 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "buildPaymentUri",
   "qrMatrix",
   "recoverInFreshFolder",
+  "scanQrImage",
+  "classifyAddress",
+  "routeLink",
 ]);
 
 /** The backend's own members that ask the engine nothing. */
@@ -292,6 +305,13 @@ export function guardWhileLocked<B extends Backend>(backend: B): B {
 export function startSpvPastLock(backend: Pick<Backend, "startSpv">): Promise<null> {
   const unguarded = (backend as unknown as Record<symbol, Pick<Backend, "startSpv"> | undefined>)[UNGUARDED] ?? backend;
   return unguarded.startSpv();
+}
+
+/** The ids of the wallets this network holds, also while locked (a tapped notification, which
+ * opens behind the lock screen). */
+export async function walletIdsPastLock(backend: Backend): Promise<string[]> {
+  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
+  return (await unguarded.listWallets()).map((w) => w.walletId);
 }
 
 /** The wallets Forgot passphrase can name while locked: their ids and names, nothing else. */

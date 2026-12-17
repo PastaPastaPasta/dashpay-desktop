@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Utxo } from "../api/generated/types";
 import { display } from "../format/display";
-import { CoinTable } from "./coins";
+import { LANGUAGES } from "../i18n";
+import { CoinTable, dayAndTime, longestFigure } from "./coins";
 
 const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   outpoint: { txid: "ab".repeat(32), vout },
@@ -25,6 +26,7 @@ const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   assetLockSpendable: true,
   excluded: null,
   pendingUnproven: false,
+  receivedUnconfirmed: false,
 });
 
 const statusCells = (coins: Utxo[]) => {
@@ -39,6 +41,15 @@ const statusCells = (coins: Utxo[]) => {
   return coins.map((_, vout) => html.split(`data-testid="coin-abababab-${vout}"`)[1]?.split("</tr>")[0] ?? "");
 };
 
+describe("the coin table's figure column", () => {
+  it("measures a wallet's whole list, longer than any call's argument limit", () => {
+    const shown = display({ unit: "dash", decimalDigits: 2 }, { kind: "testnet", dirName: "testnet", unitName: "tDASH" });
+    const coins = Array.from({ length: 500_000 }, (_, i) => ({ ...coin(i, null), amount: i === 123_456 ? 2_000_000_000 : 10_000_100 }));
+    expect(longestFigure(coins, shown.full)).toBe(shown.full(2_000_000_000).length);
+    expect(longestFigure([], shown.full)).toBe(0);
+  });
+});
+
 describe("coin status (#1684)", () => {
   it("names a CoinJoin coin's rounds without calling an unfinished coin mixed", () => {
     const [zero, one, two, plain] = statusCells([coin(0, 0), coin(1, 1), coin(2, 2), coin(3, null)]);
@@ -46,5 +57,41 @@ describe("coin status (#1684)", () => {
     expect(one).toContain("1 mixing round<");
     expect(two).toContain("2 mixing rounds");
     for (const row of [zero, one, two, plain]) expect(row).not.toContain("Mixed");
+  });
+});
+
+describe("a coin's phone date", () => {
+  const at = new Date(Date.UTC(2026, 9, 6, 17, 45));
+  const options = (year: "numeric" | undefined): Intl.DateTimeFormatOptions => ({ year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  const locales = [...LANGUAGES.filter((l) => !l.pseudo).map((l) => l.tag), "en-US", "en-GB", "pt-BR", "zh-CN"];
+
+  it("is the formatter's own string, cut only at the space between its day and its time, in every language the app ships", () => {
+    for (const locale of locales)
+      for (const year of ["numeric", undefined] as const) {
+        const format = new Intl.DateTimeFormat(locale, options(year));
+        const text = format.format(at);
+        const split = dayAndTime(format.formatToParts(at), text);
+        if (!split) continue;
+        expect(split.join(""), locale).toBe(text);
+        expect(split[1], locale).toMatch(/^ +$/);
+        expect(split[0].length * split[2].length, locale).toBeGreaterThan(0);
+      }
+    const us = new Intl.DateTimeFormat("en-US", options(undefined));
+    expect(dayAndTime(us.formatToParts(at), us.format(at))?.map((s) => s.replace(/\u202f/g, " "))).toEqual(["Oct 6,", " ", "5:45 PM"]);
+  });
+
+  it("is not cut where the time comes first, follows the day without a space a line may break at, or the parts are not the string", () => {
+    const part = (type: Intl.DateTimeFormatPartTypes, value: string): Intl.DateTimeFormatPart => ({ type, value });
+    const joined = (parts: Intl.DateTimeFormatPart[]) => parts.map((p) => p.value).join("");
+    const cases = [
+      [part("hour", "5"), part("literal", ":"), part("minute", "45"), part("literal", " "), part("month", "Oct")],
+      [part("month", "Oct"), part("literal", " "), part("day", "6"), part("literal", ","), part("hour", "5")],
+      [part("month", "Oct"), part("literal", " "), part("day", "6"), part("literal", ",\u00a0"), part("hour", "5")],
+      [part("month", "Oct"), part("literal", " "), part("day", "6")],
+    ];
+    for (const parts of cases) expect(dayAndTime(parts, joined(parts))).toBeNull();
+    const parts = [part("month", "Oct"), part("literal", " "), part("day", "6"), part("literal", ", "), part("hour", "5")];
+    expect(dayAndTime(parts, "Oct 6, 5")).toEqual(["Oct 6,", " ", "5"]);
+    expect(dayAndTime(parts, "Oct 6,  5")).toBeNull();
   });
 });

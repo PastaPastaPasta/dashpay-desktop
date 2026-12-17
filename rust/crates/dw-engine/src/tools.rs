@@ -409,11 +409,12 @@ impl NetworkSession {
         let tip = self.hub.tracker().tip_height();
         let target = tip.map_or(target, |tip| target.min(tip)).max(live);
         let floor = || {
+            let height_or_birth = |height| if height == 0 { birth } else { height };
             let contacts = (info.identity_manager.managed_identities())
                 .flat_map(|m| m.dashpay().established_contacts().values())
                 .map(|c| {
-                    (c.outgoing_request.core_height_created_at)
-                        .min(c.incoming_request.core_height_created_at)
+                    height_or_birth(c.outgoing_request.core_height_created_at)
+                        .min(height_or_birth(c.incoming_request.core_height_created_at))
                 })
                 .min();
             match contacts {
@@ -939,7 +940,7 @@ impl NetworkSession {
         // Stored first: a failed write leaves memory as it was, so a retry
         // cannot rewind against a birth that was never stored.
         #[cfg(test)]
-        if crate::keys::fails_for(&FAIL_BIRTH_STORE, wallet_id) {
+        if crate::keys::fails_for(&FAIL_BIRTH_STORE, self.data_dir(), wallet_id) {
             return Err(EngineError::Storage("test: birth height not stored".into()));
         }
         let persister = Arc::clone(&live.persister);
@@ -1352,8 +1353,7 @@ pub(crate) async fn store_test_headers(spv_dir: &std::path::Path, height: u32, c
 
 /// Tests: wallets whose birth height cannot be stored.
 #[cfg(test)]
-pub(crate) static FAIL_BIRTH_STORE: std::sync::Mutex<Vec<[u8; 32]>> =
-    std::sync::Mutex::new(Vec::new());
+pub(crate) static FAIL_BIRTH_STORE: crate::keys::WalletFaults = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {

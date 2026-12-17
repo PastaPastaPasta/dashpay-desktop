@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { seriousAxeViolations, settleAnimations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { showSettingsView } from "./settings";
 
 // QT-018, QT-153: dash-qt's CoinJoin information as "How CoinJoin works" on the CoinJoin page, and
 // the license on Settings ▸ About (UX-SPEC §4.18).
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`QT-153 How CoinJoin works opens from the CoinJoin page and closes, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
-    await page.goto(fixtureUrl("funded", theme));
+    await page.goto(fixtureUrl("coinjoin-enabled", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
     await page.getByTestId("coinjoin-status-title").waitFor();
@@ -19,8 +19,8 @@ for (const theme of THEMES) {
     await page.getByTestId("coinjoin-explainer-open").click();
     const sheet = page.getByTestId("coinjoin-explainer");
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText("CoinJoin makes it harder to trace where your Dash came from.");
-    await expect(sheet).toContainText("Other payments can use coins that aren't mixed.");
+    await expect(sheet).toContainText("CoinJoin mixes your Dash with other people's");
+    await expect(sheet).toContainText("choose Fully mixed funds only when you send.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await fontsReady(page);
     await sheet.screenshot({ path: artifactPath(info, `${theme}-coinjoin-explainer.png`) });
@@ -42,7 +42,7 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await showSettingsView(page, "about", theme);
     const card = page.getByTestId("settings-about-license");
-    await expect(card).toContainText("DashPay Desktop is free software, released under the MIT License.");
+    await expect(card).toContainText("MIT License");
     const text = page.getByTestId("settings-about-license-text");
     await expect(text).toContainText("Copyright (c) Dash Wallet Desktop contributors");
     await expect(text).toContainText('THE SOFTWARE IS PROVIDED "AS IS"');

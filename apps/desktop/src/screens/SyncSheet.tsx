@@ -1,8 +1,11 @@
 // Sync progress (IOS-023, QT-025/QT-027): the status bar's sync item opens this sheet, which lists
 // each SPV phase with its own progress (the status bar shows only their mean), the latest block and
-// its ChainLock, the connected peers, and how long the sync has gone without progress.
+// its ChainLock, the connected peers, and how long the sync has gone without progress. A phone shows
+// the syncs the wallet waits on and when it last heard of a block; the rest is in Tools ▸ Information.
 
 import { useEffect, useState } from "react";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
@@ -10,7 +13,7 @@ import { useSyncItems } from "../api/syncItems";
 import { DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { detailDate } from "../format/tx";
-import { percentText } from "../format/sync";
+import { isSyncing, wholePercent, wholePercentText } from "../format/sync";
 import { barSync, itemText } from "../format/syncItems";
 import { useT } from "../i18n";
 
@@ -25,7 +28,7 @@ export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | und
   if (p.targetHeight === null || p.targetHeight <= 0) return t("shell.sync.waiting");
   const current = Math.min(p.currentHeight ?? 0, p.targetHeight);
   const n = new Intl.NumberFormat(locale);
-  const percent = new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.min(current / p.targetHeight, 0.999));
+  const percent = wholePercentText(Math.min(current / p.targetHeight, 0.999) * 100, locale);
   return t("shell.sync.progress", { current: n.format(current), target: n.format(p.targetHeight), percent });
 }
 
@@ -41,6 +44,12 @@ export function stalledMinutes(s: SyncStatus, sinceReading = 0): number | null {
  * phase rows are the engine's own: say why one is still short of done. */
 export function processingBlock(s: SyncStatus): boolean {
   return s.running && s.caughtUp && s.phases.some((p) => !p.done && p.targetHeight !== null && p.targetHeight > 0);
+}
+
+/** The sheet's first line: while the wallet syncs, the same whole percentage as Home's pill. */
+function stateLine(t: Translate, sync: SyncStatus | undefined, items: Parameters<typeof barSync>[1]): string {
+  const bar = barSync(sync, items);
+  return sync && isSyncing(sync) && bar.percent !== null ? t("home.history.syncing", { percent: wholePercent(bar.percent) }) : bar.text;
 }
 
 /** Seconds since `reading` arrived, ticking while the sheet is open. */
@@ -64,22 +73,27 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const n = new Intl.NumberFormat(locale);
   const since = useSecondsSince(sync);
   const stalled = sync ? stalledMinutes(sync, since) : null;
+  const compact = useCompact();
+  // A phone (not a narrow window): Tools ▸ Information there carries the phases.
+  const phone = device.info.mobile;
   return (
-    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
+    <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" slideOut onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
-        {barSync(sync, items).text}
+        {stateLine(t, sync, items)}
       </p>
       {items.filter(Boolean).length > 1 && (
-        <section aria-labelledby="sync-items-title">
-          <h3 id="sync-items-title" className="mg-section-title">
-            {t("shell.sync.items.title")}
-          </h3>
+        <section aria-labelledby={compact ? undefined : "sync-items-title"} aria-label={compact ? t("shell.sync.items.title") : undefined}>
+          {!compact && (
+            <h3 id="sync-items-title" className="mg-section-title">
+              {t("shell.sync.items.title")}
+            </h3>
+          )}
           <dl className="detail-list card-l1" data-testid="sync-items">
             {items.map(
               (i) =>
                 i && (
                   <DetailRow key={i.name} label={t(`shell.sync.items.${i.name}`)} testId={`sync-item-${i.name}`}>
-                    <span data-state={i.state}>{itemText(i, (p) => percentText(p, locale))}</span>
+                    <span data-state={i.state}>{itemText(i, (p) => wholePercentText(p, locale))}</span>
                   </DetailRow>
                 ),
             )}
@@ -96,7 +110,16 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
           {t("shell.sync.stalled", { count: stalled })}
         </p>
       )}
-      {sync && (
+      {sync && phone && sync.tipHeight !== null && (
+        // A phone says when the wallet last heard of a block; the phases, ChainLock and peers are in
+        // Tools ▸ Information.
+        <dl className="detail-list card-l1" data-testid="sync-sheet-latest">
+          <DetailRow label={t("shell.sync.latestBlock")} testId="sync-tip">
+            {sync.tipTime !== null ? detailDate(new Date(sync.tipTime * 1000), locale) : n.format(sync.tipHeight)}
+          </DetailRow>
+        </dl>
+      )}
+      {sync && !phone && (
         <dl className="detail-list card-l1" data-testid="sync-sheet-phases">
           {sync.phases.map((p) => (
             <DetailRow key={p.phase} label={t(`shell.sync.phase.${p.phase}`)} testId={`sync-phase-${p.phase}`}>

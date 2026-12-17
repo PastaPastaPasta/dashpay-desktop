@@ -43,11 +43,11 @@ const flat = (html: string) => html.replace(/<div[^>]*class="review-fee-popover"
 
 /** The review as shown: its headline, fees line, breakdown, Total, and what follows its rows. */
 function read(html: string, id: string): Shown {
-  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1];
+  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}"[^>]*>(.*?)</section>`))?.[1];
   expect(section, id).toBeDefined();
   const row = (cls: string) => section!.match(new RegExp(`class="detail-row ${cls}"[^>]*><dt class="detail-label">(.*?)</dt><dd class="detail-value">(.*?)</dd>`));
   const fees = row("review-summary-fees");
-  const total = row("review-summary-total");
+  const total = row("review-summary-total") ?? row("review-summary-sum");
   expect(fees, id).not.toBeNull();
   expect(total, id).not.toBeNull();
   return {

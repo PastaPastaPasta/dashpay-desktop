@@ -28,6 +28,13 @@
 # DW_FLATPAK_MISSING=1 (release.yml: the flatpak job failed) lets a keyless release candidate or a push to main
 # publish four bundles and two SBOMs, the Flatpak alone missing; the release notes then say so. A stable tag, a
 # signed candidate and any other missing file are refused as before.
+# Phone test builds (docs/release/MOBILE-CANDIDATES.md): a keyless release candidate may also carry
+# dashpay-mobile-<version>-android-arm64.apk (signed by release.yml android-sign with CI's candidate Android key, whose
+# certificate SHA-256 comes in DW_ANDROID_CERT_SHA256) with dashpay-mobile-<version>-android-sbom-gradle.cdx.json (the
+# Maven libraries in it), and dashpay-mobile-<version>-ios-arm64.ipa (unsigned). Each one
+# that is missing is named in DW_ANDROID_MISSING (unconfigured: no candidate key in CI; failed: its build or signing
+# failed) or DW_IOS_MISSING=1, and the release notes say so. Both files are in SHA256SUMS and attested like the rest;
+# the notes get an install section for testers. Any other trigger, a stable tag and a signed candidate refuse them.
 # OUT defaults to $DIST/../publish. DRY_RUN=1 runs the reads (release and tag lookups) and prints each
 # write instead of doing it, so the logic can be run by hand against the real repository.
 #
@@ -142,8 +149,8 @@ complete_release() {
   [[ -n "$ROW" ]] || return 1
   IFS=$'\t' read -r _ id draft n <<<"$ROW"
   local hint=
-  [[ "$n" != $((want - 1)) && "$n" != $((want + 1)) ]] ||
-    hint=" (one asset apart: a build with the Flatpak over a release without it, or the reverse, never changes a published release; publish the next build instead)"
+  [[ "$n" -lt $((want - 3)) || "$n" -gt $((want + 3)) || "$n" == "$want" ]] ||
+    hint=" (a build with the Flatpak or a phone file over a release without it, or the reverse, never changes a published release; publish the next build instead)"
   [[ "$draft" == false && "$n" == "$want" ]] ||
     die "release $tag exists but is not complete (draft=$draft, assets=$n, want false/$want): finish or delete it by hand$hint"
 }
@@ -160,19 +167,54 @@ git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$sha is not
 short=${sha:0:7}
 files=("$DIST"/dashpay-desktop-"$VERSION"-*)
 [[ -e "${files[0]}" && -f "$DIST/SHA256SUMS" ]] || die "no bundles or no SHA256SUMS in $DIST"
+# The phone test builds: their own prefix, so the desktop counts above never see them.
+mobile=()
+for f in "$DIST"/dashpay-mobile-*; do [[ ! -e "$f" ]] || mobile+=("$f"); done
+apk_name=dashpay-mobile-$VERSION-android-arm64.apk
+apk_sbom=dashpay-mobile-$VERSION-android-sbom-gradle.cdx.json
+ipa_name=dashpay-mobile-$VERSION-ios-arm64.ipa
+has_apk=0 has_apk_sbom=0 has_ipa=0
+for f in ${mobile[@]+"${mobile[@]}"}; do
+  case "${f##*/}" in
+    "$apk_name") has_apk=1 ;;
+    "$apk_sbom") has_apk_sbom=1 ;;
+    "$ipa_name") has_ipa=1 ;;
+    *) die "${f##*/} in $DIST: the phone builds are $apk_name with $apk_sbom, and $ipa_name, only" ;;
+  esac
+done
+((has_apk == has_apk_sbom)) || die "$apk_name and $apk_sbom come together or not at all"
 flatpak_missing=0
 if [[ ${#files[@]} -eq 6 && "${DW_FLATPAK_MISSING:-}" == 1 ]]; then
   for s in macos-universal.dmg windows-x64-setup.exe linux-x86_64.AppImage linux-amd64.deb sbom-rust.cdx.json sbom-npm.cdx.json; do
     [[ -f "$DIST/dashpay-desktop-$VERSION-$s" ]] ||
       die "6 files in $DIST without dashpay-desktop-$VERSION-$s: only the Flatpak may be missing"
   done
-  awk '{print $2}' "$DIST/SHA256SUMS" | LC_ALL=C sort | cmp -s - <(for f in "${files[@]}"; do echo "${f##*/}"; done | LC_ALL=C sort) ||
-    die "$DIST/SHA256SUMS does not list exactly the six files without the Flatpak"
+  awk '{print $2}' "$DIST/SHA256SUMS" | LC_ALL=C sort |
+    cmp -s - <(for f in "${files[@]}" ${mobile[@]+"${mobile[@]}"}; do echo "${f##*/}"; done | LC_ALL=C sort) ||
+    die "$DIST/SHA256SUMS does not list exactly the six files without the Flatpak (and the phone builds)"
   flatpak_missing=1
 else
   [[ ${#files[@]} -eq 7 ]] || die "expected 5 bundles and 2 SBOMs in $DIST, found ${#files[@]}"
 fi
-n_dist=${#files[@]}
+android_missing=${DW_ANDROID_MISSING:-}
+ios_missing=${DW_IOS_MISSING:-}
+case "$android_missing" in "" | unconfigured | failed) ;; *) die "DW_ANDROID_MISSING=$android_missing: unconfigured, failed or empty" ;; esac
+case "$ios_missing" in "" | 1) ;; *) die "DW_IOS_MISSING=$ios_missing: 1 or empty" ;; esac
+((!has_apk)) || [[ -z "$android_missing" ]] || die "$apk_name is in $DIST but DW_ANDROID_MISSING=$android_missing says it is not"
+((!has_ipa)) || [[ -z "$ios_missing" ]] || die "$ipa_name is in $DIST but DW_IOS_MISSING=1 says it is not"
+android_cert=${DW_ANDROID_CERT_SHA256:-}
+if ((has_apk)); then
+  [[ "$android_cert" =~ ^[0-9a-f]{64}$ ]] ||
+    die "$apk_name needs its signing certificate's SHA-256 in DW_ANDROID_CERT_SHA256 (64 lowercase hex digits) for the notes"
+fi
+phone=0
+((!${#mobile[@]})) && [[ -z "$android_missing$ios_missing" ]] || phone=1
+if ((${#mobile[@]})); then
+  awk '{print $2}' "$DIST/SHA256SUMS" | LC_ALL=C sort |
+    cmp -s - <(for f in "${files[@]}" "${mobile[@]}"; do echo "${f##*/}"; done | LC_ALL=C sort) ||
+    die "$DIST/SHA256SUMS does not list exactly the desktop files and the phone builds"
+fi
+n_dist=$((${#files[@]} + ${#mobile[@]}))
 flatpak_note="The Linux Flatpak is missing from this build: its CI job failed, so there is no .flatpak and SHA256SUMS lists the other six files."
 cont_prefix=dashpay-desktop-continuous
 
@@ -321,6 +363,15 @@ if ((require_signed)); then
   fi
   verify_signed_manifest "$DIST" "${FEED:-}" "$manifest"
 fi
+if ((phone)); then
+  if [[ "$kind" != tag ]] || ((!rc_tag || require_signed)); then
+    die "$ref: phone test builds (and DW_ANDROID_MISSING / DW_IOS_MISSING) belong to a keyless release candidate only"
+  fi
+  [[ "$android_missing" != unconfigured ]] ||
+    echo "::warning::$tag publishes no Android APK: the candidate signing key is not configured (ANDROID_RC_* secrets in the release-signing environment; docs/release/MOBILE-CANDIDATES.md)"
+  [[ "$android_missing" != failed ]] || echo "::warning::$tag publishes no Android APK: its build or signing job failed"
+  [[ -z "$ios_missing" ]] || echo "::warning::$tag publishes no iOS IPA: its build job failed"
+fi
 if ((flatpak_missing)); then
   [[ "$kind" == main ]] || ((rc_tag && !require_signed)) ||
     die "$tag: the Flatpak is missing; only a keyless release candidate or main publishes without it (a stable tag or a signed candidate needs all seven files)"
@@ -393,13 +444,43 @@ publish_rc_feed() {
   echo "release-publish: $rc_feed_tag now offers $VERSION (was ${current:-none})"
 }
 
+# The candidate's phone section, for testers: what each file is, how to install it, and what is missing.
+phone_notes() {
+  local base="https://github.com/$repo/releases/download/$tag"
+  printf '\n## Phone test builds\n\n'
+  echo "Test builds of DashPay for Android and iOS, for testers only: a release candidate, not reviewed for real funds."
+  echo "Like the desktop app it opens mainnet unless you choose testnet when you set it up (or later in Settings): use"
+  echo "testnet, or only amounts you can afford to lose, and keep your recovery phrase written down. Check a download"
+  echo "against SHA256SUMS, or with \`gh attestation verify <file> --repo $repo\`. More: docs/release/MOBILE-CANDIDATES.md."
+  echo
+  if ((has_apk)); then
+    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 7.0 or later. Open the file on the phone"
+    echo "  and allow your browser or file manager to install unknown apps (or \`adb install -r $apk_name\`). It is signed"
+    echo "  with the candidate key, certificate SHA-256 \`$android_cert\`: every candidate is, so a later one installs"
+    echo "  over this one and keeps your wallet. Do not uninstall to update: uninstalling deletes the wallet."
+  elif [[ "$android_missing" == unconfigured ]]; then
+    echo "- **Android**: no APK in this candidate. The candidate signing key is not configured in CI yet, and an APK signed"
+    echo "  with any other key could not be updated in place."
+  elif [[ "$android_missing" == failed ]]; then
+    echo "- **Android**: no APK in this candidate: its build or signing job failed."
+  fi
+  if ((has_ipa)); then
+    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 15 or later, **unsigned**. Install it by"
+    echo "  re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app"
+    echo "  stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data."
+    echo "  On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."
+  elif [[ -n "$ios_missing" ]]; then
+    echo "- **iOS**: no IPA in this candidate: its build job failed."
+  fi
+}
+
 case "$mode" in
 prepare)
   rm -rf "$out"
   mkdir -p "$out/attest" "$out/continuous"
   # Everything attested sits flat in attest/. The continuous files have the same bytes as the run's
   # (so one attestation covers both copies), except SHA256SUMS, which lists the continuous names.
-  cp "${files[@]}" "$DIST/SHA256SUMS" "$out/attest/"
+  cp "${files[@]}" ${mobile[@]+"${mobile[@]}"} "$DIST/SHA256SUMS" "$out/attest/"
   if ((${#asc[@]})); then cp "${asc[@]}" "$out/attest/"; fi
   if ((${#feed[@]})); then cp "${feed[@]}" "$out/attest/"; fi
   if [[ "$kind" == main ]]; then
@@ -446,10 +527,11 @@ publish)
     notes_src="$here/../../docs/release/${version%%-*}-notes.md"
     notes=(--notes "Release $tag. $verify_note")
     [[ ! -f "$notes_src" ]] || notes=(--notes-file "$notes_src")
-    if ((flatpak_missing)); then
-      # The notes file stays as it is; the release gets a copy with the line added.
+    if ((flatpak_missing || phone)); then
+      # The notes file stays as it is; the release gets a copy with the lines added.
       if [[ -f "$notes_src" ]]; then cat "$notes_src"; else echo "Release $tag. $verify_note"; fi > "$out/release-notes.md"
-      printf '\n%s\n' "$flatpak_note" >> "$out/release-notes.md"
+      if ((flatpak_missing)); then printf '\n%s\n' "$flatpak_note" >> "$out/release-notes.md"; fi
+      if ((phone)); then phone_notes >> "$out/release-notes.md"; fi
       notes=(--notes-file "$out/release-notes.md")
     fi
     want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))

@@ -11,6 +11,7 @@ use super::errors::{ContactError, PlatformError};
 use super::flows::GrantRequest;
 use super::shielded_payout;
 use super::shielded_pool::{on_pool_keyset, on_pool_signing_keyset};
+use crate::bounded_read::{interactive, quote_budget};
 
 /// A per-contact send lock: a Core payment after an ambiguous broadcast
 /// (`dp_payment_lock`), or a `pending` payout from another balance
@@ -199,14 +200,17 @@ impl DashPay {
             });
             return quoted.await?;
         }
-        self.session
-            .on_runtime(async move {
-                Ok(session
-                    .contact_pay_quote_of(id, identity, contact, credits, source)
-                    .await)
-            })
-            .await
-            .map_err(PlatformError::from)?
+        let read = async {
+            (self.session)
+                .on_runtime(async move {
+                    Ok(session
+                        .contact_pay_quote_of(id, identity, contact, credits, source)
+                        .await)
+                })
+                .await
+                .map_err(PlatformError::from)?
+        };
+        interactive(quote_budget(&self.session), read).await
     }
 
     /// Pays `credits` to `contact` from the Shielded or Platform balance

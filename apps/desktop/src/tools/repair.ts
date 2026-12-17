@@ -1,21 +1,22 @@
 // Tools ▸ Repair (QT-117, QT-148, IOS-034, IOS-113, E0-04 C9): the Swift `RepairViewModel`,
 // ported. Rescan from the wallet's birth, genesis or a height with progress and Cancel (U-05 D10);
 // reset chain data, which asks first and stops and restarts sync around it (D11); remove
-// unconfirmed transactions; the birth height; and "send all coins to yourself" for a registration
-// or a credits top-up whose funding is unknown (D12, DP1-10 D16), and sending a move into Shielded's
-// coins back to the wallet at a fee shown first; Finish transfers (DP1-09 D10).
+// unconfirmed transactions; the birth height; self-payments for stuck registration and top-up
+// funding (D12, DP1-10 D16); returning a stuck Shielded move’s coins after showing the fee;
+// and Finish transfers (DP1-09 D10).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
 import { startSpvPastLock } from "../api/lockGate";
-import type { RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
+import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
+import { birthHeightFor, checkpointTime, SAFETY_MARGIN_SECS } from "../onboarding/birthHeight";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { finishGrant } from "../dashpay/wizard";
-import type { GrantModel } from "./grant";
+import { nothingReviewed, type GrantModel } from "./grant";
 
 export const RepairText = {
   get resetChainData() {
@@ -147,7 +148,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
   }
 }
 
-/** Why "send all coins to yourself" was refused (E0-04 §6.5). */
+/** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
@@ -182,6 +183,32 @@ export function parseHeight(text: string): number | null {
   return /^\d+$/.test(t) && Number(t) <= 0xffff_ffff ? Number(t) : null;
 }
 
+/** Seconds per block on Dash's networks, for reading a date off the tip. */
+const BLOCK_SECS = 150;
+
+/** The tip as the sync reports it: its height and its block's time (Unix seconds). */
+export type TipClock = { height: number | null; time: number | null };
+
+/** A date as a block to rescan from: the checkpoint at least a week before it (onboarding's
+ * rule), and never later than the tip's own clock puts that week-early moment. Both estimates err
+ * early, so the scan may read a little more than it needs and never misses a payment. */
+export function heightForDate(date: Date, network: NetworkInfo["kind"], tip: TipClock): number {
+  const checkpoint = birthHeightFor(date, network);
+  if (tip.height === null || tip.time === null) return checkpoint;
+  const back = Math.ceil((tip.time - (date.getTime() / 1000 - SAFETY_MARGIN_SECS)) / BLOCK_SECS);
+  return Math.max(0, Math.min(checkpoint, tip.height - Math.max(0, back)));
+}
+
+/** When a block was mined, about: between the checkpoints around it, else counted back from the
+ * tip at 2.5 minutes a block. */
+export function dateForHeight(height: number, network: NetworkInfo["kind"], tip: TipClock): Date | null {
+  if (tip.height !== null && height > tip.height) return null;
+  const known = checkpointTime(height, network);
+  if (known !== null) return new Date(known * 1000);
+  if (tip.height === null || tip.time === null) return null;
+  return new Date((tip.time - (tip.height - height) * BLOCK_SECS) * 1000);
+}
+
 /** A registration whose funding may or may not have gone out: Repair can settle it. */
 export const isStuck = (r: RegistrationStatus) => r.waiting === "fundingUnknown";
 
@@ -192,8 +219,7 @@ const ORPHAN_STEP = /^registration\/[^/]+\/funding$/;
  * (f1, Sol r1 P1). */
 export const fundingStep = (r: RegistrationStatus) => (ORPHAN_STEP.test(r.draft) ? r.draft : `registration/${r.draft}/funding`);
 
-/** What "send all coins to yourself" settles: a registration's funding, a top-up's (D3), or a move
- * into Shielded's. */
+/** Funding for a registration, top-up, or move into Shielded that Repair can settle. */
 export type StuckTarget = RegistrationStatus | StuckTopUpFunding | StuckShieldFunding;
 
 export const isTopUp = (t: StuckTarget): t is StuckTopUpFunding => "identityIndex" in t;
@@ -423,6 +449,8 @@ export class RepairModel extends Model {
         this.walletId,
         (grant) => this.api.resolveStuckFunding(this.walletId, "step" in t ? t.step : fundingStep(t), grant.id),
         since,
+        undefined,
+        nothingReviewed("repair-stuck"),
       );
       if (!sent) return { kind: "idle" };
       if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, this.spendsOff()) };
@@ -444,6 +472,8 @@ export class RepairModel extends Model {
         this.walletId,
         (grant) => this.api.finishAssetLocks(this.walletId, grant.id),
         since,
+        undefined,
+        nothingReviewed("repair-finish-transfers"),
       );
       return report ? { kind: "done", text: REG_COPY.finished(report.value) } : { kind: "idle" };
     });

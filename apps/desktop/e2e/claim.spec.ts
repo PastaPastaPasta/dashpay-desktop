@@ -4,7 +4,7 @@ import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP5-03: the invitation claim screen on the fixture backend. Both entries (welcome: the link
 // replayed after onboarding; Join: a link opened in a wallet, from Links you opened or Join's
@@ -72,7 +72,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await expect(page.getByTestId("claim-inviter-primary")).toHaveText("@bob");
   await expect(page.getByTestId("claim-inviter")).toContainText("Bob Builder");
   await expect(page.getByTestId("claim-inviter-check")).toHaveText(
-    "DashPay Desktop checked that @bob is a DashPay username. It cannot check who sent you this link.",
+    "@bob is a DashPay username. Only accept links from people you know.",
   );
   await expect(claim(page)).not.toContainText(/verified/i);
   await expect(claim(page)).toContainText("Paid by the invitation: nothing is paid from this wallet.");
@@ -81,7 +81,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await page.getByTestId("claim-accept").click();
   await page.getByTestId("registration-name-field").fill("carol");
   await expect(page.getByTestId("registration-instant-only")).toHaveText(
-    "This invitation cannot pay for a username the network votes on. Use a number 2–9, or 20 characters or more.",
+    "An invitation can't pay for a username the network votes on. Use a number 2–9, or 20 or more characters.",
   );
   await expect(page.getByTestId("registration-next")).toBeDisabled();
   await page.getByTestId("registration-name-field").fill(LABEL);
@@ -91,12 +91,11 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   // n3 (D6): the recipient, the full identity in the tooltip, and what the request carries.
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("claim-request")).toBeChecked();
-  await expect(page.getByTestId("claim-recipient-text")).toContainText("A contact request will go to @bob.");
+  await expect(page.getByTestId("claim-recipient-text")).toContainText("A contact request goes to @bob,");
   await expect(page.getByTestId("claim-recipient-text")).toContainText("extended public key");
   await expect(page.getByTestId("claim-recipient").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.bob);
   await axe(page);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 
   // C1 (D10): the claim's own steps.
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
@@ -105,7 +104,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   const row = await lastRow(page);
   expect(row.invitation).toMatchObject({ inviter: IDENTITY.bob, requestFailure: null });
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), row.draft);
-  await expect(progress).toContainText("(2/3) Creating identity");
+  await expect(progress).toContainText("(2/3) Creating your account");
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), row.draft);
   await expect(progress).toContainText("(3/3) Registering username");
   await complete(page, row.draft);
@@ -120,6 +119,20 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await expect(claim(page)).toHaveCount(0);
   await expect(page.getByTestId("join-joined")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the confirmation heading keeps keyboard focus while the claim starts", async ({ page }) => {
+  await open(page, "invitation-valid");
+  await openSaved(page);
+  await toConfirm(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("start_registration"));
+  const pay = page.getByTestId("registration-pay");
+  await expect(pay).toBeEnabled();
+  await authorize(page, async () => { await pay.press("Enter"); });
+  await expect(pay).toBeDisabled();
+  await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
+  await release.evaluate((resume) => resume());
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
 });
 
 async function toContestedOffer(page: Page) {
@@ -146,15 +159,13 @@ test("contested invitation offers an instant username by default and pays for bo
 
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
-  await expect(page.getByTestId("registration-pay")).toBeDisabled();
-  await page.getByTestId("registration-accept").check();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await authorize(page, page.getByTestId("registration-pay"));
   const row = await lastRow(page);
   expect(row).toMatchObject({ label: "diana", temporaryLabel: "diana2", invitation: { inviter: IDENTITY.bob } });
   await complete(page, row.draft);
   await expect(screen(page)).toHaveAttribute("data-kind", "voting");
-  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  await expect(page.getByTestId("registration-lines")).toContainText("friends can find you as “diana2”");
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
 });
 
@@ -170,7 +181,7 @@ test("a contested invitation with insufficient funding for both names cannot sta
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm")).toContainText("This invitation does not cover this username.");
-  await page.getByTestId("registration-accept").check();
+  await armed(page.getByTestId("registration-pay"));
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
@@ -181,8 +192,7 @@ test("F2 (D7): the opt-out asks no one; a request refused for good says so on Do
   await toConfirm(page);
   await page.getByTestId("claim-request").uncheck();
   await expect(page.getByTestId("claim-recipient-text")).toHaveCount(0);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   let row = await lastRow(page);
   expect(row.invitation).toMatchObject({ inviter: null });
   await complete(page, row.draft);
@@ -193,8 +203,7 @@ test("F2 (D7): the opt-out asks no one; a request refused for good says so on Do
   await page.evaluate(() => (window.__dwFixture!.world.dashpay.requestRefusal = "contact.ineligible"));
   await openSaved(page);
   await toConfirm(page);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   row = await lastRow(page);
   await complete(page, row.draft);
   await expect(page.getByTestId("registration-lines")).toContainText(
@@ -221,7 +230,7 @@ test("F7 (D5): our own claim in flight reads in progress, not already used", asy
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expect(claim(page)).toHaveCount(0);
   await expect(screen(page)).toHaveAttribute("data-kind", "paused");
-  await expect(page.getByTestId("registration-progress-step")).toContainText("(2/3) Creating identity");
+  await expect(page.getByTestId("registration-progress-step")).toContainText("(2/3) Creating your account");
 });
 
 test("C1: a claim stopped by a relaunch resumes from Home with no duffs, to Done", async ({ page }) => {
@@ -238,11 +247,10 @@ test("C1: a claim stopped by a relaunch resumes from Home with no duffs, to Done
   await page.getByTestId("saved-links-later").click();
   const card = page.getByTestId("dashpay-card");
   await expect(card).toHaveAttribute("data-state", "creatingPaused");
-  await expect(card).toContainText("(2/3) Creating identity");
+  await expect(card).toContainText("(2/3) Creating your account");
   await card.getByTestId("dashpay-card-action").click();
   await expect(screen(page)).toHaveAttribute("data-kind", "paused");
-  await page.getByTestId("registration-continue").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-continue"));
   // D9: the invitation's own grant, nothing in duffs.
   const grant = await page.evaluate(() => window.__dwFixture!.world.grants.at(-1)!.grant.purpose);
   expect(grant).toMatchObject({ kind: "platformOp", maxDuffs: 0 });

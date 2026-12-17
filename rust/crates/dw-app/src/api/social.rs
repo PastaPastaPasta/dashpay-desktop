@@ -17,7 +17,7 @@ use self::contacts::{
     ContactDetailInfo, ContactList, ContactQueryArgs, ContactRequestOutcome, ContactSummaryInfo,
     PrivateContactDetails, PublishStateName, ScannedContactInfo,
 };
-pub(crate) use self::events::DashPayEventInfo;
+pub(crate) use self::events::{DashPayEventInfo, EventKindName};
 use self::events::DashPayEventPage;
 pub(crate) use self::payments::PaymentSourceName;
 use self::payments::{
@@ -26,12 +26,34 @@ use self::payments::{
 };
 use self::profile::{
     AvatarCandidateInfo, AvatarSizeName, AvatarSourceArgs, AvatarThumbnail, DashPayProfile,
-    DashPayProfileLimits, ProfileEditArgs, TipAddresses, TipChange,
+    DashPayProfileLimits, ProfileEditArgs, TipAddresses, TipChange, TipKindName,
 };
 use crate::dto::platform::EligibilityName;
 use crate::ipc::commands;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+
+/// The public name `contact` goes by for `identity` (an OS notification,
+/// `shell::notices`, which the lock screen may show): the display name, else
+/// the username, as the contact list orders them after the user's own alias,
+/// which stays inside the app. `None` for an unknown contact or one without a
+/// name. From local data only.
+pub(crate) fn contact_name(
+    dashpay: &dw_engine::platform::DashPay,
+    identity: &str,
+    contact: &str,
+) -> Option<String> {
+    let detail: ContactDetailInfo = dashpay
+        .contact(identity.to_owned(), contact.to_owned())
+        .ok()??
+        .into();
+    let s = detail.summary;
+    [s.display_name, s.username]
+        .into_iter()
+        .flatten()
+        .map(|n| n.trim().to_owned())
+        .find(|n| !n.is_empty())
+}
 
 commands! {
     /// The contacts of `identity` in the sections `query` selects.
@@ -332,6 +354,12 @@ commands! {
     #[facade("DashPay::tip_addresses")]
     fn dashpay_tip_addresses(state, wallet_id: String, identity: String, username: Option<String>) -> TipAddresses {
         Ok(state.dashpay(&wallet_id).await?.tip_addresses(identity, username).await?.into())
+    }
+
+    /// Preview a dedicated tip address without reserving it.
+    #[facade("DashPay::preview_tip_address")]
+    fn dashpay_preview_tip_address(state, wallet_id: String, identity: String, kind: TipKindName) -> String {
+        Ok(state.dashpay(&wallet_id).await?.preview_tip_address(identity, kind.into()).await?)
     }
 
     /// Set or remove one address at the revision the user confirmed.

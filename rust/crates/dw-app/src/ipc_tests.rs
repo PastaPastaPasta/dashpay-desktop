@@ -27,6 +27,135 @@ pub(crate) struct Demo {
     _dir: tempfile::TempDir,
 }
 
+impl Drop for Demo {
+    fn drop(&mut self) {
+        let handle = self.app.handle().clone();
+        if let Some(state) = handle.try_state::<crate::state::AppState>() {
+            tauri::async_runtime::block_on(async {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    state.shutdown_engine().await?;
+                    state.release_for_teardown().await;
+                    Ok::<(), crate::error::AppError>(())
+                })
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        eprintln!("dw-app test teardown: engine shutdown failed: {err}")
+                    }
+                    Err(_) => eprintln!("dw-app test teardown: timed out after 5s"),
+                }
+            });
+        }
+    }
+}
+
+/// On Linux, counts threads belonging to an engine runtime or event forwarder
+/// (`dw-engine*`, `dw-app-events`), ignoring idle threads of Tauri's shared
+/// blocking pool.
+#[cfg(target_os = "linux")]
+fn engine_threads() -> Option<usize> {
+    let entries = std::fs::read_dir("/proc/self/task").ok()?;
+    let mut count = 0usize;
+    for entry in entries.flatten() {
+        let Ok(name) = std::fs::read_to_string(entry.path().join("comm")) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.starts_with("dw-engine") || name == "dw-app-events" {
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
+/// The threads of this process (macOS; `None` elsewhere where `engine_threads`
+/// is used or thread counting is unavailable).
+#[cfg(not(target_os = "linux"))]
+fn live_threads() -> Option<usize> {
+    if cfg!(target_os = "macos") {
+        let out = std::process::Command::new("ps")
+            .args(["-M", "-p", &std::process::id().to_string()])
+            .output()
+            .ok()?;
+        Some(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .count()
+                .saturating_sub(1),
+        )
+    } else {
+        None
+    }
+}
+
+const ALONE: &str = "DW_DEMO_THREADS_ALONE";
+
+/// Demos end their engines' threads: six built and dropped leave no engine or
+/// event-forwarder threads behind (on macOS, total threads return to baseline
+/// after Tauri's shared blocking pool idles out). Counted in a process of its
+/// own, where no other test runs.
+#[test]
+fn a_dropped_demo_leaves_no_threads_behind() {
+    #[cfg(target_os = "linux")]
+    let probe = engine_threads;
+    #[cfg(not(target_os = "linux"))]
+    let probe = live_threads;
+
+    if probe().is_none() {
+        return;
+    }
+    if std::env::var_os(ALONE).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ipc_tests::a_dropped_demo_leaves_no_threads_behind",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    drop(Demo::new());
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let baseline = if cfg!(target_os = "linux") {
+        0
+    } else {
+        probe().unwrap()
+    };
+    for _ in 0..5 {
+        let demo = Demo::new();
+        demo.open();
+        drop(demo);
+    }
+    // The engines' runtimes shut down on a thread of their own, just after the drop.
+    // Wait longer than Tokio's 10 s blocking-pool idle timeout on macOS so idle
+    // shared-pool threads cannot cause a false failure.
+    let limit = if cfg!(target_os = "linux") {
+        baseline
+    } else {
+        baseline + 4
+    };
+    let deadline = Instant::now() + std::time::Duration::from_secs(15);
+    let mut now = probe().unwrap();
+    while now > limit && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        now = probe().unwrap();
+    }
+    assert!(
+        now <= limit,
+        "expected at most {limit} threads (baseline {baseline}), found {now} after six demos"
+    );
+}
+
 /// Unreachable local endpoints: nothing leaves the machine.
 pub(crate) fn offline_settings() -> Value {
     json!({
@@ -2949,6 +3078,50 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
     assert_eq!(started(), [DashNetwork::Testnet]);
 }
 
+/// #1867 on a phone's start: opening the window's network before the renderer
+/// asks opens and syncs nothing on a first run.
+#[test]
+fn a_phones_early_open_opens_nothing_on_a_first_run() {
+    let demo = launched_on_mainnet_with_sync(None);
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(
+        *demo.state().spv_started.lock().unwrap(),
+        [] as [DashNetwork; 0]
+    );
+    assert!(!demo.data_root().join("mainnet").exists());
+    assert!(tauri::async_runtime::block_on(demo.state().session()).is_err());
+}
+
+/// A phone's early open of a chosen network is the session the renderer's
+/// `open_network` then finds: one open, one sync.
+#[test]
+fn a_phones_early_open_is_the_renderers_session() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let early = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    let opened = demo.ok("open_network", json!({}));
+    assert_eq!(opened["network"]["dirName"], "mainnet", "{opened}");
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let now = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    assert!(std::sync::Arc::ptr_eq(&early, &now));
+}
+
 /// A first run that picks the launch network on Welcome starts its sync.
 #[test]
 fn a_first_run_choice_of_the_launch_network_starts_its_sync() {
@@ -3630,6 +3803,8 @@ fn backup_wallet_writes_only_a_new_bare_file_name_inside_backup_directory() {
     );
     let expected = backup_dir.join("manual.dwbackup");
     assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    // A computer has no share sheet: the report says nothing of one.
+    assert_eq!(written["shared"], json!(null));
     assert!(expected.is_file());
     let original = std::fs::read(&expected).unwrap();
 
@@ -3700,6 +3875,7 @@ fn export_for_core_writes_only_a_new_bare_file_name_inside_backup_directory() {
     );
     let expected = backup_dir.join("export-dumpwallet.txt");
     assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    assert_eq!(written["shared"], json!(null));
     assert!(expected.is_file());
     let original = std::fs::read(&expected).unwrap();
 

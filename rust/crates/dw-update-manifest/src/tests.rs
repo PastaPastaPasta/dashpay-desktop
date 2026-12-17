@@ -61,6 +61,17 @@ fn sig_refused(r: Result<Option<Offer>, Rejection>) -> String {
 }
 
 #[test]
+fn a_payload_of_512_mib_is_allowed_but_one_byte_more_is_refused() {
+    let mut manifest: Manifest = serde_json::from_slice(&read("manifests/good.json")).unwrap();
+    let version = Version::parse(&manifest.version).unwrap();
+    let entry = manifest.platforms.get_mut(PLATFORMS[0]).unwrap();
+    entry.size = 512 * 1024 * 1024;
+    entry.check(&version).unwrap();
+    entry.size += 1;
+    assert_eq!(entry.check(&version), Err(Rejection::Size(entry.size)));
+}
+
+#[test]
 fn a_good_manifest_offers_the_platforms_file() {
     let offer = check_named("good").unwrap().unwrap();
     assert_eq!(*offer.version(), Version::new(1, 0, 1));
@@ -228,6 +239,9 @@ fn a_revoked_or_expired_signing_subkey_is_refused() {
 fn every_content_rule_is_enforced() {
     use Rejection as R;
     type Expected = fn(&Rejection) -> bool;
+    // Keep this aligned with the signed size-huge fixture. It remains over the cap
+    // when MAX_PAYLOAD is lowered, so the test checks the actual refused size.
+    const SIZE_HUGE: u64 = 1 << 30 | 1;
     let cases: &[(&str, Expected)] = &[
         ("channel-candidate", |r| {
             *r == R::Channel("candidate".into())
@@ -277,7 +291,9 @@ fn every_content_rule_is_enforced() {
         ("url-http", |r| matches!(r, R::Url(_))),
         ("platform-missing", |r| matches!(r, R::Platform(_))),
         ("size-zero", |r| *r == R::Size(0)),
-        ("size-huge", |r| *r == R::Size(MAX_PAYLOAD + 1)),
+        ("size-huge", |r| {
+            *r == R::Size(SIZE_HUGE) && SIZE_HUGE > MAX_PAYLOAD
+        }),
         ("sha-uppercase", |r| matches!(r, R::Hash(_))),
         ("sha-short", |r| *r == R::Hash("2c26b46b".into())),
     ];

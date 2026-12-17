@@ -628,6 +628,9 @@ pub(crate) async fn fund(
     // the notes and the rest clock read below are the ones the create
     // selects from.
     let hold = pool::hold_passes(session).await.map_err(platform_error)?;
+    super::shielded_move::settle_for_spend(session, wallet, lib)
+        .await
+        .map_err(platform_error)?;
     let mut facts = ShieldedFacts {
         platform_enabled: session.platform.enabled(),
         ..ShieldedFacts::default()
