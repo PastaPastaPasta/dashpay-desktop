@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { NAMED_CURRENCIES } from "../../src/format/currencies";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // A phone's Settings hub (More ▸ Settings) lists each settings page once: Security is More's own row
@@ -97,12 +98,37 @@ test("the search finds Local currency, not General, and opens its page", async (
   await results.getByTestId("more-settings-currency").tap();
   await expect(title(page)).toHaveText("Local currency");
   await expect(page.getByTestId("settings-currency")).toBeVisible();
-  // The network setting is in a phone's Advanced: "network" finds it there.
+  // The network setting is a screen down a phone's Advanced: "network" opens Advanced at it.
   await tab(page, "more");
   await page.getByTestId("more-search").fill("network");
-  await results.getByTestId("more-settings-advanced").tap();
+  await expect(results.getByTestId("more-settings-advanced")).toHaveCount(0);
+  await results.getByTestId("more-find-network").tap();
   await expect(title(page)).toHaveText("Advanced");
-  await expect(page.getByTestId("settings-network")).toBeVisible();
+  await expect(page.getByTestId("settings-network")).toBeInViewport();
+});
+
+// The value cell keeps the room of its widest codes: no currency the picker offers draws wider, so
+// none can wrap the row or move it when it loads.
+test("every offered currency's code fits Local currency's reserved cell", async ({ page }) => {
+  await openPhone(page, "fiat", "light", "&textScale=1.3");
+  await settingsHub(page);
+  const cell = page.getByTestId("more-settings-currency").locator(".more-row-value-room");
+  await expect(cell.locator("bdi")).not.toHaveText("");
+  const over = await cell.evaluate((room, codes) => {
+    const width = (el: Element) => el.getBoundingClientRect().width;
+    const reserved = Math.max(...[...room.querySelectorAll(".more-row-value-sizer")].map(width));
+    const probe = room.querySelector("bdi")!.cloneNode() as HTMLElement;
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+    room.append(probe);
+    const wider = codes.filter((code) => {
+      probe.textContent = code;
+      return width(probe) > reserved + 0.01;
+    });
+    probe.remove();
+    return wider;
+  }, NAMED_CURRENCIES);
+  expect(NAMED_CURRENCIES.length).toBeGreaterThan(100);
+  expect(over).toEqual([]);
 });
 
 // Every language, at the smallest phone and the largest text, with prices on (a code), Off, on by

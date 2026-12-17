@@ -65,7 +65,6 @@ interface Row {
   kind?: "page" | "action" | "external";
 }
 
-/** Every settings page, listed under Settings; Security and CoinJoin keep their shortcuts on the hub and on CoinJoin's page too. */
 /** The phone's Settings hub: Security is More's own row, not the hub's too; Local currency is a row
  * of its own, one tap from the hub. */
 const SETTINGS_TABS: Exclude<SettingsTab, "security">[] = ["general", "currency", "wallets", "coinjoin", "backups", "advanced", "about"];
@@ -97,7 +96,7 @@ const ICONS = {
 } satisfies Record<string, VectorName>;
 
 /** The widest currency codes (ISO 4217: the most W and M): Local currency's row keeps their room. */
-const WIDEST_CODES = ["MWK", "MMK", "KWD", "TWD", "AWG", "WST", "MXN"];
+const WIDEST_CODES = ["MWK", "ZMW", "MMK", "KWD", "TWD", "AWG", "WST", "MXN"];
 
 const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] }> = {
   general: { icon: ICONS.settings, tone: "gray" },
@@ -124,6 +123,12 @@ const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
 const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron ph-item-chevron" />;
 
 const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
+
+/** The Network card is a screen below the top of a phone's Advanced: its search result opens there. */
+function openNetwork() {
+  navigate("settings", { settingsTab: "advanced" });
+  requestAnimationFrame(() => document.querySelector('[data-testid="settings-network"]')?.scrollIntoView({ block: "start" }));
+}
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
@@ -353,6 +358,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         // CoinJoin's settings are found by their own name, below.
         ...settingsRows.filter((r) => r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
+        { id: "find-network", title: t("settings.general.network"), hint: t("settings.tabs.advanced"), ...SETTINGS_ICONS.advanced, run: openNetwork },
       ],
     },
     { within: t("routes.tools"), rows: toolsRows },
