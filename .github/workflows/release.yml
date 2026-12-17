@@ -906,9 +906,9 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           "$JAVA_HOME_17_X64/bin/java" -version
-      # The library is linked twice (the CLI's build, then Gradle's), the second time with the Gradle daemon up: about
-      # 15 GiB at its peak, measured on 4 jobs, on a 16 GB runner whose third trial run died there.
-      - name: 16 GiB of swap for the second link
+      # The library's thin-LTO link is the job's memory peak; it once ran twice, the second time beside the Gradle
+      # daemon, and runners died in it (#2520). mobile-cargo now links it once; the swap stays as a margin.
+      - name: 16 GiB of swap, a margin for the library's link
         run: |
           sudo fallocate -l 16G /dw-swap
           sudo chmod 600 /dw-swap
@@ -923,6 +923,12 @@ jobs:
         run: |
           free -h
           df -h / "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/android-diag"
+          # Every 15 s: memory and swap in use and the three largest processes, for android-diag.
+          while sleep 15; do
+            echo "$(date -u +%T) $(free -m | awk '/^Mem:/{u=$3} /^Swap:/{s=$3} END{printf "used=%dM swap=%dM", u, s}')" \
+              "$(ps -eo rss=,comm= --sort=-rss | head -n 3 | awk '{printf "%s=%dM ", $2, $1/1024}')"
+          done >"$RUNNER_TEMP/android-diag/memory.log" &
           ci/github/android-release-build.sh "$RUNNER_TEMP/android" "$VERSION"
       - name: Memory and disk snapshot
         if: always()
@@ -935,6 +941,9 @@ jobs:
             df -h / "$RUNNER_TEMP"
             echo "=== dmesg oom/kill ==="
             dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -n 20 || true
+            echo "=== peak of memory.log (used + swap) ==="
+            awk '{u=$2; s=$3; gsub(/[^0-9]/, "", u); gsub(/[^0-9]/, "", s); if (u + s > m) {m = u + s; l = $0}}
+              END {print m "M: " l}' "$RUNNER_TEMP/android-diag/memory.log" || true
           } | tee "$RUNNER_TEMP/android-diag/resources.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

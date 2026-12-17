@@ -60,7 +60,9 @@ fi
 # Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
 # into $HOME/.gradle/gradle.properties.
 gradle_home_tmp=""
+once_dir=""
 cleanup_gradle_home() {
+  [[ -z "$once_dir" ]] || rm -rf "$once_dir"
   if [[ -n "$gradle_home_tmp" ]]; then
     "$gen/gradlew" --stop >/dev/null 2>&1 || true
     rm -rf "$gradle_home_tmp"
@@ -106,9 +108,13 @@ sysroot=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -mindepth 2 -maxdepth 2 -nam
 [[ -d "$sysroot" ]] || { echo "::error::android-release-build: no sysroot in $NDK_HOME" >&2; exit 1; }
 (cd "$root/rust" && rustup target add aarch64-linux-android >&2)
 (cd "$root/apps/desktop" && pnpm install --frozen-lockfile >&2)
+# The CLI builds the library, then Gradle asks for the same build: mobile-cargo builds it once (#2520). A second
+# thin-LTO link took 16-28 min beside the Gradle daemon, the job's memory peak.
+once_dir=$(mktemp -d)
 # The CLI asks nothing in CI; a local run of this script needs it too.
 (cd "$root/apps/desktop" &&
-  CI=true DW_BUILD_VERSION=$version CARGO_PROFILE_RELEASE_STRIP=symbols CFLAGS_aarch64_linux_android="--sysroot=$sysroot" \
+  CI=true DW_MOBILE_CARGO_ONCE="$once_dir/built" DW_BUILD_VERSION=$version CARGO_PROFILE_RELEASE_STRIP=symbols \
+    CFLAGS_aarch64_linux_android="--sysroot=$sysroot" \
     node scripts/tauri.mjs android build --apk --target aarch64 --config "$config" >&2)
 
 apk=$gen/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
