@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { openActivity, openPhone, openShortcutEditor, settle } from "./phone";
 import { expectRowsCentred, rowCentres } from "./rowGeometry";

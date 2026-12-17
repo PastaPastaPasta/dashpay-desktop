@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, type World } from "../../src/fixture/scenarios";
 import { trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, leaveAndReturn, longPress, openActivity, openPhone, settle, tapPin } from "./phone";

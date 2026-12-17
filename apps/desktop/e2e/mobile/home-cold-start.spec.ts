@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { HERO_FIRST_READ_MS } from "../../src/format/homeBalance";
 import { fixtureUrl, pauseSoon } from "../helpers";
 import { openPhone, settle } from "./phone";

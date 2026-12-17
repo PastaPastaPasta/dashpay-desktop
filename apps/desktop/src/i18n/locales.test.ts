@@ -79,6 +79,12 @@ describe("shipped locales", () => {
     expect(required.filter((key) => !overrides[key])).toEqual([]);
   });
 
+  it.each(SHIPPED_LOCALES)("translates the PIN step's summary of what it approves in $tag", ({ overrides }) => {
+    const required = [...flatten(en).keys()].filter((key) => key.startsWith("components.pinStep."));
+    expect(required.length).toBeGreaterThan(60);
+    expect(required.filter((key) => !overrides[key])).toEqual([]);
+  });
+
   it("uses translated source strings and keeps missing strings on English", () => {
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "de" } });
     expect(t("common.cancel")).toBe("Abbrechen");

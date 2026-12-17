@@ -8,6 +8,8 @@
 
 import type { ShieldedMoveView } from "../api/generated/types";
 import { Model } from "../onboarding/model";
+import type { StepSummary } from "../components/stepSummary";
+import { namedElsewhere, type NamedRequest } from "../tools/grant";
 import type { QuietFinish } from "../shielded/flow";
 import type { ShieldedMoveOutcome } from "../api/generated/types";
 import { MAX_TRIES, NEEDS_USER_RECHECK_MS, RETRY_MS } from "./pendingFinish";
@@ -17,7 +19,7 @@ export interface MoveFinishing {
   /** Called when the flow changes: a finish waiting on it may run once it is free. */
   subscribe?(listener: () => void): () => void;
   /** `to`: where the rest goes, shown in the prompt when it asks. */
-  finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string): Promise<QuietFinish<ShieldedMoveOutcome>>;
+  finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string, named?: NamedRequest): Promise<QuietFinish<ShieldedMoveOutcome>>;
   dismissMove(id: string): Promise<unknown>;
 }
 
@@ -54,6 +56,8 @@ export class MoveFinisher extends Model {
   private unrecorded = false;
   private ready = false;
   private running: string | null = null;
+  /** The words of a move's own Finish, for the PIN step it may ask (set by the screen that shows it). */
+  describe: ((m: ShieldedMoveView) => StepSummary) | null = null;
 
   /** Whether a finish or a × of the finisher's own is running. */
   get busy(): boolean {
@@ -182,7 +186,8 @@ export class MoveFinisher extends Model {
     this.running = id;
     this.entries.set(id, { ...e, lastTry: this.now() });
     try {
-      const got = await this.flow.finishMove(id, m.remainingCredits, quiet, m.address);
+      const said = quiet ? undefined : this.describe?.(m);
+      const got = said ? await this.flow.finishMove(id, m.remainingCredits, quiet, m.address, namedElsewhere(said)) : await this.flow.finishMove(id, m.remainingCredits, quiet, m.address);
       const entry = this.entries.get(id)!;
       // Nothing ran: no try is spent, and the flow's being free again runs it.
       if (got.kind === "busy") {

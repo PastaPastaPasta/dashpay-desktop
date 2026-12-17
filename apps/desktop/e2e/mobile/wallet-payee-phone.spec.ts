@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Another open wallet as Send's recipient on a phone, at 360 wide and text size 1 and 1.3: the placeholder is

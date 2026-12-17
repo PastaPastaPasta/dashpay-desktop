@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // A payment's result on a phone reads its facts as review rows (B2-29), but its transaction id is not who is paid:

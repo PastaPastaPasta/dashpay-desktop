@@ -20,6 +20,10 @@ export function WalletSubtitle({ wallet }: { wallet: Pick<WalletPayee, "sub" | "
   );
 }
 
+/** What the review shows under a wallet payee's name, as one line: its subtitle and its address's
+ * ends (two wallets of one name differ there), for a PIN step's summary. */
+export const walletPayeeSub = (wallet: WalletPayee, address: string) => `${walletSubtitleParts(wallet).join(" · ")} · ${middleTruncate(address, 10)}`;
+
 /** Review's payee row for another open wallet: its avatar, name, subtitle, and the ends of the
  * receive address paid, so two wallets with one name still read apart. On a phone the address takes
  * one line (AddressLine), its middle elided past its room; the whole address is its title. */

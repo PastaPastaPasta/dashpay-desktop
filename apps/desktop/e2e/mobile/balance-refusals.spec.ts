@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Send from Shielded or from the Platform balance on a phone says a refused amount on the amount row's one line, as

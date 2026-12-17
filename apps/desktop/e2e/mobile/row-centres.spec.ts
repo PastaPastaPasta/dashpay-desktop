@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openActivity, openPhone, settle } from "./phone";
 import { expectRowsCentred, rowCentres, TX_ROW } from "./rowGeometry";
 import { failOnResizeLoops } from "../resizeLoops";

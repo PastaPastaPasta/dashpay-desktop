@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone } from "./phone";
 
 // A phone's payment review keeps the recipient's address to one line (AddressLine): the line first

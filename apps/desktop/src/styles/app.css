@@ -11626,6 +11626,47 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+/* In a window the step is drawn under the sheet's choice: the choice keeps its own height above it
+   (a wizard's body would otherwise give way and its footer land on its rows) and the body scrolls. */
+:root:not([data-layout="compact"]) .sheet-body:has(> .sheet-credential > .cred-step) > :not(.sheet-credential) {
+  flex-shrink: 0;
+}
+
+/* A PIN wallet's credential step on a phone (masternodes/credential.tsx `PinStep`): the sheet's body
+   and its actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title,
+   Back under the keys; the sheet never gets shorter for it. */
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+:root[data-layout="compact"] .sheet[data-pin-step] > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.cred-step {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  /* A grant's step's (.grant-in-place): one PIN step, its pad at one height over one leave control. */
+  gap: var(--dw-space-l);
+  outline: none;
+}
+
+.cred-step-pad {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
 /* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
 .unfinished-row-value {
   display: flex;
@@ -12973,6 +13014,95 @@ html:not([data-layout="compact"]) .compact-only {
    sheet; then the sheet's own actions give way to it. */
 .sheet-credential:empty {
   display: none;
+}
+
+/* A PIN wallet's grant step on a phone that names what it approves (`data-named`) takes the sheet's
+   place from the frame it opens, its biometric ask included, as a PIN-only sheet's PIN step does
+   (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in the
+   sheet's height, which only grows, with the step's Back, whole on a small phone. Back brings the
+   review back as it was. Any other step stays under the review, as before steps took its place. */
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body {
+  flex: 1 1 auto;
+  /* While the sheet grows to the step, the pad holds the bottom: what does not fit yet is above. */
+  justify-content: flex-end;
+}
+
+/* The pad step's one line above its dots (components/sheet.tsx `stepLine`): a figure the review
+   showed, or blank; its place is kept either way, so the dots sit at one height in every sheet. */
+.pin-step-line {
+  min-height: var(--dw-type-subhead-line);
+  margin: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a PIN step approves (components/stepSummary.tsx): the action with its amount on one line, never
+   cut; to whom or on what on a second line, cut in the middle where it is longer than the line. */
+.pin-step-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+}
+
+.pin-step-summary-head {
+  max-width: 100%;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* An amount in the head is never broken: the line breaks around it. */
+.pin-step-summary-amount {
+  white-space: nowrap;
+}
+
+.pin-step-summary-tail {
+  color: var(--dw-role-text-secondary);
+}
+
+.middle-cut {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* Each part keeps its spaces: a space where the name is split is not dropped at the part's edge. */
+.middle-cut-start,
+.middle-cut-end {
+  white-space: pre;
+}
+
+.middle-cut-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.middle-cut-end {
+  flex: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+:root[data-layout="compact"] .sheet[data-authorizing]:has(> .sheet-body > .sheet-credential [data-named]) > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
 .sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,

@@ -409,6 +409,8 @@ export class PlatformSendFlow extends Model {
   /** Confirm & send: a grant issued for the quote's operation, then `platformSend` for it
    * (one call at a time). The operation is single use, so any attempt that ran spends it. */
   async send(quote: PlatformSendQuote, tip?: TipRecipient): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     if (this.running || this.isSpent(quote.operation)) return;
     let ran = false;
     this.running = true;
@@ -424,7 +426,7 @@ export class PlatformSendFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.platformSend(this.walletId, quote.operation, g.id, tip ? { identity: tip.identity, username: tip.username } : null);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";

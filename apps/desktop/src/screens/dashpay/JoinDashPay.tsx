@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { notifyWhenRegistered, progressOffer } from "../../dashpay/alerts";
-import type { IdentitySummary, NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
+import type { GrantRequest, IdentitySummary, NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
@@ -18,7 +18,8 @@ import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { DashMark } from "../../components/icons/dashMark";
 import { PhoneDisclosure } from "../../components/PhoneDisclosure";
-import { Sheet } from "../../components/sheet";
+import { grantCapDuffs, Sheet } from "../../components/sheet";
+import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
@@ -177,6 +178,14 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const invitation = useUi((s) => s.invitation);
   const b = useBackend();
   const wiz = useModel(wizardFor(b, walletId));
+  // A row's Finish transfers and Continue have no review of their own: their PIN steps say what
+  // they finish or continue, and the most the PIN approves.
+  const exact = useFormats(network, "exact");
+  const upTo = (cap: GrantRequest) => exact.duffs(Number(grantCapDuffs([{ kind: "platformOp", ...cap }])));
+  wiz.describe = {
+    finish: (cap) => ({ head: tr("components.pinStep.finishTransfers", { amount: upTo(cap) }), tail: "" }),
+    resume: (row, cap) => ({ head: tr("components.pinStep.continueRegistration", { amount: upTo(cap) }), tail: row.label }),
+  };
   const { inputs, retry } = useStatusInputs(walletId, network);
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);

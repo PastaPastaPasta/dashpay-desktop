@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Each takes 20 to 30 s on a loaded runner: the slow budget, not the 30 s default.

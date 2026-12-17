@@ -12,6 +12,7 @@ import { CopyIconButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { Sheet } from "../../components/sheet";
+import { summaryMark } from "../../components/stepSummary";
 import { shortId } from "../../contacts/model";
 import { formatSignExpiry, hasReturnAnswer, signErrorText, SignFlow, signFlowFor, signWarningText } from "../../dashpay/sign";
 import { identityShortfall } from "../../dashpay/topup";
@@ -118,7 +119,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         void flow.approve();
       }}
     >
-      <p className="sign-summary" data-testid="sign-summary">
+      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(sheet.summary)}>
         {sheet.summary}
       </p>
       {sheet.warnings.length > 0 && (

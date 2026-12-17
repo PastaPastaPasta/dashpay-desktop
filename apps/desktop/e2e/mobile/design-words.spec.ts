@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { test, type Page } from "@playwright/test";
+import { test, type Page } from "./base";
 import { backUpNow, fromMore, openPhone, openShortcutEditor, protectWallet, settle, tab } from "./phone";
 
 // The words each phone screen of the shell shows, for cutting text: DW_WORDS=<file> appends one

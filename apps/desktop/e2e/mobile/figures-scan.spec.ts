@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { onePlainCoin } from "./fixtureCoins";
 import { fromMore, giftSignInOnPhone, openActivity, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 

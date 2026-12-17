@@ -2303,8 +2303,9 @@
   overflow-anchor: none;
 }
 
-/* Continue 8 px over the keypad, not 16. */
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight] > .sheet-body {
+/* Continue 8 px over the keypad, not 16. A PIN step in the review's place (`data-named`) keeps a sheet's own foot;
+   any other step is drawn under the review, which keeps its own. */
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight]:not(:has(> .sheet-body > .sheet-credential [data-named])) > .sheet-body {
   padding-bottom: calc(var(--transfer-foot) + var(--safe-bottom));
 }
 

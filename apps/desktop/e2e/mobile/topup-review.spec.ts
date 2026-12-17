@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { amountRowBoxes, expectAmountInTrack, expectAmountWhole, expectSameParts, partBoxes } from "./moneyGeometry";
 import { expectOneReviewLayout } from "./reviewGeometry";

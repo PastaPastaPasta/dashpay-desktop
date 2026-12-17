@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { THEMES } from "../helpers";
 import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 

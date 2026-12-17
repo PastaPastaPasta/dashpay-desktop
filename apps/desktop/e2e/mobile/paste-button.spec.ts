@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone } from "./phone";
 
 // iOS's one-tap Paste: the system's Paste button (UIPasteControl) over the app's own, its text back as the

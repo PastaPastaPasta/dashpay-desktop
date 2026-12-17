@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { TOKEN } from "../../src/fixture/tokens";
 import { tokens } from "../../src/i18n/catalog/tokens";

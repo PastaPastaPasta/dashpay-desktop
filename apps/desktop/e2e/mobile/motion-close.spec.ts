@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle, tab } from "./phone";
 
 // What closes in place on a phone (components/sheetExit.ts, `useClosing`): it stays, inert, for its exit,

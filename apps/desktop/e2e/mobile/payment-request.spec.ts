@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // A merchant's payment request on a phone (B2-10): who is paid, the amount once, on one edge; no

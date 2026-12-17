@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { fromMore, leaveAndReturn, openPhone, tab, tapPin } from "./phone";
 

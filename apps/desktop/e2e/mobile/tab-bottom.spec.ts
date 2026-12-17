@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 // Every tab's page, scrolled to its end, ends clear of the tab bar: on iOS clear of the floating
 // capsule and, where the scrim shows (no pinned action bar), the 16 pt fade above it too, so nothing

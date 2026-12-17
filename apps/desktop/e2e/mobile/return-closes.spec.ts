@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openActivity, openPhone, tab } from "./phone";
 
 // iOS shows no Done bar above its keyboard: Return on a one-line field does the field's own thing (save, search,

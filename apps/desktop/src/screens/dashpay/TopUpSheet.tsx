@@ -40,6 +40,7 @@ import {
 import { shieldedErrorText } from "../../shielded/flow";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
+import { summaryMark } from "../../components/stepSummary";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { moveToDashWallet } from "./DashPayCard";
@@ -297,7 +298,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
       ) : (
         <>
           <div className="review-summary">
-            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote" {...summaryMark(t("components.pinStep.action.topUp", { amount: amount(flow.duffs ?? 0) }))}>
               {/* Which balance pays, as the Platform and Shielded reviews say theirs. */}
               <div className="detail-row" data-testid="topup-from">
                 <dt className="detail-label">{TOPUP_COPY.confirm.from}</dt>
@@ -383,7 +384,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
             {FROM_PLATFORM_COPY.confirm(name, credits(q.credits), credits(String(BigInt(q.credits) + BigInt(q.feeCredits))), credits(q.feeCredits), q.inputs[0]?.address ?? "")}
           </p>
           <div className="review-summary">
-            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote" {...summaryMark(t("components.pinStep.action.topUp", { amount: credits(q.credits) }), t("components.pinStep.tail.topUp", { who: name }))}>
               <div className="detail-row">
                 <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
                 <dd className="detail-value">
@@ -421,7 +422,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
 
 /** Shielded top-up step 1: quote the unshield to Platform, show the quote, Confirm & pay. */
 export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
-  useT();
+  const t = useT();
   const b = useBackend();
   const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
   const status = useShieldedStatus(walletId).data;
@@ -456,7 +457,7 @@ export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: To
             {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, amount(feeDuffs))}
           </p>
           <div className="review-summary">
-            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote" {...summaryMark(t("components.pinStep.action.topUp", { amount: creditsAmount(q.credits) }), t("components.pinStep.tail.topUp", { who: name }))}>
               <div className="detail-row">
                 <dt className="detail-label">{FROM_SHIELDED_COPY.amount}</dt>
                 <dd className="detail-value">
@@ -568,7 +569,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                   </DashButton>
                 )}
                 {row && (
-                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row, { head: t("components.pinStep.finish", { amount: discreet ? shown.masked() : `${shown.exact(row.duffs)} ${shown.name}` }), tail: "" })}>
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}

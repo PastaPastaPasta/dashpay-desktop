@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "./base";
 import { THEMES, trackPageErrors, type Theme } from "../helpers";
 import { TOKEN, TOKEN_READ_BUDGET_MS } from "../../src/fixture/tokens";
 import { common } from "../../src/i18n/catalog/common";

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPhone, settle } from "./phone";
 
 // Transfer's From and To on a phone are dropdowns drawn over the sheet: opening, closing, picking

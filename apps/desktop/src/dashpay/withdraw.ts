@@ -285,6 +285,8 @@ export class WithdrawFlow extends Model {
 
   /** Confirm & withdraw: the quote's grant, then `withdraw` (one call at a time). */
   async withdraw(grant: GrantRequest): Promise<void> {
+    // What the press that starts this named, taken before anything else is awaited.
+    const named = this.grants.pressed();
     const { identity, amount, destination } = this;
     if (this.running || identity === null || amount === null || destination === null) return;
     let ran = false;
@@ -297,7 +299,7 @@ export class WithdrawFlow extends Model {
         this.step = "running";
         this.changed();
         return this.api.creditsWithdraw(this.walletId, identity, destination, amount, g.id);
-      });
+      }, undefined, undefined, named);
       if (got) {
         this.outcome = got.value;
         this.step = "done";
