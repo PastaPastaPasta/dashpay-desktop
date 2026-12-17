@@ -44,7 +44,7 @@ case "${1:-}" in
     out=${2:?$usage}
     url=${DW_WEBKIT_TARBALL_URL:-$WEBKITGTK_URL}
     mkdir -p "$(dirname "$out")"
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o "$out.part" "$url"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 --retry-max-time 1800 -o "$out.part" "$url"
     actual=$(sha256sum < "$out.part" | cut -d' ' -f1)
     if [[ "$actual" != "$WEBKITGTK_SHA256" ]]; then
       echo "::error::webkitgtk-build: webkitgtk-$WEBKITGTK_VERSION.tar.xz from $url has SHA-256 $actual, pinned $WEBKITGTK_SHA256" >&2
