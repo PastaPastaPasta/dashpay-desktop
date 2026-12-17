@@ -15,7 +15,7 @@
 // before anything starts, what the mixer cannot take.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus } from "../api/generated/types";
+import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, DisplayUnit } from "../api/generated/types";
 import { corePools } from "../format/homeBalance";
 import { pendingShortfall } from "../format/spendable";
 import { t } from "../i18n";
@@ -152,7 +152,24 @@ export const MIX_AMOUNT_COPY = {
   mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
+  /** Transfer ▸ To Mixing at rest on a phone: the most its form takes (Start needs an amount there). */
+  restUpTo: (amount: string) => t("coinjoin.mixAmount.restUpTo", { amount }),
+  /** A phone's line for a plan: its target (not the amount typed), then the most it may move. */
+  phoneLine: (plan: Pick<MixAmountPlan, "targetDash" | "maxCoreDuffs">, figure: (duffs: number) => string) =>
+    `${t("coinjoin.mixAmount.phoneTarget", { target: figure(plan.targetDash * DUFFS_PER_DASH) })} ${t("coinjoin.mixAmount.phoneMoves", { amount: figure(plan.maxCoreDuffs) })}`,
 };
+
+/** The widest figures a phone's Mix line is sized for before anything is read, per display unit: the
+ * most integer digits of Dash for which the line, at its widest figures (every digit an 8, the cap
+ * with eight decimals), still takes as many lines as an ordinary wallet's does, at 360 and 390 wide,
+ * text size 1 and 1.3 (measured). DASH: 2 digits (88 Dash); mDASH: 3 (888 Dash); μDASH: 1 (8 Dash);
+ * duffs: 3 (888 Dash). A wallet above its bound sees the line's cell grow by one line once, on a cold
+ * first read; once its balance is cached the real sentence is there from the first frame. */
+const WIDEST_DIGITS: Record<DisplayUnit, number> = { dash: 2, milliDash: 3, microDash: 1, duffs: 3 };
+export function mixLineWidest(unit: DisplayUnit): Pick<MixAmountPlan, "targetDash" | "maxCoreDuffs"> {
+  const targetDash = Number("8".repeat(WIDEST_DIGITS[unit]));
+  return { targetDash, maxCoreDuffs: targetDash * DUFFS_PER_DASH + 88_888_888 };
+}
 
 /** One wallet's mix-an-amount move in one place: the typed amount, and Start mixing. */
 export class MixAmountFlow extends Model {

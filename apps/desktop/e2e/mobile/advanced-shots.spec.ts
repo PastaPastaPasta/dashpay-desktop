@@ -56,7 +56,7 @@ async function buyAmount(p: Page) {
 
 async function giftSignIn(p: Page) {
   await turnOn(p, "settings-gift-cards-piggycards");
-  await fromMore(p, "explore");
+  await fromMore(p, "explore-spend");
   await giftSignInOnPhone(p);
   await openGiftOnPhone(p, "hudson market");
   await p.getByTestId("gift-amount-2500").waitFor();

@@ -27,11 +27,11 @@ test("the amount takes whole Dash from the engine's smallest target up, refused 
   await amount.fill("1");
   await expect(line).toHaveText("You need at least 2.00 tDASH to mix.");
   await amount.fill("3");
-  await expect(line).toContainText("Mixes until 3");
+  await expect(line).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
 });
 
-test("Stop leaves no Mixing started under the amount", async ({ page }) => {
+test("mixing is said once, by the status card, and Stop leaves nothing under the amount", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on");
   await fromMore(page, "coinJoin");
   await page.getByTestId("mix-amount-amount").fill("3");
@@ -39,11 +39,15 @@ test("Stop leaves no Mixing started under the amount", async ({ page }) => {
   await page.getByTestId("coinjoin-explainer-start").waitFor();
   await armed(page.getByTestId("coinjoin-explainer-start"));
   await page.getByTestId("coinjoin-explainer-start").tap();
-  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mixing started.");
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("");
+  await expect(page.getByTestId("coinjoin-stop-leaves")).toBeVisible();
   await page.getByTestId("coinjoin-action").tap();
   await page.getByTestId("coinjoin-stop-confirm").tap();
   await expect(page.getByTestId("coinjoin-status")).not.toHaveAttribute("data-state", /^(starting|mixing|stopping)$/);
-  await expect(page.getByTestId("mix-amount-line")).not.toHaveText("Mixing started.");
+  // Off again, the line says what Mix would take, as it does before the first start.
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
+  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
 });
 
 test("what CoinJoin holds is said once, \"… in CoinJoin\", with Return to wallet beside it", async ({ page }) => {

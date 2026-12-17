@@ -22,6 +22,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use dash_sdk::platform::fetch_current_no_parameters::FetchCurrent;
 use dash_sdk::sdk::ProtocolVersionObserver;
@@ -39,6 +40,11 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 
 #[cfg(test)]
 pub(crate) type TestProtocolFetch = Arc<dyn Fn() -> Result<u32, PlatformError> + Send + Sync>;
+
+/// How long one proven protocol-version refresh may take, its quorum waits
+/// included: an interactive read's budget. The SDK spends up to 10 s on one
+/// node before it asks another, so this leaves room for one dead node.
+pub(crate) const PROTOCOL_REFRESH_TIMEOUT: Duration = crate::bounded_read::READ_BUDGET;
 
 type SessionReach = (Weak<Manager>, Weak<SessionHub>);
 
@@ -133,7 +139,27 @@ impl ProtocolRuntime {
     }
 
     pub(crate) async fn fetch(&self, sdk: &dash_sdk::Sdk) -> Option<u32> {
-        let (fetched, tally) = trust::scoped(self.read_network(sdk)).await;
+        self.fetch_within(sdk, PROTOCOL_REFRESH_TIMEOUT).await
+    }
+
+    pub(crate) async fn fetch_within(&self, sdk: &dash_sdk::Sdk, limit: Duration) -> Option<u32> {
+        // A quorum wait blocks its thread, so the timeout cannot end it; the
+        // read's bound does. A caller's own bound is kept.
+        let read = trust::scoped(self.read_network(sdk));
+        let read = async move {
+            match trust::WaitBound::current() {
+                Some(_) => read.await,
+                None => trust::WaitBound::scope(trust::WaitBound::new(limit), read).await,
+            }
+        };
+        let Ok((fetched, tally)) = tokio::time::timeout(limit, read).await else {
+            tracing::warn!(
+                target: "dash_sdk::protocol_version",
+                version = sdk.protocol_version_number(),
+                "proven protocol-version refresh timed out"
+            );
+            return None;
+        };
         if let Some(version) = fetched {
             self.record(version, tally.verified());
         }
@@ -373,6 +399,24 @@ mod tests {
         assert_eq!(runtime.fetch(&sdk).await, Some(upgraded));
         assert_eq!(runtime.observed(), None);
         assert!(sdk.protocol_version_number() <= supported);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_protocol_refresh_keeps_the_last_verified_version() {
+        let sdk = SdkBuilder::new_mock().build().unwrap();
+        let runtime = ProtocolRuntime::default();
+        let learned = PlatformVersion::latest().protocol_version;
+        *guard(&runtime.test_fetch) = Some(verified_fetch(learned));
+        assert_eq!(runtime.fetch(&sdk).await, Some(learned));
+
+        *guard(&runtime.test_fetch) = Some(verified_fetch(learned + 1));
+        *guard(&runtime.hold_fetch) = Some(Arc::new(crate::coins::TestPause::default()));
+        let watchdog = PROTOCOL_REFRESH_TIMEOUT + Duration::from_secs(1);
+        let fetched = tokio::time::timeout(watchdog, runtime.fetch(&sdk))
+            .await
+            .expect("the protocol fetch exceeded its deadline");
+        assert_eq!(fetched, None);
+        assert_eq!(runtime.observed(), Some(learned));
     }
 
     #[test]

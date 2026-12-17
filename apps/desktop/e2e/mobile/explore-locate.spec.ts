@@ -24,9 +24,9 @@ const crosshair = (page: Page) => page.getByTestId("explore-locate").locator('sv
 async function openSheet(page: Page, info: TestInfo, extra: string) {
   await stubMapTiles(page);
   await openPhone(page, "funded", "light", `&appSettings=1${extra}`, osOf(info));
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("page-explore").waitFor();
-  await page.getByTestId("explore-set-place").tap();
+  await page.getByTestId("explore-location").tap();
   await page.getByTestId("explore-place-sheet").waitFor();
 }
 

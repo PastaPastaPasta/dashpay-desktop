@@ -131,19 +131,19 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
         {code && (
           <div className="gift-redeem-row" data-testid="gift-redeem-number">
             <span className="gift-redeem-label">{codeLabel}</span>
-            <CopyValue value={code} label={codeLabel} mono line secret />
+            <CopyValue value={code} label={codeLabel} mono ltr secret />
           </div>
         )}
         {pin && (
           <div className="gift-redeem-row" data-testid="gift-redeem-pin">
             <span className="gift-redeem-label">{pinLabel}</span>
-            <CopyValue value={pin} label={pinLabel} mono line secret />
+            <CopyValue value={pin} label={pinLabel} mono ltr secret />
           </div>
         )}
         {extras.map((field, i) => (
           <div key={i} className="gift-redeem-row" data-testid="gift-extra-field">
             <span className="gift-redeem-label">{extraLabel(field.label)}</span>
-            <CopyValue value={field.value} label={extraLabel(field.label)} mono line secret />
+            <CopyValue value={field.value} label={extraLabel(field.label)} mono ltr secret />
           </div>
         ))}
         {claimHost && onOpenClaim && (
@@ -176,16 +176,20 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
               <Drawn barcode={shown} large />
               {shown.content !== code && <span className="gift-barcode-text">{shown.content}</span>}
             </div>
-            {code && (
-              <div className="gift-cashier-line">
-                <span>{codeLabel}</span>
-                <code>{code}</code>
-              </div>
-            )}
-            {pin && (
-              <div className="gift-cashier-line">
-                <span>{pinLabel}</span>
-                <code>{pin}</code>
+            {(code || pin) && (
+              <div className="gift-cashier-rows">
+                {code && (
+                  <div className="gift-cashier-line" data-testid="gift-cashier-code">
+                    <span>{codeLabel}</span>
+                    <code dir="ltr">{code}</code>
+                  </div>
+                )}
+                {pin && (
+                  <div className="gift-cashier-line" data-testid="gift-cashier-pin">
+                    <span>{pinLabel}</span>
+                    <code dir="ltr">{pin}</code>
+                  </div>
+                )}
               </div>
             )}
           </div>

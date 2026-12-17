@@ -2,7 +2,6 @@
    WalletConnect, Masternodes and Governance. A window never matches one. */
 
 /* Cards lie flat on the page: no border or shadow. */
-[data-layout="compact"] .page-coinJoin :is(.coinjoin-mix-amount, .coinjoin-move, .coinjoin-more),
 [data-layout="compact"] .page-walletConnect .wc-panel,
 [data-layout="compact"] .page-masternodes :is(.mg-summary, .tx-group, .mg-group),
 [data-layout="compact"] .page-tools :is(.tool-card, .card-l1) {
@@ -238,10 +237,46 @@
   align-items: center;
   gap: var(--dw-space-s);
   padding: var(--dw-space-xxl) var(--dw-space-l) var(--dw-space-xl);
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
   text-align: center;
+}
+
+/* CoinJoin's cards are the app's one card: its radius, its elevation. */
+[data-layout="compact"] .page-coinJoin :is(.coinjoin-status, .coinjoin-in, .coinjoin-mix-amount, .coinjoin-move) {
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* A change under way turns in the icon's place, the title alone on the centre line. */
+[data-layout="compact"] .page-coinJoin .coinjoin-status-busy {
+  display: grid;
+  place-items: center;
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-status-busy > .coinjoin-spinner {
+  width: 28px;
+  height: 28px;
+}
+
+/* Under the amount (CoinJoin's page and Transfer ▸ To Mixing): the line and, hidden under it, the
+   sentence for the most it can mix share one cell, as tall as the taller at any text size; a reason
+   takes the same place as the hint. Typing, or an amount refused, moves nothing. */
+[data-layout="compact"] .mix-amount-slot {
+  display: grid;
+}
+
+[data-layout="compact"] .mix-amount-slot > :is(p, .mix-amount-caveat) {
+  grid-area: 1 / 1;
+  align-self: start;
+  margin: 0;
+}
+
+[data-layout="compact"] .mix-amount-caveat p {
+  margin: 0;
+}
+
+[data-layout="compact"] .mix-amount-slot > .mix-amount-sizer {
+  visibility: hidden;
 }
 
 [data-layout="compact"] .page-coinJoin .coinjoin-status-icon {
@@ -298,15 +333,27 @@
   gap: var(--dw-space-m);
   margin-bottom: var(--dw-space-l);
   padding: var(--dw-space-m) var(--dw-layout-card-padding);
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
 }
 
+/* The figure on its line, what it is under it. */
 [data-layout="compact"] .page-coinJoin .coinjoin-in-amount {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   margin: 0;
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-in-figure {
   font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-headline-weight);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-in-label {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 [data-layout="compact"] .page-coinJoin .coinjoin-in > .dash-button {

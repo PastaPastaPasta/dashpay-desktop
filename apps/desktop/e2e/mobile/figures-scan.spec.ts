@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
+import { onePlainCoin } from "./fixtureCoins";
+import { fromMore, giftSignInOnPhone, openActivity, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
 // The figures rule on a phone (format/amount.ts `short`): a list or a row never prints more than
 // four decimals, and never "0.00" for an amount that is not zero (A-07, B-21, C-12). Scanned over
@@ -49,6 +50,78 @@ test("a contact's activity figures are short (C-12)", async ({ page }) => {
   await page.locator("#contact-detail-name").waitFor();
   await settle(page);
   check(await figures(page, "contact"));
+});
+
+/** Every figure inside the lines `selectors` match (several may share a line): at most four decimals
+ * for Dash, two for a currency, and a minus that is U+2212, never a hyphen. */
+async function lineFigures(page: Page, where: string, selectors: string[]) {
+  const texts = await page.locator(selectors.join(", ")).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
+  expect(texts.length, `${where}: lines measured`).toBeGreaterThan(0);
+  for (const text of texts) {
+    for (const m of text.matchAll(/(\$|€|£)?\d[\d,]*\.(\d+)/g)) expect(m[2].length, `${where}: "${text}"`).toBeLessThanOrEqual(m[1] ? 2 : 4);
+    expect(text, `${where}: a hyphen-minus before a figure`).not.toMatch(/(^|\s)-\s?[$€£\d]/);
+  }
+}
+
+test("CoinJoin's figures are short: what it holds, what Mix may take, the progress", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin", "light", "&coinjoin=on", os(test.info().project.name));
+  await tab(page, "more");
+  await page.getByTestId("more-coinJoin").tap();
+  await page.getByTestId("coinjoin-status").waitFor();
+  await settle(page);
+  // Mix's line states a cap ("up to"): it is exact, its own test is in spend-audit (B-24).
+  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
+});
+
+async function swapSell(page: Page) {
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-sell").tap();
+  await page.getByTestId("dex-sell-external-available").waitFor();
+  await settle(page);
+}
+
+test("Swap's sell caption is short and rounds down: 0.99999810 reads 0.9999, never 1.00", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await swapSell(page);
+  await lineFigures(page, "Swap", ['[data-testid="dex-sell-external-available"]']);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.9999 DASH");
+});
+
+test("Swap's sell caption follows Settings ▸ Decimal places", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-decimals-row").tap();
+  await page.getByTestId("settings-decimals-6").tap();
+  await swapSell(page);
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.999998 DASH");
+});
+
+test("Send to another chain: Available is short and rounds down: 0.99999810 reads 0.9999", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await onePlainCoin(page, 99_999_810);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("0x00000000000000000000000000000000000000ab");
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-external-available")).toContainText("0.9999 DASH");
+  await lineFigures(page, "Send to another chain", ['[data-testid="pay-external-available"]']);
+});
+
+test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await giftSignInOnPhone(page);
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").tap();
+  await page.getByTestId("gift-summary").waitFor();
+  await lineFigures(page, "gift purchase", ['[data-testid="gift-summary"] dd']);
+  await expect(page.getByTestId("gift-summary")).toContainText("−$");
 });
 
 test("My profile's credit balance: short on its row, the whole amount in its sheet (C-18)", async ({ page }) => {

@@ -35,7 +35,7 @@ async function giftCards(p: Page) {
   }
   await toggle.check();
   await p.getByTestId("compact-back").tap();
-  await fromMore(p, "explore");
+  await fromMore(p, "explore-spend");
   await p.getByTestId("page-explore").waitFor();
   await p.getByTestId("explore-filters").tap();
   await p.getByTestId("gift-country-select").waitFor();

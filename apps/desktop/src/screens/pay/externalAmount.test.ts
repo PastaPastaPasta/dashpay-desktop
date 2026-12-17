@@ -149,6 +149,21 @@ describe("externalAmount", () => {
     expect(duffsToUnitInput(50_000_000, "asset", SHOWN, pricing)).toBe("16.25");
   });
 
+  it("on a phone, Available is the short form, rounded down, at the Decimal places setting", () => {
+    const pricing: ExternalPricing = { fiatCurrency: "USD", fiatPrice: "32.50", dashPriceUsd: 32.5, assetPriceUsd: 1, assetSymbol: "USDC", assetDecimals: 6 };
+    const mainnet = { kind: "mainnet", dirName: "mainnet" } as any;
+    const phone = display({ unit: "dash", decimalDigits: 2 }, mainnet, true);
+    // 0.99999810 never reads as 1.0000: the short form drops digits, it never rounds up.
+    expect(formatExternalAvailable(99_999_810, "dash", phone, pricing, "en-US")).toBe("0.9999 DASH");
+    expect(formatExternalAvailable(99_999_810, "fiat", phone, pricing, "en-US")).toBe("$32.49 (0.9999 DASH)");
+    expect(formatExternalAvailable(99_999_810, "asset", phone, pricing, "en-US")).toBe("≈ 32.49 USDC (0.9999 DASH)");
+    expect(formatExternalAvailable(199_999_999, "dash", phone, pricing, "en-US")).toBe("1.99 DASH");
+    // The other figure is of the 1.99 DASH shown ($64.675, rounded down), not of the whole 1.99999999 ($64.99).
+    expect(formatExternalAvailable(199_999_999, "fiat", phone, pricing, "en-US")).toBe("$64.67 (1.99 DASH)");
+    expect(formatExternalAvailable(199_999_999, "asset", phone, pricing, "en-US")).toBe("≈ 64.67 USDC (1.99 DASH)");
+    expect(formatExternalAvailable(99_999_810, "dash", display({ unit: "dash", decimalDigits: 6 }, mainnet, true), pricing, "en-US")).toBe("0.999998 DASH");
+  });
+
   it("parses DASH display units (DASH, mDASH, uDASH, duffs) including leading decimals", () => {
     expect(parseDisplayUnitAmount(".5", "dash")).toEqual({ kind: "ok", duffs: 50_000_000 });
     expect(parseDisplayUnitAmount("1.25", "milliDash")).toEqual({ kind: "ok", duffs: 125_000 });
