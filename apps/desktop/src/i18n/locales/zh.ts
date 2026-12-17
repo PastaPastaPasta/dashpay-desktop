@@ -54,6 +54,8 @@ export const zh: Record<string, Message> = {
   "transfer.review.rows.total": "合计",
   "transfer.review.rows.totalAbout": "合计（约）",
   "transfer.review.rows.totalAtMost": "合计（最多）",
+  "transfer.review.rows.steps": "步骤",
+  "transfer.review.stepsCount": { other: "{count} 步" },
   "transfer.review.feesLine": "{label}：{amount}",
   "transfer.review.sources.mixed": "CoinJoin 余额",
   "transfer.review.sources.identity": "身份余额",

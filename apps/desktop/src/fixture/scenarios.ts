@@ -1901,13 +1901,24 @@ const SCENARIOS = {
     w.pending.platform!.receive.address = "tdash1kxk5g3wz9mqhz0pnr8x0a2nxzv3xwq7kp6yvr9h5q9u8fz4d7lqsr8a2cd";
     return w;
   },
-  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes the most eight transitions move, and From
-   * says how much of the balance that is. */
+  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes all of it, less eleven transitions' fees, and
+   * the review says the eleven. */
   "shielded-many-notes": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(66).fill("10000000000");
     s.balance = "660000000000";
+    return w;
+  },
+  /** As `shielded-many-notes`, and a payment authorised now signs with a lease's own key (the vault opened
+   * for that payment alone): a move takes at most five transitions. The line under the amount says the most
+   * one move takes, and with it filled, what later moves take. */
+  "shielded-many-notes-own-key": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("10000000000");
+    s.balance = "660000000000";
+    s.ownKey = true;
     return w;
   },
   /** Shielded's 10.5 is three notes of 1 in account 0 and an identity's tip account's nine (six of 1, three
@@ -1928,23 +1939,25 @@ const SCENARIOS = {
     w.pending.shielded!.moveStopsAt = 1;
     return w;
   },
-  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: Max takes the most
-   * eight transitions move across both, and the line under the amount says so. */
+  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: on a lease's own
+   * key Max takes the most five transitions move across both, and the line under the amount says so. */
   "shielded-tip-mixed-many": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(3).fill("100000000000");
     s.tipNotes = Array(60).fill("25000000000");
     s.balance = "1800000000000";
+    s.ownKey = true;
     return w;
   },
-  /** As `shielded-many-notes` at the longest figures a wallet holds: sixty-six notes of 18,181.81…, so
-   * the line under the amount and From say figures of eight digits and more. */
+  /** As `shielded-many-notes-own-key` at the longest figures a wallet holds: sixty-six notes of 18,181.81…,
+   * so the line under the amount and From say figures of eight digits and more. */
   "shielded-many-large-notes": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(66).fill("1818181818181818");
     s.balance = "119999999999999988";
+    s.ownKey = true;
     return w;
   },
   /** A move whose first transition went and whose second waits: for its address to be the wallet's again (a

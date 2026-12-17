@@ -603,6 +603,14 @@ export function shieldedMostShort(most: ShieldedMost | null | undefined, one: bo
   return creditsToDuffs(one ? most.one : most.whole);
 }
 
+/** What later moves would take after a move of `shieldedMostShort`'s figure, in duffs: `null` when one move
+ * takes every note that moves, or it isn't read. */
+export function shieldedMostRest(most: ShieldedMost | null | undefined): number | null {
+  if (!most || most.wholeEvery) return null;
+  const rest = creditsToDuffs(most.rest);
+  return rest > 0 ? rest : null;
+}
+
 /** The wallet's moves out of Shielded of several transitions (`null`: the command is absent). */
 export function useShieldedMoves(walletId: string) {
   const b = useBackend();

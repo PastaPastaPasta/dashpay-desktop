@@ -55,6 +55,8 @@ export const ar: Record<string, Message> = {
   "transfer.review.rows.total": "الإجمالي",
   "transfer.review.rows.totalAbout": "الإجمالي، تقريبًا",
   "transfer.review.rows.totalAtMost": "الإجمالي، حتى",
+  "transfer.review.rows.steps": "الخطوات",
+  "transfer.review.stepsCount": { zero: "لا خطوات", one: "خطوة واحدة", two: "خطوتان", few: "{count} خطوات", many: "{count} خطوة", other: "{count} خطوة" },
   "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "رصيد CoinJoin",
   "transfer.review.sources.identity": "رصيد الهوية",

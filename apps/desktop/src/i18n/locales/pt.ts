@@ -55,6 +55,8 @@ export const pt: Record<string, Message> = {
   "transfer.review.rows.total": "Total",
   "transfer.review.rows.totalAbout": "Total, cerca de",
   "transfer.review.rows.totalAtMost": "Total, até",
+  "transfer.review.rows.steps": "Etapas",
+  "transfer.review.stepsCount": { one: "{count} etapa", other: "{count} etapas" },
   "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "Saldo CoinJoin",
   "transfer.review.sources.identity": "Saldo da identidade",
