@@ -316,6 +316,34 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
     return errors
 
 
+def release_publish_gate_breaks(rel: pathlib.PurePath, doc) -> list[str]:
+    """In release.yml, script-tests-macos must gate publish whenever both jobs are defined."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return errors
+    publish = jobs.get("publish")
+    if not isinstance(publish, dict) or "script-tests-macos" not in jobs:
+        return errors
+    needs = publish.get("needs")
+    if isinstance(needs, str):
+        needs_list = [needs]
+    elif isinstance(needs, list):
+        needs_list = [str(n) for n in needs]
+    else:
+        needs_list = []
+    if "script-tests-macos" not in needs_list:
+        errors.append(f"{rel}: jobs.publish.needs: must include script-tests-macos")
+    cond = str(publish.get("if") or "")
+    if not re.search(r"\bneeds\.script-tests-macos\.result\s*==\s*'success'", cond):
+        errors.append(
+            f"{rel}: jobs.publish.if: must require needs.script-tests-macos.result == 'success'"
+        )
+    return errors
+
+
 def lint(root: pathlib.Path) -> list[str]:
     errors = []
     github = root / ".github"
@@ -354,6 +382,7 @@ def lint(root: pathlib.Path) -> list[str]:
         errors += release_breaks(root, path, docs[path])
         if path.name == "release.yml" and path.parent.name == "workflows":
             errors += key_job_breaks(path.relative_to(root), docs[path])
+            errors += release_publish_gate_breaks(path.relative_to(root), docs[path])
         for where, ref, site in uses_sites(docs[path]):
             ref = str(ref).strip()
             if ref.startswith("./"):

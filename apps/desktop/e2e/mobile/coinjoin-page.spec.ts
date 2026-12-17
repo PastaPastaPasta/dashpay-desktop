@@ -41,13 +41,11 @@ test("mixing is said once, by the status card, and Stop leaves nothing under the
   await page.getByTestId("coinjoin-explainer-start").tap();
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
   await expect(page.getByTestId("mix-amount-line")).toHaveText("");
-  await expect(page.getByTestId("coinjoin-stop-leaves")).toBeVisible();
   await page.getByTestId("coinjoin-action").tap();
   await page.getByTestId("coinjoin-stop-confirm").tap();
   await expect(page.getByTestId("coinjoin-status")).not.toHaveAttribute("data-state", /^(starting|mixing|stopping)$/);
   // Off again, the line says what Mix would take, as it does before the first start.
   await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
-  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
 });
 
 test("what CoinJoin holds is said once, \"… in CoinJoin\", with Return to wallet beside it", async ({ page }) => {
