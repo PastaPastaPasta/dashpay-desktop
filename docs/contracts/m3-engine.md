@@ -1,5 +1,5 @@
 > The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
-> and its Swift side ([`m3-swift.md`](m3-swift.md)) are retired; they are in git history before #1916.
+> and its Swift side (`m3-swift.md`) are retired; they are in git history (the Swift code before #1916).
 
 # M3 engine contract (`dw-ffi`)
 
@@ -9,7 +9,7 @@ Status: **contract**, 2026-10-07. Milestone M3 "CoinJoin and the iOS Masternode 
 Code: `rust/crates/dw-ffi/src/api/{coinjoin,network_stats,masternode_keys}.rs`, the engine modules
 `rust/crates/dw-engine/src/{coinjoin,masternode_keys}.rs`, the crates `dw-p2p` and `dw-coinjoin`, and the event of
 §3. Generated Swift:
-`Sources/DashWalletCore/Generated/DashWalletCore.swift`. The Swift side is [`m3-swift.md`](m3-swift.md).
+`Sources/DashWalletCore/Generated/DashWalletCore.swift`. The Swift side was `m3-swift.md` (retired).
 Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions) and [`m2-engine.md`](m2-engine.md) still applies.
 
 **Scope change (2026-10-07).** Governance (R2) and the masternode list, ProTx flows, shared masternodes, tracked
