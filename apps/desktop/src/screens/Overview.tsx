@@ -22,6 +22,7 @@ import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useLogHistoryFailure, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
+import { Leaving, markRemoved, useLeavingRows, type LeavingProps } from "../components/leavingRows";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
@@ -753,6 +754,9 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  // Put away, the join row collapses out (components/leavingRows.tsx).
+  const joinShown = card?.state === "join" && dismissedFor !== walletId && !joinRowDismissed(walletId);
+  const joinRow = useLeavingRows(REMOVED_HOME, joinShown && card ? [card.title] : [], () => "join");
   if (!card)
     return (
       <>
@@ -769,17 +773,23 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
       {room.mark}
       <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
       {looking && <HomeLookingRow title={card.title} />}
-      {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
-        <HomeJoinRow
-          title={card.title}
-          onOpen={() => onAction("join")}
-          onDismiss={() => {
-            dismissJoinRow(walletId);
-            setDismissedFor(walletId);
-            document.querySelector<HTMLElement>('[data-testid="history-see-all"]')?.focus();
-          }}
-        />
-      )}
+      {joinRow.shown.map(({ row: title, key, leaving }) => (
+        <Leaving key={key} leaving={leaving} onGone={() => joinRow.done(key)}>
+          {(leave) => (
+            <HomeJoinRow
+              title={title}
+              leave={leave}
+              onOpen={() => onAction("join")}
+              onDismiss={() => {
+                markRemoved(REMOVED_HOME, "join");
+                dismissJoinRow(walletId);
+                setDismissedFor(walletId);
+                document.querySelector<HTMLElement>('[data-testid="history-see-all"]')?.focus();
+              }}
+            />
+          )}
+        </Leaving>
+      ))}
     </>
   );
 }
@@ -842,10 +852,13 @@ function HomeLookingRow({ title }: { title: string }) {
   );
 }
 
-function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () => void; onDismiss: () => void }) {
+/** The list a Home row the user put away is marked in, for it to collapse (components/leavingRows.tsx). */
+const REMOVED_HOME = "home-rows";
+
+function HomeJoinRow({ title, leave, onOpen, onDismiss }: { title: string; leave: LeavingProps; onOpen: () => void; onDismiss: () => void }) {
   const tr = useT();
   return (
-    <div className="compact-only home-join-row card-l1" data-testid="home-join-row">
+    <div className="compact-only home-join-row card-l1" data-testid="home-join-row" {...leave}>
       <button type="button" className="home-join-open" data-testid="home-join-open" onClick={onOpen}>
         <VectorBadge name="person" look="tint" tone="accent" size={32} />
         <span className="home-join-title">{title}</span>

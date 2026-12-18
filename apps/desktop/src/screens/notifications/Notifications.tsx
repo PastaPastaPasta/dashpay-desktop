@@ -27,7 +27,8 @@ import { useReceived } from "../../payments/received";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast, useRefocus } from "../contacts/afterAction";
-import { RequestButtons } from "../contacts/RequestButtons";
+import { isMarkedRemoved, Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
+import { RequestButtons, REMOVED_CONTACTS } from "../contacts/RequestButtons";
 import { ContactActionTopUp } from "../contacts/RequestButton";
 import { Page } from "../Routes";
 import { ReceivedSection } from "./Received";
@@ -128,9 +129,7 @@ export function NotificationsPopover({
           </div>
         )}
         <ReceivedSection walletId={walletId} network={network} limit={5} onOpen={(txid) => go(() => ui.set({ detail: txid }))} />
-        {cut.pending.length > 0 && (
-          <Requests contacts={cut.pending} more={cut.morePending} actions={actions} hasKeys={hasKeys} onOpen={(c) => go(() => openContact(c))} onDone={onDone} testId="bell-requests" />
-        )}
+        <LeavingRequests contacts={cut.pending} more={cut.morePending} actions={actions} hasKeys={hasKeys} onOpen={(c) => go(() => openContact(c))} onDone={onDone} testId="bell-requests" />
         {cut.fresh.length > 0 && <Events title={t("notifications.section.new")} events={cut.fresh} fresh more={cut.moreFresh} nameOf={nameOf} onOpen={(e) => go(() => openEvent(e))} testId="bell-new" />}
       </div>
       <DashButton variant="tintedBlue" size="small" className="bell-all" data-testid="bell-see-all" onClick={() => go(() => navigate("notifications"))}>
@@ -236,7 +235,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
           }
         />
       )}
-      {shown.pending.length > 0 && <Requests contacts={shown.pending} requests={compact ? undefined : requests} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />}
+      <LeavingRequests contacts={shown.pending} requests={compact ? undefined : requests} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />
       {compact ? (
         // A phone lists each waiting request once, under Contact requests, and what was seen by day, as Activity does.
         <>
@@ -262,6 +261,28 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
   );
 }
 
+type RequestsProps = {
+  contacts: ContactSummaryInfo[];
+  requests?: ReturnType<typeof inbox>["requests"];
+  more: number;
+  actions: ContactActions;
+  hasKeys: boolean | undefined;
+  onOpen: (contact: string) => void;
+  onDone: RequestDone;
+  testId: string;
+};
+
+/** "Contact requests" while it has any, and while the last one the user removed from it collapses: the section
+ * then collapses with it, its title too (components/leavingRows.tsx). */
+function LeavingRequests(props: RequestsProps) {
+  const section = useLeavingRows("request-sections", props.contacts.length > 0 ? [props.contacts] : [], () => "requests", (rows) => rows.every((c) => isMarkedRemoved(REMOVED_CONTACTS, c.contact)));
+  return section.shown.map(({ row, key, leaving }) => (
+    <Leaving key={key} leaving={leaving} onGone={() => section.done(key)}>
+      {(leave) => <Requests {...props} contacts={row} leave={leave} />}
+    </Leaving>
+  ));
+}
+
 /** "Contact requests": each with Accept and Ignore beside the row that opens its pane (D15). */
 function Requests({
   contacts,
@@ -272,31 +293,26 @@ function Requests({
   onOpen,
   onDone,
   testId,
-}: {
-  contacts: ContactSummaryInfo[];
-  requests?: ReturnType<typeof inbox>["requests"];
-  more: number;
-  actions: ContactActions;
-  hasKeys: boolean | undefined;
-  onOpen: (contact: string) => void;
-  onDone: RequestDone;
-  testId: string;
-}) {
+  leave,
+}: RequestsProps & { leave: LeavingProps }) {
   const t = useT();
   const titleId = useId();
   const { locale } = useBackend();
+  const rows = useLeavingRows(REMOVED_CONTACTS, contacts, (c) => c.contact);
   return (
-    <section className={requests ? "bell-section card-l1 ph-section" : "bell-section ph-section"} aria-labelledby={titleId} data-testid={testId}>
+    <section className={requests ? "bell-section card-l1 ph-section" : "bell-section ph-section"} aria-labelledby={titleId} data-testid={testId} {...leave}>
       <h3 className="bell-section-title ph-group-title" id={titleId}>
         {t("notifications.section.requests")}
         {requests && <span className="inbox-count">{contacts.length.toLocaleString(locale)}</span>}
       </h3>
       <ul className="bell-rows ph-group">
-        {contacts.map((c, i) => {
+        {rows.shown.map(({ row: c, key, leaving }, i) => {
           const sub = subtitle(c);
           const request = requests?.get(c.contact);
           return (
-            <li key={c.contact} className="bell-row has-actions" data-testid="bell-request" data-contact={c.contact}>
+            <Leaving key={key} leaving={leaving} onGone={() => rows.done(key)}>
+              {(leave) => (
+            <li className="bell-row has-actions" data-testid="bell-request" data-contact={c.contact} {...leave}>
               <button type="button" className="bell-row-open" onClick={() => onOpen(c.contact)}>
                 {request?.fresh && <span className="bell-dot" aria-label={t("notifications.section.new")} role="img" />}
                 <Avatar letters={avatarLetters(c)} identity={c.contact} />
@@ -314,6 +330,8 @@ function Requests({
               </button>
               <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
             </li>
+              )}
+            </Leaving>
           );
         })}
       </ul>

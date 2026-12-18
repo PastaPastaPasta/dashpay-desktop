@@ -194,17 +194,24 @@ export class AddressBookModel extends Model {
     return true;
   }
 
-  async delete(address: string) {
+  /** Whether the entry went. */
+  async delete(address: string): Promise<boolean> {
     const known = this.all?.find((e) => e.address === address);
-    if (known?.purpose === "receive") return void this.#fail(AddressBookText.receivingNotDeletable);
+    if (known?.purpose === "receive") {
+      this.#fail(AddressBookText.receivingNotDeletable);
+      return false;
+    }
+    let gone = false;
     try {
       await this.api.deleteAddressBookEntry(this.walletId, address);
       this.error = null;
       if (this.qrEntry?.address === address) this.qrEntry = null;
+      gone = true;
     } catch (e) {
       this.#fail(this.#errorText(e, address, known));
     }
     await this.#refresh();
+    return gone;
   }
 
   /** The sending list as dash-qt exports it. */

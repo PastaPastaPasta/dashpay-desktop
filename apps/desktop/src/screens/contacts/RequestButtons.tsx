@@ -7,6 +7,7 @@ import { useRef, useSyncExternalStore } from "react";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
+import { markRemoved, unmarkRemoved } from "../../components/leavingRows";
 import { SETTLE_HOLD_MS, type ActionOutcome, type ContactActions } from "../../contacts/actions";
 import { shownName } from "../../contacts/model";
 import { t, useT } from "../../i18n";
@@ -102,6 +103,9 @@ export async function acceptMoment(row: HTMLElement | null, contact: string): Pr
 }
 
 /** The lists whose last request leaves with its section: Contact Requests and the bell's. */
+/** The list an ignored request is marked removed in, for its row to collapse (components/leavingRows.tsx). */
+export const REMOVED_CONTACTS = "contacts";
+
 const REQUEST_SECTIONS = '[data-testid="contacts-group-requests"], [data-testid="notifications-requests"]';
 
 export function RequestButtons({
@@ -160,7 +164,13 @@ export function RequestButtons({
         data-testid={`${testPrefix}-ignore`}
         aria-label={ignoring ? t("contacts.request.ignoringName", { name }) : t("contacts.request.ignoreName", { name })}
         disabled={actions.busy || done}
-        onClick={() => void actions.ignore(c.contact).then(onDone)}
+        onClick={() => {
+          markRemoved(REMOVED_CONTACTS, c.contact);
+          void actions.ignore(c.contact).then((o) => {
+            if (!o?.ok) unmarkRemoved(REMOVED_CONTACTS, c.contact);
+            onDone?.(o);
+          });
+        }}
       >
         {ignoring ? t("contacts.request.ignoring") : t("contacts.request.ignore")}
       </DashButton>

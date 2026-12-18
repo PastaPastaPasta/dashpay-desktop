@@ -13,6 +13,7 @@ import { useCompact } from "../../app/layout";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DataList } from "../../components/DataList";
+import { markRemoved, unmarkRemoved } from "../../components/leavingRows";
 import { SearchField } from "../../components/SearchField";
 import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
@@ -30,6 +31,9 @@ const PURPOSES: { id: AddressPurposeName; key: "sending" | "receiving" }[] = [
   { id: "send", key: "sending" },
   { id: "receive", key: "receiving" },
 ];
+
+/** The list an entry the user deleted is marked in, for its row to collapse (components/leavingRows.tsx). */
+const REMOVED_ENTRIES = "address-book";
 
 function AddressBookEmpty({ model, actions }: { model: AddressBookModel; actions: Partial<Record<AddressBookStep, () => void>> }) {
   const copy = addressBookEmpty({ search: model.search, purpose: model.purpose, count: 0 });
@@ -111,6 +115,7 @@ function AddressList({
             rows={entries}
             rowKey={(e) => e.address}
             rowTestId={(e) => `address-book-entry-${e.address}`}
+            removed={REMOVED_ENTRIES}
             rowProps={(e) => ({ onDoubleClick: onOpen && (() => onOpen(e)) })}
             onOpen={onOpen}
             detailActions={(e) => actions(e)}
@@ -252,6 +257,10 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
     }
   };
 
+  const removeEntry = async (address: string) => {
+    markRemoved(REMOVED_ENTRIES, address);
+    if (!(await model.delete(address))) unmarkRemoved(REMOVED_ENTRIES, address);
+  };
   const edit = (entry: AddressBookEntry | null | undefined) => {
     model.clearError();
     setEditing(entry);
@@ -295,7 +304,7 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
               {t("tools.addressBook.edit")}
             </DashButton>
             {model.canDelete && (
-              <DashButton variant="plainRed" size="small" data-testid={`address-book-delete-${e.address}`} aria-label={t("tools.addressBook.deleteEntry", { label: model.labelText(e) })} onClick={() => void model.delete(e.address)}>
+              <DashButton variant="plainRed" size="small" data-testid={`address-book-delete-${e.address}`} aria-label={t("tools.addressBook.deleteEntry", { label: model.labelText(e) })} onClick={() => void removeEntry(e.address)}>
                 {t("tools.addressBook.delete")}
               </DashButton>
             )}

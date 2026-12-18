@@ -14,6 +14,7 @@ import { DetailPane } from "../../components/DetailPane";
 import { CopyIconButton } from "../../components/copy";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
+import { isMarkedRemoved, Leaving, useLeavingRows } from "../../components/leavingRows";
 import { copyWithToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import { shortAddress, shortDate, shortHash } from "../../governance/model";
@@ -52,7 +53,7 @@ import { MoreMenu, Notice, StatusChip } from "./common";
 import type { OpenSession } from "./Shared";
 import { SharedSection } from "./SharedPane";
 import { Rewards } from "./Rewards";
-import { AddKeySheet, KeysYouAdded, MAX_LABEL, SheetFooter, TrackSheet, UntrackSheet } from "./tracking";
+import { AddKeySheet, KeysYouAdded, MAX_LABEL, REMOVED_MASTERNODES, SheetFooter, TrackSheet, UntrackSheet } from "./tracking";
 import { ImportKeysSheet } from "./ImportKeysSheet";
 import { WithdrawAllSheet } from "./WithdrawAllSheet";
 import { holdsRewards, offersWithdrawAll } from "../../masternodes/withdrawAll";
@@ -172,6 +173,8 @@ function MyMasternodesBody({
   const t = useT();
   const shown = useDisplay(network);
   const [retiredOpen, setRetiredOpen] = useState(false);
+  // A group whose every row the user untracked collapses as one, its title with it.
+  const groupsShown = useLeavingRows("mn-groups", list.data ? groups(list.data.masternodes) : [], (g) => g.id, (g) => g.rows.length > 0 && g.rows.every((r) => isMarkedRemoved(REMOVED_MASTERNODES, r.proTxHash)));
 
   const work = ops.data ?? [];
   // A failed or pending read is not an empty one: saved work stays named until the read answers.
@@ -292,9 +295,11 @@ function MyMasternodesBody({
       </div>
       <div className="contacts-split">
         <div className="contacts-list">
-          {all.flatMap((g, i) => [
-            g.id !== "attention" && (i === 0 || all[i - 1].id === "attention") ? <Fragment key="in-progress">{progress}</Fragment> : null,
-            <section key={g.id} className="tx-group card-l1" data-testid={`mn-group-${g.id}`}>
+          {groupsShown.shown.flatMap(({ row: g, key, leaving: going }, i, shownGroups) => [
+            g.id !== "attention" && (i === 0 || shownGroups[i - 1].row.id === "attention") ? <Fragment key="in-progress">{progress}</Fragment> : null,
+            <Leaving key={key} leaving={going} onGone={() => groupsShown.done(key)}>
+              {(leave) => (
+            <section className="tx-group card-l1" data-testid={`mn-group-${g.id}`} {...leave}>
               <h2 className="contacts-group-title">
                 {g.id === "retired" ? (
                   <button type="button" className="contacts-disclosure" aria-expanded={retiredOpen} data-testid="mn-retired-toggle" onClick={() => setRetiredOpen((v) => !v)}>
@@ -304,31 +309,10 @@ function MyMasternodesBody({
                   GROUP_TITLE[g.id]
                 )}
               </h2>
-              {(g.id !== "retired" || retiredOpen) && (
-                <ul className="mg-list">
-                  {g.rows.map((r) => (
-                    <li key={r.proTxHash}>
-                      <button
-                        type="button"
-                        className="mg-row mg-row-wide"
-                        aria-current={r.proTxHash === current?.proTxHash ? "true" : undefined}
-                        data-testid={`mn-row-${r.proTxHash}`}
-                        onClick={() => setSelected(r.proTxHash)}
-                      >
-                        <span className="mg-row-text">
-                          <span className="mg-row-title">{rowName(r)}</span>
-                          <span className="mg-row-sub">{rowSub(r)}</span>
-                        </span>
-                        <span className="mg-row-trailing">
-                          <StatusChip chip={statusChip(r.status)} />
-                          {rowMeta(r, synced) && <span className="mg-row-meta">{rowMeta(r, synced)}</span>}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+              {(g.id !== "retired" || retiredOpen) && <MasternodeRows rows={g.rows} current={current?.proTxHash} synced={synced} onSelect={setSelected} />}
+            </section>
               )}
-            </section>,
+            </Leaving>,
           ])}
           {all.every((g) => g.id === "attention") && progress}
         </div>
@@ -339,6 +323,33 @@ function MyMasternodesBody({
         )}
       </div>
     </>
+  );
+}
+
+/** A group's rows, each one the user untracked collapsing out (components/leavingRows.tsx). */
+function MasternodeRows({ rows, current, synced, onSelect }: { rows: MasternodeRow[]; current: string | undefined; synced: boolean; onSelect: (proTxHash: string) => void }) {
+  const leaving = useLeavingRows(REMOVED_MASTERNODES, rows, (r) => r.proTxHash);
+  return (
+    <ul className="mg-list">
+      {leaving.shown.map(({ row: r, key, leaving: going }) => (
+        <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
+          {(leave) => (
+            <li {...leave}>
+              <button type="button" className="mg-row mg-row-wide" aria-current={r.proTxHash === current ? "true" : undefined} data-testid={`mn-row-${r.proTxHash}`} onClick={() => onSelect(r.proTxHash)}>
+                <span className="mg-row-text">
+                  <span className="mg-row-title">{rowName(r)}</span>
+                  <span className="mg-row-sub">{rowSub(r)}</span>
+                </span>
+                <span className="mg-row-trailing">
+                  <StatusChip chip={statusChip(r.status)} />
+                  {rowMeta(r, synced) && <span className="mg-row-meta">{rowMeta(r, synced)}</span>}
+                </span>
+              </button>
+            </li>
+          )}
+        </Leaving>
+      ))}
+    </ul>
   );
 }
 
