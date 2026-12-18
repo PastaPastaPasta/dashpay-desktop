@@ -5,6 +5,7 @@ import { summaryMark } from "../components/stepSummary";
 import { useId } from "react";
 import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
 import { errorMessage, hasCode } from "../api/backend";
+import { tipName } from "../dashpay/tips";
 import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";
 import { ui, useUi } from "../app/ui";
@@ -191,6 +192,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
     row.blockHeight !== null ||
     (found.source === "shielded" ? !!found.record.memo || !!found.record.counterparty : !!found.record.address || !!found.record.to);
   const refusal = found.source === "shielded" ? found.record.refusal : undefined;
+  const paidUser = found.source === "shielded" && found.record.paidFromCore && found.record.contact ? tipName(found.record.contact) : null;
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
@@ -254,7 +256,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
               )}
               {found.record.counterparty && (
                 <DetailRow label={t(found.record.direction === "in" ? "activity.sourceDetail.from" : "activity.sourceDetail.to")} testId="source-detail-counterparty">
-                  <Address value={found.record.counterparty} />
+                  {/* A payment the Dash wallet made to a username names them, never the address. */}
+                  {paidUser ? <bdi className="verbatim" dir="ltr">{paidUser}</bdi> : <Address value={found.record.counterparty} />}
                 </DetailRow>
               )}
             </>
