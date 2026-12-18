@@ -114,6 +114,13 @@ function WalletItem({
   const id = useId();
   const testId = `settings-wallet-${row.walletId.slice(0, 8)}`;
   const busy = model.busy !== null;
+  const closeWallet = async () => {
+    const closed = await model.close(row.walletId);
+    if (ui.get().walletId === row.walletId && (closed || model.rows.some((w) => w.walletId === row.walletId && !w.loaded))) {
+      ui.set({ walletId: null });
+    }
+    onChanged();
+  };
   const closable = model.canClose(row);
   const removable = model.canRemove(row);
   const untickable = model.canUntickStartup(row);
@@ -149,7 +156,7 @@ function WalletItem({
             {t("settings.wallets.closed")}
           </span>
         )}
-        {row.watchOnly && <Chip tone="info">{t("settings.wallets.watchOnly")}</Chip>}
+        {row.watchOnly && <Chip tone="info">{t(row.trezor ? "onboarding.hardware.name" : "settings.wallets.watchOnly")}</Chip>}
       </div>
       <RegularOnly>
         <span className="mono field-hint">{row.walletId}</span>
@@ -183,7 +190,7 @@ function WalletItem({
                 data-testid={`${testId}-close`}
                 disabled={busy || !closable}
                 title={closable ? undefined : WalletsText.openAnotherFirst}
-                onClick={() => void model.close(row.walletId).then(() => onChanged())}
+                onClick={() => void closeWallet()}
               >
                 {t("settings.wallets.closeWallet")}
               </DashButton>

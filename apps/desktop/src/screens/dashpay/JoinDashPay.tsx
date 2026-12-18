@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { notifyWhenRegistered, progressOffer } from "../../dashpay/alerts";
 import type { GrantRequest, IdentitySummary, NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
-import { useBackend, usePoolBalances } from "../../api/queries";
+import { useBackend, usePoolBalances, useWallets } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
 import { ActionBar } from "../../components/ActionBar";
@@ -189,6 +189,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const { inputs, retry } = useStatusInputs(walletId, network);
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);
+  const trezor = useWallets().data?.find((w) => w.walletId === walletId)?.trezor;
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
   const compact = useCompact();
   const coinJoin = useCoinJoinStatus(walletId, joining);
@@ -442,7 +443,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         )}
         {model.kind === "watchOnly" && (
           <p className="join-line" data-testid="join-watch-only">
-            {JOIN_COPY.watchOnly}
+            {trezor ? tr("dashpay.join.trezor") : JOIN_COPY.watchOnly}
           </p>
         )}
         {model.kind === "card" && <DashPayCard card={model.card} onAction={onAction} />}

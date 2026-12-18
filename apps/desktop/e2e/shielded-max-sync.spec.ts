@@ -94,15 +94,12 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(maxButton).toHaveAttribute("aria-busy", "true");
     await expect(maxButton.locator(".spinner")).toBeVisible();
     await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
-    // Every footer text painted from here until Review is ready.
+    // Every footer text the form commits from here until Review is ready, painted or not.
     await page.evaluate(() => {
-      const seen: string[] = [];
+      const read = () => document.querySelector('[data-testid="pay-footer"] #pay-reason')?.textContent ?? "";
+      const seen = [read()];
       (window as unknown as { __footer: string[] }).__footer = seen;
-      const read = () => {
-        seen.push(document.querySelector('[data-testid="pay-footer"] #pay-reason')?.textContent ?? "");
-        requestAnimationFrame(read);
-      };
-      requestAnimationFrame(read);
+      new MutationObserver(() => seen.push(read())).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
     await release(page);
     await expect(page.getByTestId("pay-amount")).toHaveValue("1.24837148");

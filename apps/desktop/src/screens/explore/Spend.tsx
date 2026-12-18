@@ -26,7 +26,7 @@ import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
 import { DropdownField, EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, PNG_DATA_URL, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
-let lastScope: MerchantScope = "nearby";
+let lastScope: MerchantScope | null = null;
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
@@ -48,7 +48,7 @@ export function SpendTab({
   const t = useT();
   const compact = useCompact();
   const spot = useExploreSpot();
-  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : lastScope));
+  const [scope, setScopeState] = useState<MerchantScope>(() => (everything ? (lastScope = "all") : (lastScope ?? (compact ? "nearby" : "all"))));
   const [filters, setFiltersState] = useState<SpendFilters>(() => (everything ? (lastFilters = { ...lastFilters, payment: "any", territory: null }) : lastFilters));
   const [text, setText] = useState("");
   const query = useDeferredValue(text);

@@ -10,7 +10,7 @@ use super::dashpay::DashPay;
 use super::errors::{ContactError, PlatformError};
 use super::flows::GrantRequest;
 use super::shielded_payout;
-use super::shielded_pool::{on_pool_keyset, on_pool_signing_keyset};
+use super::shielded_pool::{on_pool_notes, on_pool_signing_keyset};
 use crate::bounded_read::{interactive, quote_budget};
 
 /// A per-contact send lock: a Core payment after an ambiguous broadcast
@@ -195,7 +195,7 @@ impl DashPay {
                 let _op = self.session.try_enter().map_err(PlatformError::from)?;
                 (self.session).payout_quote_gates(id, &identity, &contact, credits, source)?;
             }
-            let quoted = on_pool_keyset(&self.session, id, move |_, lib| async move {
+            let quoted = on_pool_notes(&self.session, id, move |_, lib| async move {
                 Ok(shielded_payout::quote(&lib, credits).await)
             });
             return quoted.await?;

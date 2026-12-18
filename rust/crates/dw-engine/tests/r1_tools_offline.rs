@@ -501,7 +501,7 @@ fn test_qt_114_watch_only_wallet_from_an_account_xpub() {
     assert_eq!(first.derivation_path, "m/44'/1'/0'/0/0");
     assert_eq!(first.address, address_at(ABANDON_12, "m/44'/1'/0'/0/0"));
     assert!(matches!(
-        engine.block_on(s.trezor_account()),
+        engine.block_on(s.trezor_account("pair".into())),
         Err(EngineError::Hardware(dw_engine::HardwareError::Unsupported))
     ));
 
@@ -557,11 +557,12 @@ fn trezor_rejects_invalid_signing_requests_before_usb() {
         address.clone(),
         b"fixture".to_vec(),
         "missing".into(),
+        "message".into(),
     ));
     assert!(matches!(missing, Err(EngineError::Vault(_))), "{missing:?}");
     let seed = import(&engine, &session, LEGAL_12);
     assert!(matches!(
-        engine.block_on(session.trezor_verify_address(seed, address.clone())),
+        engine.block_on(session.trezor_verify_address(seed, address.clone(), "verify".into())),
         Err(EngineError::Hardware(HardwareError::Unsupported))
     ));
     let grant = engine
@@ -624,7 +625,7 @@ fn trezor_rejects_invalid_signing_requests_before_usb() {
             .unwrap();
         assert_eq!(analysis.signability, dw_engine::PsbtSignability::WatchOnly);
         engine
-            .block_on(session.trezor_sign_psbt(id, psbt, grant.id.clone()))
+            .block_on(session.trezor_sign_psbt(id, psbt, grant.id.clone(), "payment".into()))
             .unwrap_err()
     };
     assert!(matches!(

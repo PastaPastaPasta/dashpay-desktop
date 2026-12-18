@@ -167,7 +167,7 @@ export function tokenHandlers(d: Deps): Handlers {
     if (!recipient.toLowerCase().startsWith(hrp) || !/^t?dash1[a-z0-9]{70,}$/i.test(recipient)) throw d.fail("shielded.invalid_address", "invalid shielded address");
     if (BigInt(amount) > BigInt(tokens(world).shielded[walletId]?.[token] ?? "0")) throw d.fail("invalid_argument", "insufficient shielded tokens");
     const fee = "20000000";
-    return { credits: "0", feeCredits: fee, totalCredits: fee, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: fee } };
+    return { credits: "0", feeCredits: fee, totalCredits: fee, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: fee }, transitions: 1 };
   };
   const authorize = (world: World, walletId: string, grant: string, fee: string) => {
     const purpose = checkGrant(world, grant, walletId, ["platformOp"])?.grant.purpose;
