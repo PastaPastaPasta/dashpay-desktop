@@ -590,7 +590,7 @@ pub(super) async fn ctx_purchase(
         .await?;
     checked_id(&created.id)?;
     let network = context.session.network().core_network();
-    let payment_request = request::request_quote(&created, &request::requests(state, network))
+    let payment_request = request::request_quote(&created, &request::requests(state, context.session.network()))
         .ok()
         .flatten()
         .map(|(quoted, _)| quoted);
@@ -703,7 +703,7 @@ pub(super) async fn ctx_order_details(
         view.expires_at = 0;
     }
     let network = context.session.network().core_network();
-    let requests = request::requests(state, network);
+    let requests = request::requests(state, context.session.network());
     let derived_invoice = view.invoice.is_none()
         && view.request.is_none()
         && matches!(status, CtxOrderStatus::Unpaid)
@@ -2188,7 +2188,7 @@ mod tests {
             assert!(!allowed(refused), "{refused}");
         }
         let network = dashcore::Network::Regtest;
-        let r = request::Requests { network, transport: transport.clone() };
+        let r = request::Requests { network, transport: transport.clone(), paid: true };
         for link in ["dash:?r=https://pay.example/i/1", "dash:?r=https://10.0.0.1/i/1", "dash:?r=http://pay.ctx.com/i/1"] {
             let data: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", link, "0.0015")).unwrap();
             assert!(
@@ -2199,8 +2199,10 @@ mod tests {
         let ok: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", "dash:?r=https://pay.ctx.com/i/1", "0.0015")).unwrap();
         let (quoted, _) = request::request_quote(&ok, &r).unwrap().unwrap();
         assert_eq!(quoted, super::super::CtxPaymentRequest { duffs: PRICE, host: "pay.ctx.com".into() });
-        let mainnet = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone() };
+        let mainnet = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone(), paid: true };
         assert_eq!(request::request_quote(&ok, &mainnet).unwrap().unwrap().0, quoted, "paid on mainnet too");
+        let off = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone(), paid: false };
+        assert!(matches!(request::request_quote(&ok, &off), Err(super::super::CtxInvoiceProblem::Unreadable)));
         // No DASH price, or a link that names another amount: not paid.
         let mut no_price = ok;
         no_price.payment_crypto_amount = None;
@@ -2571,6 +2573,54 @@ mod tests {
         assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
     }
 
+    #[test]
+    fn ctx_request_pay_honors_settings_override() {
+        let demo = crate::ipc_tests::Demo::new();
+        let state = demo.state();
+        assert!(request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(request::requests(&state, &DashNetwork::Testnet).paid);
+
+        let mut ui = settings::read(&state.data_root);
+        ui.experimental_overrides.insert(
+            "mainnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        ui.experimental_overrides.insert(
+            "testnet".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        settings::write(&state.data_root, &ui).unwrap();
+
+        assert!(!request::requests(&state, &DashNetwork::Mainnet).paid);
+        assert!(!request::requests(&state, &DashNetwork::Testnet).paid);
+    }
+
+    /// Turned off in Settings: a request order reads as one this wallet can't
+    /// pay, is not opened, a purchase keeps no request, and nothing is fetched
+    /// from the request's host.
+    #[test]
+    fn with_ctx_requests_off_nothing_is_fetched_and_the_order_reads_unpayable() {
+        let pki = TestPki::new("CTX");
+        let (pr_base, fetched) = serve(vec![]);
+        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![order, order, order]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let state = demo.state();
+        let mut ui = settings::read(&state.data_root);
+        ui.experimental_overrides.insert(
+            "regtest".into(),
+            std::collections::BTreeMap::from([("ctxRequestPay".into(), false)]),
+        );
+        settings::write(&state.data_root, &ui).unwrap();
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["invoiceVerifiable"], false, "{details}");
+        assert_eq!(details["invoiceProblem"], "unreadable", "{details}");
+        let refused = open_request(&demo, wallet).unwrap_err();
+        assert!(refused["message"].as_str().unwrap().contains("payable invoice"), "{refused}");
+        let bought = tauri::async_runtime::block_on(ctx_purchase(&state, &wallet.to_string(), "merchant-1".into(), 2500)).unwrap();
+        assert!(bought.request.is_none() && bought.invoice.is_none());
+        assert!(fetched.lock().unwrap().is_empty());
+    }
     /// CTX answered for the request over `PROVIDER_FRESH` ago: before
     /// signing, the order is read again (unpaid, same price, the same
     /// request link); the request itself is not fetched again. CTX out of

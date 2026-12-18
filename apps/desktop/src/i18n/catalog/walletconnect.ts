@@ -3,7 +3,7 @@ import type { Tree } from "../core";
 export const walletconnect = {
   title: "WalletConnect",
   enable: "WalletConnect",
-  mainnetUnavailable: "WalletConnect is available on testnet only.",
+  mainnetUnavailable: "WalletConnect is available on mainnet and testnet only.",
   notConfigured: "WalletConnect is not configured.",
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",
   uriLabel: "App link",
@@ -65,6 +65,8 @@ export const walletconnect = {
     scam: "Flagged as suspicious",
   },
   chain: {
+    dashevoMainnet: "Dash Platform",
+    bip122Mainnet: "Dash Core (read-only)",
     dashevoTestnet: "Dash Platform Testnet",
     bip122Testnet: "Dash Core Testnet (read-only)",
   },

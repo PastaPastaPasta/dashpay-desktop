@@ -353,6 +353,10 @@ describe("routes", () => {
     // Once the hold settles, the line falls back by the balance, with no other notice.
     expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect(mainnetOff("0", 0, fmt).text).toBe(empty.text);
+    // Disabled via Settings on a non-mainnet network uses settings-aware copy instead of mainnet wording.
+    expect(mainnetOff("0", 0, fmt, false).text).toBe("Disabled in Settings for this network.");
+    expect(mainnetOff("40000000000", 0, fmt, false).text).toBe("0.4 DASH is on Platform. It's still yours, but Platform address transfers are disabled in Settings for this network.");
+    expect(heldExitRest(mainnetOff("50000000000", 1, fmt, false), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. Platform address transfers are disabled in Settings for this network.");
   });
 
   it("list the pools this dw-app has; Mixed coins is not one", () => {

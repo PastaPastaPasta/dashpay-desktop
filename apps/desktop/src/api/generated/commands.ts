@@ -5378,7 +5378,7 @@ export function walletconnectStatus(): Promise<WalletConnectStatus> {
 }
 
 /**
- * Pairs the wallet with a WalletConnect v2 `wc:` URI on testnet.
+ * Pairs the wallet with a WalletConnect v2 `wc:` URI.
  */
 export function walletconnectPair(uri: string): Promise<WalletConnectPairing> {
   return invoke<WalletConnectPairing>("walletconnect_pair", { uri });
@@ -5393,7 +5393,7 @@ export function walletconnectProposals(): Promise<Array<WalletConnectProposal>> 
 
 /**
  * Approves the pending proposal with the wallet-issued `proposal_handle`, using the wallet's
- * public testnet identity ids (no keys, no signatures).
+ * public identity ids (no keys, no signatures).
  */
 export function walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession> {
   return invoke<WalletConnectSession>("walletconnect_approve_proposal", { proposalHandle, walletId });
@@ -5407,7 +5407,7 @@ export function walletconnectRejectProposal(proposalHandle: string): Promise<nul
 }
 
 /**
- * Lists active WalletConnect sessions for the testnet window and ensures
+ * Lists active WalletConnect sessions for the active window and ensures
  * the relay connection is running while the flag is enabled.
  */
 export function walletconnectSessions(): Promise<Array<WalletConnectSession>> {

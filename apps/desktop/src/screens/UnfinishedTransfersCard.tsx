@@ -19,6 +19,8 @@ import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
+import { useUi } from "../app/ui";
+import { isExperimentalEnabled } from "../settings/experimental";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { namedElsewhere } from "../tools/grant";
@@ -386,7 +388,9 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       run: () => void finisher.byUser(p.kind, p.txid, () => visibleFinish(p, shielded, fund, pendingWords(p, exact.duffs))),
     });
   }
-  const restoredLine = attentionView(restored, model.state, fmt.duffs, errorText, network.kind === "mainnet");
+  const prefs = useUi((s) => s.prefs);
+  const recoverOff = !isExperimentalEnabled(prefs, network, "shieldedRemainderRecover");
+  const restoredLine = attentionView(restored, model.state, fmt.duffs, errorText, recoverOff);
   if (restoredLine) {
     const checking = restored?.locks.filter((l) => l.origin === "restored" && l.state === "checking") ?? [];
     const run: Partial<Record<CardAction, () => void>> = {
@@ -468,12 +472,14 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
   const exact = useFormats(network, "exact");
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
-  const mainnet = network.kind === "mainnet";
+  const prefs = useUi((s) => s.prefs);
+  const recoverOff = !isExperimentalEnabled(prefs, network, "shieldedRemainderRecover");
   const rows = sheetRows(query.isSuccess ? withoutPendingShields(query.data, status.data?.pendingShields) : null, model.results);
   const failed = model.state.kind === "failed" ? model.state.error : null;
   const copy = sheetCopy(
     rows.map((r) => r.lock),
-    mainnet,
+    recoverOff,
+    network.kind === "mainnet",
   );
   return (
     <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" grants={model.grants} onClose={onClose}>
@@ -494,8 +500,8 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
           const recovered = model.results.get(key)?.recovered === true;
           const note = model.notes.get(key);
           const finished = result?.kind === "applied" || result?.kind === "reportedUsed" ? result.kind : null;
-          const offHere = lock.state === "recoverable" && mainnet;
-          const action = finished ? null : lock.state === "ready" ? "finish" : lock.state === "checking" ? "checkAgain" : lock.state === "recoverable" && !mainnet ? "recover" : null;
+          const offHere = lock.state === "recoverable" && recoverOff;
+          const action = finished ? null : lock.state === "ready" ? "finish" : lock.state === "checking" ? "checkAgain" : lock.state === "recoverable" && !recoverOff ? "recover" : null;
           const left = note?.kind === "tooSmall" ? note.credits : lock.state === "tooSmall" ? lock.remainingCredits : null;
           return (
             <div
@@ -523,7 +529,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                     </bdi>
                   )}{" "}
                   <span className="chip" data-testid="unfinished-row-state">
-                    {offHere ? C.sheet.testNetworksOnly : C.sheet.state[lock.state]}
+                    {offHere ? (network.kind === "mainnet" ? C.sheet.testNetworksOnly : tr("settings.experimental.disabledShort")) : C.sheet.state[lock.state]}
                   </span>
                 </span>
                 <CopyValue value={lock.txid} action={tr("home.unfinished.copyTxid")} mono truncate />
@@ -539,7 +545,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                 )}
                 {!finished && note && note.kind !== "tooSmall" && (
                   <p className={note.kind === "failed" ? "form-problem" : "field-hint"} role="status" data-testid={`unfinished-row-recover-${note.kind}`}>
-                    {recoverNoteText(note, fmt.duffs)}
+                    {recoverNoteText(note, fmt.duffs, network.kind === "mainnet")}
                   </p>
                 )}
                 {action && (
@@ -549,7 +555,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                       size="small"
                       data-testid={`unfinished-row-${action}`} arm
                       disabled={model.running}
-                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs) : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
+                      onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs, network.kind === "mainnet") : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
                     >
                       {action === "finish" ? C.finish : action === "recover" ? C.recover : C.checkAgain}
                     </DashButton>

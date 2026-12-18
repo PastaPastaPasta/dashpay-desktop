@@ -6,6 +6,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, OperatorChoice, RewardChoice, SharedOutcome, StartSharedRequest, VotingChoice, WalletSummary } from "../../api/generated/types";
 import { useBackend, useBalance } from "../../api/queries";
+import { useUi } from "../../app/ui";
 import { saveText } from "../../app/files";
 import { DashButton } from "../../components/basics";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -66,6 +67,7 @@ export function SharedSetup({
   const refresh = useMasternodesRefresh();
   const { dash, networkName } = useSharedText(network);
   const balance = useBalance(wallet.walletId);
+  const prefs = useUi((s) => s.prefs);
   const id = useId();
   const [step, setStep] = useState<Step>("shares");
   const oneStepPerClick = useOneStepPerClick(step);
@@ -315,7 +317,7 @@ export function SharedSetup({
         {reward === "address" && field("rewardAddress", t(`${P}.rewardAddressLabel`), <input id={`${id}-rewardAddress`} className="verbatim" data-testid="sh-setup-reward-address" spellCheck={false} value={rewardAddress} onChange={(e) => setRewardAddress(e.target.value)} />)}
         <p className="mg-muted mg-small">{t(`${P}.nothingSent`)}</p>
         <p className="mg-muted mg-small" data-testid="sh-reservation-note">
-          {reservationNote(network)}
+          {reservationNote(network, prefs)}
         </p>
       </>
     ),

@@ -88,7 +88,7 @@ pub(crate) async fn register_fund<'w>(
     (ask, lease): (RegisterAsk, Option<&Lease>),
     write_plan: impl FnOnce(PlatformPlan) -> PlanWrite<'w> + Send,
 ) -> Result<RegisterOutcome, CreditsError> {
-    registration_platform::refuse_on_mainnet(session.network())?;
+    registration_platform::require_enabled(session)?;
     let version = net.sends_version().await;
     sends_active(version)?;
     let lock = wallet_lock(wallet_id);

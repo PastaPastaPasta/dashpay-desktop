@@ -237,9 +237,32 @@ fn the_mixing_target_and_settings_need_an_unlock_while_mixing_continues() {
     assert_eq!(f.session.coinjoin_settings().unwrap(), before);
     assert!(status(&f).mixing_continues);
 
+    let conv_before = f
+        .session
+        .feature_enabled(crate::ExperimentalFeature::CoinJoinConversions);
+    let mut flip = crate::ExperimentalOverrides::default();
+    flip.set(
+        crate::ExperimentalFeature::CoinJoinConversions,
+        !conv_before,
+    );
+    f.session.set_experimental_overrides(flip.clone());
+    assert_eq!(
+        f.session
+            .feature_enabled(crate::ExperimentalFeature::CoinJoinConversions),
+        conv_before
+    );
+
     f.engine
         .block_on(f.session.vault_op(|v| v.unlock(PASS, UnlockScope::Full)))
         .unwrap();
+    f.session.set_experimental_overrides(flip);
+    assert_eq!(
+        f.session
+            .feature_enabled(crate::ExperimentalFeature::CoinJoinConversions),
+        !conv_before
+    );
+    f.session
+        .set_experimental_overrides(crate::ExperimentalOverrides::default());
     set_target().unwrap();
     set_settings().unwrap();
     let after = f.session.coinjoin_settings().unwrap();

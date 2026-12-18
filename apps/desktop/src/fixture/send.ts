@@ -11,6 +11,7 @@ import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, Con
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
+import { EXP, experimentalOverride } from "../settings/experimental";
 import { abandonFee } from "./shared";
 import { BASE58, FIXTURE_NOW, makeIds, prng, secs, TIP, txDetails, type HistoryVariant } from "./wallet";
 
@@ -1190,9 +1191,13 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     create_receive_request: ({ walletId, amount, label, message, includeUsername, pool }, { world }) => {
       const w = wallet(world, walletId);
       const { platform, shielded } = world.pending;
+      const platformOverride = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+      const platformOff = platformOverride !== undefined ? !platformOverride : world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+      const shieldedOverride = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.shieldedSpends);
+      const shieldedSpendsOn = shieldedOverride !== undefined ? shieldedOverride : shielded?.spendsAvailable !== false;
       const available = {
-        platform: !(world.launch.network.kind === "mainnet" && world.addressSendsOff) && platform?.receive.address,
-        shielded: shielded?.active && shielded.spendsAvailable !== false && (shielded.account ?? "bound") === "bound" && shielded.address,
+        platform: !platformOff && platform?.receive.address,
+        shielded: shielded?.active && shieldedSpendsOn && (shielded.account ?? "bound") === "bound" && shielded.address,
       };
       const address = pool === "dash" ? issueAddress(w, label).address : available[pool];
       if (!address) throw fail("platform.unavailable", "Receive address unavailable");
