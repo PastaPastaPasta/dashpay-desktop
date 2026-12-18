@@ -25,7 +25,8 @@ export function sheetOverruns(page: Page, only?: "text") {
           if (r.right > s.right + 1 || r.left < s.left - 1) out.push(`${sheet.dataset.testid} ${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}–${Math.round(r.right)} past ${Math.round(s.left)}–${Math.round(s.right)}`);
         }
       }
-      // Text past its own block: the glyphs' boxes against the nearest box that is not inline.
+      // Text past its bounds: the glyphs' boxes against the nearest box that is not inline, and against the sheet's
+      // body (a block may grow wider than the body to hold a word that can't break; the text then stays in its block).
       const walk = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
       for (let t = walk.nextNode(); t; t = walk.nextNode()) {
         if (!t.textContent!.trim()) continue;
@@ -37,12 +38,14 @@ export function sheetOverruns(page: Page, only?: "text") {
         if (exempt) continue;
         let block = t.parentElement!;
         while (block !== sheet && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement!;
-        const b = block.getBoundingClientRect();
+        const own = block.getBoundingClientRect();
+        const bound = (t.parentElement!.closest(".sheet-body") ?? sheet).getBoundingClientRect();
+        const b = { left: Math.max(own.left, bound.left), right: Math.min(own.right, bound.right) };
         const range = document.createRange();
         range.selectNodeContents(t);
         for (const r of range.getClientRects())
           if (r.width > 0 && (r.right > b.right + 1 || r.left < b.left - 1)) {
-            out.push(`${sheet.dataset.testid} ${block.tagName.toLowerCase()}.${(block.getAttribute("class") ?? "").split(" ")[0]} text ${Math.round(r.left)}–${Math.round(r.right)} past its box ${Math.round(b.left)}–${Math.round(b.right)}`);
+            out.push(`${sheet.dataset.testid} ${block.tagName.toLowerCase()}.${(block.getAttribute("class") ?? "").split(" ")[0]} text ${Math.round(r.left)}–${Math.round(r.right)} past ${Math.round(b.left)}–${Math.round(b.right)}`);
             break;
           }
       }
