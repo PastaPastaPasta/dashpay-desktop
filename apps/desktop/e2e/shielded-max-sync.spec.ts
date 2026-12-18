@@ -43,6 +43,18 @@ async function amountProblem(page: Page) {
   return error && (await error.count()) ? (await error.textContent())!.trim() : "";
 }
 
+/** Records every footer text the form commits from now until it is read, painted or not. */
+async function recordFooter(page: Page) {
+  await page.evaluate(() => {
+    const read = () => document.querySelector('[data-testid="pay-footer"] #pay-reason')?.textContent ?? "";
+    const seen = [read()];
+    (window as unknown as { __footer: string[] }).__footer = seen;
+    new MutationObserver(() => seen.push(read())).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+}
+
+const footerTexts = (page: Page) => page.evaluate(() => (window as unknown as { __footer: string[] }).__footer);
+
 test.describe("Pay from Shielded: Max", () => {
   /** Max's quotes of a send to `TO`, then the form's own quote of the amount it filled. */
   async function max(page: Page, filled: string, maxQuotes: number) {
@@ -94,18 +106,12 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(maxButton).toHaveAttribute("aria-busy", "true");
     await expect(maxButton.locator(".spinner")).toBeVisible();
     await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
-    // Every footer text the form commits from here until Review is ready, painted or not.
-    await page.evaluate(() => {
-      const read = () => document.querySelector('[data-testid="pay-footer"] #pay-reason')?.textContent ?? "";
-      const seen = [read()];
-      (window as unknown as { __footer: string[] }).__footer = seen;
-      new MutationObserver(() => seen.push(read())).observe(document.body, { subtree: true, childList: true, characterData: true });
-    });
+    await recordFooter(page);
     await release(page);
     await expect(page.getByTestId("pay-amount")).toHaveValue("1.24837148");
     await expect(maxButton.locator(".spinner")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
-    expect(await page.evaluate(() => (window as unknown as { __footer: string[] }).__footer)).not.toContain("Enter an address and an amount first.");
+    expect(await footerTexts(page)).not.toContain("Enter an address and an amount first.");
     expect(errors).toEqual([]);
   });
 
@@ -161,9 +167,12 @@ test.describe("Pay from Shielded: Max", () => {
     await page.getByTestId("pay-max").click();
     await expect(page.getByTestId("pay-max").locator(".spinner")).toBeVisible();
     await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
+    await recordFooter(page);
     await release(page);
     await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-max").locator(".spinner")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(await footerTexts(page)).not.toContain("Enter an address and an amount first.");
     expect(errors).toEqual([]);
   });
 
