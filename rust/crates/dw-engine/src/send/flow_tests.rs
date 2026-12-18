@@ -1542,6 +1542,22 @@ impl Fixture {
         })
     }
 
+    fn remember_previous(&self, prev: Transaction) {
+        self.session.hub.history.with_wallet(self.wallet, |h| {
+            h.txs.insert(
+                prev.txid(),
+                crate::history::TxEntry {
+                    tx: prev,
+                    context: key_wallet::transaction_checking::TransactionContext::Mempool,
+                    instant_locked: false,
+                    first_seen: None,
+                    own_inputs: Default::default(),
+                    abandoned: false,
+                },
+            )
+        });
+    }
+
     fn sign_psbt(
         &self,
         psbt: &dw_psbt::PartiallySignedTransaction,
@@ -1959,19 +1975,7 @@ fn psbt_create_unsigned_records_no_derivation_for_a_contacts_address() {
         }))
         .unwrap();
     let prev = f.credit_with_prev(1, COIN);
-    f.session.hub.history.with_wallet(f.wallet, |h| {
-        h.txs.insert(
-            prev.txid(),
-            crate::history::TxEntry {
-                tx: prev.clone(),
-                context: key_wallet::transaction_checking::TransactionContext::Mempool,
-                instant_locked: false,
-                first_seen: None,
-                own_inputs: Default::default(),
-                abandoned: false,
-            },
-        )
-    });
+    f.remember_previous(prev.clone());
     (f.session.live().unwrap().appdb)
         .set_setting(
             &f.wallet.to_string(),
@@ -7980,6 +7984,7 @@ fn trezor_invalid_messages_leave_the_grant_unused() {
             address.clone(),
             message,
             grant.id.clone(),
+            "message".into(),
         ));
         assert!(
             matches!(
@@ -8025,9 +8030,12 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
     let grant = fixture.spend_grant(COIN);
     payment.inputs[0].sighash_type = Some(dw_psbt::PsbtSighashType::from_u32(2));
     assert_eq!(eligibility(payment.clone()), PsbtSignability::WatchOnly);
-    let result = fixture
-        .engine
-        .block_on(session.trezor_sign_psbt(id, payment, grant.clone()));
+    let result = fixture.engine.block_on(session.trezor_sign_psbt(
+        id,
+        payment,
+        grant.clone(),
+        "payment".into(),
+    ));
     assert!(
         matches!(
             result,
@@ -8041,18 +8049,203 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
         .unwrap();
 }
 
-/// The highest fee the check before signing takes for one input and one
-/// output (a 189-byte transaction at the shortest signature it counts,
-/// #2225), discarded after signing when the device's scriptSig is shorter
-/// still.
 #[test]
-fn trezor_signing_discards_an_over_limit_signed_payment() {
+fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
+    use platform_wallet::broadcaster::BroadcastError;
+    #[derive(Clone, Copy)]
+    enum Offline {
+        Accepted,
+        MaybeSent,
+        Rejected,
+        Closed,
+        Tools,
+    }
+    impl super::psbt::PsbtBroadcaster for Offline {
+        fn broadcast(
+            &self,
+            tx: &dashcore::Transaction,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Txid, BroadcastError>> + Send>>
+        {
+            Box::pin(std::future::ready(match self {
+                Self::Closed => panic!("broadcast after the paying wallet closed"),
+                Self::Accepted | Self::Tools => Ok(tx.txid()),
+                Self::MaybeSent => Err(BroadcastError::MaybeSent {
+                    reason: "lost receipt".into(),
+                }),
+                Self::Rejected => Err(BroadcastError::Rejected {
+                    reason: "rejected".into(),
+                }),
+            }))
+        }
+    }
+
+    for outcome in [
+        Offline::Accepted,
+        Offline::MaybeSent,
+        Offline::Rejected,
+        Offline::Closed,
+        Offline::Tools,
+    ] {
+        let mut f = fixture_on(DashNetwork::Testnet, false);
+        let software = f.wallet;
+        let device = f.import_watch_only(&f.first_xpub()).unwrap();
+        f.wallet = device;
+        f.remember_previous(f.credit_with_prev(110, COIN));
+        let draft = f.draft(vec![Recipient {
+            label: Some("Studio".into()),
+            message: Some("December rent".into()),
+            ..pay(FOREIGN, COIN / 2)
+        }]);
+        let estimate = f.engine.block_on(draft.estimate()).unwrap();
+        let payment = f.engine.block_on(draft.create_unsigned()).unwrap();
+        let before = f
+            .engine
+            .block_on(f.session.analyze_psbt(Some(device), payment.clone()))
+            .unwrap();
+        assert_eq!(before.signability, PsbtSignability::Trezor);
+        assert_eq!(before.fee, Some(estimate.fee));
+        assert_eq!(before.total, Some(COIN / 2 + estimate.fee));
+        assert_eq!(before.finalized_txid, None);
+        f.wallet = software;
+        let mut signed = f.sign_psbt(&payment, f.spend_grant(COIN)).unwrap();
+        assert!(dw_psbt::finalize(&mut signed));
+        f.wallet = device;
+        let result = f
+            .engine
+            .block_on(f.session.sign_device_payment(
+                device,
+                payment,
+                f.spend_grant(before.total.unwrap()),
+                "send".into(),
+                move |_, original, _, change, _| {
+                    assert!(change.is_some());
+                    assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+                    Ok(signed)
+                },
+            ))
+            .unwrap();
+        let after = f
+            .engine
+            .block_on(f.session.analyze_psbt(Some(device), result.clone()))
+            .unwrap();
+        assert_eq!(after.unsigned_txid, before.unsigned_txid);
+        assert_eq!(after.total, before.total);
+        assert_eq!(after.unsigned_inputs, 0);
+        let sent = after.finalized_txid.unwrap();
+        assert_ne!(sent, before.unsigned_txid);
+        *f.session.psbt_broadcaster.lock().unwrap() = Some(Arc::new(outcome));
+        let mut other = result.clone();
+        other.unsigned_tx.output[0].value -= 1;
+        assert!(matches!(
+            f.engine.block_on(draft.broadcast_psbt(other)),
+            Err(EngineError::Send(SendFailure::Cancelled))
+        ));
+        draft.set_recipients(vec![pay(FOREIGN, COIN / 2)]).unwrap();
+        if matches!(outcome, Offline::Closed) {
+            let pause = Arc::new(crate::coins::TestPause::default());
+            *f.session.coin_fences.pause_broadcast.lock().unwrap() = Some(Arc::clone(&pause));
+            let task = f
+                .session
+                .rt
+                .spawn(async move { draft.broadcast_psbt(result).await });
+            assert!(pause.wait_reached(Duration::from_secs(30)));
+            f.engine.block_on(f.session.unload_wallet(device)).unwrap();
+            pause.release.notify_one();
+            assert!(matches!(
+                f.engine.block_on(task).unwrap(),
+                Err(EngineError::Send(SendFailure::Cancelled))
+            ));
+            assert!(
+                crate::tx_actions::load_sent(&f.session.live().unwrap().appdb, software)
+                    .0
+                    .is_empty()
+            );
+            continue;
+        }
+        let receipt = match outcome {
+            Offline::Accepted => {
+                let pause = Arc::new(crate::coins::TestPause::default());
+                *f.session.hub.pause_metadata.lock().unwrap() = Some(Arc::clone(&pause));
+                let task = f
+                    .session
+                    .rt
+                    .spawn(async move { draft.broadcast_psbt(result).await });
+                assert!(pause.wait_reached(Duration::from_secs(30)));
+                let session = Arc::clone(&f.session);
+                let close = f
+                    .session
+                    .rt
+                    .spawn(async move { session.unload_wallet(device).await });
+                eventually("unload reaches the lifecycle lock", || {
+                    close.is_finished() || f.session.wallet_lifecycle.waiting() > 0
+                });
+                let closed_early = close.is_finished();
+                pause.release.notify_one();
+                assert!(!closed_early, "unload must wait for payment settlement");
+                let receipt = f.engine.block_on(task).unwrap();
+                f.engine.block_on(close).unwrap().unwrap();
+                f.engine.block_on(f.session.load_wallet(device)).unwrap();
+                let db = &f.session.live().unwrap().appdb;
+                assert!(
+                    crate::tx_actions::load_sent(db, device)
+                        .0
+                        .contains_key(&sent)
+                );
+                receipt
+            }
+            Offline::Tools => f.engine.block_on(f.session.broadcast_psbt(result)),
+            _ => f.engine.block_on(draft.broadcast_psbt(result)),
+        };
+        match outcome {
+            Offline::Closed => unreachable!(),
+            Offline::Accepted | Offline::Tools => assert_eq!(receipt.unwrap(), sent),
+            Offline::MaybeSent => assert!(matches!(
+                receipt,
+                Err(EngineError::Psbt(PsbtFailure::BroadcastUnknown { .. }))
+            )),
+            Offline::Rejected => assert!(matches!(
+                receipt,
+                Err(EngineError::Psbt(PsbtFailure::BroadcastRejected { .. }))
+            )),
+        }
+        let saved = matches!(outcome, Offline::Accepted | Offline::MaybeSent);
+        let message = |wallet, id: Txid| {
+            f.engine
+                .block_on(f.session.tx_message(wallet, id.to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            message(device, sent).as_deref(),
+            saved.then_some("December rent")
+        );
+        assert_eq!(message(device, before.unsigned_txid), None);
+        assert_eq!(message(software, sent), None);
+        let book = f
+            .engine
+            .block_on(f.session.address_book(device, None, None))
+            .unwrap();
+        assert_eq!(
+            book.iter()
+                .find(|e| e.address == FOREIGN)
+                .map(|e| e.label.as_str()),
+            saved.then_some("Studio")
+        );
+    }
+}
+
+fn signed_trezor_payment(
+    fee: u64,
+) -> (
+    Fixture,
+    dw_psbt::PartiallySignedTransaction,
+    dw_psbt::PartiallySignedTransaction,
+) {
     let mut fixture = fixture_on(DashNetwork::Testnet, false);
     let software = fixture.wallet;
     let device = fixture.import_watch_only(&fixture.first_xpub()).unwrap();
     fixture.wallet = device;
     let prev = fixture.credit_with_prev(110, COIN);
-    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_890_000)]);
+    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - fee)]);
     fixture.wallet = software;
     let mut signed = fixture
         .sign_psbt(&payment, fixture.spend_grant(COIN))
@@ -8060,10 +8253,112 @@ fn trezor_signing_discards_an_over_limit_signed_payment() {
     assert!(dw_psbt::finalize(&mut signed));
     signed.inputs[0].final_script_sig = Some(dashcore::ScriptBuf::from(vec![1; 100]));
     fixture.wallet = device;
+    (fixture, payment, signed)
+}
+
+#[test]
+fn trezor_cancel_during_preflight_leaves_the_spend_grant_unused() {
+    let f = trezor_fixture();
+    let id = f.wallet;
+    let payment = psbt_spending(&f.credit_with_prev(110, COIN), &[(FOREIGN, COIN - 1_000)]);
+    let grant = f.spend_grant(COIN);
+    let fence = f.engine.block_on(f.session.coin_fence(id)).unwrap();
+    let session = Arc::clone(&f.session);
+    let token = grant.clone();
+    let task = f.session.rt.spawn(async move {
+        session
+            .sign_device_payment(id, payment, token, "payment".into(), |_, _, _, _, _| {
+                panic!("cancelled before signing")
+            })
+            .await
+    });
+    eventually("preflight waits for the coin fence", || {
+        f.session.coin_fences.waiting(id) == 1
+    });
+    assert!(f.session.trezor_cancel("payment"));
+    drop(fence);
+    assert!(matches!(
+        f.engine.block_on(task).unwrap(),
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+    f.session
+        .vault()
+        .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&id.0))
+        .unwrap();
+}
+
+#[test]
+fn trezor_cancel_during_the_final_coin_check_discards_the_signature() {
+    let (f, payment, signed) = signed_trezor_payment(1_000);
+    let id = f.wallet;
+    let claim = SpendOwner::Device(dw_psbt::unsigned_txid(&payment));
+    let grant = f.spend_grant(COIN);
+    let session = Arc::clone(&f.session);
+    let (send, receive) = std::sync::mpsc::channel();
+    let task = f.session.rt.spawn(async move {
+        let signer = Arc::clone(&session);
+        session
+            .sign_device_payment(
+                id,
+                payment,
+                grant,
+                "payment".into(),
+                move |_, _, _, _, _| {
+                    send.send(signer.coin_fences.try_acquire(id).unwrap())
+                        .unwrap();
+                    Ok(signed)
+                },
+            )
+            .await
+    });
+    let fence = receive.recv_timeout(Duration::from_secs(10)).unwrap();
+    eventually("final check waits for the coin fence", || {
+        f.session.coin_fences.waiting(id) == 1
+    });
+    let cancelled = f.session.trezor_cancel("payment");
+    drop(fence);
+    let result = f.engine.block_on(task).unwrap();
+    assert!(cancelled);
+    assert!(matches!(
+        result,
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+    assert!(f.session.spends.held_by(&id, claim).is_empty());
+}
+
+#[test]
+fn trezor_signing_discards_a_payment_completed_after_cancellation() {
+    let (fixture, payment, signed) = signed_trezor_payment(1_000);
+    let session = Arc::clone(&fixture.session);
     let result = fixture.engine.block_on(fixture.session.sign_device_payment(
-        device,
+        fixture.wallet,
         payment,
         fixture.spend_grant(COIN),
+        "payment".into(),
+        move |_, original, _, _, _| {
+            assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+            assert!(session.trezor_cancel("payment"));
+            Ok(signed)
+        },
+    ));
+    assert!(matches!(
+        result,
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+}
+
+/// The highest fee the check before signing takes for one input and one
+/// output (a 189-byte transaction at the shortest signature it counts,
+/// #2225), discarded after signing when the device's scriptSig is shorter
+/// still.
+#[test]
+fn trezor_signing_discards_an_over_limit_signed_payment() {
+    let (fixture, payment, signed) = signed_trezor_payment(1_890_000);
+    let result = fixture.engine.block_on(fixture.session.sign_device_payment(
+        fixture.wallet,
+        payment,
+        fixture.spend_grant(COIN),
+        "payment".into(),
         move |_, original, _, _, _| {
             assert_eq!(original.unsigned_tx, signed.unsigned_tx);
             Ok(signed)
@@ -8100,6 +8395,7 @@ fn trezor_signature_holds_its_coin_from_another_payment() {
             device,
             psbt,
             fixture.spend_grant(COIN),
+            "payment".into(),
             move |_, _, _, _, _| Ok(returned.expect("the device is not asked")),
         ))
     };
@@ -8145,6 +8441,7 @@ fn trezor_psbt_accepts_a_manual_lock_but_still_checks_the_spend_cap() {
         fixture.wallet,
         psbt,
         fixture.spend_grant(COIN - 1_000),
+        "payment".into(),
     ));
     assert_eq!(
         psbt_failure(result),

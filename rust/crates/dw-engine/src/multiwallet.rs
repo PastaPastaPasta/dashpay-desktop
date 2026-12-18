@@ -44,7 +44,7 @@ const STARTUP_LIST_KEY: &str = "load_on_startup";
 /// wallet loads); an empty one, as earlier builds stored an emptied list,
 /// loads no wallet, so a start with wallets repairs it.
 const NOTHING_ON_STARTUP: &str = "none";
-/// Wallet-scope setting: the account xpub a watch-only wallet came from.
+pub(crate) const TREZOR_SETTING: &str = "trezor";
 const WATCH_ONLY_XPUB_KEY: &str = "watch_only_xpub";
 /// Default gap limit of a watch-only wallet's chains.
 const WATCH_ONLY_DEFAULT_LOOKAHEAD: u32 = 30;
@@ -61,6 +61,7 @@ pub struct WalletLoadState {
     pub loaded: bool,
     pub load_on_startup: bool,
     pub watch_only: bool,
+    pub trezor: bool,
 }
 
 /// Options of [`NetworkSession::import_watch_only`].
@@ -297,6 +298,7 @@ impl NetworkSession {
             .map(|id| {
                 let stored = self.hub.name_of(&id);
                 let is_loaded = loaded.contains(&id.0);
+                let watch_only = !self.vault.has_wallet_secret(&id.0);
                 WalletLoadState {
                     name: stored
                         .as_ref()
@@ -308,7 +310,8 @@ impl NetworkSession {
                         .flatten(),
                     loaded: is_loaded,
                     load_on_startup: startup.as_ref().is_none_or(|l| l.contains(&id)),
-                    watch_only: !self.vault.has_wallet_secret(&id.0),
+                    watch_only,
+                    trezor: watch_only && self.paired_trezor(id),
                     wallet_id: id,
                 }
             })
@@ -781,7 +784,7 @@ impl NetworkSession {
         crate::store_upgrade::refuse_while_restored(self.data_dir())?;
         let network = self.network.core_network();
         let (key, account) = parse_account_xpub(&xpub, network)?;
-        self.register_watch_only(key, account, options).await
+        self.register_watch_only(key, account, options, false).await
     }
 
     pub async fn import_trezor_account(
@@ -801,7 +804,7 @@ impl NetworkSession {
         {
             return Err(crate::HardwareError::Mismatch.into());
         }
-        self.register_watch_only(key, 0, WatchOnlyOptions::default())
+        self.register_watch_only(key, 0, WatchOnlyOptions::default(), true)
             .await
     }
 
@@ -810,6 +813,7 @@ impl NetworkSession {
         key: ExtendedPubKey,
         account: u32,
         options: WatchOnlyOptions,
+        trezor: bool,
     ) -> Result<WalletId, EngineError> {
         let network = self.network.core_network();
         let name = options.name.as_deref().map(validate_name).transpose()?;
@@ -827,7 +831,13 @@ impl NetworkSession {
             let held = this.wallet_lifecycle.hold().await;
             let live = this.live()?;
             this.require_journal()?;
-            if live.store.is_unloaded(&id.0) || live.manager.get_wallet(&id.0).await.is_some() {
+            let loaded = live.manager.get_wallet(&id.0).await.is_some();
+            if loaded || live.store.is_unloaded(&id.0) {
+                // Earlier releases stored paired accounts as ordinary xpub imports.
+                if trezor && loaded && this.device_account_key(id).await? == key {
+                    this.appdb_op(move |db| db.set_setting_durable(&id.to_string(), TREZOR_SETTING, Some("1"))).await?;
+                    return Ok(id);
+                }
                 return Err(EngineError::WalletAlreadyExists(id.to_string()));
             }
             let account_type = AccountType::Standard {
@@ -843,6 +853,7 @@ impl NetworkSession {
             // lookahead it is to scan with and the marker, put back if
             // nothing is registered.
             let pending = async {
+                this.appdb_op(move |db| db.set_setting_durable(&id.to_string(), TREZOR_SETTING, trezor.then_some("1"))).await?;
                 let previous = this.wide_scan(id).await?;
                 this.mark_pending(id, crate::keys::WideScan::Birth).await?;
                 // A row an earlier attempt left does not narrow this one.

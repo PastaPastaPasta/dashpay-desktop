@@ -1055,6 +1055,7 @@ export function wheelDeltaPixels(
 
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
+  const trezor = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.trezor;
   // The blue band runs under a phone's status bar: its icons go light while Home shows.
   useStatusBarOver("light");
   const balance = useBalance(walletId);
@@ -1221,10 +1222,10 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             much clear, so nothing in the hero is ever under the card, whatever the card's height. */}
         {compact && shortcuts}
         <div className="page-column">
-          <HomeDashPayCard walletId={walletId} network={network} />
-          <TransferSheet walletId={walletId} network={network} />
+          {!trezor && <HomeDashPayCard walletId={walletId} network={network} />}
+          {!trezor && <TransferSheet walletId={walletId} network={network} />}
           {/* Who the wallet pays most is payment history: discreet mode hides it too (D8). */}
-          {!discreet && <HomeFrequent walletId={walletId} />}
+          {!trezor && !discreet && <HomeFrequent walletId={walletId} />}
           <div className="history-header" data-testid="history-header">
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
@@ -1278,17 +1279,17 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <RestoredStatePanel />
         <UpgradeNoticeBanner />
         <HistoryGapNotice />
-        <ShieldedClosedNotice walletId={walletId} />
+        {!trezor && <ShieldedClosedNotice walletId={walletId} />}
         <UpgradeReplayNotice walletId={walletId} />
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
-        <PhraseBackupRow walletId={walletId} />
-        <TransferAttention walletId={walletId} network={network} />
-        <RouteSheet walletId={walletId} network={network} />
+        {!trezor && <PhraseBackupRow walletId={walletId} />}
+        {!trezor && <TransferAttention walletId={walletId} network={network} />}
+        {!trezor && <RouteSheet walletId={walletId} network={network} />}
         <ExportStagingBanner />
-        <BackupReminder walletId={walletId} />
-        <CoinJoinCard walletId={walletId} network={network} />
+        {!trezor && <BackupReminder walletId={walletId} />}
+        {!trezor && <CoinJoinCard walletId={walletId} network={network} />}
       </div>
     </main>
   );

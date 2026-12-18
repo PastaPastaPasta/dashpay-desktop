@@ -80,6 +80,7 @@ mod store;
 mod store_repair;
 pub mod store_upgrade;
 pub mod sync;
+mod trezor;
 // Present only with the `test-support` feature, which the dev-dependencies
 // of dwcli and dw-app and dwcli's `invitation-create-test` feature alone
 // enable, in a debug build: never in a release or dist build (MG-03 D40,
@@ -117,7 +118,9 @@ pub use compat::{
     ImportReport, KeyMaterial, WalletFileKind, inspect_wallet_file,
 };
 pub use dw_appdb::{BookPurpose, NoteImport, TaxCategory, TxNoteRow};
-pub use dw_hw::{Error as HardwareError, validate_message as validate_trezor_message};
+pub use dw_hw::{
+    Error as HardwareError, Prompt as TrezorPromptKind, validate_message as validate_trezor_message,
+};
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{

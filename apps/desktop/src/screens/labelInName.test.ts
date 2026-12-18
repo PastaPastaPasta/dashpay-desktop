@@ -26,6 +26,7 @@ const WALLET: WalletSummary = {
   customName: null,
   dpnsUsername: null,
   watchOnly: false,
+  trezor: false,
   hasMnemonic: true,
   legacyIssued: false,
   raisedLookahead: false,
