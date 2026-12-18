@@ -957,13 +957,13 @@ fn the_name_and_profile_draw_on_the_creates_funding() {
                 .begin_lease(f.wallet, FlowKind::Registration, &[g]),
         )
         .unwrap();
-    script(&lib, [(true, Ok(RegisterOutcome::Registered(platform_identity())))]);
+    script(
+        &lib,
+        [(true, Ok(RegisterOutcome::Registered(platform_identity())))],
+    );
     f.drive(&lib, draft, Some(lease.clone()), false);
     let row = f.row(draft);
     assert_eq!(phase(&row), Phase::Done, "{:?}", f.status(&lib, draft));
-    assert_eq!(
-        lib.w().names,
-        [(platform_identity(), PLAIN.to_owned())]
-    );
+    assert_eq!(lib.w().names, [(platform_identity(), PLAIN.to_owned())]);
     assert_eq!(lease.available(BudgetPurpose::Credits).unwrap(), 0);
 }

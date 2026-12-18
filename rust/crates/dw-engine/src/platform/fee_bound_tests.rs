@@ -28,8 +28,7 @@ use dpp::identity::{Identity, IdentityPublicKey, KeyType};
 use dpp::version::PlatformVersion;
 use drive::drive::Drive;
 use drive::drive::identity::key::fetch::{
-    IdentityKeysRequest, KeyKindRequestType, KeyRequestType,
-    OptionalSingleIdentityPublicKeyOutcome,
+    IdentityKeysRequest, KeyKindRequestType, KeyRequestType, OptionalSingleIdentityPublicKeyOutcome,
 };
 use drive::util::batch::drive_op_batch::AddressFundsOperationType;
 use drive::util::batch::{DriveOperation, IdentityOperationType};
@@ -130,9 +129,15 @@ fn witnesses(inputs: usize, version: &PlatformVersion) -> u64 {
         + hashing.ripemd160_per_block * n
 }
 
-/// A fresh state whose `inputs` addresses hold 10 DASH each.
+/// A fresh state with the DashPay contract (the registration keys' bounds)
+/// whose `inputs` addresses hold 10 DASH each.
 fn funded(inputs: usize, version: &PlatformVersion) -> Drive {
+    use dpp::system_data_contracts::{SystemDataContract, load_system_data_contract};
     let drive = setup_drive_with_initial_state_structure(Some(version));
+    let dashpay = load_system_data_contract(SystemDataContract::Dashpay, version).unwrap();
+    drive
+        .apply_contract(&dashpay, BlockInfo::default(), true, None, None, version)
+        .unwrap();
     let seed = (1..=inputs as u8)
         .map(|i| {
             DriveOperation::AddressFundsOperation(AddressFundsOperationType::AddBalanceToAddress {
@@ -163,12 +168,11 @@ fn transfer_metered(inputs: usize, new_output: bool, version: &PlatformVersion) 
     let drive = funded(inputs, version);
     let output = address(200);
     if !new_output {
-        let seed = DriveOperation::AddressFundsOperation(
-            AddressFundsOperationType::AddBalanceToAddress {
+        let seed =
+            DriveOperation::AddressFundsOperation(AddressFundsOperationType::AddBalanceToAddress {
                 address: output,
                 balance_to_add: DASH,
-            },
-        );
+            });
         apply(&drive, vec![seed], version);
     }
     let operations = || {
@@ -331,7 +335,13 @@ fn fee_bound_covers_an_identity_create() {
             let metered = create_metered(inputs, version);
             let bound = register_metered(version, inputs, keys);
             assert!(bound >= register_fee(version, inputs, keys));
-            covers("identity create", version.protocol_version, inputs, bound, metered);
+            covers(
+                "identity create",
+                version.protocol_version,
+                inputs,
+                bound,
+                metered,
+            );
         }
     }
 }

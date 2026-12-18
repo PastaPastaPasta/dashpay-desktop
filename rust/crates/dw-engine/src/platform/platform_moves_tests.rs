@@ -3372,7 +3372,10 @@ fn a_deposit_to_the_quoted_fee_source_keeps_the_reviewed_fee() {
     let quote = w.send_quote(one, &to).unwrap();
     w.net.fund(a, 2 * estimate);
     let out = w.confirm(&quote.operation, &w.f.grant(quote.credits));
-    assert_eq!(out.unwrap().credits, DASH + w.net.fee.load(Ordering::SeqCst));
+    assert_eq!(
+        out.unwrap().credits,
+        DASH + w.net.fee.load(Ordering::SeqCst)
+    );
     assert_eq!(w.net.credits(them), DASH);
     assert_eq!(w.net.sent.lock().unwrap().len(), 1);
 }

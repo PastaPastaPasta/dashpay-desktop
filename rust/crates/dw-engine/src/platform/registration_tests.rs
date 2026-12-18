@@ -660,7 +660,9 @@ impl Fake {
             purpose: super::flows::BudgetPurpose::Credits,
             amount: credits,
         };
-        lease.call_permit("charged write", Some(quote))?.finish(true);
+        lease
+            .call_permit("charged write", Some(quote))?
+            .finish(true);
         Ok(())
     }
 
@@ -1075,7 +1077,8 @@ impl RegistrationLib for Fake {
         lease
             .available(super::flows::BudgetPurpose::Credits)
             .map_err(PlatformError::from)?;
-        self.charge(lease, NAME_CREDITS).map_err(NameError::Platform)?;
+        self.charge(lease, NAME_CREDITS)
+            .map_err(NameError::Platform)?;
         self.maybe_hang(Call::RegisterName, When::Before).await;
         let failure = {
             let w = self.w();

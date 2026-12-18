@@ -298,7 +298,12 @@ pub(crate) fn top_up_metered_bound(network: &PlatformVersion) -> (u64, u64) {
 pub(crate) fn create_metered_bound(network: &PlatformVersion, keys: usize) -> (u64, u64) {
     let per_byte = address_entry_per_byte(network);
     let per_key = (KEY_STORED_BYTES * per_byte)
-        .saturating_add(network.fee_version.signature.verify_signature_ecdsa_secp256k1)
+        .saturating_add(
+            network
+                .fee_version
+                .signature
+                .verify_signature_ecdsa_secp256k1,
+        )
         .saturating_add(KEY_LOOKUP_OPS);
     let base = (IDENTITY_STORED_BYTES * per_byte)
         .saturating_add(per_key.saturating_mul(keys as u64))

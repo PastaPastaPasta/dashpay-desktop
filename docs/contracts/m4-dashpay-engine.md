@@ -2931,6 +2931,7 @@ pub struct RegistrationQuote {
     pub fee_duffs: u64,
     pub total_duffs: u64,
     pub remaining_credits: u64,
+    pub writes_credits: u64,
     pub available_duffs: u64,
     pub grant: GrantRequest,
     pub readiness: Option<ShieldedReadiness>,
