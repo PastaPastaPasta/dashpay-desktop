@@ -41,7 +41,7 @@ import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
@@ -1547,7 +1547,7 @@ export const HANDLERS: Handlers = {
   dashpay_send_request: ({ walletId, identity, to, scan, username, grant }, ctx) => {
     const { world } = ctx;
     const dp0 = dashpay(world, walletId);
-    if (username !== null && !checkUsername(username.trim().replace(/\.dash$/i, "")).valid) throw fail("invalid_argument", "not a username");
+    if (username !== null && !dpnsUsernameValid(username.trim().replace(/\.dash$/i, ""))) throw fail("invalid_argument", "not a username");
     if (!isIdentityId(identity) || !isIdentityId(to)) throw fail("invalid_argument", "not an identity id");
     let claim: FixtureScan | undefined;
     if (scan !== null) {
