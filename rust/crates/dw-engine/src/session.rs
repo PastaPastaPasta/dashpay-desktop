@@ -500,6 +500,7 @@ pub struct NetworkSession {
     pub(crate) wallet_lifecycle: WalletLifecycle,
     pub(crate) pending_trezor:
         Mutex<Option<(key_wallet::bip32::ExtendedPubKey, std::time::Instant)>>,
+    pub(crate) trezor_prompts: crate::trezor::Prompts,
     live: RwLock<Option<Live>>,
     pump: Mutex<Option<PumpTask>>,
     /// Inputs of prepared, not yet settled transactions (E2 send).
@@ -1105,6 +1106,7 @@ impl NetworkSession {
             hold_platform_send: Default::default(),
             wallet_lifecycle: WalletLifecycle::default(),
             pending_trezor: Mutex::default(),
+            trezor_prompts: Default::default(),
             live: RwLock::new(Some(Live {
                 manager: Arc::clone(&manager),
                 persister,

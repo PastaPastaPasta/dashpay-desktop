@@ -877,6 +877,7 @@ pub struct TxDraft {
     /// Binds the drafts's `PreparedTx`s to it.
     id: u64,
     state: Mutex<DraftState>,
+    psbt_payment: Mutex<Option<psbt::DraftPayment>>,
     /// Coins coin control may spend although a tracked asset lock reserves
     /// them: only Repair's self-spend sets any (E0-04 §6.5,
     /// [`crate::coins::WalletCoin::self_spend_selectable`]).
@@ -959,7 +960,21 @@ struct Resolved {
     address_book: bool,
 }
 
+type RecipientRecord = (String, Option<String>, Option<String>);
+
+struct MetadataPolicy {
+    address_book: bool,
+    coinjoin_send: bool,
+}
+
 impl Resolved {
+    fn recipient_records(&self) -> Vec<RecipientRecord> {
+        self.recipients
+            .iter()
+            .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
+            .collect()
+    }
+
     fn check_invoice(
         &self,
         invoice: Option<&(String, u64, tokio::time::Instant)>,
@@ -1154,6 +1169,7 @@ impl NetworkSession {
             session: Arc::clone(self),
             wallet_id,
             id: NEXT_DRAFT_ID.fetch_add(1, Ordering::Relaxed),
+            psbt_payment: Mutex::new(None),
             state: Mutex::new(DraftState {
                 recipients: Vec::new(),
                 source: CoinSource::Any,
@@ -2201,9 +2217,7 @@ impl TxDraft {
                 .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
                 .await?;
             check_swap_deposit_outputs(&tx, &vault_script, vault_value, &op_return, &vin0_script)?;
-            let records = (r.recipients.iter())
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect();
+            let records = r.recipient_records();
             Some((tx, change_script, records))
         } else if r.no_change {
             let outputs: Vec<TxOut> = r
@@ -2221,9 +2235,7 @@ impl TxDraft {
             let tx = session
                 .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
                 .await?;
-            let records = (r.recipients.iter())
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect();
+            let records = r.recipient_records();
             Some((tx, r.plan.inputs[0].address.script_pubkey(), records))
         } else if r.pooled {
             let mut outputs: Vec<TxOut> = (r.recipients.iter().zip(&r.plan.amounts))
@@ -2361,11 +2373,7 @@ impl TxDraft {
             wallet_id,
             draft_id: self.id,
             summary,
-            records: r
-                .recipients
-                .iter()
-                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
-                .collect(),
+            records: r.recipient_records(),
             owner,
             generation,
             signed: Mutex::new(Some(Arc::new(signed))),
@@ -3266,7 +3274,7 @@ pub struct PreparedTx {
     draft_id: u64,
     summary: PreparedSummary,
     /// (address, label, message) per recipient, written at broadcast.
-    records: Vec<(String, Option<String>, Option<String>)>,
+    records: Vec<RecipientRecord>,
     /// Its claim on its inputs in the engine's reservations: released by
     /// this owner only, never by outpoint (DEC-179).
     owner: SpendOwner,
@@ -3623,8 +3631,26 @@ impl NetworkSession {
         wallet_id: WalletId,
         prepared: &PreparedTx,
     ) -> Result<(), EngineError> {
-        let messages: Vec<&str> = prepared
-            .records
+        self.save_send_metadata(
+            wallet_id,
+            prepared.summary.txid.clone(),
+            &prepared.records,
+            MetadataPolicy {
+                address_book: prepared.contact.is_none() && prepared.address_book,
+                coinjoin_send: prepared.coinjoin_send,
+            },
+        )
+        .await
+    }
+
+    async fn save_send_metadata(
+        &self,
+        wallet_id: WalletId,
+        txid: String,
+        records: &[RecipientRecord],
+        policy: MetadataPolicy,
+    ) -> Result<(), EngineError> {
+        let messages: Vec<&str> = records
             .iter()
             .filter_map(|(_, _, m)| m.as_deref())
             .collect();
@@ -3632,10 +3658,7 @@ impl NetworkSession {
         // A contact payment's address changes with every payment: the
         // contacts list names its payee, the address book does not (D10).
         // Nor does it name a one-time address such as a swap deposit.
-        let records = match prepared.contact {
-            None if prepared.address_book => &prepared.records[..],
-            _ => &[][..],
-        };
+        let records = if policy.address_book { records } else { &[] };
         // After the hand-off: a wallet closed meanwhile keeps the payment
         // sent and skips what only it would show.
         let skipped = || {
@@ -3690,12 +3713,10 @@ impl NetworkSession {
             .zip(other_wallet_owned)
             .map(|(((a, l, _), mine), other)| (a.clone(), l.clone(), mine, other))
             .collect();
-        let txid = prepared.summary.txid.clone();
-        let coinjoin_send = prepared.coinjoin_send;
         let id = wallet_id.to_string();
         self.appdb_op(move |db| {
             let now = now_secs();
-            if coinjoin_send {
+            if policy.coinjoin_send {
                 db.set_setting(&id, &format!("{COINJOIN_SEND_PREFIX}{txid}"), Some("1"))?;
             }
             if let Some(m) = &message {

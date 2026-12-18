@@ -280,10 +280,21 @@ export function usePlainSpendable(walletId: string) {
   return useQuery({ queryKey: [...keys.coinsAll(walletId), "plainSpendable"], queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
 }
 
+export function useIsTrezor(walletId: string) {
+  return useWallets(false).data?.some((w) => w.walletId === walletId && w.trezor) === true;
+}
+
+// Pairing can reuse a loaded xpub wallet. Keep its old reads and errors out of the paired view.
+function useSoftwareWalletRead(walletId: string, queryKey: readonly string[], enabled = true) {
+  return useIsTrezor(walletId)
+    ? { queryKey: [...queryKey, "trezor"], enabled: false, placeholderData: null }
+    : { queryKey, enabled };
+}
+
 /** The wallet's Platform addresses; `null` while dw-app has no such command (api/pending.ts). */
 export function usePlatformAddresses(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.platformAddresses(walletId), queryFn: () => b.platformAddresses(walletId), retry: false });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.platformAddresses(walletId)), queryFn: () => b.platformAddresses(walletId), retry: false });
 }
 
 export const PENDING_MOVE_REFETCH_MS = 30_000;
@@ -327,9 +338,8 @@ export function usePlatformActivity(walletId: string, enabled = true) {
   const b = useBackend();
   const client = useQueryClient();
   const q = useQuery({
-    queryKey: keys.platformActivity(walletId),
+    ...useSoftwareWalletRead(walletId, keys.platformActivity(walletId), enabled),
     queryFn: () => b.platformActivity(walletId),
-    enabled,
     retry: false,
     refetchInterval: (query) => platformActivityRefetchMs(query.state.data),
   });
@@ -386,7 +396,7 @@ export function usePlatformFundQuote(walletId: string, amount: FundAmount | null
 /** The locks "Add from Dash wallet" made that are not applied yet; `null` while dw-app has no such command. */
 export function usePendingPlatformFunds(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.pendingPlatformFunds(walletId), queryFn: () => b.pendingPlatformFunds(walletId), retry: false });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.pendingPlatformFunds(walletId)), queryFn: () => b.pendingPlatformFunds(walletId), retry: false });
 }
 
 /** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet.
@@ -419,8 +429,10 @@ export const SEND_ROUTE_WATCH_MS = 3_000;
 /** The wallet's two-step payments. `watchMs`: read this often instead, while a sheet shows one on its way. */
 export function useSendRoutes(walletId: string, watchMs?: number) {
   const b = useBackend();
+  const { queryKey, enabled } = useSoftwareWalletRead(walletId, keys.sendRoutes(walletId));
   return useQuery({
-    queryKey: keys.sendRoutes(walletId),
+    queryKey,
+    enabled,
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
@@ -449,9 +461,8 @@ export function shieldedStatusRefetchMs(status: ShieldedStatus | null | undefine
 export function useShieldedStatus(walletId: string, pollWhileSyncing = false, enabled = true) {
   const b = useBackend();
   return useQuery({
-    queryKey: keys.shieldedStatus(walletId),
+    ...useSoftwareWalletRead(walletId, keys.shieldedStatus(walletId), enabled),
     queryFn: () => takenRead(`status:${walletId}`, () => b.shieldedStatus(walletId)),
-    enabled,
     retry: false,
     refetchInterval: pollWhileSyncing ? (q) => (q.state.status === "error" ? SHIELDED_SCAN_POLL_MS : shieldedStatusRefetchMs(q.state.data)) : false,
   });
@@ -492,9 +503,8 @@ export function shieldedSyncInfoRefetchMs(info: ShieldedSyncInfo | null | undefi
 export function useShieldedSyncInfo(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
-    queryKey: keys.shieldedSyncInfo(walletId),
+    ...useSoftwareWalletRead(walletId, keys.shieldedSyncInfo(walletId), enabled),
     queryFn: () => takenRead(`info:${walletId}`, () => b.shieldedSyncInfo(walletId)),
-    enabled,
     retry: false,
     refetchInterval: (q) => shieldedSyncInfoRefetchMs(q.state.data, q.state.status === "error"),
   });
@@ -532,7 +542,7 @@ export function useShieldedBind(walletId: string, info: ShieldedSyncInfo | null 
 /** The Core → Shielded locks not known to be applied; `null` while dw-app has no such command. */
 export function useUnfinishedTransfers(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.unfinishedTransfers(walletId), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.unfinishedTransfers(walletId)), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
 }
 
 /** The account's activity with its moves of several transitions folded (history/shieldedMoves.ts). A
@@ -559,7 +569,7 @@ export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistor
  * moves are read with the rows, so a move's rows are one from the first frame. */
 export function useShieldedHistory(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistoryWithMoves(b, walletId, signal), retry: false, enabled });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.shieldedHistory(walletId), enabled), queryFn: ({ signal }) => readShieldedHistoryWithMoves(b, walletId, signal), retry: false });
 }
 
 /** A quote of either kind, with the grant it asks for. */
@@ -928,7 +938,7 @@ export function useReceiveAddress(walletId: string) {
 /** The DashPay username a Receive QR carries (DP3-03); `null` without one. */
 export function useReceiveUsername(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.receiveUsername(walletId), queryFn: () => b.receiveUsername(walletId) });
+  return useQuery({ ...useSoftwareWalletRead(walletId, keys.receiveUsername(walletId)), queryFn: () => b.receiveUsername(walletId) });
 }
 
 /** The wallet's username default (DP3-03b): absent/"0" is off, "1" is on. Explicit per-request choices override it. Off while a change is under way (D22). */
