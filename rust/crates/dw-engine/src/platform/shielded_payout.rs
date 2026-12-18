@@ -504,6 +504,30 @@ impl NetworkSession {
         });
     }
 
+    /// Marks each row of `rows` that is a payment the Dash wallet made to
+    /// someone else's shielded address and whose link this install kept when
+    /// it made it: one whose id an `activity:<txid>` dispatch mark of `wallet`
+    /// names. A payment whose mark this install did not write (no single row matched,
+    /// the app stopped first, a restored wallet or another install of the
+    /// seed) is not marked. Reads the marks only; a failed read marks none.
+    pub(crate) async fn mark_core_payments(&self, wallet: WalletId, rows: &mut [ShieldedActivity]) {
+        if rows.is_empty() {
+            return;
+        }
+        let scope = format!("shield-dispatch:{wallet}");
+        let marks = match self
+            .appdb_op(move |db| db.settings_with_prefix(&scope, "activity:"))
+            .await
+        {
+            Ok(marks) => marks,
+            Err(error) => {
+                tracing::warn!(%wallet, %error, "could not read the Shielded payment marks");
+                return;
+            }
+        };
+        mark_core_payments_by_id(rows, marks.into_iter().map(|(_, id)| id));
+    }
+
     /// Names the contact a payout paid on each withdrawal of `rows` (P10):
     /// by the payout row whose transition the row's artifact carries, else
     /// by the destination address through the payee scripts.
@@ -598,6 +622,21 @@ pub(crate) fn mark_withdrawals_by_owner(
     }
 }
 
+/// Sets `paid_from_core` on each row of `rows` whose id is one of `ids`;
+/// nothing else of a row changes.
+pub(crate) fn mark_core_payments_by_id(
+    rows: &mut [ShieldedActivity],
+    ids: impl IntoIterator<Item = String>,
+) {
+    let ids: std::collections::HashSet<String> = ids.into_iter().collect();
+    if ids.is_empty() {
+        return;
+    }
+    for row in rows.iter_mut().filter(|r| ids.contains(&r.id)) {
+        row.paid_from_core = true;
+    }
+}
+
 #[cfg(test)]
 mod own_withdrawal_tests {
     use super::super::shielded::ShieldedActivityStatus;
@@ -623,7 +662,44 @@ mod own_withdrawal_tests {
             core_txid: None,
             not_before: None,
             not_after: None,
+            paid_from_core: false,
         }
+    }
+
+    /// A row whose id a payment's dispatch mark names was paid by the Dash
+    /// wallet; every other row, a send from the pool included, was not, and
+    /// nothing else of a row changes.
+    #[test]
+    fn a_payment_from_core_is_marked_by_its_dispatch_mark_alone() {
+        let mut rows = vec![
+            ShieldedActivity {
+                id: "paid".into(),
+                ..row(ShieldedActivityKind::Sent, None)
+            },
+            ShieldedActivity {
+                id: "own".into(),
+                ..row(ShieldedActivityKind::Sent, None)
+            },
+            ShieldedActivity {
+                id: "add".into(),
+                ..row(ShieldedActivityKind::ShieldFromCore, None)
+            },
+        ];
+        let before = rows.clone();
+        mark_core_payments_by_id(&mut rows, ["paid".to_owned(), "gone".to_owned()]);
+        let marked: Vec<_> = rows.iter().map(|r| r.paid_from_core).collect();
+        assert_eq!(marked, [true, false, false]);
+        for (row, was) in rows.iter().zip(&before) {
+            assert_eq!(
+                ShieldedActivity {
+                    paid_from_core: false,
+                    ..row.clone()
+                },
+                *was
+            );
+        }
+        mark_core_payments_by_id(&mut rows, []);
+        assert!(rows[0].paid_from_core);
     }
 
     /// Pay's send from Shielded to someone's Dash address is a payment out;

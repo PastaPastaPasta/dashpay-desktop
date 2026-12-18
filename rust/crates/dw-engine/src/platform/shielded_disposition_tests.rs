@@ -485,6 +485,51 @@ fn history_marks_a_proved_unsent_shielded_create_released() {
     );
 }
 
+/// A payment this install made to someone else's shielded address reads as
+/// paid from Core once its link is kept (`write_payment`'s `activity:` mark,
+/// as `keep_payment` writes it); a send from the pool does not, and nothing
+/// else of either row changes.
+#[test]
+fn history_marks_a_linked_payment_from_core_and_nothing_else() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
+    let (session, wallet) = first_launch(&engine);
+    spent_create(&engine, &session, wallet);
+    let read = || {
+        engine
+            .block_on(session.dashpay(wallet).shielded_history(0, 10))
+            .unwrap()
+    };
+    let before = read();
+    assert!(before.iter().all(|row| !row.paid_from_core));
+
+    let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+    engine.block_on(async move {
+        let coordinator = pool::coordinator(&s, &m, None).await.unwrap();
+        let row = (coordinator.store().read().await)
+            .get_activity_by_entry_id(subwallet(wallet), &[1; 32])
+            .unwrap()
+            .unwrap();
+        let txid = <dashcore::Txid as dashcore::hashes::Hash>::from_byte_array([0x5e; 32]);
+        s.appdb_op(move |db| crate::platform::shielded_kept::write_payment(db, wallet, txid, &row))
+            .await
+            .unwrap();
+    });
+    let after = read();
+    let paid: Vec<_> = (after.iter())
+        .filter(|row| row.paid_from_core)
+        .map(|row| row.id.clone())
+        .collect();
+    assert_eq!(paid, [hex::encode([1; 32])]);
+    let unmarked: Vec<_> = (after.into_iter())
+        .map(|row| crate::platform::ShieldedActivity {
+            paid_from_core: false,
+            ..row
+        })
+        .collect();
+    assert_eq!(unmarked, before);
+}
+
 #[test]
 fn removal_preserves_a_legacy_consumed_create_proof() {
     for cut in [Cut::Stop, Cut::EraseFails] {
