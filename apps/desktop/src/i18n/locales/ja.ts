@@ -55,6 +55,8 @@ export const ja: Record<string, Message> = {
   "transfer.review.rows.total": "合計",
   "transfer.review.rows.totalAbout": "合計（約）",
   "transfer.review.rows.totalAtMost": "合計（最大）",
+  "transfer.review.rows.steps": "ステップ",
+  "transfer.review.stepsCount": { other: "{count}ステップ" },
   "transfer.review.feesLine": "{label}：{amount}",
   "transfer.review.sources.mixed": "CoinJoin残高",
   "transfer.review.sources.identity": "ID残高",

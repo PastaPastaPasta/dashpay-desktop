@@ -145,7 +145,7 @@ export type RecoverNote = { kind: "tooSmall"; credits: string } | { kind: "below
 const FEATURE_OFF = "platform.feature_off";
 
 /** A recover note as the card and the sheet say it. */
-export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string): string {
+export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string, mainnet = true): string {
   switch (note.kind) {
     case "tooSmall":
       return RECOVERY_COPY.sheet.recoverTooSmall(duffs(creditsToDuffs(note.credits)));
@@ -154,7 +154,7 @@ export function recoverNoteText(note: RecoverNote, duffs: (d: number) => string)
     case "checking":
       return RECOVERY_COPY.sheet.recoverChecking;
     case "off":
-      return RECOVERY_COPY.sheet.recoverOff;
+      return mainnet ? RECOVERY_COPY.sheet.recoverOff : t("settings.experimental.disabledInSettings");
     case "failed":
       return RECOVERY_COPY.sheet.recoverFailed;
   }
@@ -289,13 +289,16 @@ export interface SheetLine {
   text: string;
 }
 
-export function sheetCopy(locks: readonly UnfinishedLock[], mainnet: boolean): { intros: SheetLine[]; footers: SheetLine[] } {
+export function sheetCopy(locks: readonly UnfinishedLock[], off: boolean, mainnet = true): { intros: SheetLine[]; footers: SheetLine[] } {
   const refused = locks.filter(partlyUsed);
   const intros: SheetLine[] = [];
   const footers: SheetLine[] = [];
   if (refused.length > 0) {
-    intros.push({ kind: "recover", text: mainnet ? RECOVERY_COPY.sheet.introRecoverOff : RECOVERY_COPY.sheet.introRecover });
-    if (!mainnet) footers.push({ kind: "recover", text: RECOVERY_COPY.sheet.footerRecover });
+    intros.push({
+      kind: "recover",
+      text: off ? (mainnet ? RECOVERY_COPY.sheet.introRecoverOff : t("settings.experimental.disabledInSettings")) : RECOVERY_COPY.sheet.introRecover,
+    });
+    if (!off) footers.push({ kind: "recover", text: RECOVERY_COPY.sheet.footerRecover });
   }
   return { intros, footers };
 }
@@ -350,6 +353,7 @@ export class RecoveryModel extends Model {
   notes = new Map<string, RecoverNote>();
   /** The recover waiting for the user's confirmation. */
   asking: RecoverAsk | null = null;
+  #recoverMainnet = true;
   readonly grants: GrantModel;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
@@ -394,8 +398,9 @@ export class RecoveryModel extends Model {
 
   /** Reads what is left on a partly used lock from Platform's proved state now; enough to move asks
    * the user to confirm (`asking`). `duffs` formats an amount for the card's line. */
-  async askRecover(lock: UnfinishedLock, duffs: (d: number) => string): Promise<void> {
+  async askRecover(lock: UnfinishedLock, duffs: (d: number) => string, mainnet = true): Promise<void> {
     if (this.running) return;
+    this.#recoverMainnet = mainnet;
     const key = lockKey(lock);
     this.notes.delete(key);
     this.#set({ kind: "running" });
@@ -417,7 +422,7 @@ export class RecoveryModel extends Model {
     this.notes.set(key, note);
     // The quote may have changed what is listed (a fresh too-small value).
     if (note.kind === "tooSmall") notifySettled();
-    this.#set({ kind: "done", text: recoverNoteText(note, duffs), recover: true });
+    this.#set({ kind: "done", text: recoverNoteText(note, duffs, mainnet), recover: true });
   }
 
   /** The user confirmed: the recover runs under a grant of exactly the quoted credits. */
@@ -518,11 +523,11 @@ export class RecoveryModel extends Model {
       // Checking may have gone through; a refusal before the signature did not.
       const note: RecoverNote = got.value.kind === "notApplied" ? refusalNote(got.value.error) : { kind: "checking" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String), recover: true };
+      return { kind: "done", text: recoverNoteText(note, String, this.#recoverMainnet), recover: true };
     } catch (error) {
       const note: RecoverNote = isAppError(error) ? refusalNote(error.code) : { kind: "failed" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String), recover: true };
+      return { kind: "done", text: recoverNoteText(note, String, this.#recoverMainnet), recover: true };
     }
   }
 

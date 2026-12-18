@@ -3066,6 +3066,8 @@ dependencies = [
  "prost",
  "secp256k1 0.33.1",
  "thiserror 2.0.21",
+ "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]

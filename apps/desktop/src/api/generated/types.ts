@@ -1759,7 +1759,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -2108,7 +2108,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -4104,7 +4104,7 @@ externalSent: number | null,
  * The unsigned transaction's txid: the same for every copy of the
  * payment whatever its signatures or other PSBT fields (U-05 D40).
  */
-unsignedTxid: string, };
+unsignedTxid: string, finalizedTxid: string | null, };
 
 /**
  * `PsbtFailure`: a PSBT could not be read, signed or sent.
@@ -5094,7 +5094,12 @@ notBefore?: number,
 /**
  * Latest possible time (UNIX seconds) for an undated scan-derived row.
  */
-notAfter?: number, };
+notAfter?: number,
+/**
+ * A payment the Dash wallet made to someone else's shielded address:
+ * its Core asset lock paid it, not the pool.
+ */
+paidFromCore?: boolean, };
 
 export type ShieldedActivityKind = "shield" | "shieldFromCore" | "received" | "sent" | "unshield" | "withdrawal" | "identityCreate" | "identityTopUp" | "spend";
 
@@ -5127,7 +5132,12 @@ export type ShieldedHoldReason = "inFlight" | "carriedOver";
  * own Dash wallet or Platform address); each `…Every` says it takes every
  * spendable note.
  */
-export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean, spendable: string, };
+export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean,
+/**
+ * What later moves would move after `whole`: 0 when `whole` takes
+ * every note that moves.
+ */
+rest: string, spendable: string, };
 
 /**
  * What a move call did.
@@ -5306,7 +5316,12 @@ export type ShieldedSpendQuote = { credits: string, feeCredits: string, totalCre
 /**
  * For an unshield, what reaches the Core address.
  */
-expectedDuffs: number | null, grant: GrantRequest, };
+expectedDuffs: number | null, grant: GrantRequest,
+/**
+ * How many transitions it takes, one after another: 1, or a move's
+ * plan (`shieldedMoveQuote`).
+ */
+transitions: number, };
 
 /**
  * Where a spend stands when the call returns. `pending`: the wallet
@@ -5838,6 +5853,8 @@ export type TransfersReport = { kind: LockKind, resumed: number, completed: numb
 
 export type TrezorAccount = { xpub: string, firstAddress: string, };
 
+export type TrezorPrompt = { "kind": "pin", promptId: string, } | { "kind": "passphrase", promptId: string, } | { "kind": "pairPassphrase", promptId: string, } | { "kind": "pairAddress", promptId: string, address: string, };
+
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).
  */
@@ -6170,9 +6187,16 @@ bitrefillGiftCardsNetworks: Array<string>,
  */
 cardsrelayGiftCardsNetworks: Array<string>,
 /**
- * Networks on which the user enabled experimental WalletConnect.
+ * Networks on which the user enabled experimental WalletConnect
+ * (`mainnet`, `testnet`).
  */
 walletConnectNetworks: Array<string>,
+/**
+ * Per-network overrides for experimental and network-gated features:
+ * network dir name -> (feature key -> enabled). Absent entries follow
+ * the network's default.
+ */
+experimentalOverrides: { [key in string]: { [key in string]: boolean } },
 /**
  * Home's shortcut bar as each wallet's user arranged it: wallet id to
  * shortcut ids in order, at most 8. A wallet not listed shows the
@@ -6637,7 +6661,7 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**
@@ -6651,7 +6675,7 @@ dpnsUsername: string | null,
 /**
  * No signing keys are available (the vault holds no seed for it).
  */
-watchOnly: boolean,
+watchOnly: boolean, trezor: boolean,
 /**
  * The vault holds the wallet's recovery phrase.
  */

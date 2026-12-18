@@ -21,7 +21,7 @@ import { sidebarJoins } from "../components/shell";
 import { showToast } from "../components/toast";
 import { useT, type Translate } from "../i18n";
 import { savePrefs } from "../settings/prefs";
-import { walletConnectPlatformSupported } from "../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../walletconnect/model";
 import "./everyday.css";
 
 type Tone = "green" | "blue" | "lightBlue" | "orange" | "gray";
@@ -78,15 +78,17 @@ function ShortcutIcon({ id }: { id: ShortcutId }) {
 /** What decides which destinations this wallet has, read the way the shell reads it. */
 function useShortcutContext(walletId: string, network: NetworkInfo, shielded: boolean): ShortcutContext {
   const compact = useCompact();
-  const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
+  const walletConnect = useUi((s) => walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && s.prefs.walletConnectNetworks.includes(network.dirName));
   const status = useDashPayShell(walletId).status;
   const lock = useLockStatus();
+  const trezor = useWallets().data?.some((w) => w.walletId === walletId && w.trezor) === true;
   return {
     compact,
     walletConnect,
     joined: status !== undefined && !sidebarJoins(status),
     canLock: lock.data?.encrypted === true,
     shielded,
+    trezor,
   };
 }
 

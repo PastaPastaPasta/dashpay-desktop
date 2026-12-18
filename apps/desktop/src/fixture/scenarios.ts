@@ -21,7 +21,7 @@ import { newCreditsWorld, topUpStep, withdrawalId, withdrawPayout, type CreditsW
 import { buildCoins, newReceiveWorld, newSendWorld, receiveAddress, type ReceiveWorld, type SendWorld } from "./send";
 import { seededRoute } from "./sendRoute";
 import { newToolsWorld, type ToolsWorld } from "./tools";
-import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
+import { fixtureTrezorXpub, newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
 import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./recovery";
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
@@ -33,7 +33,7 @@ import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from ".
 import { masternodesScenarios, noMasternodesWorld, type MasternodesWorld } from "./masternodes";
 import { newSharedWorld, sharedScenarios, type SharedWorld } from "./shared";
 import { transferScenarios } from "./transfer";
-import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs } from "./vault";
+import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs, walletIdOf } from "./vault";
 import { COIN } from "../format/amount";
 import { buildRows, caughtUp, FIXTURE_NOW, FUNDED_BALANCES, makeIds, prng, secs, XSS_PAYLOADS, ZERO_BALANCES, type HistoryVariant } from "./wallet";
 import type { WalletConnectWorld } from "./walletconnect";
@@ -327,7 +327,7 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
       name,
       customName: name,
       dpnsUsername: null,
-      watchOnly: false,
+      watchOnly: false, trezor: false,
       hasMnemonic: true,
       legacyIssued: false,
       raisedLookahead: false,
@@ -979,6 +979,15 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
 function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known" | "auto">> = {}): World {
   const own = receiveAddress(w.wallets[0], 0, null).address;
   w.sendRoutes = { [FIXTURE_WALLET_ID]: [{ ...seededRoute(source, state, own), ...seen }] };
+  return w;
+}
+
+function trezorWallet(theme: ThemeName | null, paired: boolean): World {
+  const w = withStatus(base(theme), { kind: "noIdentity", reason: "watchOnly" });
+  w.phrases = {};
+  w.lock = { ...w.lock, walletsWithSecrets: [] };
+  const walletId = paired ? FIXTURE_WALLET_ID : walletIdOf(`xpub ${fixtureTrezorXpub()}`);
+  w.wallets[0].summary = { ...w.wallets[0].summary, walletId, watchOnly: true, trezor: paired, hasMnemonic: false };
   return w;
 }
 
@@ -1901,13 +1910,24 @@ const SCENARIOS = {
     w.pending.platform!.receive.address = "tdash1kxk5g3wz9mqhz0pnr8x0a2nxzv3xwq7kp6yvr9h5q9u8fz4d7lqsr8a2cd";
     return w;
   },
-  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes the most eight transitions move, and From
-   * says how much of the balance that is. */
+  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes all of it, less eleven transitions' fees, and
+   * the review says the eleven. */
   "shielded-many-notes": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(66).fill("10000000000");
     s.balance = "660000000000";
+    return w;
+  },
+  /** As `shielded-many-notes`, and a payment authorised now signs with a lease's own key (the vault opened
+   * for that payment alone): a move takes at most five transitions. The line under the amount says the most
+   * one move takes, and with it filled, what later moves take. */
+  "shielded-many-notes-own-key": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("10000000000");
+    s.balance = "660000000000";
+    s.ownKey = true;
     return w;
   },
   /** Shielded's 10.5 is three notes of 1 in account 0 and an identity's tip account's nine (six of 1, three
@@ -1928,23 +1948,25 @@ const SCENARIOS = {
     w.pending.shielded!.moveStopsAt = 1;
     return w;
   },
-  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: Max takes the most
-   * eight transitions move across both, and the line under the amount says so. */
+  /** Shielded's 18 is three notes of 1 in account 0 and sixty of 0.25 in the tip account: on a lease's own
+   * key Max takes the most five transitions move across both, and the line under the amount says so. */
   "shielded-tip-mixed-many": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(3).fill("100000000000");
     s.tipNotes = Array(60).fill("25000000000");
     s.balance = "1800000000000";
+    s.ownKey = true;
     return w;
   },
-  /** As `shielded-many-notes` at the longest figures a wallet holds: sixty-six notes of 18,181.81…, so
-   * the line under the amount and From say figures of eight digits and more. */
+  /** As `shielded-many-notes-own-key` at the longest figures a wallet holds: sixty-six notes of 18,181.81…,
+   * so the line under the amount and From say figures of eight digits and more. */
   "shielded-many-large-notes": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
     s.notes = Array(66).fill("1818181818181818");
     s.balance = "119999999999999988";
+    s.ownKey = true;
     return w;
   },
   /** A move whose first transition went and whose second waits: for its address to be the wallet's again (a
@@ -2673,6 +2695,8 @@ const SCENARIOS = {
     ];
     return w;
   },
+  "trezor": (t) => trezorWallet(t, true),
+  "trezor-unpaired": (t) => trezorWallet(t, false),
   /** The funded wallet watch-only: Pay opens Advanced ▸ Unsigned transaction (PSBT), Review makes a
    * PSBT, and the confirm sheet offers Create Unsigned only (P15, U-05 D18). */
   "watch-only": (t) => {

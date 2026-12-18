@@ -95,15 +95,7 @@ const STATES: State[] = [
       await page.getByTestId("onboarding-done").waitFor();
     },
   },
-  {
-    name: "onboarding-welcome",
-    roots: ONBOARDING,
-    open: async (page, theme, lang) => {
-      await welcome(page, theme, lang);
-      await page.locator(".onboarding-advanced summary").click();
-      await page.getByTestId("onboarding-24-words").waitFor();
-    },
-  },
+  { name: "onboarding-welcome", roots: ONBOARDING, open: welcome },
   {
     name: "onboarding-passphrase-error",
     roots: ONBOARDING,
@@ -116,7 +108,15 @@ const STATES: State[] = [
       await page.getByTestId("onboarding-skip-passphrase").waitFor();
     },
   },
-  { name: "onboarding-show-phrase", roots: ONBOARDING, open: showPhrase },
+  {
+    name: "onboarding-show-phrase",
+    roots: ONBOARDING,
+    open: async (page, theme, lang) => {
+      await showPhrase(page, theme, lang);
+      await page.getByTestId("create-advanced").locator("summary").click();
+      await page.getByTestId("onboarding-24-words").waitFor();
+    },
+  },
   {
     name: "onboarding-verify-mistake",
     roots: ONBOARDING,

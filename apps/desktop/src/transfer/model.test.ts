@@ -17,7 +17,7 @@ import { engineMoveQuote, engineSpendQuote, moveThrough, NINE_NOTES, NOTE_SETS, 
 import { protocolBaseFee } from "../fixture/shielded";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedRest, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -353,6 +353,10 @@ describe("routes", () => {
     // Once the hold settles, the line falls back by the balance, with no other notice.
     expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect(mainnetOff("0", 0, fmt).text).toBe(empty.text);
+    // Disabled via Settings on a non-mainnet network uses settings-aware copy instead of mainnet wording.
+    expect(mainnetOff("0", 0, fmt, false).text).toBe("Disabled in Settings for this network.");
+    expect(mainnetOff("40000000000", 0, fmt, false).text).toBe("0.4 DASH is on Platform. It's still yours, but Platform address transfers are disabled in Settings for this network.");
+    expect(heldExitRest(mainnetOff("50000000000", 1, fmt, false), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. Platform address transfers are disabled in Settings for this network.");
   });
 
   it("list the pools this dw-app has; Mixed coins is not one", () => {
@@ -599,7 +603,7 @@ describe("Max", () => {
   });
 
   it("of Shielded → Dash wallet is the balance less the fee, in whole duffs", () => {
-    const quote = { credits: "125000000000", feeCredits: "20000500", totalCredits: "0", expectedDuffs: 0, grant: { maxDuffs: 0, maxCredits: "0" } } satisfies ShieldedSpendQuote;
+    const quote = { credits: "125000000000", feeCredits: "20000500", totalCredits: "0", expectedDuffs: 0, grant: { maxDuffs: 0, maxCredits: "0" }, transitions: 1 } satisfies ShieldedSpendQuote;
     expect(shieldedSpendMax({ ok: true, quote }, 125_000_000)).toBe(124_979_999);
     const short = appError(SHIELDED_CODES.insufficientFunds, { kind: "credits", needed: "125020000000", available: "125000000000" });
     expect(shieldedSpendMax({ ok: false, error: short }, 125_000_000)).toBe(124_980_000);
@@ -658,6 +662,16 @@ describe("Max", () => {
     expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "core")).toBe(520_000_000);
     expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "platform")).toBeNull();
     expect(shieldedLimit({}, "core")).toBeNull();
+  });
+
+  it("with what one move takes filled, the limit's line says what later moves take; else it keeps the limit", () => {
+    const pools = { shieldedMost: { core: 297_000_000, platform: null }, shieldedRest: { core: 357_000_000, platform: null } };
+    expect(shieldedRest(pools, "core", true)).toBe(357_000_000);
+    expect(shieldedRest(pools, "core", false)).toBeNull();
+    // No limit (one move takes every note), or nothing later moves take.
+    expect(shieldedRest(pools, "platform", true)).toBeNull();
+    expect(shieldedRest({ shieldedMost: { core: 297_000_000, platform: null } }, "core", true)).toBeNull();
+    expect(shieldedRest({ shieldedMost: { core: null, platform: null }, shieldedRest: { core: 357_000_000, platform: null } }, "core", true)).toBeNull();
   });
 
   it("re-quotes once and fills only from the quote that took it", async () => {

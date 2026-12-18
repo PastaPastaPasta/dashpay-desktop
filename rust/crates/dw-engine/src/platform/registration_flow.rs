@@ -397,6 +397,10 @@ pub(crate) trait RegistrationLib: Send + Sync {
     fn claim_hold(&self) -> Option<RegistrationWait>;
     /// The session's network.
     fn network(&self) -> DashNetwork;
+    /// Whether `feature` is enabled for this registration call.
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        feature.default_for(&self.network())
+    }
     /// `NetworkSession::invitation_status` of the stashed link `link_id`,
     /// with the identity a `Valid` link's claim creates (D26).
     fn invitation(
@@ -2003,7 +2007,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         // funding step's own refusal.
         if matches!(funding, Funding::PlatformAddresses { .. })
             && phase != Phase::KeysPrepared
-            && registration_platform::refuse_on_mainnet(&self.lib.network()).is_err()
+            && registration_platform::require_enabled_lib(self.lib).is_err()
         {
             return Ok(Step::Stop);
         }
@@ -2820,10 +2824,10 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         (funding_credits, fee_reserve_credits): (u64, u64),
         plan: Option<PlatformPlan>,
     ) -> Result<Step, PlatformError> {
-        if let Err(off) = registration_platform::refuse_on_mainnet(&self.lib.network()) {
+        if let Err(off) = registration_platform::require_enabled_lib(self.lib) {
             // This build signs nothing there; a plan stored elsewhere holds.
             return Ok(match plan {
-                None => Step::Fail(off.code(), false),
+                None => Step::Fail(off.code(), true),
                 Some(_) => Step::Park(RegistrationWait::PaymentUnknown),
             });
         }
@@ -3002,8 +3006,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         };
         let lease = self.lease();
         if identity.is_none() {
-            if let Err(error) = super::registration_shielded::refuse_on_mainnet(&self.lib.network())
-            {
+            if let Err(error) = super::registration_shielded::require_enabled_lib(self.lib) {
                 return Ok(self.failed(&error));
             }
             if let Some(wait) = self.lib.claim_hold() {
@@ -4032,6 +4035,10 @@ impl RegistrationLib for PwLib {
         self.session.network().clone()
     }
 
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        self.session.feature_enabled(feature)
+    }
+
     fn claim_hold(&self) -> Option<RegistrationWait> {
         // DP3-04: no funding or claim while Platform writes wait for
         // masternode sync (`Enforcing`); SPV caught up is another reading
@@ -4198,9 +4205,11 @@ impl RegistrationLib for PwLib {
         ask: ShieldedAsk,
         lease: Option<&Lease>,
     ) -> Result<ShieldedOutcome, PlatformError> {
-        let mainnet = self.session.vault.network() == dpp::dashcore::Network::Mainnet;
+        let shielded_reg = self
+            .session
+            .feature_enabled(crate::ExperimentalFeature::ShieldedRegistration);
         let spends = super::shielded_pool::session_keyset_spends(&self.session);
-        if ask.identity.is_none() && !mainnet && lease.is_some() && !spends {
+        if ask.identity.is_none() && shielded_reg && lease.is_some() && !spends {
             return Err(PlatformError::Unavailable);
         }
         let pool = super::shielded_pool::PwShielded::open(&self.session, self.wallet_id).await?;

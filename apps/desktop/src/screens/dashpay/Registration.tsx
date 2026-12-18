@@ -19,7 +19,7 @@ import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../comp
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { useCoreGapText } from "../../payments/coreGap";
-import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
+import { PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
 import { placePageFocus } from "../../app/currentPage";
@@ -49,7 +49,8 @@ import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { t, useT } from "../../i18n";
-import { navigate } from "../../app/ui";
+import { navigate, useUi } from "../../app/ui";
+import { isExperimentalEnabled } from "../../settings/experimental";
 import { transferFor } from "../../transfer/model";
 import { VotingInfoSheet } from "./AboutDashPay";
 import { ShareSheet } from "./ShareSheet";
@@ -757,15 +758,21 @@ type CoreState = "reading" | "read" | "failed";
 function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false) {
   const b = useBackend();
   const shown = useDisplay(network);
-  const mainnet = network.kind === "mainnet";
+  const prefs = useUi((s) => s.prefs);
+  const platformOn = isExperimentalEnabled(prefs, network, "platformRegistration");
+  const shieldedOn = isExperimentalEnabled(prefs, network, "shieldedRegistration");
   const coreRead = useUsernameQuoteRead(walletId, true, identityOnly);
   const core = coreRead.data ?? null;
   const coreState: CoreState = core !== null ? "read" : coreRead.isError ? "failed" : "reading";
   const pools = usePoolBalances(walletId);
-  const readiness = useShieldedReadiness(walletId, !mainnet, identityOnly);
-  const platform = usePlatformSource(walletId, !mainnet, identityOnly);
+  const readiness = useShieldedReadiness(walletId, shieldedOn, identityOnly);
+  const platform = usePlatformSource(walletId, platformOn, identityOnly);
   const shieldedDuffs = known(pools.shielded) ? pools.shielded : null;
   const platformDuffs = known(pools.platform) ? pools.platform : null;
+  const live =
+    platformOn && shieldedOn
+      ? undefined
+      : new Set<PaySource>(["core", ...(platformOn ? ["platform" as const] : []), ...(shieldedOn ? ["shielded" as const] : [])]);
   const pay: PayWithInputs = {
     identityOnly,
     core,
@@ -777,7 +784,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     amount: inputs.amount,
     clock: (secs) => timeText(secs, b.locale),
     discreet: inputs.discreet,
-    live: mainnet ? MAINNET_SOURCES : undefined,
+    live,
   };
   // A balance reads as everywhere else on the device (a phone's two decimals); what a source needs stays exact.
   const held: Record<PaySource, number | null> = { core: core?.availableDuffs ?? null, platform: platformDuffs, shielded: shieldedDuffs };

@@ -18,10 +18,11 @@ import {
   peerInitial,
   verifyStatusText,
   walletConnectError,
+  walletConnectNetworkSupported,
 } from "./model";
 import "./walletconnect.css";
 
-/** Experimental testnet-only WalletConnect v2 page. */
+/** Experimental WalletConnect v2 page (mainnet and testnet). */
 export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
   const backend = useBackend();
@@ -220,7 +221,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     }
   }
 
-  if (network.kind !== "testnet") {
+  if (!walletConnectNetworkSupported(network.kind)) {
     return (
       <Page route="walletConnect">
         <p className="placeholder card-l1" data-testid="walletconnect-unavailable">

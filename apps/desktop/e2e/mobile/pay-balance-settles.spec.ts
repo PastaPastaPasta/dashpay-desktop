@@ -18,7 +18,9 @@ async function sample(page: Page) {
     const frames: Frame[] = [];
     (window as unknown as { __frames: Frame[] }).__frames = frames;
     const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    const tick = () => {
+    // Every frame, and every change to the page between frames: a frame the host starves cannot hide a state the
+    // sheet held for less than a frame.
+    const take = () => {
       const sheet = q("pay-balance-sheet");
       const r = sheet?.getBoundingClientRect();
       frames.push({
@@ -44,8 +46,12 @@ async function sample(page: Page) {
           return `${b.textContent}@${Math.round(x.left)},${Math.round(x.top)},${Math.round(x.width)}`;
         }),
       });
+    };
+    const tick = () => {
+      take();
       requestAnimationFrame(tick);
     };
+    new MutationObserver(take).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
     requestAnimationFrame(tick);
   });
 }

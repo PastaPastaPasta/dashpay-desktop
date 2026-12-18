@@ -958,13 +958,15 @@ impl Inbox {
         Ok(routes)
     }
 
-    /// Parses a testnet `dashpay://connect?...` URI received over WalletConnect,
-    /// validates the session peer's `https` DNS host (and any `cb` callback host
-    /// against it), stores it in [`ConnectLinks`] with a WalletConnect return
-    /// channel, and queues the [`LinkRoute::AppConnect`] for the renderer's
-    /// existing App Connect sheet showing `peer_host` as the origin.
-    pub fn deliver_walletconnect_app_connect(
+    /// Parses a `dashpay://connect?...` URI received over WalletConnect for
+    /// `network` (mainnet or testnet), validates the session peer's `https` DNS
+    /// host (and any `cb` callback host against it), stores it in
+    /// [`ConnectLinks`] with a WalletConnect return channel, and queues the
+    /// [`LinkRoute::AppConnect`] for that network's window.
+    #[allow(clippy::too_many_arguments)]
+    pub fn deliver_walletconnect_app_connect_for_network(
         &self,
+        network: &dw_engine::DashNetwork,
         uri_text: &str,
         peer_url: &str,
         peer_name: &str,
@@ -973,6 +975,15 @@ impl Inbox {
         wallet_id: String,
     ) -> Result<(String, tokio::sync::oneshot::Receiver<ConnectOutcome>), WalletConnectIntakeError>
     {
+        let expected_network = match network {
+            dw_engine::DashNetwork::Mainnet => dw_uri::connect::NetworkSel::Mainnet,
+            dw_engine::DashNetwork::Testnet => dw_uri::connect::NetworkSel::Testnet,
+            _ => {
+                return Err(WalletConnectIntakeError::InvalidParams(
+                    "WalletConnect only supports mainnet and testnet App Connect requests".into(),
+                ));
+            }
+        };
         let peer_host = peer_https_host(peer_url).ok_or_else(|| {
             WalletConnectIntakeError::InvalidParams(
                 "WalletConnect peer URL must be https with a plain DNS host".into(),
@@ -992,9 +1003,9 @@ impl Inbox {
         let parsed = dw_uri::connect::parse(trimmed).map_err(|_| {
             WalletConnectIntakeError::InvalidParams("invalid App Connect URI".into())
         })?;
-        if parsed.network != dw_uri::connect::NetworkSel::Testnet {
+        if parsed.network != expected_network {
             return Err(WalletConnectIntakeError::InvalidParams(
-                "WalletConnect only supports testnet App Connect requests".into(),
+                "App Connect request network does not match this WalletConnect session".into(),
             ));
         }
         if let Some(cb) = &parsed.callback
@@ -1027,7 +1038,7 @@ impl Inbox {
             return Err(WalletConnectIntakeError::InboxFull);
         }
         pre.push_back((
-            "testnet".into(),
+            network.dir_name(),
             LinkRoute::AppConnect {
                 link_id: link_id.clone(),
                 returns_to: None,
@@ -1039,6 +1050,28 @@ impl Inbox {
             },
         ));
         Ok((link_id, rx))
+    }
+
+    #[cfg(test)]
+    pub fn deliver_walletconnect_app_connect(
+        &self,
+        uri_text: &str,
+        peer_url: &str,
+        peer_name: &str,
+        session_topic: String,
+        request_id: u64,
+        wallet_id: String,
+    ) -> Result<(String, tokio::sync::oneshot::Receiver<ConnectOutcome>), WalletConnectIntakeError>
+    {
+        self.deliver_walletconnect_app_connect_for_network(
+            &dw_engine::DashNetwork::Testnet,
+            uri_text,
+            peer_url,
+            peer_name,
+            session_topic,
+            request_id,
+            wallet_id,
+        )
     }
 
     /// Drops an un-taken `pre_routed` App Connect route matching `link_id`.

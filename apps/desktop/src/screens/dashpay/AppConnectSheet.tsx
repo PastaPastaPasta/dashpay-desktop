@@ -395,7 +395,7 @@ function EndActions({ flow, primary, noReturn, walletConnect }: { flow: ConnectF
       {primary}
       {flow.returnsTo !== null && !noReturn && !walletConnect && (
         <DashButton variant="filledBlue" size="large" data-testid="connect-return" disabled={flow.busy} onClick={() => void flow.returnToApp()}>
-          {t("dashpay.connect.return", { host: flow.returnsTo })}
+          <span className="dash-button-label-cut">{t("dashpay.connect.return", { host: flow.returnsTo })}</span>
         </DashButton>
       )}
     </div>

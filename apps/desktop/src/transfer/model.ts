@@ -212,6 +212,8 @@ export interface Pools {
   /** What a move from Shielded to each end can take, in duffs, when it can't take every note (the
    * ceiling of transitions, or notes worth less than their fee); `null`: all of it; `undefined` or unset: not read. */
   shieldedMost?: { core: number | null | undefined; platform: number | null | undefined };
+  /** What later moves would take after one move's most, in duffs, to each end; `null`: nothing, or not read. */
+  shieldedRest?: { core: number | null; platform: number | null };
   /** `null`: this dw-app has no Platform addresses; `undefined`: still being read. `duffs`: what a
    * move of everything would take. */
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
@@ -244,12 +246,21 @@ export interface MainnetOff {
   held: boolean;
   text: string;
   credits: string;
+  mainnet?: boolean;
 }
 
 /** The mainnet state from the addresses' credits and how many records hold them (`heldExitOps`). */
-export function mainnetOff(credits: string, held: number, fmt: (duffs: number) => string): MainnetOff {
-  if (held > 0) return { held: true, text: MAINNET_OFF_COPY.heldExit(held), credits };
+export function mainnetOff(credits: string, held: number, fmt: (duffs: number) => string, mainnet = true): MainnetOff {
+  if (held > 0) return { held: true, text: MAINNET_OFF_COPY.heldExit(held), credits, ...(mainnet ? {} : { mainnet: false }) };
   const duffs = creditsToDuffs(credits);
+  if (!mainnet) {
+    return {
+      held: false,
+      text: duffs > 0 ? t("transfer.platform.settingsHeld", { amount: fmt(duffs) }) : t("settings.experimental.disabledInSettings"),
+      credits,
+      mainnet: false,
+    };
+  }
   return { held: false, text: duffs > 0 ? MAINNET_OFF_COPY.held(fmt(duffs)) : MAINNET_OFF_COPY.moveAndSend, credits };
 }
 
@@ -257,7 +268,8 @@ export function mainnetOff(credits: string, held: number, fmt: (duffs: number) =
  * takes (the hold's inputs). `null` when that is nothing. */
 export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number) => string): string | null {
   const rest = creditsToDuffs(String(BigInt(off.credits) - BigInt(exit)));
-  return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
+  if (rest <= 0) return null;
+  return off.mainnet === false ? t("transfer.platform.settingsHeldExitRest", { rest: fmt(rest) }) : MAINNET_OFF_COPY.heldExitRest(fmt(rest));
 }
 
 /** Whether `pool` is offered as a source: it holds something, or something the sheet explains
@@ -654,6 +666,13 @@ export const MAX_DERIVE = {
  * the amount ("Up to 14.80 DASH per move"). `null` when it takes all of it. */
 export function shieldedLimit(pools: Pick<Pools, "shieldedMost">, to: Pool): number | null {
   return (to === "core" || to === "platform" ? pools.shieldedMost?.[to] : null) ?? null;
+}
+
+/** What the limit's line says once the amount holds what one move takes: what later moves would take (`null`:
+ * the line keeps saying the limit). */
+export function shieldedRest(pools: Pick<Pools, "shieldedMost" | "shieldedRest">, to: Pool, maxOn: boolean): number | null {
+  if (!maxOn || shieldedLimit(pools, to) === null) return null;
+  return (to === "core" || to === "platform" ? pools.shieldedRest?.[to] : null) ?? null;
 }
 
 /** The routes whose form holds the line for Shielded's limit: those from Shielded and their swaps, so a

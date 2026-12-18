@@ -5,7 +5,9 @@
 // every exit and every validity; nothing here infers one.
 
 import { isAppError } from "../api/backend";
-import type { DissolvePreview, MasternodeRow, NetworkInfo, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UnreadableSession } from "../api/generated/types";
+import type { DissolvePreview, MasternodeRow, NetworkInfo, NetworkKind, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UiSettings, UnreadableSession } from "../api/generated/types";
+import { ui } from "../app/ui";
+import { isExperimentalEnabled } from "../settings/experimental";
 import { t } from "../i18n";
 import { serviceError, type Ports } from "./registration";
 
@@ -43,14 +45,25 @@ export const S5_SLICE: SharedSlice = { sign: true, send: true };
 /** The slice before sends: what mainnet renders. */
 export const NO_SENDS: SharedSlice = { sign: false, send: false };
 
-/** MG's ruling: this version sends shared-masternode transactions everywhere but mainnet. Reads,
- * approvals, standby create and export, and the maintenance starts stay on. Unknown network stays off. */
-export const sharedSendsOn = (network: { kind: string } | null | undefined): boolean =>
-  network != null && network.kind !== "mainnet";
+/** MG's ruling: this version sends shared-masternode transactions everywhere but mainnet by default,
+ * and honors Settings overrides for `sharedMasternodeSends`. Unknown network stays off. */
+export const sharedSendsOn = (
+  network: { kind: string; dirName?: string } | null | undefined,
+  prefs: Pick<UiSettings, "experimentalOverrides"> = ui.get().prefs,
+): boolean =>
+  network != null && isExperimentalEnabled(prefs, { kind: network.kind as NetworkKind, dirName: network.dirName }, "sharedMasternodeSends");
 
 /** Why `network` turns off setting up and joining (Start, Join, Lock, Approve, Change fee, Unlock),
  * or null where they're on. Reads, Discard and Abandon stay either way. */
-export const setupOff = (network: Pick<NetworkInfo, "kind">) => (sharedSendsOn(network) ? null : t("masternodes.shared.mainnetOff"));
+export const setupOff = (
+  network: Pick<NetworkInfo, "kind"> & { dirName?: string },
+  prefs?: Pick<UiSettings, "experimentalOverrides">,
+) =>
+  sharedSendsOn(network, prefs)
+    ? null
+    : network.kind === "mainnet"
+      ? t("masternodes.shared.mainnetOff")
+      : t("settings.experimental.disabledInSettings");
 
 /** A setup step a session sheet shows: its primary Join, Lock or Approve, or the coordinator's Change
  * fee (a draft nobody has joined) and Unlock (while signing). */
@@ -67,15 +80,20 @@ export function setupSteps(s: SharedSession, slice: SharedSlice): SetupStep[] {
 
 /** The slice the screens render under on `network`: S6's maintenance sessions everywhere, their
  * one send (a dissolution together) only where sends are on. */
-export const sliceFor = (network: Pick<NetworkInfo, "kind">): SharedSlice => {
-  const sends = sharedSendsOn(network);
+export const sliceFor = (
+  network: Pick<NetworkInfo, "kind"> & { dirName?: string },
+  prefs?: Pick<UiSettings, "experimentalOverrides">,
+): SharedSlice => {
+  const sends = sharedSendsOn(network, prefs);
   return { ...(sends ? S5_SLICE : NO_SENDS), maintenance: true, maintenanceSend: sends, keyChange: sends };
 };
 
 /** B7, before Create invitation and Join: its last sentence ("can't sign or send yet") only where
  * sends are off. */
-export const reservationNote = (network: Pick<NetworkInfo, "kind">) =>
-  sharedSendsOn(network) ? t("masternodes.shared.reservationNoteSends") : t("masternodes.shared.reservationNote");
+export const reservationNote = (
+  network: Pick<NetworkInfo, "kind"> & { dirName?: string },
+  prefs?: Pick<UiSettings, "experimentalOverrides">,
+) => (sharedSendsOn(network, prefs) ? t("masternodes.shared.reservationNoteSends") : t("masternodes.shared.reservationNote"));
 
 /** A session sheet's actions. `copy` is the message to copy or save; the rest are calls. */
 export type SharedAction = "join" | "copy" | "lock" | "approve" | "sign" | "send" | "resend" | "approveMaintenance" | "sendMaintenance";
@@ -240,16 +258,24 @@ export type SendAction = "sign" | "send" | "resend";
 
 /** The Sign, Send or Send again a session sheet offers on `network`: only where this network sends,
  * and only with the exact `debit` that caps its grant (no `debit`, no offer). */
-export function sendOffer(s: SharedSession, network: Pick<NetworkInfo, "kind">, watchOnly: boolean): SendAction | null {
-  const v = renderSession(s, sliceFor(network));
+export function sendOffer(
+  s: SharedSession,
+  network: Pick<NetworkInfo, "kind"> & { dirName?: string },
+  watchOnly: boolean,
+  prefs?: Pick<UiSettings, "experimentalOverrides">,
+): SendAction | null {
+  const v = renderSession(s, sliceFor(network, prefs));
   const p = v.primary;
   if (!v.known || (p !== "sign" && p !== "send" && p !== "resend")) return null;
   return watchOnly || grantCap(p, s) === null ? null : p;
 }
 
 /** Whether mainnet holds back a Sign, Send or Send again this session would offer elsewhere. */
-export const mainnetHoldsBack = (s: SharedSession, network: Pick<NetworkInfo, "kind">) =>
-  !sharedSendsOn(network) && renderSession(s, S5_SLICE).primary !== renderSession(s, NO_SENDS).primary;
+export const mainnetHoldsBack = (
+  s: SharedSession,
+  network: Pick<NetworkInfo, "kind"> & { dirName?: string },
+  prefs?: Pick<UiSettings, "experimentalOverrides">,
+) => !sharedSendsOn(network, prefs) && renderSession(s, S5_SLICE).primary !== renderSession(s, NO_SENDS).primary;
 
 /** §3.6's badge entries: sessions whose `next` this slice acts on. Never `copy`, `wait` or
  * `nothing`, and never a step whose screen the slice doesn't build. */
@@ -612,6 +638,7 @@ interface SharedErrorData {
   needed?: number | null;
   available?: number;
   fee?: number;
+  network?: string;
 }
 
 /** A shared call's refusal as one sentence (§3.8), never echoing pasted text. */
@@ -652,7 +679,9 @@ export function sharedErrorText(e: unknown, ctx: { network: string; session?: Sh
     case "app.file_too_large":
       return t("masternodes.shared.error.too_large");
     case "app.shared_send_off":
-      return t("masternodes.shared.error.mainnet_send_off");
+      return data.kind === "sharedSendNetwork" && data.network && data.network !== "mainnet"
+        ? t("settings.experimental.disabledInSettings")
+        : t("masternodes.shared.error.mainnet_send_off");
     case "app.shared_send_unsupported":
       return t("masternodes.shared.error.send_unsupported");
     case "masternodes.shared_actor_fee":

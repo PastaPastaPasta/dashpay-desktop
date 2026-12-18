@@ -654,6 +654,9 @@ pub struct ShieldedSpendQuote {
     /// For an unshield, what reaches the Core address.
     pub expected_duffs: Option<u64>,
     pub grant: GrantRequest,
+    /// How many transitions it takes, one after another: 1, or a move's
+    /// plan (`shieldedMoveQuote`).
+    pub transitions: u32,
 }
 
 impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
@@ -664,6 +667,7 @@ impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
             total_credits,
             expected_duffs,
             grant,
+            transitions,
         } = q;
         ShieldedSpendQuote {
             credits,
@@ -671,6 +675,7 @@ impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
             total_credits,
             expected_duffs,
             grant: grant.into(),
+            transitions,
         }
     }
 }
@@ -980,6 +985,11 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_after: Option<u64>,
+    /// A payment the Dash wallet made to someone else's shielded address:
+    /// its Core asset lock paid it, not the pool.
+    #[ts(optional, as = "Option<bool>")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_from_core: bool,
 }
 
 impl From<engine::ShieldedActivity> for ShieldedActivity {
@@ -1000,6 +1010,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             core_txid,
             not_before,
             not_after,
+            paid_from_core,
         } = a;
         ShieldedActivity {
             id,
@@ -1019,6 +1030,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             core_txid,
             not_before,
             not_after,
+            paid_from_core,
         }
     }
 }
@@ -1184,6 +1196,11 @@ pub struct ShieldedMost {
     #[serde(with = "crate::dto::credits")]
     pub whole: u64,
     pub whole_every: bool,
+    /// What later moves would move after `whole`: 0 when `whole` takes
+    /// every note that moves.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub rest: u64,
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub spendable: u64,
@@ -1196,6 +1213,7 @@ impl From<engine::ShieldedMost> for ShieldedMost {
             one_every,
             whole,
             whole_every,
+            rest,
             spendable,
         } = m;
         ShieldedMost {
@@ -1203,6 +1221,7 @@ impl From<engine::ShieldedMost> for ShieldedMost {
             one_every,
             whole,
             whole_every,
+            rest,
             spendable,
         }
     }

@@ -477,10 +477,23 @@ for (const theme of THEMES) {
 
 const SETTINGS: SettingsView[] = ["general", "security", "wallets", "backups", "advanced", "about", "exportSheet"];
 
+/** Advanced's cards are in and its page is at the top. Identities lands after a click has scrolled
+ * Export into view, so the page behind the export sheet would otherwise rest at a different place each run. */
+async function settleAdvanced(page: Page) {
+  await page.getByTestId("identities-none").waitFor();
+  await page.getByTestId("settings-experimental-reset").waitFor();
+  const scroller = page.locator("main.page");
+  await scroller.evaluate((el) => el.scrollTo(0, 0));
+  await expect
+    .poll(() => scroller.evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(el.scrollTop))))))
+    .toBe(0);
+}
+
 for (const theme of THEMES) {
   for (const view of SETTINGS) {
     test(`visual settings-${view} ${theme}`, async ({ page }) => {
       await showSettingsView(page, view, theme);
+      if (view === "advanced" || view === "exportSheet") await settleAdvanced(page);
       await expect(page).toHaveScreenshot(`${theme}-settings-${view}.png`, { animations: "disabled", caret: "hide" });
     });
   }
@@ -833,6 +846,9 @@ for (const theme of THEMES) {
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
     await expect(picker).toContainText("alice.dash");
+    // Home's total behind the menu, not its loading skeleton.
+    await page.getByTestId("hero").waitFor();
+    await expect(page.getByTestId("page-home").locator(".hero-skeleton")).toHaveCount(0);
     await picker.click();
     await page.getByTestId("toolbar-wallet-menu").waitFor();
     await fontsReady(page);
@@ -995,8 +1011,8 @@ for (const theme of THEMES) {
     await shoot(page, "pay-username", theme);
   });
 
-  // They publish a Shielded address only and this wallet's Shielded balance is empty: the move that comes first.
-  test(`visual pay-username-move-first ${theme}`, async ({ page }) => {
+  // They publish a Shielded address only and this wallet's Shielded balance is empty: the Dash wallet pays it.
+  test(`visual pay-username-dash-wallet ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();
     const statusReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
@@ -1012,10 +1028,12 @@ for (const theme of THEMES) {
     await expect.poll(statusReads).toBeGreaterThan(before);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
     await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
-    await page.getByTestId("pay-from-core-next").waitFor();
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
     await page.mouse.move(0, 0);
-    await shoot(page, "pay-username-move-first", theme);
+    await shoot(page, "pay-username-dash-wallet", theme);
   });
 
   test(`visual pay-contact-accept ${theme}`, async ({ page }) => {

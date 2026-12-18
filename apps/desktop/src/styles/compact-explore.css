@@ -66,14 +66,6 @@
   padding-inline: 0;
 }
 
-/* A name takes two lines at a large text size before it is cut. */
-[data-layout="compact"] .explore-row-title {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 /* The merchant sheet: the primary action stays at the sheet's foot, not the page's. A sticky box
    stops at its scroller's padding, so the sheet body gives up its bottom padding to the action (which
    carries the home indicator's inset itself): nothing scrolls past under it. It wears the sheet's

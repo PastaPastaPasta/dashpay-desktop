@@ -52,6 +52,7 @@ pub struct WalletInfo {
     pub dpns_username: Option<String>,
     /// No signing keys are available (the vault holds no seed for it).
     pub watch_only: bool,
+    pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
     /// The wallet was imported from a Dash Core wallet.dat with legacy
@@ -156,6 +157,14 @@ impl NetworkSession {
         })
     }
 
+    pub(crate) fn paired_trezor(&self, id: WalletId) -> bool {
+        self.live().is_ok_and(|live| {
+            live.appdb
+                .setting(&id.to_string(), crate::multiwallet::TREZOR_SETTING)
+                .is_ok_and(|v| v.as_deref() == Some("1"))
+        })
+    }
+
     fn info_of(&self, id: WalletId) -> WalletInfo {
         let name = self.hub.name_of(&id);
         let state = self.hub.wallet_state(&id);
@@ -171,6 +180,7 @@ impl NetworkSession {
             custom_name: name.as_ref().and_then(|n| n.custom_name.clone()),
             dpns_username: self.verified_dpns_username(&id),
             watch_only: !has_secret,
+            trezor: !has_secret && self.paired_trezor(id),
             // A wallet imported from a raw seed has keys but no phrase.
             has_mnemonic: self.vault.has_wallet_mnemonic(&id.0),
             legacy_issued: live.as_ref().map_or(true, |live| {

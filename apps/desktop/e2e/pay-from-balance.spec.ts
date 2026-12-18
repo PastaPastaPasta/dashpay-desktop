@@ -371,12 +371,17 @@ test("PAY-FROM a lost result for a contact shown by a long username scrolls noth
   await page.evaluate(() => {
     const seen: [string, number][] = [];
     (window as unknown as { __wide: [string, number][] }).__wide = seen;
-    const tick = () => {
+    const take = () => {
       const body = document.querySelector<HTMLElement>('[data-testid="pay-balance-sheet"] .sheet-body');
       const title = document.querySelector('[data-testid="pay-balance-outcome-title"]')?.textContent;
       if (body && title) seen.push([title, body.scrollWidth - body.clientWidth]);
+    };
+    const tick = () => {
+      take();
       requestAnimationFrame(tick);
     };
+    // Every change to the page too: a starved frame cannot hide the unknown state.
+    new MutationObserver(take).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
     requestAnimationFrame(tick);
   });
   await authorize(page, page.getByTestId("pay-balance-go"));
