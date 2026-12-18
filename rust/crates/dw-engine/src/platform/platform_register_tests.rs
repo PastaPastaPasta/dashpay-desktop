@@ -154,11 +154,11 @@ impl World {
     }
 
     /// The reserve the quote gives for one input, as the network's version
-    /// prices it (a quote would refuse beside a pending create).
+    /// prices it (a quote would refuse beside a pending create): the
+    /// create's fee bound (#2276).
     fn reserve(&self) -> u64 {
         let keys = crate::platform::keys_policy::registration_specs().len();
-        crate::platform::registration_platform::REGISTER_FEE_BAND
-            * crate::platform::registration_platform::register_fee(self.net.version(), 1, keys)
+        crate::platform::registration_platform::register_metered(self.net.version(), 1, keys)
     }
 
     fn registers(&self) -> Vec<MoveRecord> {
@@ -875,10 +875,13 @@ fn a_partial_exit_of_a_two_input_create_is_refused_at_the_quote() {
     let (a, b) = (w.address(0), w.address(1));
     let (first, second) = if a < b { (a, b) } else { (b, a) };
     let keys = crate::platform::keys_policy::registration_specs().len();
-    let reserve = crate::platform::registration_platform::REGISTER_FEE_BAND
+    // Input 0 keeps the band for two inputs; the grant covers their bound.
+    let band = crate::platform::registration_platform::REGISTER_FEE_BAND
         * crate::platform::registration_platform::register_fee(w.net.version(), 2, keys);
+    let reserve =
+        crate::platform::registration_platform::register_metered(w.net.version(), 2, keys);
     let funding = 2 * DASH;
-    w.net.fund(first, reserve + funding / 2);
+    w.net.fund(first, band + funding / 2);
     w.net.fund(second, funding);
     let mut row = w.row(1);
     (row.funding, row.reserve) = (funding, reserve);

@@ -95,6 +95,19 @@ const ADDRESS_ENTRY_STORED_BYTES: u64 = 1_024;
 /// Drive's estimator holds the processing it estimates within this factor
 /// of Drive's charge (its `…within_a_factor_of_two` test).
 const ESTIMATED_PROCESSING_FACTOR: u64 = 2;
+/// A new identity's own stored bytes besides its keys, bounded generously:
+/// its root tree, its balance, revision and nonce items and its key trees,
+/// with their Merk nodes and the sums they carry.
+const IDENTITY_STORED_BYTES: u64 = 4_096;
+/// What one key's unique-key check may cost besides its signature: the
+/// lookup of its hash and, for a key bound to a contract, the fetch of the
+/// identity's current key of that kind, in credits (about 70 stored bytes
+/// at the rates of every known fee version).
+const KEY_LOOKUP_OPS: u64 = 2_000_000;
+/// What the tree walks of an address-paid transition cost at most besides
+/// its entries, in credits: the seeks and node hashes of the address
+/// balance tree and the root, and the sum-tree updates above them.
+const TRANSITION_OPS: u64 = 10_000_000;
 
 /// The cost table at `protocol_version`, computed once per version.
 pub(crate) fn cost_table(protocol_version: u32) -> Result<CostTable, PlatformError> {
@@ -220,6 +233,84 @@ pub(crate) fn transfer_to_address_metered_bound(network: &PlatformVersion) -> u6
         .saturating_add(ADDRESS_ENTRY_STORED_BYTES * per_byte)
 }
 
+/// What one input adds at most to the fee Platform meters for an address
+/// funds transfer, a top-up of an identity from addresses or an identity
+/// create from addresses at `network` (#2276): its address entry stored,
+/// loaded and processed (doubled) as [`address_withdrawal_metered_bound`]
+/// prices it, the dearest witness check, the nonce and balance fetch, the
+/// public key's hash, and one double SHA-256 of signable bytes as long as a
+/// transition may be.
+fn address_input_metered_bound(network: &PlatformVersion) -> u64 {
+    let fees = &network.fee_version;
+    let signature = &fees.signature;
+    let witness = (signature.verify_signature_ecdsa_hash160)
+        .max(signature.verify_signature_ecdsa_secp256k1)
+        .max(signature.verify_signature_bip13_script_hash);
+    let hashing = &fees.hashing;
+    let blocks = (network.system_limits.max_state_transition_size as u64 + 9).div_ceil(64) + 1;
+    let signable = (hashing.single_sha256_base).saturating_add(hashing.sha256_per_block * blocks);
+    let pubkey = (hashing.single_sha256_base)
+        .saturating_add(hashing.sha256_per_block * 2)
+        .saturating_add(hashing.ripemd160_per_block);
+    (ADDRESS_ENTRY_STORED_BYTES * address_entry_per_byte(network))
+        .saturating_add(witness)
+        .saturating_add(fees.processing.fetch_key_with_type_nonce_and_balance_cost)
+        .saturating_add(signable)
+        .saturating_add(pubkey)
+}
+
+/// What one stored byte of an address entry or an identity costs at most:
+/// written to disk, processed (doubled, Drive's estimator factor) and
+/// loaded.
+fn address_entry_per_byte(network: &PlatformVersion) -> u64 {
+    let storage = &network.fee_version.storage;
+    storage.storage_disk_usage_credit_per_byte
+        + ESTIMATED_PROCESSING_FACTOR * storage.storage_processing_credit_per_byte
+        + storage.storage_load_credit_per_byte
+}
+
+/// A bound on the fee Platform meters for an address funds transfer to one
+/// output at `network` (#2276): `(base, per input)`. The base stores the
+/// output's entry, new or not, and [`TRANSITION_OPS`].
+pub(crate) fn transfer_metered_bound(network: &PlatformVersion) -> (u64, u64) {
+    let base = (ADDRESS_ENTRY_STORED_BYTES * address_entry_per_byte(network))
+        .saturating_add(TRANSITION_OPS);
+    (base, address_input_metered_bound(network))
+}
+
+/// A bound on the fee Platform meters for a top-up of an identity from
+/// addresses with no output at `network` (#2276): `(base, per input)`. The
+/// base is the identity's balance update, bounded as a withdrawal's
+/// identity operations ([`WITHDRAWAL_IDENTITY_OPS`]), and
+/// [`TRANSITION_OPS`].
+pub(crate) fn top_up_metered_bound(network: &PlatformVersion) -> (u64, u64) {
+    let base = WITHDRAWAL_IDENTITY_OPS.saturating_add(TRANSITION_OPS);
+    (base, address_input_metered_bound(network))
+}
+
+/// A bound on the fee Platform meters for an identity create from
+/// addresses with `keys` ECDSA keys and no output at `network` (#2276):
+/// `(base, per input)`. Platform has no estimator for it, so the base is
+/// built from the fee version: the identity's own entries
+/// ([`IDENTITY_STORED_BYTES`]), each key's stored bytes
+/// ([`KEY_STORED_BYTES`]), its proof of possession and its unique-key
+/// lookup ([`KEY_LOOKUP_OPS`]), and [`TRANSITION_OPS`].
+pub(crate) fn create_metered_bound(network: &PlatformVersion, keys: usize) -> (u64, u64) {
+    let per_byte = address_entry_per_byte(network);
+    let per_key = (KEY_STORED_BYTES * per_byte)
+        .saturating_add(network.fee_version.signature.verify_signature_ecdsa_secp256k1)
+        .saturating_add(KEY_LOOKUP_OPS);
+    let base = (IDENTITY_STORED_BYTES * per_byte)
+        .saturating_add(per_key.saturating_mul(keys as u64))
+        .saturating_add(TRANSITION_OPS);
+    (base, address_input_metered_bound(network))
+}
+
+/// `base + per_input × inputs` of a `(base, per input)` bound.
+pub(crate) fn metered_for(bound: (u64, u64), inputs: usize) -> u64 {
+    (bound.1.saturating_mul(inputs as u64)).saturating_add(bound.0)
+}
+
 /// The version the estimator prices with: `network` when it follows its
 /// insert methods (asked of `contract`'s `probe` document type), else the
 /// first later version that does, carrying `network`'s `FeeVersion`
@@ -311,6 +402,10 @@ fn internal(e: impl std::fmt::Display) -> PlatformError {
         detail: format!("the cost table: {e}"),
     }
 }
+
+#[cfg(all(test, feature = "fee-meter"))]
+#[path = "fee_bound_tests.rs"]
+mod fee_bound_tests;
 
 #[cfg(test)]
 mod tests {
