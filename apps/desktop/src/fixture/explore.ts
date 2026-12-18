@@ -205,6 +205,9 @@ const BRANDS: Brand[] = [
   },
 ];
 
+/** Each brand's name and the words of its places' addresses: the directory's own text, not the app's. */
+export const FIXTURE_MERCHANT_TEXT = BRANDS.map((b) => ({ name: b.name, places: b.rows.flatMap((r) => [...r.address, r.city, r.territory]) }));
+
 interface Atm {
   id: number;
   name: string;
