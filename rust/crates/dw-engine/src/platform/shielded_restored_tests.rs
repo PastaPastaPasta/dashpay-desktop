@@ -1137,7 +1137,12 @@ fn a_payment_from_core_is_tied_to_the_one_lock_that_paid_it() {
 fn a_lock_a_shield_already_took_pays_no_payment() {
     let paid = payment(20);
     let matched = [([5; 32], txid(1))].into_iter().collect();
-    let found = paid_from_core(&[paid], &[shield_leg(1, LOCK, LOCKED_AT)], &matched, POOL_FEE);
+    let found = paid_from_core(
+        &[paid],
+        &[shield_leg(1, LOCK, LOCKED_AT)],
+        &matched,
+        POOL_FEE,
+    );
     assert!(found.is_empty());
 }
 
@@ -1183,7 +1188,13 @@ fn a_shielded_send_to_the_same_address_and_amount_is_never_tied() {
         counterparty: Some(vec![9; 43]),
         ..scanned(Kind::Sent, Direction::Out, ADDED, &[32, 33], &[])
     };
-    assert!(tied(std::slice::from_ref(&with_change), std::slice::from_ref(&lock)).is_empty());
+    assert!(
+        tied(
+            std::slice::from_ref(&with_change),
+            std::slice::from_ref(&lock)
+        )
+        .is_empty()
+    );
     let unlinked = payment(34);
     assert!(tied(&[unlinked, paid], &[lock]).is_empty());
 }

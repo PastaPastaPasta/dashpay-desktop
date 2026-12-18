@@ -56,6 +56,12 @@ fn shown(lib: FakeShielded) -> Vec<(String, Option<String>, bool)> {
     rows
 }
 
+/// `rows` in [`shown`]'s order.
+fn sorted(mut rows: Vec<(String, Option<String>, bool)>) -> Vec<(String, Option<String>, bool)> {
+    rows.sort();
+    rows
+}
+
 fn id(cmx: u8) -> String {
     hex::encode(compute_activity_id(&[[cmx; 32]]))
 }
@@ -152,7 +158,7 @@ fn an_ambiguous_payment_from_core_stays_as_it_is() {
     };
     assert_eq!(
         shown(lib),
-        [(id(0xa0), None, false), (id(0xa1), None, false)]
+        sorted(vec![(id(0xa0), None, false), (id(0xa1), None, false)])
     );
 }
 
@@ -171,6 +177,6 @@ fn a_shielded_send_to_the_same_address_and_amount_stays_shielded() {
     };
     assert_eq!(
         shown(lib),
-        [(id(0xa0), txid(1), true), (id(0xc0), None, false)]
+        sorted(vec![(id(0xa0), txid(1), true), (id(0xc0), None, false)])
     );
 }

@@ -1291,11 +1291,9 @@ pub(crate) async fn history(
             e.note_cmxs.iter().copied().chain(id)
         })
         .collect();
-    let restored = match (fees, &notes) {
+    let restored = match (&fees, &notes) {
         // Rows the notes cannot be read against show as the library has them.
-        (Some(fees), Some(notes)) if scans => {
-            restore(entries, notes, &lib.core_legs().await, &fees)
-        }
+        (Some(fees), Some(notes)) if scans => restore(entries, notes, &lib.core_legs().await, fees),
         (None, Some(notes)) if scans => {
             let legs = HashMap::new();
             let bounds = bounds_of(&entries, notes, &legs);
@@ -5913,11 +5911,13 @@ impl ShieldedLib for PwShielded {
             crate::history_ops::funding_scripts(info)
         };
         let leases = &self.pw.session.leases;
-        let mut own: HashSet<Txid> =
-            match (leases.shield_lock_txids(wallet), leases.shield_payment_txids(wallet)) {
-                (Some(locks), Some(payments)) => locks.difference(&payments).copied().collect(),
-                _ => HashSet::new(),
-            };
+        let mut own: HashSet<Txid> = match (
+            leases.shield_lock_txids(wallet),
+            leases.shield_payment_txids(wallet),
+        ) {
+            (Some(locks), Some(payments)) => locks.difference(&payments).copied().collect(),
+            _ => HashSet::new(),
+        };
         let marks = self
             .on_appdb(move |db| {
                 let scope = format!("shield-dispatch:{wallet}");
