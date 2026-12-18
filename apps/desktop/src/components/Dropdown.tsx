@@ -153,10 +153,9 @@ export function Dropdown<T>({
     start.current = "chosen";
   }, [open]);
 
-  // Dismissed, the list is held at its own box, out of the flow of what holds it: a sheet that fits itself to its
-  // content (Transfer) sees what main showed, no list. It goes at once, as an open list does, when the window
-  // changes size or what it hangs from moves (a scroll, a keypad moving the sheet): hidden in the frame that
-  // sees the move, it is never drawn anywhere the open list was not.
+  // Dismissed, the list fades where it is. It goes at once, as an open list does, when the window changes size
+  // or what it hangs from moves (a scroll, a keypad moving the sheet): hidden in the frame that sees the move,
+  // it is never drawn anywhere the open list was not.
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || !exit.closing || !button.current) return;
@@ -167,11 +166,6 @@ export function Dropdown<T>({
       return b ? [h.left, h.top, h.right, place.above ? b.top : b.bottom] : null;
     };
     const from = where();
-    const at = el.getBoundingClientRect();
-    Object.assign(el.style, { position: "fixed", top: `${at.top}px`, left: `${at.left}px`, right: "auto", bottom: "auto", width: `${at.width}px`, height: `${at.height}px`, minWidth: "0", maxWidth: "none", margin: "0" });
-    const moved = el.getBoundingClientRect();
-    el.style.top = `${2 * at.top - moved.top}px`;
-    el.style.left = `${2 * at.left - moved.left}px`;
     const gone = () => exit.end();
     let frame = requestAnimationFrame(function still() {
       const now = where();
@@ -191,7 +185,7 @@ export function Dropdown<T>({
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resized);
       closingLists.delete(gone);
-      for (const p of ["position", "top", "left", "right", "bottom", "width", "height", "min-width", "max-width", "margin", "visibility"]) el.style.removeProperty(p);
+      el.style.removeProperty("visibility");
     };
   }, [exit.closing]);
 
