@@ -25,7 +25,7 @@ import { EmptyState, LoadingState, TxGroups, useLogHistoryFailure, useRowContext
 import { Sheet } from "../components/sheet";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
-import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
+import { homeCard, homeCardPending, lookingCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
@@ -36,7 +36,7 @@ import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, p
 import { moveLegRows, withoutMovePayouts } from "../history/shieldedMoves";
 import { usePayoutNames } from "../history/payoutNames";
 import { useShieldLocks } from "../history/shieldLocks";
-import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
+import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, syncMark, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -356,7 +356,6 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
-  const syncMark = !syncLine || syncLine === HERO_SYNC.syncing || syncLine === HERO_SYNC.unknownSyncing ? tr("home.hero.syncingMark") : syncLine;
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
   const describe = (pool: Pool, f: (duffs: number) => string) => {
     const reading = home ? home.pools[pool] : "loading";
@@ -462,7 +461,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           }}
         >
           {settling || !home || !digits ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
-          {provisional && !settling && <VisuallyHidden>{syncMark}</VisuallyHidden>}
+          {provisional && !settling && <VisuallyHidden>{syncMark(syncLine)}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
       ) : (
@@ -532,7 +531,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
-                  syncMark={syncMark}
+                  syncMark={syncMark(syncLine, !((reread && !rereadFailed) || unread))}
                   provisional={reread && !uncounted}
                   fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
@@ -751,8 +750,8 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   const hint = useHomeCardHintOnce(phone, network.dirName, walletId);
   const read = homeCard(inputs);
   const unread = inputs.status === undefined && !inputs.statusError;
-  const statusPending = unread || read?.state === "looking";
-  const card = phone && hint === "none" && statusPending ? null : (read ?? (phone && unread ? lookingCard() : null));
+  const statusPending = homeCardPending(inputs);
+  const card = !phone ? read : hint === "none" && statusPending ? null : (read ?? (unread || (hint !== null && statusPending) ? lookingCard() : null));
   const room = useKeptRoom(phone, card !== null && (hint === null || card.state !== "looking"));
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {

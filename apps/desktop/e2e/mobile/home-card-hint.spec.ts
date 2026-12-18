@@ -93,6 +93,68 @@ test("remembered a row, then the read finds none: the Looking row goes, no empty
   expect(await hint(page, registered.key)).toBe("none");
 });
 
+/** History's place in its column, read once per painted frame after the page's own frame work. */
+async function sampleHistory(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __tops: number[]; __rec: boolean };
+    w.__tops = [];
+    w.__rec = false;
+    const tick = () =>
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          const h = document.querySelector('[data-testid="history-header"]');
+          const c = h?.closest(".page-column");
+          if (w.__rec && h && c) w.__tops.push(Math.round(h.getBoundingClientRect().top - c.getBoundingClientRect().top));
+          tick();
+        }, 0),
+      );
+    tick();
+  });
+}
+
+for (const scenario of ["dashpay-low-credits", "dashpay-no-username"])
+  for (const kept of ["card", "join"] as const)
+    test(`${scenario}, "${kept}" remembered, the identity read answering after the status: the Looking row stays until the card takes its place, and nothing is written meanwhile`, async ({ page }) => {
+      await openPhone(page, scenario);
+      await settle(page);
+      const key = await hintKey(page);
+      await expect.poll(() => hint(page, key)).toBe("card");
+      await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, kept] as const);
+      await sampleHistory(page);
+      await openPhone(page, scenario, "light", "&hold=dashpay_status&hold=identities");
+      await page.getByTestId("hero-amount").waitFor();
+      await settle(page);
+      const looking = page.getByTestId("home-looking-row");
+      await expect(looking).toBeVisible();
+      const start = await historyTop(page);
+      await page.evaluate(() => ((window as unknown as { __rec: boolean }).__rec = true));
+      await page.evaluate(() => window.__dwFixture!.release("dashpay_status"));
+      await page.waitForTimeout(700);
+      await expect(looking).toBeVisible();
+      expect(await hint(page, key)).toBe(kept);
+      await page.evaluate(() => window.__dwFixture!.release("identities"));
+      await expect(page.getByTestId("dashpay-card")).toBeVisible();
+      await expect(looking).toHaveCount(0);
+      await settle(page);
+      const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+      expect(tops.length, JSON.stringify(tops)).toBeGreaterThan(10);
+      expect(Math.min(...tops)).toBeGreaterThanOrEqual(start);
+      expect(tops.filter((t, i) => i > 0 && t !== tops[i - 1]).length).toBeLessThanOrEqual(1);
+      expect(await hint(page, key)).toBe("card");
+    });
+
+test("nothing remembered, a visit between the status and the identity read writes nothing", async ({ page }) => {
+  await openPhone(page, "dashpay-low-credits");
+  await settle(page);
+  const key = await hintKey(page);
+  await page.evaluate((k) => localStorage.removeItem(k), key);
+  await openPhone(page, "dashpay-low-credits", "light", "&hold=dashpay_status&hold=identities");
+  await page.getByTestId("hero-amount").waitFor();
+  await page.evaluate(() => window.__dwFixture!.release("dashpay_status"));
+  await page.waitForTimeout(700);
+  expect(await hint(page, key)).toBeNull();
+});
+
 test("a failed read shows its card and keeps nothing from the failure", async ({ page }) => {
   const first = await visit(page, "dashpay-registered");
   await openPhone(page, "dashpay-registered", "light", "&fail=dashpay_status:notDispatched");
@@ -107,8 +169,9 @@ test("a failed read shows its card and keeps nothing from the failure", async ({
   expect(await hint(page, first.key)).toBeNull();
 });
 
-test("with a row remembered, a card that goes during the visit still leaves History where it was", async ({ page }) => {
+test("with a card remembered, a card that goes during the visit still leaves History where it was", async ({ page }) => {
   const first = await visit(page, "dashpay-registered");
+  await page.evaluate((k) => localStorage.setItem(k, "card"), first.key);
   await openPhone(page, "dashpay-registered", "light", "&fail=dashpay_status:notDispatched");
   await page.getByTestId("hero-amount").waitFor();
   const error = page.locator('[data-testid="dashpay-card"][data-state="error"]');
@@ -184,4 +247,9 @@ test("offline, the total and a kept balance say No connection to a screen reader
   await amount.tap();
   await expect(amount).not.toContainText("syncing");
   await expect(amount).toContainText("No connection");
+  for (const pool of ["shielded", "platform"]) {
+    const row = page.getByTestId(`breakdown-${pool}`);
+    await expect(row).toContainText("No connection");
+    await expect(row).not.toContainText("syncing");
+  }
 });

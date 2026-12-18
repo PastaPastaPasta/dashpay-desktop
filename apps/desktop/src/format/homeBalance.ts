@@ -151,6 +151,12 @@ export function heroSync(w: HeroWatch, r: HeroReading, now: number = Date.now())
 /** The line above the hero amount, from this wallet's own catch-up: empty once the wallet is
  * scanned to a known tip, or while it is quiet; otherwise the balance may still move either way.
  * A failed read says so before anything else. */
+/** What a screen reader hears after a figure that is not final: the hero line's words where it names
+ * something other than a sync running, else "syncing"; a row whose own sync is the reason says "syncing". */
+export function syncMark(line: string, ownSync = false): string {
+  return ownSync || !line || line === HERO_SYNC.syncing || line === HERO_SYNC.unknownSyncing ? t("home.hero.syncingMark") : line;
+}
+
 export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
   if (s.offline) return HERO_SYNC.offline;
   if (balances === null) {

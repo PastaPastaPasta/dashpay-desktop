@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
-import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
+import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
 import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
@@ -488,5 +488,27 @@ describe("the voting card's instant username (D4 reversed)", () => {
 
   it("the Join page shows the same card", () => {
     expect(joinModel(inputs(CONTEST, { main: named(null), instant: on }), null, null)).toMatchObject({ kind: "card", card: { action: { kind: "instantName" } } });
+  });
+});
+
+describe("Home's DashPay row still being found", () => {
+  const READY: DashPayStatus = { kind: "ready", main: "A" };
+  const summary = (over: Partial<IdentitySummary> = {}) =>
+    ({ identity: "A", mainName: "alice", names: ["alice"], namesUpdating: false, namesCheck: null, balance: "5000000000", ...over }) as IdentitySummary;
+
+  it("is pending while the status or a ready identity's summary or names are unread", () => {
+    expect(homeCardPending(inputs(undefined))).toBe(true);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "starting" }))).toBe(true);
+    expect(homeCardPending(inputs(READY, { mainUnread: true }))).toBe(true);
+    expect(homeCardPending(inputs(READY, { main: summary({ mainName: null, names: [], namesUpdating: true }) }))).toBe(true);
+  });
+
+  it("is not pending once there is an answer: a card, nothing to show, or a failure", () => {
+    expect(homeCardPending(inputs(undefined, { statusError: true }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { main: summary() }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { main: summary({ mainName: null, names: [] }) }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { mainUnread: false }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "noIdentity", reason: null }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "discoveryFailed" }))).toBe(false);
   });
 });

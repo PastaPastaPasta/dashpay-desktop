@@ -337,6 +337,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       // A refetch that failed is an error too: the answer cached before it may be wrong now (D24).
       statusError: status.isError,
       main: shown,
+      mainUnread: main !== null && identities.data === undefined && !identities.isError,
       registration,
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
