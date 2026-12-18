@@ -17,7 +17,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { percentText } from "../format/sync";
-import { useT } from "../i18n";
+import { t as translate, useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
 import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, ShieldedMoveStopped, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
@@ -121,9 +121,25 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
         ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee", bound: "about" as const }] : []),
       ]}
-      details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
+      details={
+        send?.kind === "send" && send.memo ? (
+          <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>
+        ) : (
+          !send && quote.transitions > 1 && <DetailRow label={t("transfer.review.rows.steps")}><span data-testid="shielded-quote-steps">{t("transfer.review.stepsCount", { count: quote.transitions })}</span></DetailRow>
+        )
+      }
     />
   );
+}
+
+/** About how long one step of a move out of Shielded takes, hold and pass included (measured on testnet). */
+const STEP_SECS = 21;
+
+/** How long a spend of `steps` steps takes, as its confirmation says it: a minute's worth or less in the
+ * plain words, more in about as many minutes as they take. */
+export function slowText(steps: number): string {
+  const secs = steps * STEP_SECS;
+  return secs <= 60 ? C.confirm.slow : translate("transfer.shielded.confirm.slowSteps", { count: Math.ceil(secs / 60) });
 }
 
 function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; walletId: string; status: ShieldedStatus | null; fmt: ReturnType<typeof useFormats> }) {
@@ -171,7 +187,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
       )}
       {kind !== "add" && (
         <p className="field-hint" data-testid="shielded-slow">
-          {C.confirm.slow} {status && !status.proverReady ? C.confirm.slowFirst : ""}
+          {slowText(q?.kind === "spend" ? q.quote.transitions : 1)} {status && !status.proverReady ? C.confirm.slowFirst : ""}
         </p>
       )}
       <div className="sheet-actions">

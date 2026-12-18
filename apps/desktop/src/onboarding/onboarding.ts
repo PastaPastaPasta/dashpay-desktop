@@ -206,22 +206,12 @@ export class OnboardingModel extends Model {
       try {
         const account = await device.trezorAccount();
         if (this.#stale) return;
-        if (this.account && (this.account.xpub !== account.xpub || this.account.firstAddress !== account.firstAddress)) {
-          this.account = null;
-          this.failure = t("onboarding.hardware.errors.mismatch");
-          return;
-        }
         this.account = account;
       } catch (error) {
         this.account = null;
         if (!this.#stale) this.failure = failureText(error);
+        return;
       }
-    });
-  }
-
-  async confirmHardware() {
-    if (this.step !== "hardware" || !this.account) return;
-    await this.#exclusive(async () => {
       if (!(await this.#readVault())) return;
       if (this.#needsUnlock()) await this.#askUnlock("finish");
       else await this.#finish();

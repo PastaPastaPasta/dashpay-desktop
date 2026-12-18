@@ -199,3 +199,61 @@ fn the_viewing_key_needs_the_full_key_without_a_prompt() {
     );
     assert_ne!(fvk, [0; 96]);
 }
+
+/// A shielded move record's tag (dw-engine's moves of several transitions):
+/// one value whether the vault's key or a locked vault's grant holding its
+/// own key derives it, bound to the message and the wallet; nothing else
+/// verifies, and the hold's drop stops it.
+#[test]
+fn a_move_records_tag_is_one_from_either_key_and_bound_to_its_wallet() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    allow_window(&v);
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    v.store_wallet_secret(&wallet(2), &secret(1)).unwrap();
+    let key = v
+        .shielded_spend_key(&wallet(1), &token(&v, platform_op(0, 5)))
+        .unwrap();
+    let tag = key.move_record_tag(b"record").unwrap();
+    assert_eq!(key.move_record_tag(b"record").unwrap(), tag);
+    assert!(key.verify_move_record_tag(b"record", &tag).unwrap());
+    assert!(!key.verify_move_record_tag(b"records", &tag).unwrap());
+    let mut flipped = tag;
+    flipped[31] ^= 1;
+    assert!(!key.verify_move_record_tag(b"record", &flipped).unwrap());
+    assert!(!key.verify_move_record_tag(b"record", &tag[..31]).unwrap());
+    assert!(!key.verify_move_record_tag(b"record", &[]).unwrap());
+
+    // The same seed under another wallet id tags otherwise.
+    let grant = v
+        .authorize(platform_op(0, 5), Some(&wallet(2)), Credential::None)
+        .unwrap();
+    let other = v
+        .redeem_grant(&grant.id, platform_op(0, 5).kind(), Some(&wallet(2)))
+        .unwrap();
+    let other = v.shielded_spend_key(&wallet(2), &other).unwrap();
+    assert_ne!(other.move_record_tag(b"record").unwrap(), tag);
+
+    // Locked: a passphrase grant carries its own key, through a hold.
+    v.lock();
+    assert_eq!(key.move_record_tag(b"record"), Err(SignerError::Locked));
+    let grant = v
+        .authorize(
+            platform_op(0, 5),
+            Some(&wallet(1)),
+            Credential::Passphrase(PASS),
+        )
+        .unwrap();
+    let mut set = [v
+        .redeem_grant(&grant.id, platform_op(0, 5).kind(), Some(&wallet(1)))
+        .unwrap()];
+    let hold = v.hold_key(&mut set).unwrap().expect("its own key");
+    let held = v
+        .shielded_spend_key_held(&wallet(1), &hold, &set[0])
+        .unwrap();
+    assert_eq!(held.move_record_tag(b"record").unwrap(), tag);
+    assert!(held.verify_move_record_tag(b"record", &tag).unwrap());
+    drop(hold);
+    assert_eq!(held.move_record_tag(b"record"), Err(SignerError::Locked));
+}

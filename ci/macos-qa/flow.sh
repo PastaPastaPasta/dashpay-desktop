@@ -115,13 +115,14 @@ welcome() {
   echo "Welcome: Create, Restore and Use a hardware wallet offered"
 }
 trezor_no_device() {
+  local connect='^(Connect|Show first address on Trezor)$'
   "$ax" press "$pid" '^Use a hardware wallet$' 30 || return 1
-  "$ax" wait "$pid" '^Connect your Trezor Model T$' 30 || return 1
-  "$ax" press "$pid" '^Show first address on Trezor$' 30 AXButton || return 1
+  "$ax" wait "$pid" '^Connect your Trezor( Model T)?$' 30 || return 1
+  "$ax" press "$pid" "$connect" 30 AXButton || return 1
   local msg
   msg=$("$ax" wait "$pid" '^(No Trezor found|Close other wallet apps|The Trezor disconnected|DashPay could not verify)' 90) || return 1
   echo "error shown: $msg"
-  "$ax" wait "$pid" '^Show first address on Trezor$' 30 >/dev/null || { echo "the connect button did not come back"; return 1; }
+  "$ax" wait "$pid" "$connect" 30 >/dev/null || { echo "the connect button did not come back"; return 1; }
   [[ -z "$(system_prompts)" ]] || { echo "a system prompt appeared: $(system_prompts)"; return 1; }
   "$ax" press "$pid" '^Back$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Create a new wallet$' 30 || return 1
@@ -358,8 +359,8 @@ shield() {
   home || return 1
   "$ax" press "$pid" '^Transfer$' 30 || return 1
   "$ax" wait "$pid" '^Transfer$' 30 >/dev/null || return 1
-  if ! "$ax" wait "$pid" '^To: Shielded' 3 >/dev/null 2>&1; then
-    "$ax" press "$pid" '^To:' 30 || return 1
+  if ! "$ax" wait "$pid" '^To:? Shielded' 3 >/dev/null 2>&1; then
+    "$ax" press "$pid" '^To(:| )' 30 || return 1
     "$ax" press "$pid" '^Shielded' 30 || return 1
   fi
   local off

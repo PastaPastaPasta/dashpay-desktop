@@ -46,7 +46,7 @@ function setup(lock = { encrypted: false }) {
       calls.push(`fromPlatform ${identity} ${JSON.stringify(amount)} fee ${feeInput?.address}:${feeInput?.credits} ${grant}`);
       return { id: "ti-1", credits: amount.kind === "all" ? "9" : amount.credits, feeCredits: "1000000", state: "done", mayLand: false, balance: "10" };
     }),
-    unshieldToPlatformQuote: vi.fn(async () => ({ credits: "9004000000", feeCredits: "500000", totalCredits: "9004500000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "9004500000" } })),
+    unshieldToPlatformQuote: vi.fn(async () => ({ credits: "9004000000", feeCredits: "500000", totalCredits: "9004500000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "9004500000" }, transitions: 1 })),
     unshieldToPlatform: vi.fn(async (_walletId: string, _credits: string, _to: string | null, grant: string): Promise<ShieldedSpendOutcome> => {
       calls.push(`unshield ${grant}`);
       return unshieldOutcome;

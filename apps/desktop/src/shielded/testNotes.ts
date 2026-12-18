@@ -28,7 +28,7 @@ export function engineSpendQuote(notes: readonly bigint[], credits: string): Shi
   }
   if (taken > MAX_SPEND_NOTES) throw appError(SHIELDED_CODES.tooManyNotes, { kind: "spendNotes", notes: taken, max: MAX_SPEND_NOTES, most: String(mostInOneMove(notes, 0n)) });
   const total = String(c + fee);
-  return { credits, feeCredits: String(fee), totalCredits: total, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: total } };
+  return { credits, feeCredits: String(fee), totalCredits: total, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: total }, transitions: 1 };
 }
 
 /** Six notes of 1 and three of 0.5 (7.5 tDASH): one transition moves the six. */
@@ -44,7 +44,7 @@ export function engineMoveQuote(notes: readonly bigint[], credits: string): Shie
   const steps = movePlan(notes, c, 0n)!;
   const fee = steps.reduce((n, s) => n + s.fee, 0n);
   const total = String(c + fee);
-  return { credits, feeCredits: String(fee), totalCredits: total, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: total } };
+  return { credits, feeCredits: String(fee), totalCredits: total, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: total }, transitions: steps.length };
 }
 
 /** A move's view, one transition done unless `v` says otherwise. */
