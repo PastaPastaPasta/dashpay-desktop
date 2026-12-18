@@ -38,7 +38,7 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeatureSpec[] = [
   { id: "platformContactPayment", icon: "payContact", tone: "green", defaultFor: offOnMainnet },
   { id: "shieldedRemainderRecover", icon: "sync", tone: "orange", defaultFor: offOnMainnet },
   { id: "shieldedSpends", icon: "security", tone: "blue", defaultFor: (kind) => kind === "mainnet" || kind === "testnet" },
-  { id: "ctxRequestPay", icon: "giftCard", tone: "orange", defaultFor: offOnMainnet },
+  { id: "ctxRequestPay", icon: "giftCard", tone: "orange", defaultFor: () => true },
 ];
 
 const FEATURE_MAP = new Map<ExperimentalFeatureId, ExperimentalFeatureSpec>(

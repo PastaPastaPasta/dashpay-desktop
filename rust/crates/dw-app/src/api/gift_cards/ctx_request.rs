@@ -2,10 +2,6 @@
 //! DashPay wallets pay them: CTX's `DASH.DASH` link names the request
 //! (`r=`), usually with no address or amount of its own.
 //!
-//! Off on mainnet unless the owner turned it on (`request_pay_allowed`):
-//! such an order then reads as one this wallet can't pay, and nothing is
-//! fetched from the request's host.
-//!
 //! The request is fetched only from a host under `CTX_REQUEST_DOMAINS`, by
 //! name, over https, at a public address when the wallet resolves the name
 //! itself (`Transport::guarded`; a configured proxy resolves it instead),
@@ -39,7 +35,7 @@
 //! last post an order CTX still shows unpaid (or gave up on) says to contact
 //! CTX with the order and the transaction.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use dashcore::Network;
 use dw_engine::{NetworkSession, WalletId};
@@ -60,24 +56,6 @@ const RETRY_AFTER: &[u64] = &[30, 120, 600, 1_800, 7_200];
 /// Posts in all: the one right after the broadcast and the retries.
 pub(super) const MAX_POSTS: u32 = RETRY_AFTER.len() as u32 + 1;
 
-/// The owner's switch for paying CTX requests on mainnet:
-/// `DW_CTX_REQUEST_PAY_MAINNET=1` in the environment the app was built in
-/// (desktop and phone), or that the desktop app runs in.
-const MAINNET_SWITCH: &str = "DW_CTX_REQUEST_PAY_MAINNET";
-
-/// Whether CTX orders are paid through their payment request on `network`:
-/// always off mainnet, on mainnet only when `mainnet_on`.
-pub(super) fn request_pay_allowed(network: Network, mainnet_on: bool) -> bool {
-    network != Network::Mainnet || mainnet_on
-}
-
-pub(super) fn mainnet_switch() -> bool {
-    static ON: LazyLock<bool> = LazyLock::new(|| {
-        option_env!("DW_CTX_REQUEST_PAY_MAINNET") == Some("1") || std::env::var(MAINNET_SWITCH).as_deref() == Ok("1")
-    });
-    *ON
-}
-
 /// How CTX payment requests are reached and whether they are paid, on one
 /// network.
 pub(super) struct Requests {
@@ -87,18 +65,14 @@ pub(super) struct Requests {
 }
 
 pub(super) fn requests(state: &AppState, dash_network: &dw_engine::DashNetwork) -> Requests {
-    #[cfg(test)]
-    let forced_off = state.gift_cards.ctx_request_pay_off.load(std::sync::atomic::Ordering::SeqCst);
-    #[cfg(not(test))]
-    let forced_off = false;
     let network = dash_network.core_network();
-    let allowed = settings::read(&state.data_root)
+    let paid = settings::read(&state.data_root)
         .experimental_override(&dash_network.dir_name(), "ctxRequestPay")
-        .unwrap_or_else(|| request_pay_allowed(network, mainnet_switch()));
+        .unwrap_or(true);
     Requests {
         network,
         transport: state.bip70.guarded_transport(CTX_REQUEST_DOMAINS),
-        paid: !forced_off && allowed,
+        paid,
     }
 }
 
@@ -176,9 +150,8 @@ pub(super) fn request_link(uri: &str, network: Network, transport: &Transport) -
 }
 
 /// What CTX's answer asks to be paid through a request: `Ok(None)` for no
-/// request, `Err` for one this wallet does not pay (paying requests off on
-/// this network, a host off CTX's domains, no DASH price, a link and price
-/// that disagree).
+/// request, `Err` for one this wallet does not pay (a host off CTX's
+/// domains, no DASH price, a link and price that disagree).
 pub(super) fn request_quote(
     data: &GiftCardResponse,
     r: &Requests,

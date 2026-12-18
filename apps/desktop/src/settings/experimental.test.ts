@@ -71,7 +71,7 @@ describe("experimental feature overrides", () => {
     expect(featureDefault("shieldedSpends", "testnet")).toBe(true);
     expect(featureDefault("shieldedSpends", "regtest")).toBe(false);
     expect(featureDefault("shieldedSpends", "devnet")).toBe(false);
-    expect(featureDefault("ctxRequestPay", "mainnet")).toBe(false);
+    expect(featureDefault("ctxRequestPay", "mainnet")).toBe(true);
     expect(featureDefault("ctxRequestPay", "testnet")).toBe(true);
   });
 

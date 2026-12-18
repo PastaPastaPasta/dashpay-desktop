@@ -17,7 +17,12 @@
 //!   and no signer. The key set leaves the vault for that one spend; the
 //!   engine charges the spend to the grant before it asks.
 
+use hkdf::Hkdf;
+use hkdf::hmac::{Hmac, Mac};
 use platform_wallet::wallet::shielded::{OrchardKeySet, is_shielded_identity_account};
+use sha2::Sha256;
+use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 use crate::SignerError;
 use crate::signer::{SignerScope, VaultSigner, WalletSigner};
@@ -26,6 +31,10 @@ use crate::vault::Vault;
 
 /// The Orchard account the wallet uses.
 pub const SHIELDED_ACCOUNT: u32 = 0;
+
+/// The HKDF salt of the key that tags a shielded move's record
+/// ([`ShieldedSpendKey::move_record_tag`]): no other value is keyed by it.
+const MOVE_RECORD_SALT: &[u8] = b"dashwallet-desktop:shielded-move-record:v1";
 
 /// The spend authority of a wallet's Orchard account, issued under a
 /// `PlatformOp` grant. Holds no secret: the key set is derived when
@@ -53,6 +62,31 @@ impl ShieldedSpendKey {
     /// The account's key set, spend authority included.
     pub fn keys(&self) -> Result<OrchardKeySet, SignerError> {
         self.account_keys(SHIELDED_ACCOUNT)
+    }
+
+    /// The tag of a shielded move's record: HMAC-SHA256 of `message` under
+    /// a key HKDF-SHA256 derives from the wallet's seed for move records
+    /// alone, bound to the wallet. A lease's own key and the vault's give
+    /// the same tag; neither the seed nor the derived key leaves the vault.
+    pub fn move_record_tag(&self, message: &[u8]) -> Result<[u8; 32], SignerError> {
+        let wallet = self.wallet_id();
+        self.signer.with_seed(|seed| {
+            let mut key = Zeroizing::new([0u8; 32]);
+            Hkdf::<Sha256>::new(Some(MOVE_RECORD_SALT), seed)
+                .expand(&wallet, &mut key[..])
+                .map_err(|_| SignerError::Derivation("hkdf".into()))?;
+            let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key[..])
+                .map_err(|_| SignerError::Derivation("hmac".into()))?;
+            mac.update(message);
+            Ok(mac.finalize().into_bytes().into())
+        })
+    }
+
+    /// Whether `tag` is [`Self::move_record_tag`] of `message`, compared in
+    /// constant time.
+    pub fn verify_move_record_tag(&self, message: &[u8], tag: &[u8]) -> Result<bool, SignerError> {
+        let want = self.move_record_tag(message)?;
+        Ok(bool::from(want[..].ct_eq(tag)))
     }
 
     pub fn account_keys(&self, account: u32) -> Result<OrchardKeySet, SignerError> {

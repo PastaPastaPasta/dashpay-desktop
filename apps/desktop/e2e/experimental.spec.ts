@@ -23,12 +23,12 @@ for (const theme of FUNCTIONAL_THEMES) {
     const ctxReq = page.getByTestId("settings-experimental-ctxRequestPay");
     const reset = page.getByTestId("settings-experimental-reset");
 
-    // Mainnet defaults: protx/shared/coinjoin/identityToPlatform/ctxRequestPay off, platformAddressSends/shieldedSpends on.
+    // Mainnet defaults: protx/shared/coinjoin/identityToPlatform off, platformAddressSends/shieldedSpends/ctxRequestPay on.
     await expect(protx).not.toBeChecked();
     await expect(shared).not.toBeChecked();
     await expect(coinjoin).not.toBeChecked();
     await expect(identityToPlatform).not.toBeChecked();
-    await expect(ctxReq).not.toBeChecked();
+    await expect(ctxReq).toBeChecked();
     await expect(platformSends).toBeChecked();
     await expect(shieldedSpends).toBeChecked();
     await expect(reset).toBeDisabled();
