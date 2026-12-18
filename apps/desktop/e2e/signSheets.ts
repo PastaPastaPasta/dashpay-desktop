@@ -1,7 +1,8 @@
 // What the engine's `dashpay://sign` sheet says for two of Yappr's moderation-charter requests,
 // captured from live testnet (dw-engine `testnet_app_sign` `live_testnet_dashpay_sign_uri_file`):
 // an electedCharter create carrying a 0.5 DASH contest deposit, and a submittedCharter create
-// with a 4,090-byte description. The fixture's `engine` signing request shows the one a test puts
+// with a 4,090-byte description. Array rows (`members`, `reasons`) are in the engine's current
+// bracketed form, added after the capture. The fixture's `engine` signing request shows the one a test puts
 // in `world.signSheet`.
 
 import type { EngineSignSheet } from "../src/fixture/sign";
@@ -66,7 +67,7 @@ export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSig
           },
           {
             "label": "members",
-            "value": "CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh",
+            "value": "[CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh]",
             "mono": true
           },
           {
@@ -145,7 +146,7 @@ export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSig
           },
           {
             "label": "reasons",
-            "value": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+            "value": "[GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq]",
             "mono": true
           },
           {

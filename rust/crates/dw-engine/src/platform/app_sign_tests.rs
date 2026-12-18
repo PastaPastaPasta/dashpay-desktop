@@ -933,7 +933,10 @@ fn document_create_shows_its_prefunded_contest_deposit() {
             .find(|f| f.label == label)
             .map(|f| f.value.clone())
     };
-    assert_eq!(row("members"), Some(b58(&Identifier::new([7; 32]))));
+    assert_eq!(
+        row("members"),
+        Some(format!("[{}]", b58(&Identifier::new([7; 32]))))
+    );
     assert_eq!(
         row("targetContractId"),
         Some(b58(&Identifier::new([8; 32])))
@@ -1035,4 +1038,23 @@ fn document_batch_registers_its_contract_before_broadcast_and_signs_with_high_ke
     assert_eq!(done.key_id, sheet.signing_key.key_id);
     assert_eq!(*f.net.registered.lock().unwrap(), vec![charters().id()]);
     assert_eq!(*f.net.registered_at_broadcast.lock().unwrap(), vec![1]);
+}
+
+#[test]
+fn document_text_arrays_keep_their_element_boundaries() {
+    use super::super::app_sign_describe::document_value_text;
+    use dpp::platform_value::Value;
+    let text = |items: &[&str]| {
+        document_value_text(
+            &Value::Array(items.iter().map(|t| Value::Text((*t).into())).collect()),
+            false,
+        )
+    };
+    assert_eq!(text(&["a, b"]), r#"["a, b"]"#);
+    assert_eq!(text(&["a", "b"]), r#"["a", "b"]"#);
+    assert_eq!(text(&[]), "[]");
+    assert_eq!(
+        document_value_text(&Value::Text("plain".into()), false),
+        "plain"
+    );
 }

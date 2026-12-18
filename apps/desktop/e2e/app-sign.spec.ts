@@ -105,7 +105,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByTestId("sign-item-warning")).toContainText(`${deposit} contest deposit`);
     const fields = page.getByTestId("sign-item-fields-0");
     await expect(fields.locator(".detail-row", { hasText: "Contest deposit" })).toContainText(deposit);
-    await expect(fields.locator(".detail-row", { hasText: "members" })).toContainText("CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh");
+    await expect(fields.locator(".detail-row", { hasText: "members" })).toContainText("[CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh]");
     await maybeShot(page, `charter-deposit-${theme}`);
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);

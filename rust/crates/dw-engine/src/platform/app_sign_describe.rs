@@ -322,8 +322,9 @@ fn is_identifier_type(t: &DocumentPropertyType) -> bool {
 }
 
 /// One document property's value in plain words: text as written, ids
-/// (by the contract's schema) in base58, other bytes in hex.
-fn document_value_text(value: &Value, as_id: bool) -> String {
+/// (by the contract's schema) in base58, other bytes in hex. An array keeps
+/// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
+pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
     match value {
         Value::Text(text) => text.clone(),
         Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
@@ -334,11 +335,16 @@ fn document_value_text(value: &Value, as_id: bool) -> String {
         Value::Bytes20(bytes) => hex::encode(bytes),
         Value::Bytes36(bytes) => hex::encode(bytes),
         Value::Bytes(bytes) => hex::encode(bytes),
-        Value::Array(items) => items
-            .iter()
-            .map(|item| document_value_text(item, as_id))
-            .collect::<Vec<_>>()
-            .join(", "),
+        Value::Array(items) => {
+            let shown: Vec<String> = items
+                .iter()
+                .map(|item| match item {
+                    Value::Text(text) => serde_json::to_string(text).unwrap_or_default(),
+                    other => document_value_text(other, as_id),
+                })
+                .collect();
+            format!("[{}]", shown.join(", "))
+        }
         other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
     }
 }
