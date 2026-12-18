@@ -135,7 +135,7 @@ export const SURFACES: Surface[] = [
     name: "In progress, a discarded operation",
     open: async (page, extra = "", theme = "light") => {
       await page.clock.setFixedTime(FIXTURE_NOW);
-      await openPhone(page, "mn-ops", theme, `&network=mainnet${extra}`);
+      await openPhone(page, "mn-ops", theme, `&network=testnet${extra}`);
       await fromMore(page, "masternodes");
       await page.getByTestId("mn-group-in-progress").waitFor();
       await navDone(page);

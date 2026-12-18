@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "./base";
-import { settle } from "./phone";
-import { belowOf, SURFACES, type Surface } from "./removedRows";
+import { FIXTURE_NOW } from "../../src/fixture/wallet";
+import { authorize } from "../helpers";
+import { fromMore, openPhone, settle } from "./phone";
+import { belowOf, navDone, SURFACES, type Surface } from "./removedRows";
 
 // On a phone a row the user removed collapses out of its list (components/leavingRows.tsx): it fades as its
 // height goes to nothing over 200 ms, the rows below moving up with it; inert, out of the tab order and hidden
@@ -23,7 +25,7 @@ function watchLeaving(page: Page) {
     w.__left = [];
     const seen = new Map<Element, Left>();
     new MutationObserver(() => {
-      for (const el of document.querySelectorAll("[data-leaving]"))
+      for (const el of document.querySelectorAll("[data-collapsing]"))
         if (!seen.has(el)) {
           const entry = {
             what: `${el.tagName.toLowerCase()}.${el.className} ${el.getAttribute("data-contact") ?? el.querySelector("[data-contact]")?.getAttribute("data-contact") ?? el.textContent?.slice(0, 40) ?? ""}`,
@@ -38,16 +40,18 @@ function watchLeaving(page: Page) {
           w.__left.push(entry);
         }
       for (const [el, entry] of seen) if (!el.isConnected && entry.gone === null) entry.gone = performance.now();
-    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaving"] });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-collapsing"] });
   });
 }
 const lefts = (page: Page) => page.evaluate(() => (window as unknown as { __left: Left[] }).__left);
 
-/** Every painted frame from now (read after layout, before paint): the leaving row's height (or null), and the
- * box of the element that stood under the removed row. */
-function watchFrames(below: Locator) {
-  return below.evaluate((el) => {
-    const w = window as unknown as { __frames: { leaving: number | null; top: number; left: number; right: number; scroll: number }[]; __stop: boolean };
+/** Every painted frame from now (read after layout, before paint): its time, the leaving row's height (or null)
+ * and how far what follows moves per pixel of that height (its gap taken up with it), the box of the element
+ * that stood under the removed row (against what holds it, and on screen), where the page is scrolled, and how
+ * many elements match `count`. */
+function watchFrames(below: Locator, count = "") {
+  return below.evaluate((el, count) => {
+    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number }[]; __stop: boolean };
     w.__frames = [];
     w.__stop = false;
     const ro = new ResizeObserver((entries) => {
@@ -55,11 +59,24 @@ function watchFrames(below: Locator) {
         ro.unobserve(e.target);
         e.target.remove();
       }
-      const leaving = document.querySelector("[data-leaving]");
+      const leaving = document.querySelector("[data-collapsing]");
       const r = el.getBoundingClientRect();
       // Against what holds it: a sheet fitted to its rows shrinks from its top edge.
       const from = el.parentElement!.getBoundingClientRect().top;
-      w.__frames.push({ leaving: leaving ? leaving.getBoundingClientRect().height : null, top: r.top - from, left: r.left, right: r.right, scroll: document.scrollingElement!.scrollTop });
+      const px = (name: string) => parseFloat((leaving as HTMLElement | null)?.style.getPropertyValue(name) ?? "");
+      const share = leaving ? (px("--leave-height") + px("--leave-gap")) / px("--leave-height") : null;
+      const scroller = document.querySelector(".app-pages main") ?? document.scrollingElement!;
+      w.__frames.push({
+        leaving: leaving ? leaving.getBoundingClientRect().height : null,
+        share: share !== null && Number.isFinite(share) ? share : null,
+        at: performance.now(),
+        top: r.top - from,
+        vtop: r.top,
+        left: r.left,
+        right: r.right,
+        scroll: scroller.scrollTop,
+        count: count ? document.querySelectorAll(count).length : 0,
+      });
     });
     const tick = () => {
       if (w.__stop) return;
@@ -70,14 +87,33 @@ function watchFrames(below: Locator) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  });
+  }, count);
 }
+type Frame = Awaited<ReturnType<typeof frames>>[number];
+
+/** Between the last frame drawn with the row and the first without it, how far `value` moves beyond what was still
+ * to go: the row's height left in that frame (none, unless frames were dropped) and its gap's share with it. */
+function endJump(during: Frame[], value: (f: Frame) => number) {
+  const last = during.at(-2)!;
+  return Math.abs(value(during.at(-1)!) - value(last) + last.leaving! * (last.share ?? 1));
+}
+
 const frames = (page: Page) =>
   page.evaluate(() => {
-    const w = window as unknown as { __frames: { leaving: number | null; top: number; left: number; right: number; scroll: number }[]; __stop: boolean };
+    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number }[]; __stop: boolean };
     w.__stop = true;
     return w.__frames;
   });
+
+/** The frames, once one is drawn without the leaving row after the last one with it. */
+async function framesPastIt(page: Page) {
+  await page.waitForFunction(() => {
+    const f = (window as unknown as { __frames: { leaving: number | null }[] }).__frames;
+    const last = f.findLastIndex((x) => x.leaving !== null);
+    return last >= 0 && f.length > last + 1;
+  });
+  return frames(page);
+}
 
 /** Puts off the end of whatever leaves: its collapse paused, its own timer never set. */
 function holdLeaving(page: Page) {
@@ -87,7 +123,7 @@ function holdLeaving(page: Page) {
     window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 300 ? 0 : timeout(f, ms, ...rest))) as typeof setTimeout;
     w.__restore = () => void (window.setTimeout = timeout);
     w.__hold = new MutationObserver(() => {
-      for (const el of document.querySelectorAll("[data-leaving]")) for (const a of el.getAnimations()) a.pause();
+      for (const el of document.querySelectorAll("[data-collapsing]")) for (const a of el.getAnimations()) a.pause();
     });
     w.__hold.observe(document.body, { childList: true, subtree: true, attributes: true });
   });
@@ -97,7 +133,7 @@ function endLeaving(page: Page) {
     const w = window as unknown as { __restore: () => void; __hold: MutationObserver };
     w.__hold.disconnect();
     w.__restore();
-    for (const el of document.querySelectorAll("[data-leaving]")) for (const a of el.getAnimations()) a.finish();
+    for (const el of document.querySelectorAll("[data-collapsing]")) for (const a of el.getAnimations()) a.finish();
   });
 }
 
@@ -112,8 +148,7 @@ async function removeAndWatch(page: Page, s: Surface) {
   await s.remove(page);
   await expect.poll(async () => (await lefts(page)).length, { message: "the row leaves by collapsing" }).toBe(1);
   await expect.poll(async () => (await lefts(page))[0].gone !== null).toBe(true);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const shot = await frames(page);
+  const shot = await framesPastIt(page);
   const [left] = await lefts(page);
   expect(left).toMatchObject({ inert: true, hidden: true, testIds: 0 });
   expect(left.animations).toContain("compact-row-leave");
@@ -124,11 +159,15 @@ async function removeAndWatch(page: Page, s: Surface) {
   expect(first).toBeGreaterThanOrEqual(0);
   const during = shot.slice(first, last + 2);
   for (let i = 1; i < during.length; i++) expect(during[i].top, `frame ${i}: the rows below only move up`).toBeLessThanOrEqual(during[i - 1].top + 0.5);
+  // On screen too: a page pulled back by its scroll would show here.
+  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}: on screen the rows below never move down ${JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]))}`).toBeLessThanOrEqual(during[i - 1].vtop + 0.5);
   // The last frame with the row and the first without it: no jump at the end.
-  expect(Math.abs(during.at(-1)!.top - during.at(-2)!.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.top]))}`).toBeLessThanOrEqual(1.5);
+  expect(endJump(during, (f) => f.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.top, Math.round(f.at)]))}`).toBeLessThanOrEqual(1.5);
   // It moved, over several frames, as far as the row took.
   expect(before - during.at(-1)!.top).toBeGreaterThan(8);
-  expect(during.filter((f) => f.top < during[0].top - 0.5 && f.top > during.at(-1)!.top + 0.5).length, "frames in between").toBeGreaterThanOrEqual(1);
+  // Unless the page dropped frames during it (50 ms or more between two it drew), one of them is between.
+  const starved = during.some((f, i) => i > 0 && f.at - during[i - 1].at >= 50);
+  if (!starved) expect(during.filter((f) => f.top < during[0].top - 0.5 && f.top > during.at(-1)!.top + 0.5).length, `frames in between: ${JSON.stringify(during.map((f) => [f.leaving, f.top, Math.round(f.at)]))}`).toBeGreaterThanOrEqual(1);
   for (const f of during) expect([f.left, f.right]).toEqual([during[0].left, during[0].right]);
 }
 
@@ -191,7 +230,7 @@ test("a row that leaves because the data changed goes in one frame; only the use
   // Another device forgets the second link; the list learns it on its next read, which this removal starts.
   await page.evaluate(() => void window.__dwFixture!.world.stash.splice(1, 1));
   await list.locator("li").first().getByTestId("saved-link-remove").tap();
-  await expect(list.locator("li:not([data-leaving])")).toHaveCount(1);
+  await expect(list.locator("li:not([data-collapsing])")).toHaveCount(1);
   const left = await lefts(page);
   expect(left.map((l) => l.what), "only the removed link collapses").toHaveLength(1);
   expect(left[0].what).toContain(titles[0]);
@@ -199,21 +238,60 @@ test("a row that leaves because the data changed goes in one frame; only the use
   await expect(list.locator(".saved-link-title")).toHaveText([titles[2]]);
 });
 
-test("a closing row is out of every count and every role query, and focus goes where it went before, at once", async ({ page }) => {
+/** What has focus: a request row's name, the page's heading, or what else. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!a || a === document.body) return "body";
+    if (a.closest("[data-collapsing]")) return "in the closing row";
+    if (a.matches('[data-testid="contact-row"], .bell-row-open')) return `row ${a.querySelector(".contact-row-name, .bell-row-title")?.textContent ?? a.textContent}`;
+    if (a.tagName === "H1" || a.tagName === "H2") return "heading";
+    return `${a.tagName} ${a.getAttribute("data-testid") ?? ""}`;
+  });
+const rowName = (row: Locator) => row.locator(".contact-row-name, .bell-row-title").first().textContent().then((t) => `row ${t}`);
+
+test("a closing row is out of every count and every role query", async ({ page }) => {
   await CONTACTS.open(page);
   await holdLeaving(page);
-  const row = page.locator(REQUESTS).locator("li").first();
-  await row.getByTestId("contact-row-ignore").focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("[data-leaving]")).toHaveCount(1);
+  await CONTACTS.remove(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
   await expect(page.locator(REQUESTS).getByTestId("contact-row")).toHaveCount(1);
   await expect(page.locator(REQUESTS).getByRole("button", { name: /^Ignore/ })).toHaveCount(1);
-  // Nothing in it can hold focus, and focus is not left in it.
-  expect(await page.evaluate(() => !!document.activeElement?.closest("[data-leaving]"))).toBe(false);
-  expect(await page.locator("[data-leaving]").evaluate((el) => (el as HTMLElement).inert && el.getAttribute("aria-hidden"))).toBe("true");
+  expect(await page.locator("[data-collapsing]").evaluate((el) => (el as HTMLElement).inert && el.getAttribute("aria-hidden"))).toBe("true");
   await endLeaving(page);
-  await expect(page.locator("[data-leaving]")).toHaveCount(0);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(0);
 });
+
+for (const [where, s, rows] of [
+  ["Contacts", SURFACES[0], REQUESTS],
+  ["the bell", SURFACES[1], '[data-testid="notifications-requests"]'],
+] as const)
+  test(`in ${where}, focus goes to the request now in the ignored one's place, as the row starts to collapse; after the last, to the heading`, async ({ page }) => {
+    await s.open(page);
+    const list = page.locator(rows).locator("li");
+    const next = await rowName(list.nth(1));
+    await holdLeaving(page);
+    await list.first().locator('[data-testid$="-ignore"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+    await expect.poll(() => focused(page)).toBe(next);
+    // Not after the collapse: it is still there.
+    await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+    await endLeaving(page);
+    await expect(list).toHaveCount(1);
+    await holdLeaving(page);
+    await list.first().locator('[data-testid$="-ignore"]').focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => focused(page)).toBe("heading");
+    await endLeaving(page);
+  });
+
+for (const s of [SURFACES[2], SURFACES[6]])
+  test(`${s.name}: focus stays in the sheet the row was in`, async ({ page }) => {
+    await s.open(page);
+    await s.remove(page);
+    await expect.poll(() => page.evaluate(() => (document.activeElement?.closest(".sheet") ? "in the sheet" : `${document.activeElement?.tagName}.${document.activeElement?.className}`))).toBe("in the sheet");
+  });
 
 test("the last row: its group collapses as one; the page shrinks with it and never jumps", async ({ page }) => {
   await CONTACTS.open(page);
@@ -227,13 +305,12 @@ test("the last row: its group collapses as one; the page shrinks with it and nev
   await page.locator(REQUESTS).locator("li").first().getByTestId("contact-row-ignore").tap();
   await expect.poll(async () => (await lefts(page)).length).toBe(1);
   await expect.poll(async () => (await lefts(page))[0].gone !== null).toBe(true);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const shot = await frames(page);
+  const shot = await framesPastIt(page);
   const first = shot.findIndex((f) => f.leaving !== null);
   const last = shot.findLastIndex((f) => f.leaving !== null);
   const during = shot.slice(first, last + 2);
   for (let i = 1; i < during.length; i++) expect(during[i].top).toBeLessThanOrEqual(during[i - 1].top + 0.5);
-  expect(Math.abs(during.at(-1)!.top - during.at(-2)!.top)).toBeLessThanOrEqual(1.5);
+  expect(endJump(during, (f) => f.top)).toBeLessThanOrEqual(1.5);
   await expect(page.locator(REQUESTS)).toHaveCount(0);
 });
 
@@ -245,39 +322,48 @@ test("two removals in quick succession: each row collapses in its own place", as
   const list = page.getByTestId("saved-links-list");
   const titles = await list.locator(".saved-link-title").allTextContents();
   await list.locator("li").first().getByTestId("saved-link-remove").tap();
-  await expect(page.locator("[data-leaving]")).toHaveCount(1);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
   // The second removal while the first still collapses.
-  await list.locator("li:not([data-leaving])").first().getByTestId("saved-link-remove").tap();
-  await expect(page.locator("[data-leaving]")).toHaveCount(2);
+  await list.locator("li:not([data-collapsing])").first().getByTestId("saved-link-remove").tap();
+  await expect(page.locator("[data-collapsing]")).toHaveCount(2);
   expect(await list.locator(".saved-link-title").allTextContents()).toEqual(titles);
-  expect(await list.locator("li").evaluateAll((els) => els.map((e) => e.hasAttribute("data-leaving")))).toEqual([true, true, false]);
+  expect(await list.locator("li").evaluateAll((els) => els.map((e) => e.hasAttribute("data-collapsing")))).toEqual([true, true, false]);
   await endLeaving(page);
   await expect(list.locator("li")).toHaveCount(1);
   await expect(list.locator(".saved-link-title")).toHaveText(titles[2]);
 });
 
-test("scrolled to the end of the page, a collapse above brings the page down with it, with no jump at the end", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 520 });
-  await CONTACTS.open(page);
-  await page.evaluate(() => document.scrollingElement!.scrollTo(0, document.scrollingElement!.scrollHeight));
-  const max = await page.evaluate(() => document.scrollingElement!.scrollTop);
-  test.skip(max < 40, "the page does not scroll at this size");
-  await CONTACTS.row(page).scrollIntoViewIfNeeded();
-  await page.evaluate(() => document.scrollingElement!.scrollTo(0, document.scrollingElement!.scrollHeight));
-  await settle(page);
-  await watchLeaving(page);
-  await watchFrames(page.getByTestId("tab-contacts"));
-  await CONTACTS.remove(page).catch(() => undefined);
-  await expect.poll(async () => (await lefts(page)).length).toBe(1);
-  await expect.poll(async () => (await lefts(page))[0].gone !== null).toBe(true);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const shot = await frames(page);
-  const first = shot.findIndex((f) => f.leaving !== null);
-  const last = shot.findLastIndex((f) => f.leaving !== null);
-  const during = shot.slice(first, last + 2);
-  for (let i = 1; i < during.length; i++) expect(during[i].scroll).toBeLessThanOrEqual(during[i - 1].scroll + 0.5);
-  expect(Math.abs(during.at(-1)!.scroll - during.at(-2)!.scroll), "no jump as the row goes").toBeLessThanOrEqual(1.5);
-});
+for (const [width, height] of [
+  [390, 886],
+  [390, 840],
+])
+  test(`scrolled to the end of the page at ${width}×${height}, a collapse brings the page back with it and nothing moves down`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await CONTACTS.open(page);
+    const scroller = page.locator(".app-pages main");
+    await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }));
+    await settle(page);
+    const start = await scroller.evaluate((el) => el.scrollTop);
+    test.skip(start < 1, "the page does not scroll at this size");
+    await watchLeaving(page);
+    await watchFrames(await belowOf(page, CONTACTS.row(page)));
+    await CONTACTS.remove(page);
+    await expect.poll(async () => (await lefts(page)).length).toBe(1);
+    await expect.poll(async () => (await lefts(page))[0].gone !== null).toBe(true);
+    const shot = await framesPastIt(page);
+    const first = shot.findIndex((f) => f.leaving !== null);
+    const last = shot.findLastIndex((f) => f.leaving !== null);
+    const during = shot.slice(Math.max(0, first - 1), last + 2);
+    const trace = JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]));
+    for (let i = 1; i < during.length; i++) {
+      expect(during[i].vtop, `frame ${i}: the row below never moves down on screen ${trace}`).toBeLessThanOrEqual(during[i - 1].vtop + 0.5);
+      expect(during[i].scroll, `frame ${i}: the page only comes back ${trace}`).toBeLessThanOrEqual(during[i - 1].scroll + 0.5);
+    }
+    // It ends where the page now ends (or at its top, if it no longer scrolls), and never went past it.
+    const end = await scroller.evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight]);
+    expect(end[0]).toBeCloseTo(Math.max(0, Math.min(start, end[1])), 0);
+    for (const f of during) expect(f.scroll, trace).toBeGreaterThanOrEqual(end[0] - 0.5);
+  });
 
 for (const [how, leave] of Object.entries({
   "the wallet locks": async (page: Page) => {
@@ -294,9 +380,9 @@ for (const [how, leave] of Object.entries({
     await CONTACTS.open(page);
     await holdLeaving(page);
     await CONTACTS.remove(page);
-    await expect(page.locator("[data-leaving]")).toHaveCount(1);
+    await expect(page.locator("[data-collapsing]")).toHaveCount(1);
     await leave(page);
-    expect(await page.evaluate(() => document.querySelectorAll("[data-leaving], [data-closing]").length)).toBe(0);
+    expect(await page.evaluate(() => document.querySelectorAll("[data-collapsing], [data-closing]").length)).toBe(0);
   });
 
 test("with reduced motion a removed row goes in one frame, as before", async ({ page }) => {
@@ -316,7 +402,7 @@ test("a token's row collapsing takes no tap: nothing opens", async ({ page }) =>
   const row = tokens.row(page);
   const box = (await row.boundingBox())!;
   await tokens.remove(page);
-  await expect(page.locator("[data-leaving]")).toHaveCount(1);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
   await expect(page.getByTestId("token-remove")).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls.length);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + Math.min(box.height / 2, 20));
@@ -337,13 +423,159 @@ test("an operation's row collapsing takes no tap on its Send again: nothing is s
   await page.getByTestId(`mn-op-more-${id}`).tap();
   await page.getByTestId(`mn-op-more-${id}-discard`).tap();
   await page.getByTestId("mn-op-discard-confirm").tap();
-  await expect(page.locator("[data-leaving]")).toHaveCount(1);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
   const calls = await page.evaluate(() => window.__dwFixture!.calls.length);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(300);
   await expect(page.getByTestId("mn-op-resend-sheet")).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.calls.length)).toBe(calls);
   await endLeaving(page);
+});
+
+/** Another device sets `contact`'s relation, and the engine says contacts changed. */
+const elsewhere = (page: Page, contact: string, relation: "ignored" | "pendingIncoming") =>
+  page.evaluate(
+    ({ contact, relation }) => {
+      const f = window.__dwFixture!;
+      f.world.dashpay.contacts.find((x) => x.summary.contact === contact)!.summary.relation = relation;
+      const status = f.world.dashpay.status as { main: string };
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: status.main } });
+    },
+    { contact, relation },
+  );
+const contactOf = (row: Locator) => row.locator("[data-contact]").first().getAttribute("data-contact").then((c) => c!);
+
+test("a request ignored as the last of its group, back and then ignored elsewhere, goes in one frame: the mark was used up", async ({ page }) => {
+  await CONTACTS.open(page);
+  const list = page.locator(REQUESTS).locator("li");
+  const last = await contactOf(list.nth(1));
+  await CONTACTS.remove(page);
+  await expect(list).toHaveCount(1);
+  await settle(page);
+  // The last one: the group collapses as one.
+  await list.first().getByTestId("contact-row-ignore").tap();
+  await expect(page.locator(REQUESTS)).toHaveCount(0);
+  await elsewhere(page, last, "pendingIncoming");
+  await expect(list).toHaveCount(1);
+  await settle(page);
+  await watchLeaving(page);
+  await elsewhere(page, last, "ignored");
+  await expect(page.locator(REQUESTS)).toHaveCount(0);
+  expect(await lefts(page)).toEqual([]);
+});
+
+for (const button of ["accept", "ignore"] as const)
+  test(`a request back while it collapses is drawn anew: every test id, not inert, not marked, and its ${button} works`, async ({ page }) => {
+    await CONTACTS.open(page);
+    const list = page.locator(REQUESTS).locator("li");
+    const contact = await contactOf(list.first());
+    const ids = () => list.evaluateAll((els) => els.map((el) => [...el.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")).join(" ")));
+    const before = await ids();
+    await holdLeaving(page);
+    await CONTACTS.remove(page);
+    await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+    await elsewhere(page, contact, "pendingIncoming");
+    await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+    await endLeaving(page);
+    await expect(list).toHaveCount(2);
+    expect(await ids()).toEqual(before);
+    expect(await list.first().evaluate((el) => [(el as HTMLElement).inert, el.getAttribute("aria-hidden"), el.closest("[inert]") !== null])).toEqual([false, null, false]);
+    // Not marked: should it leave now by another device, it goes in one frame.
+    await watchLeaving(page);
+    await elsewhere(page, contact, "ignored");
+    await expect(list).toHaveCount(1);
+    expect(await lefts(page)).toEqual([]);
+    await elsewhere(page, contact, "pendingIncoming");
+    await expect(list).toHaveCount(2);
+    await settle(page);
+    const calls = await page.evaluate(() => window.__dwFixture!.calls.length);
+    const press = list.first().getByTestId(`contact-row-${button}`);
+    if (button === "accept") await authorize(page, press);
+    else await press.tap();
+    const command = button === "accept" ? "dashpay_accept_request" : "dashpay_ignore_contact";
+    await expect.poll(() => page.evaluate((n) => window.__dwFixture!.calls.slice(n), calls)).toContain(command);
+  });
+
+test("Accept keeps its own moment: nothing of the removed rows' collapse runs on the accepted row", async ({ page }) => {
+  await CONTACTS.open(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __accepted: string[][] };
+    w.__accepted = [];
+    const look = () => {
+      for (const el of document.querySelectorAll("[data-leaving]")) {
+        const cs = getComputedStyle(el);
+        w.__accepted.push([...el.getAnimations().map((a) => (a as CSSAnimation).animationName ?? "own"), `pointer-events ${cs.pointerEvents}`, `min-height ${cs.minHeight}`]);
+      }
+      if (w.__accepted.length < 40) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await authorize(page, page.locator(REQUESTS).locator("li").first().getByTestId("contact-row-accept"));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __accepted: string[][] }).__accepted.length), { timeout: 10_000 }).toBeGreaterThan(0);
+  const seen = await page.evaluate(() => (window as unknown as { __accepted: string[][] }).__accepted);
+  for (const f of seen) {
+    expect(f).not.toContain("compact-row-leave");
+    expect(f).not.toContain("pointer-events none");
+  }
+});
+
+test("a masternode group beside Needs attention collapses with In progress drawn once, and nothing jumps at its end", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, "mn-ops", "light", "&network=testnet");
+  await fromMore(page, "masternodes");
+  const tracked = page.locator('[data-testid="mn-group-tracked"] [data-testid^="mn-row-"]');
+  await tracked.waitFor();
+  const keep = await page.evaluate(() => [...document.querySelectorAll('[data-testid="mn-group-attention"] [data-testid^="mn-row-"], [data-testid="mn-group-tracked"] [data-testid^="mn-row-"]')].map((e) => e.getAttribute("data-testid")!.replace("mn-row-", "")));
+  // Only Needs attention and one other group.
+  await page.evaluate((keep) => {
+    const f = window.__dwFixture!;
+    f.world.masternodes.rows = f.world.masternodes.rows.filter((r) => keep.includes(r.proTxHash));
+    f.emit({ kind: "masternodes", network: f.world.launch.network.dirName });
+  }, keep);
+  await expect(page.locator('[data-testid="mn-group-mine"]')).toHaveCount(0);
+  await expect(page.locator('.contacts-list > section[data-testid^="mn-group-"]')).toHaveCount(3);
+  await navDone(page);
+  await settle(page);
+  await watchLeaving(page);
+  await watchFrames(page.getByTestId("mn-group-attention"), '[data-testid="mn-group-in-progress"]');
+  const hash = (await tracked.getAttribute("data-testid"))!.replace("mn-row-", "");
+  await tracked.tap();
+  await page.getByTestId("mn-more").tap();
+  await page.getByTestId("mn-more-untrack").tap();
+  await page.getByTestId("mn-untrack-submit").tap();
+  await expect.poll(async () => (await lefts(page)).length).toBe(1);
+  await expect.poll(async () => (await lefts(page))[0].gone !== null).toBe(true);
+  const shot = await framesPastIt(page);
+  expect(Math.max(...shot.map((f) => f.count)), "In progress drawn once").toBe(1);
+  expect(shot.at(-1)!.count).toBe(1);
+  const first = shot.findIndex((f) => f.leaving !== null);
+  expect(first, `a frame drew the group collapsing: ${JSON.stringify(await lefts(page))} ${shot.length} frames`).toBeGreaterThanOrEqual(0);
+  const during = shot.slice(first, shot.findLastIndex((f) => f.leaving !== null) + 2);
+  // The page at its end comes back with the collapse: what stands above it moves down with it, and no more.
+  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}`).toBeGreaterThanOrEqual(during[i - 1].vtop - 0.5);
+  expect(endJump(during, (f) => -f.vtop), `no jump as the group goes ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.vtop, f.scroll, f.count]))}`).toBeLessThanOrEqual(1.5);
+  await expect(page.getByTestId(`mn-row-${hash}`)).toHaveCount(0);
+});
+
+test("an address book entry another device deleted first: Delete says so, and the row goes in one frame", async ({ page }) => {
+  const book = SURFACES[3];
+  await book.open(page);
+  const rows = page.getByTestId("address-book-table").locator("li");
+  const count = await rows.count();
+  await rows.first().locator(".data-list-main").tap();
+  const del = page.getByTestId("address-book-table-detail").locator('[data-testid^="address-book-delete-"]');
+  const address = (await del.getAttribute("data-testid"))!.replace("address-book-delete-", "");
+  await page.evaluate((address) => {
+    const f = window.__dwFixture!;
+    const id = f.world.wallets[0].summary.walletId;
+    f.world.tools.addressBook[id] = f.world.tools.addressBook[id].filter((e) => e.address !== address);
+  }, address);
+  await watchLeaving(page);
+  await del.tap();
+  await expect(page.getByTestId("address-book-problem")).toBeVisible();
+  await expect(rows).toHaveCount(count - 1);
+  await page.waitForTimeout(400);
+  expect(await lefts(page)).toEqual([]);
 });
 
 test("in a window a removed row goes as before, in one frame", async ({ page }) => {
