@@ -339,12 +339,18 @@ fn is_identifier_type(t: &DocumentPropertyType) -> bool {
     }
 }
 
+fn strip_controls_unbounded(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !dw_uri::text::is_display_format_control(c))
+        .collect()
+}
+
 /// One document property's value in plain words: text as written, ids
 /// (by the contract's schema) in base58, other bytes in hex. An array keeps
 /// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
 pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
     match value {
-        Value::Text(text) => text.clone(),
+        Value::Text(text) => strip_controls_unbounded(text),
         Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
         Value::Bytes(bytes) if as_id && bytes.len() == 32 => {
             Identifier::from_bytes(bytes).map_or_else(|_| hex::encode(bytes), |id| b58(&id))
@@ -357,13 +363,18 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
             let shown: Vec<String> = items
                 .iter()
                 .map(|item| match item {
-                    Value::Text(text) => serde_json::to_string(text).unwrap_or_default(),
+                    Value::Text(text) => {
+                        serde_json::to_string(&strip_controls_unbounded(text)).unwrap_or_default()
+                    }
                     other => document_value_text(other, as_id),
                 })
                 .collect();
             format!("[{}]", shown.join(", "))
         }
-        other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
+        other => {
+            let raw = serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}"));
+            strip_controls_unbounded(&raw)
+        }
     }
 }
 
@@ -385,7 +396,11 @@ fn document_data_fields(
                 .get(name)
                 .is_some_and(|p| is_identifier_type(&p.property_type));
             let mono = !matches!(value, Value::Text(_));
-            field(name, document_value_text(value, as_id), mono)
+            field(
+                clean_doc_type(name),
+                document_value_text(value, as_id),
+                mono,
+            )
         })
         .collect()
 }
@@ -637,8 +652,15 @@ pub(crate) fn describe_transition(
                                 {
                                     warnings.push(SignWarning::MovesFunds);
                                     let deposit = format_credits(*credits);
+                                    if count == 1 {
+                                        single_summary_amount = Some(format_credits_dash(*credits));
+                                    }
                                     mfields.push(field("Contest deposit", &deposit, false));
-                                    mfields.push(field("Contested index", index_name, true));
+                                    mfields.push(field(
+                                        "Contested index",
+                                        clean_doc_type(index_name),
+                                        true,
+                                    ));
                                     item_warning = Some(format!(
                                         "Pays a {deposit} contest deposit from this identity's credits. It is not refunded."
                                     ));

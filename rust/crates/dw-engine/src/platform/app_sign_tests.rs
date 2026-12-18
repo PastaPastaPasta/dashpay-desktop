@@ -1447,6 +1447,83 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
             .iter()
             .any(|f| f.label == "Public note")
     );
+
+    // 4. Crafted contested index, document property names, and document property values.
+    use dpp::platform_value::Value;
+    let crafted_data = BTreeMap::from([
+        (
+            "title\u{202E}0.01\n".to_owned(),
+            Value::Text("Pay\u{202E}0.01\u{200B}\nnow".to_owned()),
+        ),
+        (
+            "tags\u{2066}".to_owned(),
+            Value::Array(vec![
+                Value::Text("a\u{202E}b".to_owned()),
+                Value::Text("c\u{2066}d".to_owned()),
+            ]),
+        ),
+        (
+            "meta\u{061C}".to_owned(),
+            Value::Map(vec![(
+                Value::Text("k\u{202E}1".to_owned()),
+                Value::Text("v\u{200F}2".to_owned()),
+            )]),
+        ),
+    ]);
+    let contest_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(63),
+                    identity_contract_nonce: 3,
+                    document_type_name: "charter\u{202E}1".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: crafted_data,
+                prefunded_voting_balance: Some((
+                    "byTeam\u{202E}0.01\n\u{2066}".to_owned(),
+                    50_000_000_000,
+                )),
+            }),
+        ))],
+    );
+    let contest_desc = describe_transition(
+        &contest_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    assert!(!has_forbidden(&contest_desc.summary));
+    for item in &contest_desc.items {
+        assert!(!has_forbidden(&item.heading));
+        for field in &item.fields {
+            assert!(
+                !has_forbidden(&field.label),
+                "field label leaked control/bidi: {:?}",
+                field.label
+            );
+            assert!(
+                !has_forbidden(&field.value),
+                "field {} leaked control/bidi: {:?}",
+                field.label,
+                field.value
+            );
+        }
+    }
+    let find_field = |label: &str| {
+        contest_desc.items[0]
+            .fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.as_str())
+    };
+    assert_eq!(find_field("Contested index"), Some("byTeam0.01"));
+    assert_eq!(find_field("title0.01"), Some("Pay0.01now"));
+    assert_eq!(find_field("tags"), Some(r#"["ab", "cd"]"#));
+    assert_eq!(find_field("meta"), Some(r#"{"k1":"v2"}"#));
 }
 
 #[test]
@@ -1533,6 +1610,27 @@ fn describe_summary_amount_identifies_only_engine_formatted_amounts() {
     );
     let doc_desc = describe_transition(&doc, &me, key, &contracts, DashNetwork::Regtest);
     assert_eq!(doc_desc.summary_amount, None);
+
+    // Document create with crafted "for 0.01 DASH" type name and a 0.5 DASH contest deposit reports only the deposit.
+    let doc_deposit = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(64),
+                    identity_contract_nonce: 2,
+                    document_type_name: "for 0.01 DASH".to_owned(),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: Some(("byTeam".to_owned(), 50_000_000_000)),
+            }),
+        ))],
+    );
+    let doc_deposit_desc =
+        describe_transition(&doc_deposit, &me, key, &contracts, DashNetwork::Regtest);
+    assert_eq!(doc_deposit_desc.summary_amount.as_deref(), Some("0.5 DASH"));
 
     // IdentityCreditTransfer reports its exact engine DASH amount.
     let credit_st = credit_transfer_st(id(ME), 500_000_000, 0);
