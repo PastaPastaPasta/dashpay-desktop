@@ -92,24 +92,26 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
     await cutButton(page, "sign-switch-wallet", LONG_WALLET, "sign-wrong-wallet");
   });
 
-  test(`with a short or a 30-odd-character host or wallet name ${at}: Return and Switch keep main's box`, async ({ page }, info) => {
-    for (const host of MAIN_HOSTS) {
-      await open(page, info.project.name, width, height, scale, lang);
-      await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: l, returnsTo: h }]), [SIGN_LINKS.ok, host] as const);
-      await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
-      await authorize(page, page.getByTestId("sign-approve"));
-      await page.getByTestId("sign-return").waitFor();
-      const sign = await boxWithAndWithoutRule(page, "sign-return");
-      expect(sign.on, host).toBe(sign.off);
-      await open(page, info.project.name, width, height, scale, lang);
-      await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appConnect", linkId: l, returnsTo: h }]), [CONNECT_LINKS.ok, host] as const);
-      await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
-      await expect(page.getByTestId("connect-approve")).toBeEnabled({ timeout: 20_000 });
-      await authorize(page, page.getByTestId("connect-approve"));
-      await page.getByTestId("connect-return").waitFor();
-      const connect = await boxWithAndWithoutRule(page, "connect-return");
-      expect(connect.on, host).toBe(connect.off);
-    }
+  for (const host of MAIN_HOSTS)
+  test(`with the ${host.length}-character host ${host} ${at}: Return keeps main's box`, async ({ page }, info) => {
+    await open(page, info.project.name, width, height, scale, lang);
+    await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: l, returnsTo: h }]), [SIGN_LINKS.ok, host] as const);
+    await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+    await authorize(page, page.getByTestId("sign-approve"));
+    await page.getByTestId("sign-return").waitFor();
+    const sign = await boxWithAndWithoutRule(page, "sign-return");
+    expect(sign.on, host).toBe(sign.off);
+    await open(page, info.project.name, width, height, scale, lang);
+    await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appConnect", linkId: l, returnsTo: h }]), [CONNECT_LINKS.ok, host] as const);
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await expect(page.getByTestId("connect-approve")).toBeEnabled({ timeout: 20_000 });
+    await authorize(page, page.getByTestId("connect-approve"));
+    await page.getByTestId("connect-return").waitFor();
+    const connect = await boxWithAndWithoutRule(page, "connect-return");
+    expect(connect.on, host).toBe(connect.off);
+  });
+
+  test(`with a short or a 30-odd-character wallet name ${at}: Switch keeps main's box`, async ({ page }, info) => {
     for (const wallet of MAIN_WALLETS) {
       await open(page, info.project.name, width, height, scale, lang, "two-wallets");
       await nameWallet(page, 1, wallet);

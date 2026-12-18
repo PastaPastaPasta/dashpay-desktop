@@ -7,7 +7,8 @@ import { SIGN_APP_OWNER, SIGN_LINKS } from "../src/fixture/sign";
  * is held to its own box):
  * - text cut with an ellipsis (`text-overflow: ellipsis`);
  * - an address line's head (`.address-line-head`), which an ellipsis or a clip cuts, as the result's txid line does;
- * - screen-reader text (`.sr-only`), and hidden copies that hold a place (`aria-hidden`, `visibility: hidden`);
+ * - screen-reader text (`.sr-only`, or the same pattern by hand: absolute, 1 × 1 px and `clip-path: inset(50%)`), and
+ *   hidden copies that hold a place (`aria-hidden`, `visibility: hidden`);
  * - a row that scrolls sideways by design, named here. */
 const SIDEWAYS_SCROLLERS = [".tabs", ".filter-chips", ".data-table", ".table-card", ".active-filters", ".tool-chips", ".pay-frequent-chips", ".phrase-suggestions", ".hero-breakdown", ".identity-keys-wrap"];
 
@@ -36,7 +37,7 @@ export function sheetOverruns(page: Page, only?: "text", root = ".sheet") {
         let exempt = false;
         for (let e: HTMLElement | null = t.parentElement; e && e !== sheet; e = e.parentElement) {
           const cs = getComputedStyle(e);
-          if (cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || e.classList.contains("sr-only") || e.classList.contains("address-line-head") || sideways.some((x) => e!.matches(x))) exempt = true;
+          if (cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || e.classList.contains("sr-only") || (cs.clipPath === "inset(50%)" && cs.position === "absolute" && e.getBoundingClientRect().width <= 1 && e.getBoundingClientRect().height <= 1) || e.classList.contains("address-line-head") || sideways.some((x) => e!.matches(x))) exempt = true;
         }
         if (exempt) continue;
         let block = t.parentElement!;
@@ -187,13 +188,56 @@ export const MAIN_WALLETS = ["Savings", "HouseholdSavingsAccount2024xyz"];
 /** A name listed in the fixture's marketplace, as long as DPNS allows. */
 export const MARKET_LONG = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
 
-/** Nothing past the sheet (or `root`), no name line cut, and each of `whole` in it. */
+/** Nothing past the sheet (or `root`), no name line cut, and each of `whole` in it on its own: a value is looked for
+ * with every other of `whole` that holds it taken out (a long host holds the long username it starts with). */
 export async function fits(page: Page, where: string, whole: string[], root = ".sheet") {
   await page.evaluate(() => document.fonts.ready);
   expect(await sheetOverruns(page, undefined, root), where).toEqual([]);
   expect(await namesCut(page, NAME_LINES), where).toEqual([]);
   const text = await page.locator(root).last().evaluate((e) => e.textContent ?? "");
-  for (const w of whole) expect(text, where).toContain(w);
+  for (const w of whole) {
+    const rest = whole.filter((v) => v !== w && v.includes(w)).reduce((t, v) => t.split(v).join(" "), text);
+    expect(rest, `${where}: ${w.slice(0, 12)}… on its own`).toContain(w);
+  }
+}
+
+/** Each drawn `selector` holds `value` whole and keeps it on the screen: not cut, no text past its own box or the
+ * screen's sides, and nothing around it scrolling sideways (but the rows that scroll so by design). */
+export async function lineFits(page: Page, where: string, selector: string, value: string) {
+  await page.evaluate(() => document.fonts.ready);
+  // A phone's page slides in from its side: read it once it has come to rest.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+  const found = await page.evaluate(([selector, value, scrollers]) => {
+    const out: string[] = [];
+    const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);
+    if (!els.some((e) => (e.textContent ?? "").includes(value))) out.push(`no drawn ${selector} holds the value`);
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (el.scrollWidth > el.clientWidth + 1) out.push(`${selector} cut (${el.scrollWidth}/${el.clientWidth})`);
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (!t.nodeValue?.trim() || t.parentElement!.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const q of range.getClientRects()) {
+          if (q.width === 0) continue;
+          if (q.left < r.left - 1 || q.right > r.right + 1) out.push(`${selector} text past its box (${q.left.toFixed(0)}..${q.right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
+          if (q.left < -1 || q.right > innerWidth + 1) out.push(`${selector} text past the screen (${q.left.toFixed(0)}..${q.right.toFixed(0)})`);
+        }
+      }
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (scrollers.some((s) => p!.matches(s))) break;
+        const cs = getComputedStyle(p);
+        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && p.scrollWidth > p.clientWidth + 1) out.push(`${p.className || p.tagName} scrolls sideways (${p.scrollWidth}/${p.clientWidth})`);
+      }
+    }
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (r.left < -1 || r.right > innerWidth + 1) out.push(`${selector} past the screen (${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
+    }
+    return [...new Set(out)];
+  }, [selector, value, SIDEWAYS_SCROLLERS] as const);
+  expect(found, where).toEqual([]);
 }
 
 /** A button that names `value`: wrapped between words into two lines at most, its label cut at the name's end, the
@@ -345,4 +389,5 @@ export async function signLong(page: Page, outcome: "ok" | "wrongWallet") {
   await page.evaluate(([link, host]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: link, returnsTo: host }]), [SIGN_LINKS[outcome], LONG_HOST] as const);
   await page.getByTestId("sign-sheet").waitFor();
   await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+  if (outcome === "ok") await expect(page.getByTestId("sign-app-owner")).toContainText(`@${LONG_NAME}`);
 }
