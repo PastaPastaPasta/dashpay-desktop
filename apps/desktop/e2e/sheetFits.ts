@@ -196,14 +196,15 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
   for (const w of whole) expect(text, where).toContain(w);
 }
 
-/** A button that names `value`: wrapped between words into two lines at most, the name cut at its end, the whole label
- * its accessible name, and `value` whole in `line`. */
+/** A button that names `value`: wrapped between words into two lines at most, its label cut at the name's end, the
+ * whole label its accessible name, and `value` whole in `line`. */
 export async function cutButton(page: Page, id: string, value: string, line: string) {
   const b = page.getByTestId(id);
   await expect(b).toHaveAccessibleName(new RegExp(value));
   const m = await b.evaluate((e) => {
     const cs = getComputedStyle(e);
-    return { lines: Math.round((e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), cut: e.scrollWidth > e.clientWidth };
+    const label = e.querySelector(":scope > .dash-button-label-cut") ?? e;
+    return { lines: Math.round((e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), cut: label.scrollWidth > label.clientWidth };
   });
   expect(m.lines, `${id} lines`).toBeLessThanOrEqual(2);
   expect(m.cut, `${id} ends in its ellipsis`).toBe(true);
@@ -211,30 +212,119 @@ export async function cutButton(page: Page, id: string, value: string, line: str
   expect(await namesCut(page, `[data-testid="${line}"]`)).toEqual([]);
 }
 
-/** `id`'s box with this branch's button rule on, and with it off (as on main); the same box twice where there is no such rule. */
+/** `id`'s box with this branch's rules for the button and its label on, and with them off (as on main); the same box
+ * twice where there are no such rules. */
 export async function boxWithAndWithoutRule(page: Page, id: string) {
   return page.evaluate(async (id) => {
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    let rule: CSSStyleRule | null = null;
-    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && r.selectorText.includes(`"${id}"`) && r.style.textOverflow === "ellipsis") rule = r;
+    const rules: CSSStyleRule[] = [];
+    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && (r.selectorText.includes(`"${id}"`) && r.style.maxWidth === "100%" || r.selectorText.includes("dash-button-label-cut"))) rules.push(r);
     const b = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
     const box = () => { const r = b.getBoundingClientRect(); return `${r.width.toFixed(1)}×${r.height.toFixed(1)} at ${r.left.toFixed(1)}`; };
     const on = box();
-    if (!rule) return { on, off: on };
-    const selector = rule.selectorText;
-    rule.selectorText = ".no-such-element";
+    if (!rules.length) return { on, off: on };
+    const selectors = rules.map((r) => r.selectorText);
+    for (const r of rules) r.selectorText = ".no-such-element";
     await frame();
     const off = box();
-    rule.selectorText = selector;
+    rules.forEach((r, i) => (r.selectorText = selectors[i]));
     await frame();
     return { on, off };
   }, id);
 }
 
-/** Draws the buttons as an engine without `overflow: clip` does (iOS 15's): the rule's `overflow: hidden` before it. */
+/** The sides of `id`'s box where its focus ring is painted once Tab reaches it, read off the screen 1 to 5 px outside
+ * the box, focused against blurred, once the box holds still; `seen` are the sides the sheet leaves on screen. */
+export async function focusRing(page: Page, id: string) {
+  const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const button = page.getByTestId(id);
+  const still = async () => {
+    let last = "";
+    for (let i = 0; i < 60; i++) {
+      const now = JSON.stringify(await button.boundingBox());
+      if (now === last) return now;
+      last = now;
+      await frame();
+    }
+    return last;
+  };
+  let shots: { focused: string; blurred: string; at: Awaited<ReturnType<typeof measure>>; clip: { x: number; y: number; width: number; height: number } } | null = null;
+  async function measure() {
+    return button.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const seen = { l: 0, t: 0, r: innerWidth, b: innerHeight };
+      for (let p = e.parentElement; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+        const q = p.getBoundingClientRect();
+        Object.assign(seen, { l: Math.max(seen.l, q.left), t: Math.max(seen.t, q.top), r: Math.min(seen.r, q.right), b: Math.min(seen.b, q.bottom) });
+      }
+      return { x: r.left, y: r.top, w: r.width, h: r.height, seen, focused: e.matches(":focus-visible") };
+    });
+  }
+  for (let attempt = 0; attempt < 4 && !shots; attempt++) {
+    await button.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    const before = await still();
+    const at = await measure();
+    expect(at.focused, `${id} focused from the keyboard`).toBe(true);
+    const clip = { x: Math.max(0, at.x - 8), y: Math.max(0, at.y - 8), width: 0, height: 0 };
+    clip.width = Math.min(page.viewportSize()!.width, at.x + at.w + 8) - clip.x;
+    clip.height = Math.min(page.viewportSize()!.height, at.y + at.h + 8) - clip.y;
+    const focused = (await page.screenshot({ clip })).toString("base64");
+    await button.blur();
+    await frame();
+    const blurred = (await page.screenshot({ clip })).toString("base64");
+    if (JSON.stringify(await button.boundingBox()) === before) shots = { focused, blurred, at, clip };
+  }
+  expect(shots, `${id} held still to be read`).not.toBeNull();
+  const { focused, blurred, at, clip } = shots!;
+  return page.evaluate(async ([focused, blurred, at, clip]) => {
+    const pixels = async (png: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      Object.assign(c, { width: img.width, height: img.height });
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, img.width, img.height);
+    };
+    const [a, b] = [await pixels(focused), await pixels(blurred)];
+    const k = a.width / clip.width;
+    const changed = ([x, y]: number[]) => {
+      const o = (Math.floor((y - clip.y) * k) * a.width + Math.floor((x - clip.x) * k)) * 4;
+      return [0, 1, 2].some((c) => Math.abs(a.data[o + c] - b.data[o + c]) > 40);
+    };
+    const { x, y, w, h, seen } = at;
+    const bands: Record<string, number[][]> = { top: [], right: [], bottom: [], left: [] };
+    for (let d = 1; d <= 5; d++) {
+      for (let t = 4; t < w - 4; t += 2) bands.top.push([x + t, y - d + 0.5]), bands.bottom.push([x + t, y + h + d - 0.5]);
+      for (let t = 4; t < h - 4; t += 2) bands.left.push([x - d + 0.5, y + t]), bands.right.push([x + w + d - 0.5, y + t]);
+    }
+    const out = { seen: [] as string[], painted: [] as string[] };
+    for (const [side, points] of Object.entries(bands)) {
+      const on = points.filter(([px, py]) => px >= seen.l && px < seen.r && py >= seen.t && py < seen.b);
+      if (on.length < points.length / 2) continue;
+      out.seen.push(side);
+      if (on.filter(changed).length > on.length * 0.15) out.painted.push(side);
+    }
+    return out;
+  }, [focused, blurred, at, clip] as const);
+}
+
+/** `id`'s focus ring is painted on every side the sheet leaves on screen, three at least. */
+export async function ringShown(page: Page, id: string) {
+  const ring = await focusRing(page, id);
+  expect(ring.seen.length, `${id}: sides on screen`).toBeGreaterThanOrEqual(3);
+  expect(ring.painted, `${id}: focus ring`).toEqual(ring.seen);
+}
+
+/** Draws the button labels as an engine without `overflow: clip` does (iOS 15's): the rule's `overflow: hidden` before it. */
 export async function withoutClip(page: Page) {
   await page.evaluate(() => {
-    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && r.selectorText.includes('"connect-return"') && r.style.textOverflow === "ellipsis") r.style.setProperty("overflow", "hidden");
+    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && r.selectorText.includes("dash-button-label-cut")) r.style.setProperty("overflow", "hidden");
   });
 }
 

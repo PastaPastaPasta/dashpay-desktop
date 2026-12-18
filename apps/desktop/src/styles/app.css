@@ -3463,10 +3463,15 @@ select.verbatim,
 }
 
 /* A button that names a host or a wallet wraps between words as before, and a name too long for a line of its own
-   ends in an ellipsis there: the sheet draws the whole name in the line above it. A clip keeps the button as wide as
-   its longest word, up to the row; iOS 15 has no `clip` and takes `hidden`, where a phone's buttons are full width. */
+   ends in an ellipsis there: the sheet draws the whole name in the line above it. The label clips, not the button,
+   so the button keeps its focus ring; iOS 15 has no `clip` and takes `hidden`. */
 .sheet :is([data-testid="connect-return"], [data-testid="sign-return"], [data-testid="sign-switch-wallet"]) {
+  max-width: 100%;
+}
+
+.sheet .dash-button-label-cut {
   display: block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   overflow: clip;

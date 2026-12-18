@@ -5,7 +5,7 @@ import { fromMore, openPhone } from "./phone";
 import { IDENTITY } from "../../src/fixture/dashpay";
 import { CONNECT_LINKS } from "../../src/fixture/connect";
 import { SIGN_LINKS } from "../../src/fixture/sign";
-import { boxWithAndWithoutRule, connectLong, cutButton, fits, LONG_HOST, LONG_NAME, LONG_WALLET, longSelf, MAIN_HOSTS, MAIN_WALLETS, MARKET_LONG, nameWallet, signLong, withoutClip } from "../sheetFits";
+import { boxWithAndWithoutRule, connectLong, cutButton, fits, LONG_HOST, LONG_NAME, LONG_WALLET, longSelf, MAIN_HOSTS, MAIN_WALLETS, MARKET_LONG, nameWallet, ringShown, signLong, withoutClip } from "../sheetFits";
 
 // On a phone: a 63-character username, a 64-character wallet name and a long host stay inside every sheet that names
 // them, outside the pay sheets (pay-sheet-long-names.spec.ts); a button that names a host or a wallet cuts it at its end,
@@ -121,7 +121,7 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
   });
 
 
-  test(`on an engine without overflow: clip (iOS 15) ${at}: a long host and wallet still end in the button, and a short or 30-odd-character one keeps main's box`, async ({ page }, info) => {
+  test(`on an engine without overflow: clip (iOS 15) ${at}: a long host and wallet still end in the button with its focus ring, and a short or 30-odd-character one keeps main's box`, async ({ page }, info) => {
     await open(page, info.project.name, width, height, scale, lang);
     await signLong(page, "ok");
     await authorize(page, page.getByTestId("sign-approve"));
@@ -129,6 +129,7 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
     await withoutClip(page);
     await fits(page, "end", [LONG_HOST]);
     await cutButton(page, "sign-return", LONG_HOST, "sign-returns-to");
+    await ringShown(page, "sign-return");
     await open(page, info.project.name, width, height, scale, lang, "two-wallets");
     await nameWallet(page, 1, LONG_WALLET);
     await signLong(page, "wrongWallet");
@@ -136,6 +137,7 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
     await withoutClip(page);
     await fits(page, "wrong wallet", [LONG_WALLET]);
     await cutButton(page, "sign-switch-wallet", LONG_WALLET, "sign-wrong-wallet");
+    await ringShown(page, "sign-switch-wallet");
     for (const host of MAIN_HOSTS) {
       await open(page, info.project.name, width, height, scale, lang);
       await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: l, returnsTo: h }]), [SIGN_LINKS.ok, host] as const);

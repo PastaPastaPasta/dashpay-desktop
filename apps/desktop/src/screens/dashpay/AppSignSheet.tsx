@@ -213,7 +213,7 @@ function EndActions({ flow, primary, noReturn }: { flow: SignFlow; primary?: Rea
       {primary}
       {flow.returnsTo !== null && !noReturn && (
         <DashButton variant="filledBlue" size="large" data-testid="sign-return" disabled={flow.busy} onClick={() => void flow.returnToApp()}>
-          {t("dashpay.sign.return", { host: flow.returnsTo })}
+          <span className="dash-button-label-cut">{t("dashpay.sign.return", { host: flow.returnsTo })}</span>
         </DashButton>
       )}
     </div>
@@ -311,7 +311,7 @@ function Body({
               {t("dashpay.sign.deny")}
             </DashButton>
             <DashButton variant="filledBlue" size="large" data-testid="sign-switch-wallet" disabled={flow.busy} onClick={() => onSwitchWallet(target.walletId)}>
-              {t("dashpay.sign.switchWallet", { wallet: target.walletName })}
+              <span className="dash-button-label-cut">{t("dashpay.sign.switchWallet", { wallet: target.walletName })}</span>
             </DashButton>
           </div>
         </>

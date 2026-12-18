@@ -4,7 +4,7 @@ import { toAdvanced } from "./identities";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { CONNECT_LINKS } from "../src/fixture/connect";
 import { SIGN_LINKS } from "../src/fixture/sign";
-import { boxWithAndWithoutRule, connectLong, cutButton, fits, LONG_HOST, LONG_NAME, LONG_WALLET, longSelf, MAIN_HOSTS, MAIN_WALLETS, MARKET_LONG, nameWallet, signLong } from "./sheetFits";
+import { boxWithAndWithoutRule, connectLong, cutButton, fits, LONG_HOST, LONG_NAME, LONG_WALLET, longSelf, MAIN_HOSTS, MAIN_WALLETS, MARKET_LONG, nameWallet, ringShown, signLong } from "./sheetFits";
 
 // In a window: a 63-character username, a 64-character wallet name and a long host stay inside every sheet that names
 // them, outside the pay sheets (pay-sheet-long-names.spec.ts); a button that names a host or a wallet cuts it at its end,
@@ -84,6 +84,28 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
     await page.getByTestId("sign-switch-wallet").waitFor();
     await fits(page, "wrong wallet", [LONG_WALLET, LONG_HOST]);
     await cutButton(page, "sign-switch-wallet", LONG_WALLET, "sign-wrong-wallet");
+  });
+
+  test(`Tab onto Return or Switch when it names a long host or wallet ${at}: its focus ring shows, as Close's does`, async ({ page }) => {
+    await open(page, width, height, lang);
+    await signLong(page, "ok");
+    await authorize(page, page.getByTestId("sign-approve"));
+    await page.getByTestId("sign-done").waitFor();
+    await ringShown(page, "sign-return");
+    await ringShown(page, "sign-close");
+    await open(page, width, height, lang);
+    await connectLong(page);
+    await expect(page.getByTestId("connect-approve")).toBeEnabled({ timeout: 20_000 });
+    await authorize(page, page.getByTestId("connect-approve"));
+    await page.getByTestId("connect-return").waitFor();
+    await ringShown(page, "connect-return");
+    await ringShown(page, "connect-close");
+    await open(page, width, height, lang, "two-wallets");
+    await nameWallet(page, 1, LONG_WALLET);
+    await signLong(page, "wrongWallet");
+    await page.getByTestId("sign-switch-wallet").waitFor();
+    await ringShown(page, "sign-switch-wallet");
+    await ringShown(page, "sign-deny");
   });
 
   test(`with a short or a 30-odd-character host or wallet name ${at}: Return and Switch keep main's box`, async ({ page }) => {
