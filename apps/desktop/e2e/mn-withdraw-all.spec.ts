@@ -54,14 +54,15 @@ for (const theme of THEMES) {
     await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).toContainText("0.67500000");
     await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2.27500000");
     await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("3 evonodes");
-    // Guild signs with its owner key, whose payout address the wallet cannot check.
-    await expect(all.getByTestId("mn-withdraw-all-unknown")).toContainText("1 evonode");
-    await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
+    // Guild signs with its owner key; no warning is shown merely because its payout address is unknown.
+    await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).toContainText("owner key");
+    await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).not.toContainText("not checked");
+    await expect(all.getByTestId("mn-withdraw-all-p2sh")).toHaveCount(0);
+    await expect(all.getByTestId("mn-withdraw-all-next")).toBeEnabled();
     await shot(page, "choose", theme);
     await all.getByTestId("mn-withdraw-all-to-wallet").click();
     await expect(all.getByTestId("mn-withdraw-all-owner-fixed")).toContainText("1 evonode signs with its owner key");
     await shot(page, "to-wallet", theme);
-    await all.getByTestId("mn-withdraw-all-ack").check();
     await all.getByTestId("mn-withdraw-all-next").click();
     const review = all.getByTestId("mn-withdraw-all-review");
     await expect(review).toContainText("2.27500000");
@@ -110,6 +111,31 @@ for (const theme of THEMES) {
     await page.getByTestId("mn-empty-import").click();
     await expect(page.getByTestId("mn-import-keys-input")).toBeFocused();
   });
+
+  test(`a known P2SH payout blocks only that owner-key evonode and warns clearly ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme, "mn-evonodes-keys");
+    await page.evaluate((hash) => { window.__dwFixture!.world.masternodes.p2shPayouts = [hash]; }, GUILD);
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    const all = page.getByTestId("mn-withdraw-all");
+    const guildRow = all.getByTestId(`mn-withdraw-all-node-${GUILD}`);
+    await expect(guildRow).toContainText("Blocked");
+    await expect(guildRow).toContainText("registered payout address is P2SH");
+    await expect(guildRow.getByRole("checkbox")).toBeDisabled();
+    await expect(guildRow.getByRole("checkbox")).not.toBeChecked();
+    const warning = all.getByTestId("mn-withdraw-all-p2sh");
+    await expect(warning).toContainText("Withdrawal blocked for Evonode 6e6e6e6e");
+    await expect(warning).toContainText("Your rewards are safe on Platform.");
+    await expect(warning).toContainText("Change its registered payout address to a regular Dash address first");
+    await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2 evonodes");
+    await expect(all.getByTestId("mn-withdraw-all-next")).toBeEnabled();
+    await shot(page, "p2sh-blocked", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    // Unchecking the remaining healthy evonodes leaves nothing selectable, so Review stays disabled.
+    await all.getByTestId(`mn-withdraw-all-node-${CLUB}`).getByRole("checkbox").uncheck();
+    await all.getByTestId(`mn-withdraw-all-node-${DEPOT}`).getByRole("checkbox").uncheck();
+    await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
 }
 
 test("a key file the app reads itself imports the same keys, and the summary offers the withdrawal", async ({ page }) => {
@@ -145,7 +171,6 @@ test("an evonode whose rewards changed after the review is left out, and can be 
   await open(page, "light", "mn-evonodes-keys");
   await page.getByTestId("mn-summary-withdraw-all").click();
   const all = page.getByTestId("mn-withdraw-all");
-  await all.getByTestId("mn-withdraw-all-ack").check();
   await all.getByTestId("mn-withdraw-all-next").click();
   await all.getByTestId("mn-withdraw-all-passphrase").fill(FIXTURE_PASSPHRASE);
   await page.evaluate((hash) => { window.__dwFixture!.world.masternodes.credits[hash] = "118000001000"; }, DEPOT);
@@ -170,7 +195,6 @@ test("an address that is no Dash address sends nothing, and an unticked evonode 
   await page.getByTestId("mn-summary-withdraw-all").click();
   const all = page.getByTestId("mn-withdraw-all");
   await all.getByTestId(`mn-withdraw-all-node-${GUILD}`).getByRole("checkbox").uncheck();
-  await expect(all.getByTestId("mn-withdraw-all-unknown")).toHaveCount(0);
   await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2 evonodes");
   await all.getByTestId("mn-withdraw-all-to-other").click();
   await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
@@ -204,7 +228,6 @@ test("an evonode that left the list is imported by its key and its remaining rew
   const all = page.getByTestId("mn-withdraw-all");
   await expect(all.getByTestId(`mn-withdraw-all-node-${EXITED}`)).toContainText("0.09300000");
   await expect(all.getByTestId(`mn-withdraw-all-node-${CLUB}`)).toHaveCount(0);
-  await all.getByTestId("mn-withdraw-all-ack").check();
   await all.getByTestId("mn-withdraw-all-next").click();
   await all.getByTestId("mn-withdraw-all-passphrase").fill(FIXTURE_PASSPHRASE);
   await all.getByTestId("mn-withdraw-all-send").click();
@@ -213,29 +236,26 @@ test("an evonode that left the list is imported by its key and its remaining rew
   expect(errors).toEqual([]);
 });
 
-test("the unknown-payout tick covers only the evonodes it was given for", async ({ page }) => {
+test("when every evonode is blocked by a known P2SH payout, withdrawal cannot proceed", async ({ page }) => {
   await open(page, "light", "mn-evonodes-keys");
+  await page.evaluate(({ club, depot, guild }) => {
+    const m = window.__dwFixture!.world.masternodes;
+    m.attached[club] = [{ role: "owner", keyId: m.expected[club].owner!, check: "unchecked" }];
+    m.attached[depot] = m.attached[depot].filter((key) => key.role !== "payout");
+    m.p2shPayouts = [club, depot, guild];
+  }, { club: CLUB, depot: DEPOT, guild: GUILD });
   await page.getByTestId("mn-summary-withdraw-all").click();
   const all = page.getByTestId("mn-withdraw-all");
-  await expect(all.getByTestId("mn-withdraw-all-unknown")).toContainText("1 evonode");
-  await all.getByTestId("mn-withdraw-all-ack").check();
-  await all.getByTestId("mn-withdraw-all-next").click();
-  await all.getByTestId("mn-withdraw-all-review").waitFor();
-  // Depot's payout key goes: it now signs with its owner key, whose payout address can't be checked either.
-  await page.evaluate((hash) => {
-    const m = window.__dwFixture!.world.masternodes;
-    m.attached[hash] = m.attached[hash].filter((key) => key.role !== "payout");
-  }, DEPOT);
-  await all.getByTestId("mn-withdraw-all-edit").click();
-  await expect(all.getByTestId(`mn-withdraw-all-node-${DEPOT}`)).toContainText("address not checked");
-  await expect(all.getByTestId("mn-withdraw-all-unknown")).toContainText("2 evonodes");
-  // The tick was for Guild alone: it does not stand for Depot.
-  await expect(all.getByTestId("mn-withdraw-all-ack")).not.toBeChecked();
+  await expect(all.getByTestId("mn-withdraw-all-p2sh")).toContainText("Withdrawal blocked for 3 evonodes");
+  await expect(all.getByTestId("mn-withdraw-all-p2sh")).toContainText("Evonode c1c1c1c1");
+  await expect(all.getByTestId("mn-withdraw-all-p2sh")).toContainText("Evonode d7d7d7d7");
+  await expect(all.getByTestId("mn-withdraw-all-p2sh")).toContainText("Evonode 6e6e6e6e");
+  for (const hash of [CLUB, DEPOT, GUILD]) {
+    const box = all.getByTestId(`mn-withdraw-all-node-${hash}`).getByRole("checkbox");
+    await expect(box).toBeDisabled();
+    await expect(box).not.toBeChecked();
+  }
+  await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("0 evonodes");
   await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
-  await all.getByTestId("mn-withdraw-all-ack").check();
-  await expect(all.getByTestId("mn-withdraw-all-next")).toBeEnabled();
-  // Leaving Depot out makes the set what no tick was given for, and ticking again takes Guild alone.
-  await all.getByTestId(`mn-withdraw-all-node-${DEPOT}`).getByRole("checkbox").uncheck();
-  await expect(all.getByTestId("mn-withdraw-all-ack")).not.toBeChecked();
   expect(await calls(page, "authorize_set")).toBe(0);
 });

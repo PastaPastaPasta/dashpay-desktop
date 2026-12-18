@@ -991,3 +991,97 @@ fn dashpay_sign_intake_enforces_origin_limits_and_return_link_rules() {
     );
     assert!(!dw_engine::platform::SignError::BroadcastFailed.keeps_open());
 }
+
+#[test]
+fn deep_link_callback_host_dns_limits_on_connect_and_sign() {
+    let inbox = Inbox::default();
+    let r = base64url_encode(&body());
+    let st = base64url_encode(&[1, 2, 3, 4]);
+    let invalid = LinkRoute::Rejected {
+        reason: LinkRejected::Connect {
+            reason: ConnectRejected::Invalid,
+        },
+    };
+
+    let l63 = "a".repeat(63);
+    let host_253 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(53));
+    assert_eq!(host_253.len(), 253);
+    let host_254 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(54));
+    assert_eq!(host_254.len(), 254);
+    let label_63 = format!("{l63}.example");
+    let label_64 = format!("{}.example", "a".repeat(64));
+    let giant = format!("{}.example", "a".repeat(400));
+
+    for host in [host_253.as_str(), label_63.as_str()] {
+        let connect = format!("dashpay://connect?v=2&n=t&r={r}&cb=https%3A%2F%2F{host}%2Fconnect");
+        let route = take(&inbox, &connect, LinkOrigin::Os);
+        let LinkRoute::AppConnect { returns_to, .. } = route else {
+            panic!("expected AppConnect for {host}, got {route:?}");
+        };
+        assert_eq!(returns_to.as_deref(), Some(host));
+
+        let sign = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={st}&cb=https%3A%2F%2F{host}%2Fsign");
+        let route = take(&inbox, &sign, LinkOrigin::Os);
+        let LinkRoute::AppSign { returns_to, .. } = route else {
+            panic!("expected AppSign for {host}, got {route:?}");
+        };
+        assert_eq!(returns_to.as_deref(), Some(host));
+    }
+
+    for host in [
+        host_254.as_str(),
+        label_64.as_str(),
+        giant.as_str(),
+        "a..example",
+        "yap.pr.",
+    ] {
+        let connect = format!("dashpay://connect?v=2&n=t&r={r}&cb=https%3A%2F%2F{host}%2Fconnect");
+        assert_eq!(take(&inbox, &connect, LinkOrigin::Os), invalid, "connect {host}");
+
+        let sign = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={st}&cb=https%3A%2F%2F{host}%2Fsign");
+        assert_eq!(take(&inbox, &sign, LinkOrigin::Os), invalid, "sign {host}");
+    }
+}
+
+#[test]
+fn walletconnect_peer_https_host_enforces_dns_length_limits() {
+    use crate::shell::links::peer_https_host;
+
+    let l63 = "a".repeat(63);
+    let host_253 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(53));
+    assert_eq!(host_253.len(), 253);
+    let host_254 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(54));
+    assert_eq!(host_254.len(), 254);
+    let label_63 = format!("{l63}.example");
+    let label_64 = format!("{}.example", "a".repeat(64));
+
+    assert_eq!(
+        peer_https_host(&format!("https://{host_253}/app")).as_deref(),
+        Some(host_253.as_str())
+    );
+    assert_eq!(
+        peer_https_host(&format!("https://{label_63}/app")).as_deref(),
+        Some(label_63.as_str())
+    );
+    assert_eq!(
+        peer_https_host("https://bücher.example/app").as_deref(),
+        Some("xn--bcher-kva.example")
+    );
+    assert_eq!(
+        peer_https_host("https://xn--bcher-kva.example/app").as_deref(),
+        Some("xn--bcher-kva.example")
+    );
+
+    for bad in [
+        format!("https://{host_254}/app"),
+        format!("https://{label_64}/app"),
+        "https://.example/app".to_owned(),
+        "https://a..example/app".to_owned(),
+        "https://yap.pr./app".to_owned(),
+        "https://-a.example/app".to_owned(),
+        "https://a-.example/app".to_owned(),
+        "https://localhost/app".to_owned(),
+    ] {
+        assert_eq!(peer_https_host(&bad), None, "should refuse {bad}");
+    }
+}

@@ -1110,8 +1110,8 @@ The row stays in In progress until confirmed (§1.10).
   `sign` uses the grant, the window script is compared with the reviewed address's script. A mismatch is the new
   `WithdrawalError::DestinationChanged` → `masternodes.withdraw_destination_changed`: nothing is signed, no record is
   written, the grant stays unused.
-- Desktop and dwcli require a fixed quote and pass `Owner { address, confirmed_not_p2sh }` for an owner key and no `destination`.
-  An unknown payout requires the explicit confirmation, including if it became unknown since review. For a payout
+- Desktop and dwcli require a fixed quote and pass `Owner { address }` for an owner key and no `destination`.
+  Known P2SH payouts stay blocked (`checking{owner_payout_p2sh}`) and cannot reach review or signing. For a payout
   key, both pass `Payout { identity_key_id, source }` and an explicit reviewed `destination`. The final look
   must select that exact key before either a withdrawal or retry can spend the grant.
 - **Argument check:** a malformed or other-network reviewed address is `invalid_argument`, checked with the

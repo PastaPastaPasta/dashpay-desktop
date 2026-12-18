@@ -556,7 +556,14 @@ impl NetworkSession {
             this.load_payment_locks(id).await;
             // Its contacts' profiles are fetched on its next pass (DP4-01 D12).
             this.expire_contact_profiles(&live.manager, id).await;
-            if this.hub.restore.row_present(&live.appdb, id) {
+            let present = {
+                let (hub, appdb) = (Arc::clone(&this.hub), Arc::clone(&live.appdb));
+                crate::session::blocking_io(&this.rt, this.data_dir(), "restore row", move || {
+                    hub.restore.row_present(&appdb, id)
+                })
+                .await
+            };
+            if !matches!(present, Ok(false)) {
                 this.hub.restore.wake_for_retry();
             }
             history?;
@@ -781,7 +788,11 @@ impl NetworkSession {
         xpub: String,
         options: WatchOnlyOptions,
     ) -> Result<WalletId, EngineError> {
-        crate::store_upgrade::refuse_while_restored(self.data_dir())?;
+        let dir = self.data_dir().to_path_buf();
+        crate::session::blocking_io(&self.rt, self.data_dir(), "restored mark", move || {
+            crate::store_upgrade::refuse_while_restored(&dir)
+        })
+        .await??;
         let network = self.network.core_network();
         let (key, account) = parse_account_xpub(&xpub, network)?;
         self.register_watch_only(key, account, options, false).await

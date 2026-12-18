@@ -1079,7 +1079,6 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 "zz".into(),
                 WithdrawalReview::Owner {
                     address: String::new(),
-                    confirmed_not_p2sh: false,
                 },
                 WithdrawAmount::All,
                 None,
@@ -1093,7 +1092,6 @@ fn calls_refuse_as_the_contract_says_without_a_synced_list() {
                 "zz".into(),
                 WithdrawalReview::Owner {
                     address: String::new(),
-                    confirmed_not_p2sh: false,
                 },
                 WithdrawAmount::All,
                 None,
