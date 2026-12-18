@@ -1,0 +1,171 @@
+// dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
+// What the engine's `dashpay://sign` sheet says for two of Yappr's moderation-charter requests,
+// captured from live testnet (`testnet_app_sign` `live_testnet_dashpay_sign_uri_file`): an
+// electedCharter create carrying a 0.5 DASH contest deposit, and a submittedCharter create
+// with a 4,090-byte description.
+
+import type { SignSheet } from "../api/generated/types";
+
+export type CharterSign = "charterElected" | "charterProposal";
+
+export const CHARTER_SHEETS: Record<CharterSign, Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">> = {
+  "charterElected": {
+    "transitionHash": "77aeefd20749c4667d6ffe0a9f063af5a8d98d1de7612dc1f49d0559c87587c6",
+    "signingKey": {
+      "keyId": 2,
+      "purpose": "AUTHENTICATION",
+      "securityLevel": "HIGH",
+      "keyType": "ECDSA_SECP256K1"
+    },
+    "appId": "8mjmcXmfLyFAX6BkawQbiuWUaNXyN3T7cSKTdTXhpDVU",
+    "appOwner": "6dV6s3a6Qyr6n3fn1wWmjzc3FanqhnBV2V57469MiPog",
+    "kind": "batch",
+    "summary": "#1: Create electedCharter document with a 0.5 DASH (50000000000 credits) contest deposit",
+    "warnings": [
+      "movesFunds",
+      "partialDescription"
+    ],
+    "fields": [
+      {
+        "label": "Actions in batch",
+        "value": "1",
+        "mono": false
+      }
+    ],
+    "items": [
+      {
+        "heading": "#1: Create electedCharter document with a 0.5 DASH (50000000000 credits) contest deposit",
+        "fields": [
+          {
+            "label": "Contract ID",
+            "value": "EG7RGfV8fDTayC2FyVr8HwdpJh3fXDbVztcfE94UmN88",
+            "mono": true
+          },
+          {
+            "label": "Document type",
+            "value": "electedCharter",
+            "mono": true
+          },
+          {
+            "label": "Document ID",
+            "value": "87EaxM7M6MCvLa8fsASf2epnBayXshBjYTquPtjGAfEy",
+            "mono": true
+          },
+          {
+            "label": "Contract nonce",
+            "value": "3",
+            "mono": true
+          },
+          {
+            "label": "Contest deposit",
+            "value": "0.5 DASH (50000000000 credits)",
+            "mono": false
+          },
+          {
+            "label": "Contested index",
+            "value": "byTargetContract",
+            "mono": true
+          },
+          {
+            "label": "members",
+            "value": "CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh",
+            "mono": true
+          },
+          {
+            "label": "submittedCharterId",
+            "value": "QWmroo4YnnMqYW3cnxWkFdaTxGD3P7vMSzwMHGbUzwF",
+            "mono": true
+          },
+          {
+            "label": "targetContractId",
+            "value": "63JuBhMjZKyBVJzj7ubCmGEacPsa8VtvgQomMsVrd36D",
+            "mono": true
+          }
+        ],
+        "warning": "Pays a 0.5 DASH (50000000000 credits) contest deposit from this identity's credits. It is not refunded."
+      }
+    ],
+    "rawFieldsJson": "{\n  \"$type\": \"batch\",\n  \"$formatVersion\": \"1\",\n  \"ownerId\": \"6Enf2crg8TVmZBfuLr453NFY5yqznd4PSwScpgyjCqBu\",\n  \"transitions\": [\n    {\n      \"$transition\": \"document\",\n      \"$action\": \"create\",\n      \"$formatVersion\": \"0\",\n      \"$baseFormatVersion\": \"1\",\n      \"$id\": \"87EaxM7M6MCvLa8fsASf2epnBayXshBjYTquPtjGAfEy\",\n      \"$identityContractNonce\": 3,\n      \"$type\": \"electedCharter\",\n      \"$dataContractId\": \"EG7RGfV8fDTayC2FyVr8HwdpJh3fXDbVztcfE94UmN88\",\n      \"$tokenPaymentInfo\": null,\n      \"$entropy\": \"R1/IGfCI6BvFWWPZah+0/5/kgjVkSI7eVr0Zqw6ppGs=\",\n      \"members\": [\n        \"rg3opQ2ewG4wOLeaO23uEL+zLWsD7cZdatayhmMZhiQ=\"\n      ],\n      \"submittedCharterId\": \"BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=\",\n      \"targetContractId\": \"SuHV5fvbJkEssKHcCrFM0VsezzdpDQk59zp5Npq6LSY=\",\n      \"$prefundedVotingBalance\": [\n        \"byTargetContract\",\n        50000000000\n      ]\n    }\n  ],\n  \"userFeeIncrease\": 0,\n  \"signaturePublicKeyId\": 0,\n  \"signature\": \"\"\n}",
+    "descriptionComplete": false,
+    "userFeeIncrease": 0
+  },
+  "charterProposal": {
+    "transitionHash": "1ea49ce6e6edd1ce90377f5228cedb977b6654f0fbffdd8db94ad1378aa86b42",
+    "signingKey": {
+      "keyId": 2,
+      "purpose": "AUTHENTICATION",
+      "securityLevel": "HIGH",
+      "keyType": "ECDSA_SECP256K1"
+    },
+    "appId": "8mjmcXmfLyFAX6BkawQbiuWUaNXyN3T7cSKTdTXhpDVU",
+    "appOwner": "6dV6s3a6Qyr6n3fn1wWmjzc3FanqhnBV2V57469MiPog",
+    "kind": "batch",
+    "summary": "#1: Create submittedCharter document",
+    "warnings": [
+      "partialDescription"
+    ],
+    "fields": [
+      {
+        "label": "Actions in batch",
+        "value": "1",
+        "mono": false
+      }
+    ],
+    "items": [
+      {
+        "heading": "#1: Create submittedCharter document",
+        "fields": [
+          {
+            "label": "Contract ID",
+            "value": "EG7RGfV8fDTayC2FyVr8HwdpJh3fXDbVztcfE94UmN88",
+            "mono": true
+          },
+          {
+            "label": "Document type",
+            "value": "submittedCharter",
+            "mono": true
+          },
+          {
+            "label": "Document ID",
+            "value": "8Jy65WoCEeWzzC4GAfNwfTsRturvdvezmXMifUX5aUC",
+            "mono": true
+          },
+          {
+            "label": "Contract nonce",
+            "value": "2",
+            "mono": true
+          },
+          {
+            "label": "description",
+            "value": "This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam",
+            "mono": false
+          },
+          {
+            "label": "moderatorsShare",
+            "value": "60",
+            "mono": true
+          },
+          {
+            "label": "reasons",
+            "value": "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq",
+            "mono": true
+          },
+          {
+            "label": "rewardSplit",
+            "value": "{\"leader\":40,\"equal\":30,\"actions\":30}",
+            "mono": true
+          },
+          {
+            "label": "targetContractId",
+            "value": "63JuBhMjZKyBVJzj7ubCmGEacPsa8VtvgQomMsVrd36D",
+            "mono": true
+          }
+        ],
+        "warning": null
+      }
+    ],
+    "rawFieldsJson": "{\n  \"$type\": \"batch\",\n  \"$formatVersion\": \"1\",\n  \"ownerId\": \"6Enf2crg8TVmZBfuLr453NFY5yqznd4PSwScpgyjCqBu\",\n  \"transitions\": [\n    {\n      \"$transition\": \"document\",\n      \"$action\": \"create\",\n      \"$formatVersion\": \"0\",\n      \"$baseFormatVersion\": \"1\",\n      \"$id\": \"8Jy65WoCEeWzzC4GAfNwfTsRturvdvezmXMifUX5aUC\",\n      \"$identityContractNonce\": 2,\n      \"$type\": \"submittedCharter\",\n      \"$dataContractId\": \"EG7RGfV8fDTayC2FyVr8HwdpJh3fXDbVztcfE94UmN88\",\n      \"$tokenPaymentInfo\": null,\n      \"$entropy\": \"wWU1RfVpifKwkeCpjdgyFa8c7DbwxvAbInZfR8NDX+c=\",\n      \"description\": \"This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam and abuse on the target contract. This team hides spam\",\n      \"moderatorsShare\": 60,\n      \"reasons\": [\n        \"BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=\"\n      ],\n      \"rewardSplit\": {\n        \"leader\": 40,\n        \"equal\": 30,\n        \"actions\": 30\n      },\n      \"targetContractId\": \"SuHV5fvbJkEssKHcCrFM0VsezzdpDQk59zp5Npq6LSY=\",\n      \"$prefundedVotingBalance\": null\n    }\n  ],\n  \"userFeeIncrease\": 0,\n  \"signaturePublicKeyId\": 0,\n  \"signature\": \"\"\n}",
+    "descriptionComplete": false,
+    "userFeeIncrease": 0
+  }
+};

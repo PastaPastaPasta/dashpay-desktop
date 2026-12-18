@@ -26,12 +26,13 @@ use dpp::serialization::PlatformSerializable;
 use dpp::state_transition::StateTransition;
 use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
 use dpp::state_transition::identity_credit_transfer_transition::v0::IdentityCreditTransferTransitionV0;
-use dw_engine::platform::SignError;
+use dw_engine::platform::{DashPay, SignError, SignSheet, SignWarning};
 use dw_engine::{
-    DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, ImportOptions, SessionOptions,
+    DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, ImportOptions, NetworkSession,
+    SessionOptions, WalletId,
 };
 use dw_uri::connect::{NetworkSel, Status};
-use dw_uri::sign::{MAX_SIGN_URI_BYTES_OS, SignUri};
+use dw_uri::sign::{MAX_SIGN_URI_BYTES_OS, MAX_SIGN_URI_BYTES_SCANNER, SignUri};
 use dw_vault::{Credential, GrantPurpose, MemoryOsStore, VaultConfig};
 use zeroize::Zeroizing;
 
@@ -76,13 +77,18 @@ fn build_sign_uri_string(network_code: &str, exp: u64, st: &StateTransition) -> 
     )
 }
 
-#[test]
-#[ignore = "live Dash Platform testnet e2e test; writes a small testnet credit transfer"]
-fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
-    let file = std::env::var("DW_TESTNET_SIGN_MNEMONIC_FILE")
-        .expect("set DW_TESTNET_SIGN_MNEMONIC_FILE to a throwaway testnet mnemonic file");
-    let mnemonic = read_mnemonic_file(&file);
+struct LiveWallet {
+    _dir: tempfile::TempDir,
+    engine: Engine,
+    session: Arc<NetworkSession>,
+    wallet_id: WalletId,
+    dashpay: Arc<DashPay>,
+    found: u32,
+}
 
+/// Opens a fresh testnet engine with an encrypted vault, imports `mnemonic`
+/// and discovers its identities from live Dash Platform.
+fn open_live_wallet(mnemonic: Zeroizing<Vec<u8>>) -> LiveWallet {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -104,7 +110,6 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
         .block_on(session.set_trusted_quorums_only(true))
         .unwrap();
 
-    // Create encrypted vault and import the testnet wallet.
     engine
         .block_on(session.vault_op(|v| v.create(Some(TEST_PASS))))
         .unwrap();
@@ -121,7 +126,6 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
 
     let dashpay = session.dashpay(wallet_id);
 
-    // Discover the wallet's real testnet identities from live Dash Platform.
     let scan_grant = engine
         .block_on(session.vault_op(move |v| {
             v.authorize(
@@ -136,6 +140,55 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
         .block_on(dashpay.discover_identities(scan_grant))
         .unwrap();
     eprintln!("[live-e2e] discovered {found} testnet identity(ies)");
+    LiveWallet {
+        _dir: dir,
+        engine,
+        session,
+        wallet_id,
+        dashpay,
+        found,
+    }
+}
+
+fn app_sign_grant(wallet: &LiveWallet, sheet: &SignSheet) -> String {
+    let wallet_id = wallet.wallet_id;
+    let (identity, transition_hash, key_id) = (
+        sheet.identity_id,
+        sheet.transition_hash_bytes,
+        sheet.signing_key.key_id,
+    );
+    wallet
+        .engine
+        .block_on(wallet.session.vault_op(move |v| {
+            v.authorize(
+                GrantPurpose::AppSign {
+                    identity,
+                    transition_hash,
+                    key_id,
+                },
+                Some(&wallet_id.0),
+                Credential::Passphrase(TEST_PASS),
+            )
+        }))
+        .unwrap()
+        .id
+}
+
+#[test]
+#[ignore = "live Dash Platform testnet e2e test; writes a small testnet credit transfer"]
+fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
+    let file = std::env::var("DW_TESTNET_SIGN_MNEMONIC_FILE")
+        .expect("set DW_TESTNET_SIGN_MNEMONIC_FILE to a throwaway testnet mnemonic file");
+    let mnemonic = read_mnemonic_file(&file);
+
+    let LiveWallet {
+        _dir,
+        engine,
+        session,
+        wallet_id,
+        dashpay,
+        found,
+    } = open_live_wallet(mnemonic);
     assert!(found >= 1, "testnet wallet must hold at least one identity");
 
     let summaries = dashpay.identities().unwrap();
@@ -157,18 +210,7 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
 
     // Build a standalone read-only testnet SDK client to inspect live on-chain
     // nonce & balances before and after `dashpay://sign` executes.
-    let sdk = engine.block_on(async {
-        let provider = rs_sdk_trusted_context_provider::TrustedHttpContextProvider::new(
-            dpp::dashcore::Network::Testnet,
-            None,
-            std::num::NonZeroUsize::new(256).unwrap(),
-        )
-        .expect("trusted context provider");
-        dash_sdk::SdkBuilder::new_testnet()
-            .with_context_provider(provider)
-            .build()
-            .expect("build testnet SDK")
-    });
+    let sdk = live_sdk(&engine);
 
     let (before_owner, before_nonce, before_recipient_balance) = engine.block_on(async {
         let owner = Identity::fetch(&sdk, owner_id)
@@ -385,4 +427,240 @@ fn live_testnet_dashpay_sign_credit_transfer_and_stale_replay() {
 
     engine.block_on(engine.shutdown()).unwrap();
     eprintln!("[live-e2e] ALL LIVE TESTNET CHECKS PASSED!");
+}
+
+/// Runs each `dashpay://sign` URI in `DW_TESTNET_SIGN_URI_FILE` (one per line;
+/// blank lines and `#` comments skipped) through the real parser and engine
+/// against live testnet, printing each approval sheet as one JSON line
+/// (`[sign-uri] {...}`). With `DW_TESTNET_SIGN_APPROVE=1` it then approves
+/// each request under a passphrase `AppSign` grant, as the app's Approve
+/// button does, and broadcasts it.
+///
+/// ```sh
+/// DW_TESTNET_SIGN_MNEMONIC_FILE=wallet.json DW_TESTNET_SIGN_URI_FILE=uris.txt \
+///   DW_TESTNET_SIGN_APPROVE=1 \
+///   cargo test -p dw-engine --test testnet_app_sign --locked \
+///   live_testnet_dashpay_sign_uri_file -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "live Dash Platform testnet; approves and broadcasts the given requests when DW_TESTNET_SIGN_APPROVE=1"]
+fn live_testnet_dashpay_sign_uri_file() {
+    let mnemonic_file = std::env::var("DW_TESTNET_SIGN_MNEMONIC_FILE")
+        .expect("set DW_TESTNET_SIGN_MNEMONIC_FILE to a throwaway testnet mnemonic file");
+    let uri_file = std::env::var("DW_TESTNET_SIGN_URI_FILE")
+        .expect("set DW_TESTNET_SIGN_URI_FILE to a file of dashpay://sign URIs");
+    let approve = std::env::var("DW_TESTNET_SIGN_APPROVE").is_ok_and(|v| v == "1");
+    let uris: Vec<String> = std::fs::read_to_string(&uri_file)
+        .expect("read DW_TESTNET_SIGN_URI_FILE")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+
+    let wallet = open_live_wallet(read_mnemonic_file(&mnemonic_file));
+    for s in wallet.dashpay.identities().unwrap() {
+        eprintln!(
+            "[sign-uri] wallet identity {} (index {}, name {:?})",
+            s.identity, s.index, s.main_name
+        );
+    }
+
+    let mut failures = 0;
+    for (n, uri) in uris.iter().enumerate() {
+        let report = |stage: &str, value: serde_json::Value| {
+            println!(
+                "[sign-uri] {}",
+                serde_json::json!({ "line": n + 1, "stage": stage, "result": value })
+            );
+        };
+        let link = match dw_uri::sign::parse(uri, MAX_SIGN_URI_BYTES_OS) {
+            Ok(link) => link,
+            Err(refusal) => {
+                failures += 1;
+                report(
+                    "parse",
+                    serde_json::json!({ "refused": format!("{refusal:?}") }),
+                );
+                continue;
+            }
+        };
+        let fits_entered = uri.len() <= MAX_SIGN_URI_BYTES_SCANNER;
+        let sheet = match wallet
+            .engine
+            .block_on(wallet.dashpay.app_sign_sheet(link.clone()))
+        {
+            Ok(sheet) => sheet,
+            Err(e) => {
+                failures += 1;
+                report(
+                    "sheet",
+                    serde_json::json!({ "error": format!("{e:?}"), "ac": format!("{:?}", e.status()) }),
+                );
+                continue;
+            }
+        };
+        let mut shown = serde_json::to_value(&sheet).unwrap();
+        shown["uri_bytes"] = uri.len().into();
+        shown["fits_paste_and_scan_limit"] = fits_entered.into();
+        report("sheet", shown);
+        if !approve {
+            continue;
+        }
+        let grant = app_sign_grant(&wallet, &sheet);
+        match wallet
+            .engine
+            .block_on(wallet.dashpay.app_sign_approve(link, grant))
+        {
+            Ok(done) => report("approve", serde_json::to_value(&done).unwrap()),
+            Err(e) => {
+                failures += 1;
+                report(
+                    "approve",
+                    serde_json::json!({ "error": format!("{e:?}"), "ac": format!("{:?}", e.status()) }),
+                );
+            }
+        }
+    }
+    wallet.engine.block_on(wallet.engine.shutdown()).unwrap();
+    assert_eq!(failures, 0, "{failures} request(s) were refused or failed");
+}
+
+/// Live testnet: an IdentityUpdate adding one MEDIUM DECRYPTION key bound to
+/// the ModerationCharters `submittedCharter` type, with the added key's own
+/// proof-of-possession signature (what Yappr's `charterKeyInCreation` sends),
+/// is described and signed with the MASTER key. Only with
+/// `DW_TESTNET_SIGN_APPROVE=1` is it approved and broadcast, which adds a
+/// key the identity can never remove: use a throwaway identity.
+#[test]
+#[ignore = "live Dash Platform testnet; with DW_TESTNET_SIGN_APPROVE=1 adds a bound key to the wallet's first identity"]
+fn live_testnet_dashpay_sign_identity_update_adds_bound_key() {
+    use dpp::identity::contract_bounds::ContractBounds;
+    use dpp::identity::{KeyType, SecurityLevel};
+    use dpp::secp256k1::{PublicKey, SecretKey};
+    use dpp::serialization::Signable;
+    use dpp::state_transition::identity_update_transition::IdentityUpdateTransition;
+    use dpp::state_transition::identity_update_transition::v0::IdentityUpdateTransitionV0;
+    use dpp::state_transition::public_key_in_creation::IdentityPublicKeyInCreation;
+    use dpp::state_transition::public_key_in_creation::v0::IdentityPublicKeyInCreationV0;
+
+    const CHARTERS: &str = "EG7RGfV8fDTayC2FyVr8HwdpJh3fXDbVztcfE94UmN88";
+    let file = std::env::var("DW_TESTNET_SIGN_MNEMONIC_FILE")
+        .expect("set DW_TESTNET_SIGN_MNEMONIC_FILE to a throwaway testnet mnemonic file");
+    let wallet = open_live_wallet(read_mnemonic_file(&file));
+    let me = wallet.dashpay.identities().unwrap()[0].clone();
+    let owner_id = Identifier::from_string(&me.identity, Encoding::Base58).unwrap();
+
+    let sdk = live_sdk(&wallet.engine);
+    let (before, nonce) = wallet.engine.block_on(async {
+        let identity = Identity::fetch(&sdk, owner_id).await.unwrap().unwrap();
+        let nonce = sdk.get_identity_nonce(owner_id, false, None).await.unwrap();
+        (identity, nonce)
+    });
+    let new_id = before.public_keys().keys().max().unwrap() + 1;
+
+    let secret = SecretKey::from_secret_bytes(rand::random()).expect("random secret key");
+    let public = PublicKey::from_secret_key(&secret).serialize();
+    let mut unsigned =
+        StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(IdentityUpdateTransitionV0 {
+            identity_id: owner_id,
+            revision: before.revision() + 1,
+            nonce: nonce + 1,
+            add_public_keys: vec![IdentityPublicKeyInCreation::V0(
+                IdentityPublicKeyInCreationV0 {
+                    id: new_id,
+                    key_type: KeyType::ECDSA_SECP256K1,
+                    purpose: Purpose::DECRYPTION,
+                    security_level: SecurityLevel::MEDIUM,
+                    contract_bounds: Some(ContractBounds::SingleContractDocumentType {
+                        id: Identifier::from_string(CHARTERS, Encoding::Base58).unwrap(),
+                        document_type_name: "submittedCharter".into(),
+                    }),
+                    read_only: false,
+                    data: BinaryData::new(public.to_vec()),
+                    signature: BinaryData::default(),
+                },
+            )],
+            disable_public_keys: vec![],
+            user_fee_increase: 0,
+            signature_public_key_id: 0,
+            signature: BinaryData::default(),
+        }));
+    let proof = dpp::dashcore::signer::sign(
+        &unsigned.signable_bytes().unwrap(),
+        &secret.to_secret_bytes(),
+    )
+    .unwrap();
+    if let StateTransition::IdentityUpdate(IdentityUpdateTransition::V0(t)) = &mut unsigned
+        && let IdentityPublicKeyInCreation::V0(key) = &mut t.add_public_keys[0]
+    {
+        key.signature = BinaryData::new(proof.to_vec());
+    }
+
+    let uri = build_sign_uri_string("t", now_secs() + 600, &unsigned);
+    let link = dw_uri::sign::parse(&uri, MAX_SIGN_URI_BYTES_SCANNER).unwrap();
+    let sheet = wallet
+        .engine
+        .block_on(wallet.dashpay.app_sign_sheet(link.clone()))
+        .unwrap();
+    println!(
+        "[sign-update] {}",
+        serde_json::to_string(&serde_json::json!({
+            "summary": sheet.summary, "key": sheet.signing_key, "warnings": sheet.warnings,
+            "fields": sheet.fields, "items": sheet.items,
+        }))
+        .unwrap()
+    );
+    assert_eq!(sheet.signing_key.security_level, "MASTER");
+    assert!(sheet.warnings.contains(&SignWarning::MasterKey));
+    assert!(sheet.items[0].fields.iter().any(|f| f.label == "Bounds"
+        && f.value == format!("Document type submittedCharter in contract {CHARTERS}")));
+
+    if std::env::var("DW_TESTNET_SIGN_APPROVE").is_ok_and(|v| v == "1") {
+        approve_and_check_added_key(&wallet, &sdk, link, &sheet, &before, new_id, &public);
+    }
+    wallet.engine.block_on(wallet.engine.shutdown()).unwrap();
+}
+
+fn approve_and_check_added_key(
+    wallet: &LiveWallet,
+    sdk: &dash_sdk::Sdk,
+    link: SignUri,
+    sheet: &SignSheet,
+    before: &Identity,
+    new_id: u32,
+    public: &[u8],
+) {
+    let owner_id = before.id();
+    let grant = app_sign_grant(wallet, sheet);
+    let done = wallet
+        .engine
+        .block_on(wallet.dashpay.app_sign_approve(link, grant))
+        .unwrap();
+    eprintln!("[sign-update] landed tx {}", done.transaction_id);
+
+    let after = wallet
+        .engine
+        .block_on(async { Identity::fetch(sdk, owner_id).await.unwrap().unwrap() });
+    let added = after
+        .public_keys()
+        .get(&new_id)
+        .expect("key added on chain");
+    assert_eq!(added.data().as_slice(), public);
+    assert_eq!(after.revision(), before.revision() + 1);
+}
+
+fn live_sdk(engine: &Engine) -> dash_sdk::Sdk {
+    engine.block_on(async {
+        let provider = rs_sdk_trusted_context_provider::TrustedHttpContextProvider::new(
+            dpp::dashcore::Network::Testnet,
+            None,
+            std::num::NonZeroUsize::new(256).unwrap(),
+        )
+        .expect("trusted context provider");
+        dash_sdk::SdkBuilder::new_testnet()
+            .with_context_provider(provider)
+            .build()
+            .expect("build testnet SDK")
+    })
 }

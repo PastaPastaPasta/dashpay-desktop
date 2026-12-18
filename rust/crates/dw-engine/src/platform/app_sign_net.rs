@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use dash_context_provider::ContextProvider;
 use dash_sdk::platform::Fetch;
 use dash_sdk::platform::fetch_current_no_parameters::FetchCurrent;
 use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
@@ -152,8 +153,15 @@ impl SignNet for SdkSign {
         Ok((identity, metadata.time_ms, metadata.height))
     }
 
+    /// Also hands the proved contract to the SDK's context provider: the
+    /// broadcast's proof of a document batch is verified against it, and the
+    /// provider holds only the DPNS, DashPay and Withdrawals contracts.
     async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
-        Ok(DataContract::fetch(&self.0, id).await?)
+        let contract = DataContract::fetch(&self.0, id).await?;
+        if let (Some(contract), Some(provider)) = (&contract, self.0.context_provider()) {
+            provider.register_data_contract(Arc::new(contract.clone()));
+        }
+        Ok(contract)
     }
 
     async fn broadcast_signed(

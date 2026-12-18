@@ -85,6 +85,32 @@ for (const theme of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 
+  test(`shows a document create's contest deposit and its fields (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await openSign(page, "charterElected", theme);
+    const deposit = "0.5 DASH (50000000000 credits)";
+    await expect(page.getByTestId("sign-summary")).toContainText(`contest deposit`);
+    await expect(page.getByTestId("sign-warning-movesFunds")).toBeVisible();
+    await expect(page.getByTestId("sign-item-warning")).toContainText(`${deposit} contest deposit`);
+    const fields = page.getByTestId("sign-item-fields-0");
+    await expect(fields.locator(".detail-row", { hasText: "Contest deposit" })).toContainText(deposit);
+    await expect(fields.locator(".detail-row", { hasText: "members" })).toContainText("CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh");
+    await maybeShot(page, `charter-deposit-${theme}`);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test(`wraps a 4 KB document field without widening the sheet (${theme})`, async ({ page }) => {
+    await openSign(page, "charterProposal", theme);
+    const row = page.getByTestId("sign-item-fields-0").locator(".detail-row", { hasText: "description" });
+    await expect(row).toBeVisible();
+    const fits = await page.getByTestId("sign-sheet").evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+    await row.scrollIntoViewIfNeeded();
+    await maybeShot(page, `charter-proposal-${theme}`);
+  });
+
   test(`auto-expands decoded fields when description is partial (${theme})`, async ({ page }) => {
     await openSign(page, "partial", theme);
     await expect(page.getByTestId("sign-warning-partialDescription")).toBeVisible();

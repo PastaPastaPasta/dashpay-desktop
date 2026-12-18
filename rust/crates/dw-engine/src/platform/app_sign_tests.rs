@@ -17,6 +17,14 @@ use dpp::platform_value::BinaryData;
 use dpp::prelude::Identifier;
 use dpp::serialization::{PlatformDeserializableTrusted, PlatformSerializable, Signable};
 use dpp::state_transition::StateTransition;
+use dpp::state_transition::batch_transition::BatchTransition;
+use dpp::state_transition::batch_transition::BatchTransitionV1;
+use dpp::state_transition::batch_transition::batched_transition::BatchedTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::DocumentBaseTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v0::DocumentBaseTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::DocumentCreateTransition;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::v0::DocumentCreateTransitionV0;
+use dpp::state_transition::batch_transition::batched_transition::document_transition::DocumentTransition;
 use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
 use dpp::state_transition::identity_credit_transfer_transition::v0::IdentityCreditTransferTransitionV0;
 use dpp::state_transition::identity_topup_transition::IdentityTopUpTransition;
@@ -29,13 +37,13 @@ use dw_uri::sign::SignUri;
 use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::DpnsNameInfo;
 
-use super::super::app_sign_describe::SignWarning;
+use super::super::app_sign_describe::{SignWarning, describe_transition};
 use super::super::app_sign_net::{SignBroadcastError, SignNet};
 use super::super::errors::{PlatformError, SignError};
 use super::super::journal_tests::{engine, id, session};
 use super::super::requests::tests::{identity, keys, vault_keys};
 use super::*;
-use crate::{Engine, EventSink, NetworkSession, WalletId};
+use crate::{DashNetwork, Engine, EventSink, NetworkSession, WalletId};
 
 const ME: u8 = 1;
 const RECIPIENT: u8 = 2;
@@ -835,4 +843,153 @@ fn expired_resent_link_after_ambiguous_broadcast_or_outcome_unknown_never_return
         f.approve(&link2, f.grant_for(&sheet2)).unwrap_err(),
         SignError::OutcomeUnknown
     );
+}
+
+fn document_create_st(owner: Identifier, deposit: Option<u64>) -> StateTransition {
+    use dpp::platform_value::Value;
+    let data = [
+        ("members", Value::Array(vec![Value::Bytes32([7; 32])])),
+        ("targetContractId", Value::Bytes32([8; 32])),
+        ("submittedCharterId", Value::Bytes32([9; 32])),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    let create = DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+        base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+            id: id(50),
+            identity_contract_nonce: 3,
+            document_type_name: "electedCharter".into(),
+            data_contract_id: charters().id(),
+        }),
+        entropy: [7; 32],
+        data,
+        prefunded_voting_balance: deposit.map(|credits| ("byTeam".to_owned(), credits)),
+    });
+    StateTransition::Batch(BatchTransition::V1(BatchTransitionV1 {
+        owner_id: owner,
+        transitions: vec![BatchedTransition::Document(DocumentTransition::Create(
+            create,
+        ))],
+        user_fee_increase: 0,
+        signature_public_key_id: 0,
+        signature: BinaryData::default(),
+    }))
+}
+
+#[test]
+fn document_create_shows_its_prefunded_contest_deposit() {
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&2).unwrap().clone();
+    let contracts = BTreeMap::from([(charters().id(), charters())]);
+    let describe =
+        |st: &StateTransition| describe_transition(st, &me, &key, &contracts, DashNetwork::Testnet);
+
+    let desc = describe(&document_create_st(id(ME), Some(50_000_000_000)));
+    let deposit = "0.5 DASH (50000000000 credits)";
+    assert!(desc.warnings.contains(&SignWarning::MovesFunds));
+    assert!(desc.summary.contains(deposit), "{}", desc.summary);
+    let item = &desc.items[0];
+    assert!(item.warning.as_deref().is_some_and(|w| w.contains(deposit)));
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contest deposit" && f.value == deposit)
+    );
+    assert!(
+        item.fields
+            .iter()
+            .any(|f| f.label == "Contested index" && f.value == "byTeam")
+    );
+
+    let row = |label: &str| {
+        item.fields
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.value.clone())
+    };
+    assert_eq!(row("members"), Some(b58(&Identifier::new([7; 32]))));
+    assert_eq!(
+        row("targetContractId"),
+        Some(b58(&Identifier::new([8; 32])))
+    );
+    assert_eq!(
+        row("submittedCharterId"),
+        Some(b58(&Identifier::new([9; 32])))
+    );
+
+    let plain = describe(&document_create_st(id(ME), None));
+    assert!(!plain.warnings.contains(&SignWarning::MovesFunds));
+    assert_eq!(plain.summary, "#1: Create electedCharter document");
+    assert_eq!(plain.items[0].warning, None);
+}
+
+fn charters() -> DataContract {
+    dpp::system_data_contracts::load_system_data_contract(
+        dpp::system_data_contracts::SystemDataContract::ModerationCharters,
+        dpp::version::PlatformVersion::latest(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn decodes_and_describes_yappr_sign_vector() {
+    use dpp::state_transition::identity_update_transition::accessors::IdentityUpdateTransitionAccessorsV0;
+    use dpp::state_transition::public_key_in_creation::accessors::IdentityPublicKeyInCreationV0Getters;
+    // `transition` of Yappr's `dashpay://sign` vector (APP_CONNECT_PROFILE.md).
+    let bytes = hex::decode("060012da8c5025bda98d7aa169fcabdc07236bc7686346f76dd1008137fc7a5a1d3e01010100060002030101c506e6486ac65281fd872b56b9b61170a47f60056bb99c2e0e0a6ded4de4f881107375626d6974746564436861727465720021027b68c749e9f223a40fe727a548c55d88e8e024740a96940e8b394390b4b30be2412059349334ec9b6003180982cd1434bee9709a4fd3ed8095b946e8ba71c81b879705a6b4cde9a14e51ed0cd9b9f22f53e9c4ea16cdf4a1730caf2561196348768900000000").unwrap();
+    let (st, owner, _) = decode_unsigned_identity_transition(&bytes).unwrap();
+    assert_eq!(b58(&owner), "2GbdAouQuca93htg2Vd1baGfTvD5rrHYH9grazrk1s65");
+    let StateTransition::IdentityUpdate(update) = &st else {
+        panic!("not an IdentityUpdate");
+    };
+    assert_eq!((update.revision(), update.nonce()), (1, 1));
+    let [added] = update.public_keys_to_add() else {
+        panic!("one added key");
+    };
+    assert_eq!(added.id(), 6);
+    assert_eq!(added.purpose(), Purpose::DECRYPTION);
+    assert_eq!(added.security_level(), SecurityLevel::MEDIUM);
+    assert_eq!(
+        added.contract_bounds(),
+        Some(&ContractBounds::SingleContractDocumentType {
+            id: charters().id(),
+            document_type_name: "submittedCharter".into(),
+        })
+    );
+    // The added key's proof of possession signs the same bytes the wallet signs.
+    dashcore::signer::verify_data_signature(
+        &st.signable_bytes().unwrap(),
+        added.signature().as_slice(),
+        added.data().as_slice(),
+    )
+    .unwrap();
+
+    let f = SignFixture::new();
+    let me = f
+        .net
+        .identities
+        .lock()
+        .unwrap()
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let master = me.public_keys().get(&0).unwrap().clone();
+    let desc = describe_transition(&st, &me, &master, &BTreeMap::new(), DashNetwork::Testnet);
+    assert!(desc.description_complete);
+    assert_eq!(desc.warnings, vec![SignWarning::MasterKey]);
+    assert!(desc.items[0].fields.iter().any(|f| f.label == "Bounds"
+        && f.value
+            == format!(
+                "Document type submittedCharter in contract {}",
+                b58(&charters().id())
+            )));
 }

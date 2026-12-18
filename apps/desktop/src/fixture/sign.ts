@@ -6,6 +6,7 @@ import type { AppError } from "../api/generated/commands";
 import type { GrantPurposeSpec, LinkRoute, SignSheet } from "../api/generated/types";
 import type { DashPayWorld } from "./dashpay";
 import type { Handlers } from "./handlers";
+import { CHARTER_SHEETS } from "./signCharter";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID, type FixtureGrant, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -25,6 +26,8 @@ export const SIGN_LINKS = {
   broadcastFailed: "519a000000000000000000000000000a",
   rejected: "519a000000000000000000000000000b",
   credits: "519a000000000000000000000000000c",
+  charterElected: "519a000000000000000000000000000d",
+  charterProposal: "519a000000000000000000000000000e",
 } as const;
 
 export type SignOutcome = keyof typeof SIGN_LINKS;
@@ -130,6 +133,20 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
 
     const nowMs = FIXTURE_NOW.getTime();
     const expiresAtSecs = Math.floor(nowMs / 1000) + 600;
+
+    if (l.outcome === "charterElected" || l.outcome === "charterProposal") {
+      const sheet = CHARTER_SHEETS[l.outcome];
+      return {
+        ...sheet,
+        transitionHash: TRANSITION_HASH,
+        identity: id.identity,
+        username: id.mainName,
+        returnsTo: l.returnsTo,
+        expiresAtSecs,
+        blockTimeMs: nowMs,
+        grant: { kind: "appSign", identity: GRANT_IDENTITY_HEX, transitionHash: TRANSITION_HASH, keyId: sheet.signingKey.keyId },
+      };
+    }
 
     if (l.outcome === "masterKey") {
       return {
