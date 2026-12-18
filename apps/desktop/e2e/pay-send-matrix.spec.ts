@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, openPaySection, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
 // it pays. Shielded or Platform to a Dash address, or the Dash wallet to a Shielded one, is one payment
@@ -31,6 +31,27 @@ async function payTo(page: Page, scenario: string, theme: Theme, address: string
   await page.getByTestId("sidebar-pay").click();
   if (amount) await page.getByTestId("pay-amount").fill(amount);
   await page.getByTestId("pay-address").fill(address);
+  await expect(page.getByText("Checking recipient…")).toHaveCount(0);
+}
+
+/** A coin's row in the coin list, by its amount. */
+const coinRow = (page: Page, amount: string) => page.getByTestId("coin-table").locator("tbody tr").filter({ hasText: amount });
+
+/** Send with the coins of these amounts chosen in Advanced, before any recipient. */
+async function chooseCoins(page: Page, theme: Theme, amounts: string[]) {
+  await page.goto(fixtureUrl("shielded-empty", theme));
+  await page.getByTestId("hero-amount").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("coin-choice-selected").check();
+  for (const amount of amounts) await coinRow(page, amount).locator("input").check();
+  await page.getByTestId("coins-done").click();
+  await expect(page.getByTestId("coins-sheet")).toHaveCount(0);
+}
+
+async function payShielded(page: Page, amount: string) {
+  await page.getByTestId("pay-amount").fill(amount);
+  await page.getByTestId("pay-address").fill(ADDRESSES.shielded);
   await expect(page.getByText("Checking recipient…")).toHaveCount(0);
 }
 
@@ -379,6 +400,77 @@ for (const theme of FUNCTIONAL_THEMES) {
     const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
     expect(pool.balance).toBe("0");
     expect(pool.activity[0]).toMatchObject({ counterparty: ADDRESSES.shielded, credits: "10000000000", direction: "out" });
+  });
+
+  test(`SEND-MATRIX coin control pays a Shielded address from the chosen coins (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await chooseCoins(page, theme, ["2.5"]);
+    await payShielded(page, "0.1");
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+    // The choice stays in sight, the Dash wallet's figure is the chosen coin's, and Review is open.
+    await expect(page.getByText("Clear your coin selection")).toHaveCount(0);
+    await expect(page.getByTestId("pay-route-coins").getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
+    await expect(page.getByTestId("pay-from-core-balance")).toHaveText("2.50000000 tDASH");
+    await expect(page.getByTestId("pay-problem")).toHaveCount(0);
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.shielded);
+    await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
+    await expect(page.getByTestId("pay-route-confirm-coins")).toHaveText("Only your selected coin");
+    // Refused at Send: Back is the form as it was, the choice still made.
+    await page.evaluate(() => window.__dwFixture!.fail("shield_payment", "feature"));
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-refused")).toBeVisible();
+    await page.getByTestId("pay-route-back").click();
+    await expect(page.getByTestId("pay-route-coins").getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
+    await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESSES.shielded);
+    await page.evaluate(() => window.__dwFixture!.fail("shield_payment", null));
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    // The payment was authorized for the chosen coin's plan, and paid the recipient.
+    const paid = await page.evaluate(() => {
+      const { world } = window.__dwFixture!;
+      const plans = world.grants.map((g) => g.grant.purpose).flatMap((p) => (p.kind === "shieldPayment" ? [p.plan] : []));
+      return { plan: plans.at(-1), row: world.pending.shielded!.activity[0] };
+    });
+    expect(paid.plan).toMatch(/:coins:[0-9a-f]{64}:\d+$/);
+    expect(paid.row).toMatchObject({ counterparty: ADDRESSES.shielded, credits: "10000000000", direction: "out" });
+    // Sent: the next payment starts without the spent choice.
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await page.getByTestId("sidebar-pay").click();
+    await expect(page.getByTestId("pay-route-coins")).toHaveCount(0);
+    await openPaySection(page, "pay-more-options");
+    await expect(page.getByTestId("coin-choice-any")).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX chosen coins that cannot pay a Shielded address say why, and the choice changes in place (${theme})`, async ({ page }) => {
+    await chooseCoins(page, theme, ["0.19698287"]);
+    // The whole coin: the lock's fee and the pool's come on top.
+    await payShielded(page, "0.19698287");
+    await expect(page.getByTestId("pay-problem")).toHaveText("Your selected coins hold 0.19698287 tDASH. This payment takes 0.19709435 tDASH with the fee.");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    // A coin still unconfirmed cannot fund the lock.
+    const chooser = page.getByTestId("pay-route-coins");
+    await chooser.getByTestId("coin-choose").click();
+    await coinRow(page, "0.2").locator("input").check();
+    await expect(page.getByTestId("coin-summary")).toHaveCount(0);
+    await page.getByTestId("coins-done").click();
+    await expect(chooser.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
+    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    // None chosen asks for coins; any funds pays, and the chooser stays where it was.
+    await chooser.getByTestId("coin-choose").click();
+    for (const amount of ["0.19698287", "0.2"]) await coinRow(page, amount).locator("input").uncheck();
+    await page.getByTestId("coins-done").click();
+    await expect(page.getByTestId("pay-problem")).toHaveText("Choose the coins to send with.");
+    await chooser.getByTestId("coin-choice-any").check();
+    await expect(page.getByTestId("pay-problem")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await expect(chooser).toBeVisible();
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
+    await expect(page.getByTestId("pay-route-confirm-coins")).toHaveCount(0);
   });
 
   for (const outcome of ["pending", "unknown"]) test(`SEND-MATRIX a Shielded payment with ${outcome} status cannot be submitted twice (${theme})`, async ({ page }) => {

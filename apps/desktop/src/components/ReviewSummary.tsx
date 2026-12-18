@@ -237,7 +237,7 @@ const ACTION_BY_BOUND = { exact: "action", about: "actionAbout", atLeast: "actio
  * fee (its breakdown a click away when there is more than one), and the total that leaves From. Total less
  * the fees is what arrives, to the duff. */
 export function ReviewSummary({
-  testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
+  testId, source, destination, destinationId, destinationVerbatim = false, address, addressId, received, receivedId, receivedBound = "exact",
   recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, more, remember, action,
 }: {
   testId: string;
@@ -245,6 +245,8 @@ export function ReviewSummary({
   /** To's name. Without one (a payout or send to an outside address) To is the address alone, shown in full. */
   destination?: string;
   destinationId?: string;
+  /** To's name is a username: shown in its own characters. */
+  destinationVerbatim?: boolean;
   address?: string;
   addressId?: string;
   /** What arrives, in credits. */
@@ -308,7 +310,7 @@ export function ReviewSummary({
         <DetailRow label={t("transfer.review.rows.from")}>{source === "mixed" || source === "identity" ? t(`transfer.review.sources.${source}`) : t(`transfer.pools.${source}`)}</DetailRow>
         <DetailRow label={t("transfer.review.rows.to")}>
           <span className="review-summary-to">
-            {destination && <span data-testid={destinationId}>{destination}</span>}
+            {destination && <span className={destinationVerbatim ? "verbatim" : undefined} data-testid={destinationId}>{destination}</span>}
             {address && <span className={`verbatim${destination ? " review-summary-address" : ""}`} data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate={!!destination} mono /></span>}
           </span>
         </DetailRow>

@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
 import type { Backend } from "./backend";
-import type { GrantPurposeSpec } from "./generated/types";
+import type { GrantPurposeSpec, OutPoint } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
@@ -83,7 +83,7 @@ export const keys = {
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
-  sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number) => ["sendRouteQuote", walletId, source, recipient, duffs] as const,
+  sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number, coins: readonly string[] | null = null) => ["sendRouteQuote", walletId, source, recipient, duffs, coins] as const,
   platformSendQuote: (walletId: string, to: string, amount: string) => ["platformSendQuote", walletId, to, amount] as const,
   networkChoice: ["networkChoice"] as const,
   sync: ["sync"] as const,
@@ -399,16 +399,18 @@ export function usePendingPlatformFunds(walletId: string) {
   return useQuery({ ...useSoftwareWalletRead(walletId, keys.pendingPlatformFunds(walletId)), queryFn: () => b.pendingPlatformFunds(walletId), retry: false });
 }
 
-/** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet. */
-export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null) {
+/** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet.
+ * `coins`: the Dash wallet pays from these coins alone (coin control), `null` from any. */
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null, coins: readonly OutPoint[] | null = null) {
   const b = useBackend();
+  const chosen = source === "core" && coins ? [...coins] : null;
   return useQuery({
-    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0),
+    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0, chosen?.map((o) => `${o.txid}:${o.vout}`).sort() ?? null),
     queryFn: async () => {
       if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
-      const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!);
+      const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!, chosen);
       if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
-      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant } as const;
+      return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant, coins: chosen } as const;
     },
     enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
     retry: false,

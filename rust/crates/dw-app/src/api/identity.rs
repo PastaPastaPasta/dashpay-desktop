@@ -59,6 +59,7 @@ use self::tokens::{
 use self::unfinished::{LockFinish, LockKind, RecoverQuote, UnfinishedTransfers};
 use crate::api::send::BroadcastOutcome;
 use crate::api::social::PaymentSourceName;
+use crate::dto::OutPoint;
 use crate::dto::platform::{DispatchStateName, FlowKindName, Lease};
 use crate::ipc::commands;
 use crate::state::parse_wallet_id;
@@ -1217,16 +1218,35 @@ commands! {
         Ok(dashpay.shield_quote(amount.into()).await?.into())
     }
 
+    /// What paying `amountDuffs` to the Shielded address `to` from the Dash
+    /// wallet costs. With `coins` (coin control), from those coins alone.
     #[facade("DashPay::shield_payment_quote")]
-    fn shield_payment_quote(state, wallet_id: String, to: String, amount_duffs: u64) -> ShieldQuote {
+    fn shield_payment_quote(
+        state,
+        wallet_id: String,
+        to: String,
+        amount_duffs: u64,
+        coins: Option<Vec<OutPoint>>,
+    ) -> ShieldQuote {
+        let coins = coins.as_deref().map(OutPoint::to_core_all).transpose()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.shield_payment_quote(to, amount_duffs).await?.into())
+        Ok(dashpay.shield_payment_quote(to, amount_duffs, coins).await?.into())
     }
 
+    /// Pays the Shielded address `to` from the Dash wallet under `grant`,
+    /// with `coins` from those coins alone, as quoted.
     #[facade("DashPay::shield_payment")]
-    fn shield_payment(state, wallet_id: String, to: String, amount_duffs: u64, grant: String) -> ShieldOutcome {
+    fn shield_payment(
+        state,
+        wallet_id: String,
+        to: String,
+        amount_duffs: u64,
+        grant: String,
+        coins: Option<Vec<OutPoint>>,
+    ) -> ShieldOutcome {
+        let coins = coins.as_deref().map(OutPoint::to_core_all).transpose()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.shield_payment(to, amount_duffs, grant).await?.into())
+        Ok(dashpay.shield_payment(to, amount_duffs, grant, coins).await?.into())
     }
 
     /// Core → Shielded: moves `amount` of the Core balance into the pool

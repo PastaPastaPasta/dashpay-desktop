@@ -657,6 +657,8 @@ export class IpcBackend implements Backend {
   mnSetLabel = cmd.mnSetLabel;
   mnAttachKey = cmd.mnAttachKey;
   mnDetachKey = cmd.mnDetachKey;
+  mnImportKeys = cmd.mnImportKeys;
+  mnImportKeysFile = cmd.mnImportKeysFile;
   mnKeys = cmd.mnKeys;
   mnRevealKey = cmd.mnRevealKey;
   mnRegistrationKeys = cmd.mnRegistrationKeys;

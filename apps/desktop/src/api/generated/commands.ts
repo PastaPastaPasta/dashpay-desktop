@@ -147,6 +147,7 @@ import type {
   JsonValue,
   KeyChangeRequest,
   KeyCheckName,
+  KeyImportLine,
   KeyMaterialInput,
   LaunchInfo,
   Lease,
@@ -3043,12 +3044,20 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
   return invoke<ShieldQuote>("shield_quote", { walletId, amount });
 }
 
-export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
-  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
+/**
+ * What paying `amountDuffs` to the Shielded address `to` from the Dash
+ * wallet costs. With `coins` (coin control), from those coins alone.
+ */
+export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number, coins: Array<OutPoint> | null): Promise<ShieldQuote> {
+  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs, coins });
 }
 
-export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
+/**
+ * Pays the Shielded address `to` from the Dash wallet under `grant`,
+ * with `coins` from those coins alone, as quoted.
+ */
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins });
 }
 
 /**
@@ -4213,6 +4222,31 @@ export function mnSetLabel(proTxHash: string, label: string | null): Promise<nul
  */
 export function mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName> {
   return invoke<KeyCheckName>("mn_attach_key", { proTxHash, role, key });
+}
+
+/**
+ * Stores many keys at once: `text` holds one a line, `key` or
+ * `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
+ * to the masternode it names or to every one that holds it, for the
+ * roles it has there; the masternode is tracked first. `unlisted`: the
+ * user says what stands beside a WIF is a ProTx hash, so one that is
+ * no masternode the wallet knows is looked up on Platform (a
+ * masternode that left the list); without it such a value is sent
+ * nowhere, as it may be a key, and of two 64-hex values neither is
+ * sent either way. Needs an unlocked vault; no grant. No key is
+ * echoed: a row names its line.
+ */
+export function mnImportKeys(text: string, unlisted: boolean): Promise<Array<KeyImportLine>> {
+  return invoke<Array<KeyImportLine>>("mn_import_keys", { text, unlisted });
+}
+
+/**
+ * Shows the open dialog and imports the chosen key file as
+ * `mn_import_keys` does; `null` when the user cancelled. The file's
+ * text never reaches the renderer.
+ */
+export function mnImportKeysFile(unlisted: boolean): Promise<Array<KeyImportLine> | null> {
+  return invoke<Array<KeyImportLine> | null>("mn_import_keys_file", { unlisted });
 }
 
 /**
@@ -5845,8 +5879,8 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
-  shield_payment_quote: { walletId: string; to: string; amountDuffs: number };
-  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string };
+  shield_payment_quote: { walletId: string; to: string; amountDuffs: number; coins: Array<OutPoint> | null };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
@@ -5990,6 +6024,8 @@ export type CommandArgs = {
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
   mn_attach_key: { proTxHash: string; role: AttachedKeyRoleName; key: string };
+  mn_import_keys: { text: string; unlisted: boolean };
+  mn_import_keys_file: { unlisted: boolean };
   mn_detach_key: { proTxHash: string; role: AttachedKeyRoleName };
   mn_keys: { walletId: string; role: MasternodeKeyRoleName; start: number; count: number };
   mn_reveal_key: { walletId: string; role: MasternodeKeyRoleName; index: number; grant: string };
@@ -6620,6 +6656,8 @@ export type CommandResults = {
   mn_untrack: UntrackOutcome;
   mn_set_label: null;
   mn_attach_key: KeyCheckName;
+  mn_import_keys: Array<KeyImportLine>;
+  mn_import_keys_file: Array<KeyImportLine> | null;
   mn_detach_key: boolean;
   mn_keys: Array<MasternodeKeyInfo>;
   mn_reveal_key: RevealedMasternodeKey;
@@ -7252,6 +7290,8 @@ export const COMMANDS: Record<CommandName, string> = {
   mn_untrack: "masternodes",
   mn_set_label: "masternodes",
   mn_attach_key: "masternodes",
+  mn_import_keys: "masternodes",
+  mn_import_keys_file: "masternodes",
   mn_detach_key: "masternodes",
   mn_keys: "masternodes",
   mn_reveal_key: "masternodes",

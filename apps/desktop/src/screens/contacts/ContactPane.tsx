@@ -2,7 +2,7 @@
 // `dashpay://user` link), else the selected contact's pane (its actions, payment activity and
 // private details), else a prompt to pick one.
 
-import { TipButton, TipSheet } from "../dashpay/TipAddresses";
+import { payByUsername, TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
@@ -77,7 +77,7 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
     <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane" {...pushed.props}>
       {pushed.closing ? shownSlot.current : slot}
       {compact && !adding && selected && pane && selected.relation === "contact" && !pushed.closing && (
-        <ContactMore key={`${pane.walletId}:${pane.identity}:${selected.contact}`} walletId={pane.walletId} identity={selected.contact} username={selected.username} />
+        <ContactMore key={`${pane.walletId}:${pane.identity}:${selected.contact}`} identity={selected.contact} username={selected.username} />
       )}
     </aside>
   );
@@ -86,15 +86,20 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
 const closePane = () => ui.set({ contact: null, addContact: null, contactPrefill: null });
 
 /** A phone's ⋯ in a contact's top bar: what the page does besides Pay (Send tip), in the shared menu. */
-function ContactMore({ walletId, identity, username }: { walletId: string; identity: string; username: string | null }) {
+function ContactMore({ identity, username }: { identity: string; username: string | null }) {
   const t = useT();
   const top = usePageStack().at(-1);
   const [open, setOpen] = useState(false);
-  const [tip, setTip] = useState(false);
+  // Send opens once the pick has closed the menu: a page left with its menu open would keep it.
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    if (!picked) return;
+    setPicked(false);
+    payByUsername(identity, username);
+  }, [picked, identity, username]);
   if (top !== "contacts") return null;
   const send = t("dashpay.tips.send");
   return (
-    <>
       <TopBarEnd>
         <Dropdown<string | null>
           role="menu"
@@ -102,7 +107,7 @@ function ContactMore({ walletId, identity, username }: { walletId: string; ident
           onOpenChange={setOpen}
           value={null}
           options={[{ value: "tip", text: send, content: send, testId: "contact-more-tip" }]}
-          onPick={(v) => v === "tip" && setTip(true)}
+          onPick={(v) => v === "tip" && setPicked(true)}
           label={t("contacts.pane.moreActions")}
           trigger={<VectorIcon name="more" size={24} />}
           triggerProps={{ className: "compact-icon-button", "data-testid": "contact-more", "aria-label": t("contacts.pane.moreActions") }}
@@ -110,8 +115,6 @@ function ContactMore({ walletId, identity, username }: { walletId: string; ident
           className="contact-more"
         />
       </TopBarEnd>
-      {tip && <TipSheet key={walletId + identity} walletId={walletId} identity={identity} username={username} onClose={() => setTip(false)} />}
-    </>
   );
 }
 
