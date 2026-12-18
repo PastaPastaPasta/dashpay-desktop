@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 
-/** What of an open sheet runs past its sides: its body scrolling sideways, and every drawn element outside it. */
+/** What of an open sheet runs past its sides: its body scrolling sideways, every drawn element outside it, and text
+ * that runs past its own box (which moves no element's box), unless an ellipsis, a scroller or a hidden copy cuts it on
+ * purpose. */
 export function sheetOverruns(page: Page) {
   return page.evaluate(() => {
     const out: string[] = [];
@@ -13,6 +15,27 @@ export function sheetOverruns(page: Page) {
         const r = el.getBoundingClientRect();
         if (r.width === 0 || getComputedStyle(el).visibility === "hidden" || el.closest('[aria-hidden="true"]')) continue;
         if (r.right > s.right + 1 || r.left < s.left - 1) out.push(`${sheet.dataset.testid} ${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}–${Math.round(r.right)} past ${Math.round(s.left)}–${Math.round(s.right)}`);
+      }
+      // Text past its own block: the glyphs' boxes against the nearest box that is not inline.
+      const walk = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        if (!t.textContent!.trim()) continue;
+        let block = t.parentElement!;
+        while (block !== sheet && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement!;
+        let cut = false;
+        for (let e: HTMLElement | null = t.parentElement; e && e !== sheet; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          if (/(auto|scroll)/.test(cs.overflowX) || cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || (cs.position === "absolute" && e.clientWidth <= 2)) cut = true;
+        }
+        if (cut) continue;
+        const b = block.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects())
+          if (r.width > 0 && (r.right > b.right + 1 || r.left < b.left - 1)) {
+            out.push(`${sheet.dataset.testid} ${block.tagName.toLowerCase()}.${(block.getAttribute("class") ?? "").split(" ")[0]} text ${Math.round(r.left)}–${Math.round(r.right)} past its box ${Math.round(b.left)}–${Math.round(b.right)}`);
+            break;
+          }
       }
     }
     return [...new Set(out)];

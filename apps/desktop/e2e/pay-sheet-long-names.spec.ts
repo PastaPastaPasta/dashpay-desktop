@@ -65,6 +65,25 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
     await page.getByTestId("pay-confirm-accept").waitFor();
     await fits(page, "accept review");
   });
+  test(`the result of accepting a contact request with the payment in a ${width} × ${height} window: its note, under Details, keeps the name inside`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await longGrace(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-contacts").click();
+    await page.getByTestId("pay-picker-row").filter({ hasText: LONG_NAME.slice(0, 12) }).first().click();
+    await page.getByTestId("pay-amount").fill("0.02");
+    await page.getByTestId("pay-fee-line").waitFor();
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
+    await page.getByTestId("pay-confirm-accept").waitFor();
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await page.getByTestId("pay-result-sent").waitFor();
+    await page.getByTestId("pay-result-details-toggle").click();
+    await expect(page.getByTestId("pay-result-note")).toContainText(LONG_NAME);
+    await fits(page, "accept result, Details open", false);
+  });
   test(`paying a username from the Dash wallet in a ${width} × ${height} window: the review and the contact request offered after keep the name inside`, async ({ page }) => {
     await payUsername(page, width, height, "core");
     await page.getByTestId("pay-confirm-passphrase").waitFor();

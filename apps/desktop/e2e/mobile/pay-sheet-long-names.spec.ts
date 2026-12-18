@@ -76,6 +76,23 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
       await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
       await fits(page, "accept review");
     });
+    test(`the result of accepting a contact request with the payment at ${width} × ${height}, text ${scale}: its note keeps the name inside`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, "dashpay-registered", "light", scale === "1" ? "" : `&textScale=${scale}`, os(info.project.name));
+      await longGrace(page);
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-picker-row").filter({ hasText: LONG_NAME.slice(0, 12) }).first().tap();
+      await typeAmount(page, "0.02");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
+      const send = page.getByTestId("pay-confirm-send");
+      await expect(send).toBeEnabled({ timeout: 15_000 });
+      await send.tap();
+      await expect(page.getByTestId("pay-result-note")).toContainText(LONG_NAME);
+      await fits(page, "accept result");
+    });
     test(`paying a username from the Dash wallet at ${width} × ${height}, text ${scale}: the review, the result and the contact request offered after keep the name inside`, async ({ page }, info) => {
       await payUsername(page, width, height, scale, info.project.name, "core");
       const send = page.getByTestId("pay-confirm-send");
