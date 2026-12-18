@@ -262,8 +262,16 @@ pub(crate) struct PlatformRuntime {
     /// for the passes only, not for a spend's network call.
     pub(crate) shielded_spends: tokio::sync::RwLock<()>,
     /// The background shielded passes a spend waiting in
-    /// `shielded_pool::hold_passes` may take the turn of (#2295).
+    /// `shielded_pool::hold_passes`, or a quote in
+    /// `shielded_pool::on_pool_notes`, may take the turn of (#2295).
     pub(crate) shielded_pass_preempt: Mutex<super::shielded_pool::PassPreempt>,
+    /// Tests: run once in place of the library's scan by the next pass,
+    /// which ends it as upstream's stop does ([`Self::scan_stopped`]).
+    #[cfg(test)]
+    pub(crate) scan_stand_in: Mutex<Option<super::shielded_pool::PassProbe>>,
+    /// Tests: a pass stopped its library scan.
+    #[cfg(test)]
+    pub(crate) scan_stopped: tokio::sync::Notify,
     /// Tests: run once each, inside the pass's preemptible scope, at the
     /// next pass to reach their phase.
     #[cfg(test)]
@@ -709,6 +717,10 @@ impl PlatformRuntime {
             release_net: Mutex::new(None),
             shielded_spends: tokio::sync::RwLock::new(()),
             shielded_pass_preempt: Mutex::default(),
+            #[cfg(test)]
+            scan_stand_in: Mutex::default(),
+            #[cfg(test)]
+            scan_stopped: tokio::sync::Notify::new(),
             #[cfg(test)]
             pass_probes: Mutex::default(),
             close_preflight: tokio::sync::RwLock::new(()),

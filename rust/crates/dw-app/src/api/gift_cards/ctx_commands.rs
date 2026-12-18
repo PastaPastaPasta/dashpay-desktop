@@ -932,10 +932,9 @@ pub(super) async fn ctx_orders(
 /// Posts the wallet's CTX `Payment`s that are due, then says when the next
 /// kept one is. Nothing is contacted unless one is due: the kept orders and
 /// the sign-in are read from the wallet only. CTX off for this network (the
-/// provider, in Settings) posts nothing; the mainnet request switch is not
-/// read, so a `Payment` kept while it was on still goes. One run per wallet
-/// at a time, claimed before anything waits on the CTX lock: a call meanwhile
-/// returns at once, and a `Payment` claimed by a running post is not due
+/// provider, in Settings) posts nothing. One run per wallet at a time,
+/// claimed before anything waits on the CTX lock: a call meanwhile returns
+/// at once, and a `Payment` claimed by a running post is not due
 /// (`request::post_pending`). A due one counts as handled only when the run
 /// changed what the order keeps (its `Payment` claimed, answered or
 /// forgotten, or its status); one left as it was (its claim not kept, a
@@ -2189,7 +2188,7 @@ mod tests {
             assert!(!allowed(refused), "{refused}");
         }
         let network = dashcore::Network::Regtest;
-        let r = request::Requests { network, transport: transport.clone(), paid: true };
+        let r = request::Requests { network, transport: transport.clone() };
         for link in ["dash:?r=https://pay.example/i/1", "dash:?r=https://10.0.0.1/i/1", "dash:?r=http://pay.ctx.com/i/1"] {
             let data: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", link, "0.0015")).unwrap();
             assert!(
@@ -2200,6 +2199,8 @@ mod tests {
         let ok: GiftCardResponse = serde_json::from_str(request_order_json("unpaid", "dash:?r=https://pay.ctx.com/i/1", "0.0015")).unwrap();
         let (quoted, _) = request::request_quote(&ok, &r).unwrap().unwrap();
         assert_eq!(quoted, super::super::CtxPaymentRequest { duffs: PRICE, host: "pay.ctx.com".into() });
+        let mainnet = request::Requests { network: dashcore::Network::Mainnet, transport: transport.clone() };
+        assert_eq!(request::request_quote(&ok, &mainnet).unwrap().unwrap().0, quoted, "paid on mainnet too");
         // No DASH price, or a link that names another amount: not paid.
         let mut no_price = ok;
         no_price.payment_crypto_amount = None;
@@ -2570,40 +2571,6 @@ mod tests {
         assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
     }
 
-    /// Paying CTX requests is off on mainnet unless the owner turned it on,
-    /// and on everywhere else.
-    #[test]
-    fn ctx_requests_are_paid_off_mainnet_or_once_the_owner_turns_them_on() {
-        use dashcore::Network::*;
-        assert!(!request::request_pay_allowed(Mainnet, false));
-        assert!(request::request_pay_allowed(Mainnet, true));
-        for network in [Testnet, Devnet, Regtest] {
-            assert!(request::request_pay_allowed(network, false), "{network:?}");
-        }
-    }
-
-    /// Turned off: a request order reads as one this wallet can't pay, is
-    /// not opened, a purchase keeps no request, and nothing is fetched from
-    /// the request's host.
-    #[test]
-    fn with_ctx_requests_off_nothing_is_fetched_and_the_order_reads_unpayable() {
-        let pki = TestPki::new("CTX");
-        let (pr_base, fetched) = serve(vec![]);
-        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
-        let (ctx, _server) = mock_ctx(vec![order, order, order]);
-        let (demo, wallet, _) = request_wallet(ctx, &pki);
-        let state = demo.state();
-        state.gift_cards.ctx_request_pay_off.store(true, std::sync::atomic::Ordering::SeqCst);
-        let details = details_json(&demo, wallet).unwrap();
-        assert_eq!(details["invoiceVerifiable"], false, "{details}");
-        assert_eq!(details["invoiceProblem"], "unreadable", "{details}");
-        let refused = open_request(&demo, wallet).unwrap_err();
-        assert!(refused["message"].as_str().unwrap().contains("payable invoice"), "{refused}");
-        let bought = tauri::async_runtime::block_on(ctx_purchase(&state, &wallet.to_string(), "merchant-1".into(), 2500)).unwrap();
-        assert!(bought.request.is_none() && bought.invoice.is_none());
-        assert!(fetched.lock().unwrap().is_empty());
-    }
-
     /// CTX answered for the request over `PROVIDER_FRESH` ago: before
     /// signing, the order is read again (unpaid, same price, the same
     /// request link); the request itself is not fetched again. CTX out of
@@ -2896,8 +2863,7 @@ mod tests {
 
     /// A `Payment` CTX did not acknowledge is posted again once due by the
     /// wallet's retry, with no order list read (the list does not post):
-    /// before that the retry only says when it is due. A `Payment` kept
-    /// while CTX requests were paid still goes once they are turned off.
+    /// before that the retry only says when it is due.
     #[test]
     fn a_payment_due_later_is_posted_by_the_retry_not_the_order_list() {
         let pki = TestPki::new("CTX");
@@ -2912,7 +2878,6 @@ mod tests {
         let (draft, prepared, _) = prepare(&demo, wallet, &id);
         broadcast(&demo, &id, draft, prepared).unwrap();
         let state = demo.state();
-        state.gift_cards.ctx_request_pay_off.store(true, std::sync::atomic::Ordering::SeqCst);
         let kept = stored_order(&demo, wallet).pending_payment.unwrap();
         assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::new(0, Some(kept.next_at), false), "not due yet");
         due_now(&demo, wallet);
@@ -2940,8 +2905,8 @@ mod tests {
 
     /// With no kept `Payment` due, the wallet's retry contacts nothing: no
     /// lookup of CTX's API name, no connection to it (not for a sign-in
-    /// refresh either), nothing to a payment URL, with CTX requests paid or
-    /// not. Once one is due, the same observers see CTX's API asked.
+    /// refresh either), nothing to a payment URL. Once one is due, the same
+    /// observers see CTX's API asked.
     #[test]
     fn unlock_contacts_nothing_unless_a_payment_is_due() {
         let (ctx_port, ctx_seen) = watch();
@@ -2959,9 +2924,6 @@ mod tests {
             let seen = watched(&ctx_seen);
             (lookups.0.load(std::sync::atomic::Ordering::SeqCst), seen, posted.lock().unwrap().len())
         };
-        state.gift_cards.ctx_request_pay_off.store(true, std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default(), "nothing kept, switch off");
-        state.gift_cards.ctx_request_pay_off.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default(), "nothing kept");
         record_payment(&demo, key);
         let later = super::super::now() + 600;

@@ -55,6 +55,8 @@ export const de: Record<string, Message> = {
   "transfer.review.rows.total": "Gesamt",
   "transfer.review.rows.totalAbout": "Gesamt, etwa",
   "transfer.review.rows.totalAtMost": "Gesamt, bis zu",
+  "transfer.review.rows.steps": "Schritte",
+  "transfer.review.stepsCount": { one: "{count} Schritt", other: "{count} Schritte" },
   "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "CoinJoin-Guthaben",
   "transfer.review.sources.identity": "Identitätsguthaben",

@@ -79,19 +79,62 @@ test("Activity shows the move as one row of the whole amount", async ({ page }) 
 });
 
 for (const theme of THEMES)
-  test(`a balance too split for eight transitions: the line under the amount says the most one move takes, and a click fills it (${theme})`, async ({ page }) => {
-    await open(page, "shielded-many-notes", theme);
+  test(`sixty-six notes, more than eight transitions take: Max is the whole balance less eleven transitions' fees, and the review says eleven steps (${theme})`, async ({ page }) => {
+    const errors = await open(page, "shielded-many-notes", theme);
     await openTransfer(page, "shieldedToCore");
-    const most = (8n * (60_000_000_000n - fee(6))) / 1000n;
+    const whole = (660_000_000_000n - 11n * fee(6)) / 1000n;
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60000000 tDASH");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
+    await page.getByTestId("transfer-max").click();
+    // The field writes the figure with its trailing zeros dropped.
+    await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(whole).replace(/0+$/, ""));
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
+    await page.getByTestId("transfer-continue").click();
+    const review = page.getByTestId("shielded-quote");
+    await expect(review).toBeVisible();
+    await expect(page.getByTestId("shielded-quote-steps")).toHaveText("11 steps");
+    await expect(page.getByTestId("shielded-quote-fee")).toContainText(shown((11n * fee(6) + 999n) / 1000n));
+    await reconciles(review);
+    await shot(page, `${theme}-desktop-many-review`);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    if (theme === "light") {
+      await authorize(page, page.getByTestId("shielded-go"));
+      await expect(page.getByTestId("shielded-outcome-title")).toBeVisible();
+      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: String(whole * 1000n + 11n * fee(6)) });
+      expect(await callsOf(page, "shielded_move")).toBe(1);
+      expect(await moveState(page)).toEqual([true]);
+    }
+    expect(errors).toEqual([]);
+  });
+
+for (const theme of THEMES)
+  test(`on a lease's own key, a balance too split for five transitions: the line under the amount says the most one move takes, a click fills it, and then says what later moves take (${theme})`, async ({ page }) => {
+    await open(page, "shielded-many-notes-own-key", theme);
+    await openTransfer(page, "shieldedToCore");
+    const one = 60_000_000_000n - fee(6);
+    const most = (5n * one) / 1000n;
+    const rest = (6n * one) / 1000n;
     await expect(page.getByTestId("transfer-from")).toContainText("6.60000000 tDASH");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
     await expect(page.getByTestId("transfer-limit-take")).toHaveText(`Up to ${shown(most).replace(/0+$/, "")} tDASH per move`);
     await shot(page, `${theme}-desktop-limit`);
     await page.getByTestId("transfer-limit-take").click();
     await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(most));
+    await expect(page.getByTestId("transfer-limit")).toHaveText(`Later moves: ${shown(rest).replace(/0+$/, "")} tDASH`);
+    // The press keeps its focus as its words change.
+    await expect(page.getByTestId("transfer-limit-take")).toBeFocused();
     await page.getByTestId("transfer-amount").fill("");
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to /);
     await page.getByTestId("transfer-max").click();
     await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(most));
+    await expect(page.getByTestId("transfer-limit-rest")).toBeVisible();
+    await shot(page, `${theme}-desktop-limit-rest`);
+    // An amount under what one move takes is the user's own: the line says the limit again.
+    await page.getByTestId("transfer-amount").fill("1");
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to /);
+    await page.getByTestId("transfer-amount").fill(shown(most));
+    await page.getByTestId("transfer-continue").click();
+    await expect(page.getByTestId("shielded-quote-steps")).toHaveText("5 steps");
   });
 
 test("a move stopped part way is pending, and finishes from Home under a grant of what is left", async ({ page }) => {
@@ -221,7 +264,7 @@ test("the window: a move waiting for its address to resolve reads as syncing, in
 test("the window: with and without the limit under the amount, empty and after Max, moves no part of the sheet", async ({ page }) => {
   const parts = { from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: '[data-testid="transfer-amount"]', limit: '[data-testid="transfer-limit"]', go: '[data-testid="transfer-continue"]' };
   const states = [];
-  for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
+  for (const scenario of ["shielded-nine-notes", "shielded-tip-mixed-many"]) {
     await open(page, scenario);
     await openTransfer(page, "shieldedToCore");
     await fontsReady(page);

@@ -437,6 +437,7 @@ pub struct WalletSummary {
     pub dpns_username: Option<String>,
     /// No signing keys are available (the vault holds no seed for it).
     pub watch_only: bool,
+    pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
     /// Imported from a Dash Core wallet.dat with legacy issued address
@@ -461,6 +462,7 @@ impl From<WalletInfo> for WalletSummary {
             custom_name,
             dpns_username,
             watch_only,
+            trezor,
             has_mnemonic,
             legacy_issued,
             raised_lookahead,
@@ -475,6 +477,7 @@ impl From<WalletInfo> for WalletSummary {
             custom_name,
             dpns_username,
             watch_only,
+            trezor,
             has_mnemonic,
             legacy_issued,
             raised_lookahead,

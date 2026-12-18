@@ -55,6 +55,8 @@ export const tr: Record<string, Message> = {
   "transfer.review.rows.total": "Toplam",
   "transfer.review.rows.totalAbout": "Toplam, yaklaşık",
   "transfer.review.rows.totalAtMost": "Azami toplam",
+  "transfer.review.rows.steps": "Adımlar",
+  "transfer.review.stepsCount": { one: "{count} adım", other: "{count} adım" },
   "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "CoinJoin bakiyesi",
   "transfer.review.sources.identity": "Kimlik bakiyesi",

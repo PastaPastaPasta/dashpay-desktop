@@ -128,7 +128,11 @@ pub(super) fn check_fee(psbt: &Psbt, analysis: &dw_psbt::Analysis) -> Result<(),
 }
 
 impl NetworkSession {
-    pub async fn trezor_account(self: &Arc<Self>) -> Result<(String, String), EngineError> {
+    pub async fn trezor_account(
+        self: &Arc<Self>,
+        operation_id: String,
+    ) -> Result<(String, String), EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -136,7 +140,9 @@ impl NetworkSession {
             let network = this.network.core_network();
             let epoch = this.vault.epoch();
             let (key, address) = this
-                .hardware_request(epoch, move |cancelled| dw_hw::pair(network, cancelled))
+                .hardware_request(epoch, operation, move |interaction| {
+                    dw_hw::pair(network, interaction)
+                })
                 .await?;
             *this.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
             Ok((key.to_string(), address.to_string()))
@@ -147,16 +153,24 @@ impl NetworkSession {
     async fn hardware_request<Value: Send + 'static>(
         self: &Arc<Self>,
         epoch: u64,
-        action: impl FnOnce(&dyn Fn() -> bool) -> Result<Value, HardwareError> + Send + 'static,
+        operation: Arc<crate::trezor::Operation>,
+        action: impl FnOnce(dw_hw::Interaction<'_>) -> Result<Value, HardwareError> + Send + 'static,
     ) -> Result<Value, EngineError> {
         let this = Arc::clone(self);
+        let worker = Arc::clone(&operation);
         let result = tokio::task::spawn_blocking(move || {
-            action(&|| this.gate.is_closed() || this.vault.epoch() != epoch)
+            let cancelled =
+                || worker.cancelled() || this.gate.is_closed() || this.vault.epoch() != epoch;
+            action(dw_hw::Interaction {
+                cancelled: &cancelled,
+                prompt: &|kind, deadline| worker.ask(kind, deadline, &cancelled),
+            })
         })
         .await?;
         if self.vault.epoch() != epoch || self.gate.is_closed() {
             return Err(VaultError::Locked.into());
         }
+        operation.check_active()?;
         Ok(result?)
     }
 
@@ -209,15 +223,17 @@ impl NetworkSession {
         self: &Arc<Self>,
         id: WalletId,
         address: String,
+        operation_id: String,
     ) -> Result<(), EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let epoch = this.vault.epoch();
             let key = this.device_account_key(id).await?;
             let (address, path) = this.hardware_address(id, address).await?;
-            this.hardware_request(epoch, move |cancelled| {
-                dw_hw::verify_address(&key, &path, &address, cancelled)
+            this.hardware_request(epoch, operation, move |interaction| {
+                dw_hw::verify_address(&key, &path, &address, interaction)
             })
             .await?;
             this.require_wallet(&id)?;
@@ -232,7 +248,9 @@ impl NetworkSession {
         address: String,
         message: Vec<u8>,
         grant_id: String,
+        operation_id: String,
     ) -> Result<String, EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -242,11 +260,12 @@ impl NetworkSession {
                 .check_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             dw_hw::validate_message(&message)?;
             let (address, path) = this.hardware_address(id, address).await?;
+            operation.check_active()?;
             this.vault
                 .redeem_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             let signature = this
-                .hardware_request(epoch, move |cancelled| {
-                    dw_hw::sign_message(&key, &path, &address, &message, cancelled)
+                .hardware_request(epoch, operation, move |interaction| {
+                    dw_hw::sign_message(&key, &path, &address, &message, interaction)
                 })
                 .await?;
             this.require_wallet(&id)?;
@@ -312,8 +331,9 @@ impl NetworkSession {
         id: WalletId,
         psbt: Psbt,
         grant_id: String,
+        operation_id: String,
     ) -> Result<Psbt, EngineError> {
-        self.sign_device_payment(id, psbt, grant_id, dw_hw::sign)
+        self.sign_device_payment(id, psbt, grant_id, operation_id, dw_hw::sign)
             .await
     }
 
@@ -322,16 +342,18 @@ impl NetworkSession {
         id: WalletId,
         psbt: Psbt,
         grant_id: String,
+        operation_id: String,
         sign: impl FnOnce(
             &ExtendedPubKey,
             Psbt,
             &dw_psbt::KeyPaths,
             Option<(usize, DerivationPath)>,
-            &dyn Fn() -> bool,
+            dw_hw::Interaction<'_>,
         ) -> Result<Psbt, HardwareError>
         + Send
         + 'static,
     ) -> Result<Psbt, EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -362,6 +384,7 @@ impl NetworkSession {
             dw_hw::validate_payment(&key, &psbt, &owned.paths, change.clone())?;
             let outflow = owned.outflow(&psbt).ok_or(PsbtFailure::FeeUnknown)?;
             this.hardware_coins(id, &psbt).await?;
+            operation.check_active()?;
             let max_duffs = this
                 .vault
                 .redeem_grant(&grant_id, GrantKind::Spend, Some(&id.0))?
@@ -371,16 +394,17 @@ impl NetworkSession {
                 return Err(PsbtFailure::GrantExceeded { max_duffs }.into());
             }
             let signed = this
-                .hardware_request(epoch, move |cancelled| {
-                    sign(&key, psbt, &owned.paths, change, cancelled)
+                .hardware_request(epoch, Arc::clone(&operation), move |interaction| {
+                    sign(&key, psbt, &owned.paths, change, interaction)
                 })
                 .await?;
             let tx = dw_psbt::extract(&signed).map_err(PsbtFailure::from)?;
             super::check_final_fee(&signed, &tx)?;
             let _fence = this.hardware_coins(id, &signed).await?;
-            if this.vault.epoch() != epoch {
+            if this.vault.epoch() != epoch || this.gate.is_closed() {
                 return Err(VaultError::Locked.into());
             }
+            operation.check_active()?;
             // Held as a software send holds its inputs once signed (#2225),
             // read and taken under one fence.
             this.spends.reserve(

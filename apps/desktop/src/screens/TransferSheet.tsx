@@ -9,7 +9,7 @@ import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, shieldedMostRest, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
@@ -59,6 +59,7 @@ import {
   routeWhy,
   HOLDS_LIMIT,
   shieldedLimit,
+  shieldedRest,
   shieldedRoute,
   transferFor,
   TRANSFER_COPY as T,
@@ -127,6 +128,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     shieldedMost: { core: mostCore.data === undefined ? undefined : shieldedMostShort(mostCore.data, false), platform: mostPlatform.data === undefined ? undefined : shieldedMostShort(mostPlatform.data, false) },
+    shieldedRest: { core: shieldedMostRest(mostCore.data), platform: shieldedMostRest(mostPlatform.data) },
     platform:
       !known(pools.platform)
         ? pools.platform === "loading"
@@ -767,6 +769,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // source balance and bound it read. An edit, or a change in what Max would fill, leaves the amount as it is and
   // turns Max off; Max again fills the new maximum.
   const maxOn = own && t.holdsMax(route, flow.text, probe, maxBound);
+  // With what one move takes filled, the limit's line says what later moves would take of the rest.
+  const rest = from === "shielded" ? shieldedRest(pools, to, maxOn) : null;
   return (
     <form
       ref={form}
@@ -840,10 +844,15 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       </div>
       {/* A phone holds the limit's line on every route, empty where there is none, so picking a route never moves the sheet. */}
       {(phone || HOLDS_LIMIT.has(route)) && (
-        <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
+        <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit" aria-live="polite">
           {limit !== null && (
-            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={tr("transfer.limitFill", { amount: limitAmount })}>
-              {tr("transfer.limitPerMove", { amount: limitAmount })}
+            // One press in both wordings, so a press that fills the amount keeps its focus as the words change.
+            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={rest !== null ? undefined : tr("transfer.limitFill", { amount: limitAmount })}>
+              {rest !== null ? (
+                <span data-testid="transfer-limit-rest">{tr("transfer.limitRest", { amount: discreet ? mask : `${shown.brief(rest)} ${shown.name}` })}</span>
+              ) : (
+                tr("transfer.limitPerMove", { amount: limitAmount })
+              )}
             </button>
           )}
         </p>

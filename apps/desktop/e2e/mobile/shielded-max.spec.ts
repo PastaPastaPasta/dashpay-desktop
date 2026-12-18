@@ -5,7 +5,8 @@ import { openPhone, settle } from "./phone";
 
 // The phone's Transfer: Max from Shielded over more notes than one transition takes fills the whole
 // balance less every transition's fee; To shows what arrives; the review shows the one fee; under the
-// amount, a held line says the most one move takes of a balance too split for eight transitions.
+// amount, a held line says the most one move takes of a balance too split for one move's transitions, and
+// with it filled, what later moves take.
 
 /** The fixture's fee of a withdrawal spending `notes` notes (fixture/shielded.ts, protocol 13): proof
  * verification, each action's processing and storage, and the withdrawal document. */
@@ -52,7 +53,7 @@ for (const theme of THEMES) {
     }
   });
 
-  test(`with a tip account's notes too, Max takes both accounts' notes, the review says every transition, the line shows when eight cannot take them, and a stopped move is Home's to finish (${theme})`, async ({ page }, info) => {
+  test(`with a tip account's notes too, Max takes both accounts' notes, the review says every transition, the line shows when five cannot take them, and a stopped move is Home's to finish (${theme})`, async ({ page }, info) => {
     const whole = (1_050_000_000_000n - fee(3) - fee(6) - fee(3)) / 1000n;
     await fromShielded(page, "shielded-tip-mixed", theme, info);
     await expect(page.getByTestId("transfer-from")).toContainText("10.50");
@@ -67,7 +68,7 @@ for (const theme of THEMES) {
 
     await fromShielded(page, "shielded-tip-mixed-many", theme, info);
     await expect(page.getByTestId("transfer-from")).toContainText("18.00");
-    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to 13\.\d+ tDASH per move$/);
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to 8\.\d+ tDASH per move$/);
     await shot(page, info, `${theme}-tip-limit`);
 
     await fromShielded(page, "shielded-tip-mixed-stops", theme, info);
@@ -83,14 +84,28 @@ for (const theme of THEMES) {
     await shot(page, info, `${theme}-tip-home`);
   });
 
-  test(`a balance too split for eight transitions: From says the balance, the line under the amount the most one move takes, and a tap fills it (${theme})`, async ({ page }, info) => {
+  test(`sixty-six notes: Max fills the whole balance less eleven transitions' fees, no line under the amount, and the review says eleven steps (${theme})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-many-notes", theme, info);
     await expect(page.getByTestId("transfer-from")).toContainText("6.60");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
+    await page.getByTestId("transfer-max").tap();
+    await expect(page.getByTestId("transfer-amount")).toHaveValue(/^6\.55590170?$/);
+    await expect(page.getByTestId("transfer-to")).toContainText("+6.5");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote-steps")).toHaveText("11 steps");
+    await shot(page, info, `${theme}-many-review`);
+  });
+
+  test(`on a lease's own key, a balance too split for five transitions: From says the balance, the line under the amount the most one move takes, a tap fills it, and then the line says what later moves take (${theme})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-many-notes-own-key", theme, info);
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
-    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to \d\.\d+ tDASH per move$/);
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to 2\.\d+ tDASH per move$/);
     await shot(page, info, `${theme}-limit`);
     await page.getByTestId("transfer-max").tap();
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    await expect(page.getByTestId("transfer-limit")).toHaveText(/^Later moves: 3\.\d+ tDASH$/);
     const max = await page.getByTestId("transfer-amount").inputValue();
     await shot(page, info, `${theme}-limit-max`);
     await page.getByTestId("transfer-amount").fill("");
@@ -140,7 +155,17 @@ for (const scale of ["1", "1.3"])
       // After Max the fee line has its own slot under the limit's: never the same line.
       await page.getByTestId("transfer-max").tap();
       await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+      // The line then says what later moves take, its figure whole on its one line.
+      const rest = page.getByTestId("transfer-limit-rest");
+      await expect(rest).toContainText(/\d{3}\s\d{3}\.\d{2} tDASH/);
       await settle(page);
+      const restFits = await page.getByTestId("transfer-limit").evaluate((el) => {
+        const words = el.querySelector("span")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const line = Number.parseFloat(getComputedStyle(el).lineHeight);
+        return { cut: el.scrollWidth > el.clientWidth, inside: words.left >= box.left - 0.5 && words.right <= box.right + 0.5, oneLine: words.height <= line * 1.25 };
+      });
+      expect(restFits).toEqual({ cut: false, inside: true, oneLine: true });
       const apart = await page.evaluate(() => {
         const limit = document.querySelector('[data-testid="transfer-limit"]')!.getBoundingClientRect();
         const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
@@ -185,7 +210,7 @@ for (const scale of ["1", "1.3"])
 
 for (const scale of ["1", "1.3"])
   test(`the limit's press reaches the tap height without taking room, clear of the amount and the fee line, and says what it does (text scale ${scale})`, async ({ page }, info) => {
-    await fromShielded(page, "shielded-many-notes", "light", info, `&textScale=${scale}`);
+    await fromShielded(page, "shielded-many-notes-own-key", "light", info, `&textScale=${scale}`);
     const take = page.getByTestId("transfer-limit-take");
     await expect(take).toHaveAccessibleName(/^Fill up to \d\.\d+ tDASH per move$/);
     await expect(take).toHaveText(/^Up to \d\.\d+ tDASH per move$/);
@@ -231,7 +256,7 @@ const sheet = (page: Page) => page.getByTestId("transfer-sheet");
 for (const scale of ["1", "1.3"])
   test(`with and without the limit under the amount, empty and after Max: no part of the sheet moves (text scale ${scale})`, async ({ page }, info) => {
     const states: Record<string, Awaited<ReturnType<typeof partBoxes>>> = {};
-    for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
+    for (const scenario of ["shielded-nine-notes", "shielded-many-notes-own-key"]) {
       await fromShielded(page, scenario, "light", info, `&textScale=${scale}`);
       await settle(page);
       states[`${scenario} empty`] = await partBoxes(sheet(page), PARTS);
@@ -263,7 +288,7 @@ const WALK = {
 
 for (const scale of ["1", "1.3"])
   test(`with the limit under the amount, nothing moves from empty to Max and on, nor when swapped (text scale ${scale})`, async ({ page }, info) => {
-    await fromShielded(page, "shielded-many-notes", "light", info, `&textScale=${scale}`);
+    await fromShielded(page, "shielded-many-notes-own-key", "light", info, `&textScale=${scale}`);
     await page.getByTestId("amount-keypad").waitFor();
     await settle(page);
     await expect(page.getByTestId("transfer-limit-take")).toBeVisible();
@@ -288,7 +313,7 @@ for (const scale of ["1", "1.3"])
       // More than Shielded holds, said at once; then the engine's refusals, once they land: the most one move takes,
       // the minimum's hint.
       [async () => (await clear(), await key("99")), /^More than your Shielded balance \(\d+\.\d+ tDASH\)$/],
-      [async () => (await clear(), await key("5")), /^Move up to 4\.\d+ tDASH\.$/],
+      [async () => (await clear(), await key("5")), /^Move up to 2\.\d+ tDASH\.$/],
       [() => typed(`${first.slice(0, -8)}.${first.slice(-8)}`), /^Move up to 0\.\d+ tDASH\.$/],
     ] as const) {
       await step();
@@ -350,7 +375,7 @@ for (const theme of THEMES)
 
 for (const scale of ["1", "1.3"])
   test(`picking Shielded as From scrolls nothing after the route's first frame (text scale ${scale})`, async ({ page }, info) => {
-    await openPhone(page, "shielded-many-notes", "light", `&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
+    await openPhone(page, "shielded-many-notes-own-key", "light", `&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
     await page.getByTestId("shortcut-transfer").tap();
     await page.getByTestId("amount-keypad").waitFor();
     await settle(page);

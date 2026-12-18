@@ -10,13 +10,16 @@ mod proto;
 #[cfg(test)]
 mod tests;
 mod transaction;
+mod unlock;
 mod wire;
 
+pub use unlock::{Interaction, Prompt, Reply};
+use unlock::{Model, Unlock};
 use wire::{Link, Usb, Wire};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
-    #[error("Connect your Trezor Model T and try again.")]
+    #[error("Connect a Trezor Model One or Model T and try again.")]
     Missing,
     #[error("Connect only one Trezor at a time.")]
     Multiple,
@@ -26,11 +29,33 @@ pub enum Error {
     Usb,
     #[error("The Trezor disconnected or timed out. Reconnect it and try again.")]
     Transport,
-    #[error("Use a backed-up Model T with universal firmware 2.9–2.13 and strict safety checks.")]
+    #[error("Check the firmware on your Trezor in Trezor Suite.")]
     Firmware,
+    #[error("Dash requires a Trezor Model One or Model T.")]
+    Model,
+    #[error("Use Model One firmware 1.12.1–1.15.x or Model T firmware 2.9–2.13.")]
+    Version,
+    #[error("Finish backing up your Trezor on the device before connecting.")]
+    Backup,
+    #[error("Set safety checks to Strict on your Trezor.")]
+    Safety,
+    #[error("Dash requires universal firmware, not Bitcoin-only firmware.")]
+    Universal,
+    #[error("Finish setup or recovery in Trezor Suite, then close it and reconnect.")]
+    NotReady,
+    #[error("Incorrect PIN. Your Trezor increases the wait after each failed attempt.")]
+    WrongPin,
+    #[error(
+        "The Trezor did not finish checking the PIN within the 15-minute session. Check the delay on the device."
+    )]
+    PinTimeout,
+    #[error("The hidden wallet passphrases did not match. Nothing was sent.")]
+    PassphraseMismatch,
+    #[error("Check the PIN positions or hidden wallet passphrase and try again.")]
+    InvalidInput,
     #[error("The Trezor declined the request. Check the device and Dash support.")]
     Refused,
-    #[error("Cancelled on the Trezor.")]
+    #[error("Trezor request cancelled.")]
     Cancelled,
     #[error("The Trezor response could not be verified.")]
     Protocol,
@@ -81,7 +106,10 @@ fn derive(key: &ExtendedPubKey, path: &DerivationPath) -> Result<(Vec<u32>, Publ
     Ok((address_n, PublicKey::new(child.public_key)))
 }
 
-fn initialize(device: &mut Wire<impl Link>, session: Option<&[u8]>) -> Result<Vec<u8>> {
+fn initialize(
+    device: &mut Wire<impl Link>,
+    session: Option<&[u8]>,
+) -> Result<(Model, proto::Features)> {
     let state: proto::Features = device.call(
         0,
         proto::Initialize {
@@ -89,41 +117,27 @@ fn initialize(device: &mut Wire<impl Link>, session: Option<&[u8]>) -> Result<Ve
         },
         17,
     )?;
-    if state.vendor() != "trezor.io"
-        || state.internal_model() != "T2T1"
-        || state.model() != "T"
-        || state.major_version != 2
-        || !(9..=13).contains(&state.minor_version)
-        || state.bootloader_mode()
-        || state.firmware_corrupted()
-        || state.recovery_status() != 0
-        || !state.initialized()
-        || !state.capabilities.contains(&2)
-        || (session.is_some() && !state.unlocked())
-        || (state.unlocked() && state.safety_checks != Some(0))
-        || state.no_backup()
-        || state.unfinished_backup()
-        || state.backup_availability() == 1
-    {
-        return Err(Error::Firmware);
-    }
-    let current = state.session_id.ok_or(Error::Protocol)?;
+    let model = Model::check(&state, session.is_some())?;
+    let current = state.session_id.as_deref().ok_or(Error::Protocol)?;
     if current.len() != 32 || session.is_some_and(|expected| expected != current) {
         return Err(Error::Mismatch);
     }
-    Ok(current)
+    Ok((model, state))
 }
 
-fn account(device: &mut Wire<impl Link>, network: Network) -> Result<ExtendedPubKey> {
+fn account(
+    device: &mut Wire<impl Link>,
+    network: Network,
+    unlock: Option<&mut Unlock>,
+) -> Result<ExtendedPubKey> {
     let (name, prefix) = coin(network)?;
-    let response: proto::PublicKey = device.call(
-        11,
+    let response = device.public_key(
         proto::GetPublicKey {
             address_n: prefix.to_vec(),
             coin_name: name.into(),
             ignore_xpub_magic: true,
         },
-        12,
+        unlock,
     )?;
     parse_account(&response.xpub, network)
 }
@@ -150,10 +164,23 @@ fn session<Value, Transport: Link>(
     action: impl FnOnce(&mut Wire<Transport>, &ExtendedPubKey) -> Result<Value>,
 ) -> Result<Value> {
     let mut device = Wire::new(link);
-    let session = initialize(&mut device, None).inspect_err(|_| device.cancel())?;
+    let (model, state) = initialize(&mut device, None).inspect_err(|_| device.cancel())?;
     let result = (|| {
-        let key = account(&mut device, network)?;
-        initialize(&mut device, Some(&session))?;
+        let mut unlock = Unlock::new(model, &state, expected.is_none());
+        let key = account(&mut device, network, Some(&mut unlock))?;
+        let resume = |device: &mut Wire<Transport>| {
+            let (current, features) = initialize(device, state.session_id.as_deref())?;
+            if current != model
+                || unlock.pin
+                || (model == Model::One
+                    && (features.passphrase_protection() != unlock.asked
+                        || (state.passphrase_protection() && !unlock.asked)))
+            {
+                return Err(Error::Mismatch);
+            }
+            Ok(())
+        };
+        resume(&mut device)?;
         if expected.is_some_and(|stored| *stored != key) {
             return Err(Error::Mismatch);
         }
@@ -162,8 +189,8 @@ fn session<Value, Transport: Link>(
         if device.buttons == before {
             return Err(Error::Protocol);
         }
-        initialize(&mut device, Some(&session))?;
-        if account(&mut device, network)? != key {
+        resume(&mut device)?;
+        if account(&mut device, network, None)? != key {
             return Err(Error::Mismatch);
         }
         Ok(value)
@@ -178,7 +205,7 @@ fn session<Value, Transport: Link>(
 fn usb<'scope, Value>(
     network: Network,
     expected: Option<&ExtendedPubKey>,
-    cancelled: &'scope dyn Fn() -> bool,
+    interaction: Interaction<'scope>,
     action: impl FnOnce(&mut Wire<Usb<'scope>>, &ExtendedPubKey) -> Result<Value>,
 ) -> Result<Value> {
     static ACTIVE: Mutex<()> = Mutex::new(());
@@ -188,16 +215,20 @@ fn usb<'scope, Value>(
         Err(TryLockError::WouldBlock) => return Err(Error::Busy),
     };
     coin(network)?;
-    session(Usb::open(cancelled)?, network, expected, action)
+    session(Usb::open(interaction)?, network, expected, action)
 }
 
 fn display(
     device: &mut Wire<impl Link>,
     key: &ExtendedPubKey,
     path: &DerivationPath,
+    pairing: bool,
 ) -> Result<Address> {
     let (address_n, public) = derive(key, path)?;
     let expected = Address::p2pkh(&public, key.network);
+    if pairing {
+        device.preview_address(expected.to_string())?;
+    }
     let shown: proto::Address = device.call(
         29,
         proto::GetAddress {
@@ -219,22 +250,22 @@ fn pair_device(
 ) -> Result<(ExtendedPubKey, Address)> {
     let mut path = coin(key.network)?.1.map(ChildNumber::from).to_vec();
     path.extend([ChildNumber::from(0); 2]);
-    let address = display(device, key, &DerivationPath::from(path))?;
+    let address = display(device, key, &DerivationPath::from(path), true)?;
     Ok((*key, address))
 }
 
-pub fn pair(network: Network, cancelled: &dyn Fn() -> bool) -> Result<(ExtendedPubKey, Address)> {
-    usb(network, None, cancelled, pair_device)
+pub fn pair(network: Network, interaction: Interaction<'_>) -> Result<(ExtendedPubKey, Address)> {
+    usb(network, None, interaction, pair_device)
 }
 
 pub fn verify_address(
     key: &ExtendedPubKey,
     path: &DerivationPath,
     address: &Address,
-    cancelled: &dyn Fn() -> bool,
+    interaction: Interaction<'_>,
 ) -> Result<()> {
-    usb(key.network, Some(key), cancelled, |device, key| {
-        if display(device, key, path)? != *address {
+    usb(key.network, Some(key), interaction, |device, key| {
+        if display(device, key, path, false)? != *address {
             return Err(Error::Mismatch);
         }
         Ok(())
@@ -287,10 +318,10 @@ pub fn sign_message(
     path: &DerivationPath,
     address: &Address,
     text: &[u8],
-    cancelled: &dyn Fn() -> bool,
+    interaction: Interaction<'_>,
 ) -> Result<String> {
     validate_message(text)?;
-    usb(key.network, Some(key), cancelled, |device, key| {
+    usb(key.network, Some(key), interaction, |device, key| {
         message(device, key, path, address, text)
     })
 }
