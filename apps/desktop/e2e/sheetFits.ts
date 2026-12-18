@@ -204,8 +204,10 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
 /** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
  * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
  * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
- * included) that clip what runs past them. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left
- * out. Nothing around it may scroll sideways (but the rows that do so by design), nor the page. */
+ * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, with no box that scrolls
+ * on that axis between) is a fault too: in `whole` any glyph it hides, in `ellipsis` any of what the line's own ellipsis
+ * leaves. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
+ * sideways (but the rows that do so by design), nor the page. */
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
   // A phone's page slides in from its side: read it once it has come to rest.
@@ -224,16 +226,32 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let t = walker.nextNode(); t; t = walker.nextNode()) {
         if (!t.nodeValue?.trim() || t.parentElement!.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
-        let clip = { l: -Infinity, t: -Infinity, r: Infinity, b: Infinity };
+        const open = () => ({ l: -Infinity, t: -Infinity, r: Infinity, b: Infinity });
+        // `clip`: every box that clips, scrolling ones included (what shows now). `own` and `around`: the boxes that
+        // hide what runs past them for good (hidden or clip, with no box that scrolls on that axis between), at or
+        // inside the line and around it, each on its own axis.
+        const clip = open(), own = open(), around = open();
+        const scrolled = { l: false, t: false };
         for (let p: HTMLElement | null = t.parentElement; p; p = p.parentElement) {
-          const cs = getComputedStyle(p);
-          if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
-          const q = p.getBoundingClientRect();
-          clip = { l: Math.max(clip.l, q.left), t: Math.max(clip.t, q.top), r: Math.min(clip.r, q.right), b: Math.min(clip.b, q.bottom) };
+          const cs = getComputedStyle(p), q = p.getBoundingClientRect(), cuts = el.contains(p) ? own : around;
+          for (const [axis, lo, hi] of [[cs.overflowX, "l", "r"], [cs.overflowY, "t", "b"]] as const) {
+            if (axis === "visible") continue;
+            const [a, b] = lo === "l" ? [q.left, q.right] : [q.top, q.bottom];
+            clip[lo] = Math.max(clip[lo], a); clip[hi] = Math.min(clip[hi], b);
+            if ((axis === "hidden" || axis === "clip") && !scrolled[lo]) { cuts[lo] = Math.max(cuts[lo], a); cuts[hi] = Math.min(cuts[hi], b); }
+            if (axis === "auto" || axis === "scroll") scrolled[lo] = true;
+          }
         }
+        // Whole: no glyph is hidden by a box that clips. Ellipsis: what the line's own clip leaves is not hidden again
+        // by a box around it.
+        const cut = mode === "whole" ? { l: Math.max(own.l, around.l), r: Math.min(own.r, around.r), t: Math.max(own.t, around.t), b: Math.min(own.b, around.b) } : around;
         const range = document.createRange();
         range.selectNodeContents(t);
         for (const q of range.getClientRects()) {
+          if (q.width <= 0.5) continue;
+          const [l, r2, tp, bt] = mode === "whole" ? [q.left, q.right, q.top, q.bottom] : [Math.max(q.left, own.l), Math.min(q.right, own.r), Math.max(q.top, own.t), Math.min(q.bottom, own.b)];
+          const showsHigh = Math.min(bt, cut.b) - Math.max(tp, cut.t);
+          if (l < cut.l - 1 || r2 > cut.r + 1 || showsHigh < (bt - tp) / 2) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
           const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
           if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
           if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
