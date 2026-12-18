@@ -17,7 +17,7 @@ import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { kindFrom, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
+import { earlierPayment, kindFrom, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -661,8 +661,8 @@ export function Pay({
     else if (routeSource !== "core") setRouteCoinsShown(false);
   }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
-    // A second payment to a username waits while an earlier Shielded one may still go through.
-    : tip && (pools.shieldedHold || shieldedRoute?.unresolvedSpends.length || shieldedRoute?.unrecordedSpends.length) ? t("dashpay.tips.spendPending")
+    // A payment to a username waits while an earlier one, from Shielded or to that address, may still go through.
+    : tip && shieldedRoute && earlierPayment(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable

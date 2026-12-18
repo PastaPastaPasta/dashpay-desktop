@@ -331,6 +331,48 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shield_payment");
   });
 
+  test(`Escape on the Dash wallet's sent payment offers the contact request too · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    await page.getByTestId("pay-route-go").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("pay-contact-offer")).toContainText("Send a contact request?");
+  });
+
+  test(`a Dash wallet payment to a username that is still being checked holds a second one · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.shield = "checking"; });
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment pending");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    // The same username again: the open payment to their address holds it.
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.shielded);
+    await page.getByTestId("pay-from-core").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText(/An earlier Shielded payment may still go through/);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shield_payment"))).toHaveLength(1);
+  });
+
+  test(`an earlier payment that turns up behind the open review stops the Dash wallet's payment · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText("@mallory");
+    // No event tells the form: only the status read as the payment is authorized shows it.
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 }); });
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-refused")).toHaveText(/An earlier Shielded payment may still go through/);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shield_payment");
+  });
+
   test(`a Dash wallet payment whose result is unknown offers no contact request · ${theme}`, async ({ page }) => {
     await onlyShieldedFromDashWallet(page, null, "&fail=shield_payment:none");
     await page.getByTestId("pay-amount").fill("0.01");

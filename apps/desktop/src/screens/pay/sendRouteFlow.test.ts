@@ -182,16 +182,34 @@ describe("SendRouteFlow", () => {
   const recipient = "tdash1z...";
   const toUser = { walletId: "wallet", identity: "alice", username: "alice", kind: "shielded" as const, address: recipient };
   const coreQuote = { source: "core" as const, recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" }, coins: null };
+  const settled = { active: true, held: "0", unresolvedSpends: [], unrecordedSpends: [], pendingShields: [] };
+  const fmt = { credits: (credits: string) => credits, duffs: (d: number) => String(d), chain: "test" as const, unit: "DASH" as const };
 
   it("pays a username's Shielded address from the Dash wallet once the address is read again", async () => {
     const { api } = fakeVault({ encrypted: false });
     const order: string[] = [];
     const dashpayTipAddresses = vi.fn(async () => (order.push("read"), { revision: "1", core: null, platform: null, shielded: recipient }));
+    const shieldedStatus = vi.fn(async () => (order.push("status"), settled));
     const shieldPayment = vi.fn(async () => (order.push("pay"), { txid: "cd".repeat(32), state: { kind: "applied", balance: "0" } }));
-    const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldPayment } as unknown as SendRouteApi, "wallet");
+    const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldedStatus, shieldPayment } as unknown as SendRouteApi, "wallet");
     expect(await flow.start(coreQuote, false, toUser)).toMatchObject({ txid: "cd".repeat(32) });
     expect(dashpayTipAddresses).toHaveBeenCalledWith("wallet", "alice", "alice");
-    expect(order).toEqual(["read", "pay"]);
+    expect(order).toEqual(["read", "status", "pay"]);
+  });
+
+  it("does not pay a username while an earlier payment may still go through, as the status reads when it is authorized", async () => {
+    const lock = { txid: "ef".repeat(32), duffs: 1000, proved: false, consumptionUnknown: true, recipient };
+    const earlier = [{ ...settled, unresolvedSpends: [{ activityId: "a", transition: "b", attempts: 1 }] }, { ...settled, unrecordedSpends: [{ activityId: "a", since: 1 }] }, { ...settled, held: "7" }, { ...settled, pendingShields: [lock] }, null];
+    for (const status of earlier) {
+      const { api, calls } = fakeVault({ encrypted: false });
+      const dashpayTipAddresses = vi.fn().mockResolvedValue({ revision: "1", core: null, platform: null, shielded: recipient });
+      const shieldPayment = vi.fn();
+      const flow = new SendRouteFlow({ ...api, dashpayTipAddresses, shieldedStatus: vi.fn().mockResolvedValue(status), shieldPayment } as unknown as SendRouteApi, "wallet");
+      expect(await flow.start(coreQuote, false, toUser)).toBeNull();
+      expect(routeErrorText(flow.error?.error, "start", fmt)).toBe(status === null ? "Could not confirm where this username receives payments. Choose the recipient again." : "An earlier Shielded payment may still go through. Wait for it to settle before paying this username again.");
+      expect(shieldPayment).not.toHaveBeenCalled();
+      expect(calls.revoked).toHaveLength(1);
+    }
   });
 
   it("does not pay a username whose Shielded address changed, was withdrawn or cannot be read", async () => {

@@ -272,7 +272,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     );
   }
   return (
-    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
+    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={result === "sent" ? leaveResult : close}>
       {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
       <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl
