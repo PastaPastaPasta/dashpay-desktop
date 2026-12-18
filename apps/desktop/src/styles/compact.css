@@ -618,6 +618,19 @@
   }
 }
 
+/* A sheet that opens in another's place (components/sheetMorph.ts) starts where that one was: it neither slides
+   in nor fades its dimming in. While it travels to its own height its body keeps to the foot, so its actions stay. */
+[data-layout="compact"] .sheet-scrim[data-taking-place],
+[data-layout="compact"] .sheet-scrim[data-taking-place] > .sheet {
+  animation: none;
+}
+
+[data-layout="compact"] .sheet-scrim > .sheet[data-morph] > .sheet-body {
+  justify-content: flex-end;
+  /* A sheet at the screen's height keeps what is below its fold there (components/sheetMorph.ts). */
+  margin: auto 0 calc(-1 * var(--morph-below, 0px));
+}
+
 /* A sheet closing leaves an inert copy that slides back down as its dimming fades (components/sheetExit.ts).
    What is inside it stays as it was: nothing in it starts its own animation again. */
 [data-layout="compact"] .sheet-leaving {

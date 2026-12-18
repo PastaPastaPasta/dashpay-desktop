@@ -1,0 +1,231 @@
+import { expect, test, type Page } from "./base";
+import { confirmSend, openPhone, settle } from "./phone";
+
+// Send's result on a phone opens in its review's place (components/sheetMorph.ts): it starts at the review's
+// top, no slide in from the bottom, and travels to its own height in 200 ms while what it says fades in. Its
+// primary button never moves on the way, the review is gone in the frame the result opens (no copy of it is
+// kept), and a lock, leaving the app or the keyboard ends the travel at the result's own height.
+
+const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+type Broadcast = "ok" | "unknown" | "rejected";
+type Frame = { confirm: number; result: { top: number; h: number; primary: number | null } | null; sheets: number; leaving: number; morph: boolean };
+
+async function review(page: Page, size: { width: number; height: number; scale?: string }, route: "address" | "request", broadcast: Broadcast) {
+  await page.setViewportSize({ width: size.width, height: size.height });
+  await openPhone(page, "funded", "light", size.scale ? `&textScale=${size.scale}` : "");
+  await page.addStyleTag({ content: "*{caret-color:transparent}" });
+  if (route === "address") {
+    await page.getByTestId("shortcut-send").tap();
+    await page.getByTestId("pay-address").fill(ADDRESS);
+    await page.getByTestId("compact-title").tap();
+    await page.getByTestId("pay-amount").tap();
+    for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await page.getByTestId("pay-continue").tap();
+  } else {
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+    await page.getByTestId("open-uri-input").fill(`dash:${ADDRESS}?amount=0.3&r=https://shop.example/pr/1042`);
+    await page.getByTestId("open-uri-open").tap();
+    await page.getByTestId("pay-request-review").tap();
+  }
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  await page.evaluate((b) => void (window.__dwFixture!.world.send.broadcast = b), broadcast);
+  return page.evaluate(() => {
+    const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]')!.getBoundingClientRect();
+    const send = document.querySelector<HTMLElement>('[data-testid="pay-confirm-send"]')!.getBoundingClientRect();
+    return { top: s.top, h: s.height, send: send.top };
+  });
+}
+
+/** Records every painted frame from now: read after the frame is drawn (a task after its rAF). */
+async function record(page: Page) {
+  await page.evaluate(() => {
+    const frames: Frame[] = [];
+    const w = window as unknown as { __frames: Frame[] };
+    w.__frames = frames;
+    const read = () => {
+      const result = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+      const box = result?.getBoundingClientRect();
+      const primary = result?.querySelector<HTMLElement>(".dash-button-filledBlue")?.getBoundingClientRect().top ?? null;
+      frames.push({
+        confirm: document.querySelectorAll('[data-testid="pay-confirm"], [data-testid="pay-confirm-send"]').length,
+        result: box ? { top: box.top, h: box.height, primary } : null,
+        sheets: document.querySelectorAll(".sheet").length,
+        leaving: document.querySelectorAll(".sheet-leaving").length,
+        morph: !!result?.hasAttribute("data-morph"),
+      });
+    };
+    const tick = () => {
+      setTimeout(read, 0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+
+/** Holds the result's travel at `at` ms once it starts, for a state on the way. */
+async function holdTravel(page: Page, at = 100) {
+  await page.evaluate((at) => {
+    new MutationObserver((_, seen) => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"][data-morph]');
+      if (!panel) return;
+      seen.disconnect();
+      for (const a of panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a))) {
+        a.pause();
+        a.currentTime = at;
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-morph"] });
+  }, at);
+}
+
+const traveling = (page: Page) => page.evaluate(() => {
+  const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+  return panel ? { morph: panel.hasAttribute("data-morph"), animations: panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a) && a.playState !== "finished").length } : null;
+});
+
+/** The result as it settles by itself, without a travel: its height and primary top. */
+const own = (page: Page) => page.evaluate(() => {
+  const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+  return { top: panel.getBoundingClientRect().top, h: panel.getBoundingClientRect().height, primary: panel.querySelector<HTMLElement>(".dash-button-filledBlue")!.getBoundingClientRect().top, style: panel.getAttribute("style") };
+});
+
+test.beforeEach(async ({ page }) => {
+  // The travel is measured once, at the swap: one height animation, never one per resize.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __heights: number; __from: string | null };
+    w.__heights = 0;
+    w.__from = null;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      if (this instanceof HTMLElement && this.dataset.testid === "pay-result" && Array.isArray(keyframes) && keyframes.some((k) => "height" in k)) {
+        w.__heights++;
+        w.__from = String(keyframes[0].height);
+      }
+      return animate.call(this, keyframes, options);
+    };
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && /ResizeObserver/.test(m.text()) && errors.push(m.text()));
+  (page as unknown as { __errors: string[] }).__errors = errors;
+});
+
+test.afterEach(async ({ page }) => {
+  expect((page as unknown as { __errors: string[] }).__errors).toEqual([]);
+});
+
+const CASES: { name: string; size: { width: number; height: number; scale?: string }; route: "address" | "request"; broadcast: Broadcast }[] = [
+  { name: "sent, 390×844", size: { width: 390, height: 844 }, route: "address", broadcast: "ok" },
+  { name: "not sent, 390×844", size: { width: 390, height: 844 }, route: "address", broadcast: "rejected" },
+  { name: "sent from a payment request at its cap, 360×640 ×1.3", size: { width: 360, height: 640, scale: "1.3" }, route: "request", broadcast: "ok" },
+  { name: "unknown (taller), 390×844", size: { width: 390, height: 844 }, route: "address", broadcast: "unknown" },
+  { name: "unknown (taller) to the screen's height, 360×640 ×1.3", size: { width: 360, height: 640, scale: "1.3" }, route: "address", broadcast: "unknown" },
+];
+
+for (const c of CASES)
+  test(`${c.name}: the result opens in the review's place and travels to its own height, its primary still`, async ({ page }) => {
+    const at = await review(page, c.size, c.route, c.broadcast);
+    await record(page);
+    await confirmSend(page);
+    await expect(page.getByTestId("pay-result")).toBeVisible();
+    await settle(page);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const end = await own(page);
+    const all = await frames(page);
+    const shown = all.filter((f) => f.result);
+    expect(shown.length, "frames with the result").toBeGreaterThan(1);
+    // Never two sheets, nor a copy of the review, in any frame; the review is gone in the result's first.
+    expect(all.filter((f) => f.sheets > 1 || f.leaving > 0)).toEqual([]);
+    expect(shown.filter((f) => f.confirm > 0)).toEqual([]);
+    // It starts at the review's top, no slide in from the bottom: from the review's height, every frame
+    // between the review's top and its own (a loaded WebKit can draw its first frame late).
+    const from = await page.evaluate(() => (window as unknown as { __from: string | null }).__from);
+    expect(parseFloat(from ?? "")).toBeCloseTo(at.h, 0);
+    const tops = shown.map((f) => f.result!.top);
+    const [lo, hi] = [Math.min(at.top, end.top) - 0.5, Math.max(at.top, end.top) + 0.5];
+    expect(tops.filter((t) => t < lo || t > hi), "tops outside the travel").toEqual([]);
+    // Its top moves one way only, its primary not at all, and it ends at its own height.
+    const dir = Math.sign(end.top - at.top);
+    expect(tops.slice(1).filter((t, i) => (t - tops[i]) * dir < -0.5), "tops against the travel").toEqual([]);
+    expect([...new Set(shown.map((f) => f.result!.primary))], "primary top per frame").toEqual([end.primary]);
+    expect(shown.at(-1)!.result!.h).toBeCloseTo(end.h, 0);
+    if (c.broadcast !== "unknown") expect(Math.abs(end.primary - at.send), "primary vs the review's Send").toBeLessThanOrEqual(0.5);
+    expect(end.style ?? "").toBe("");
+    expect(await traveling(page)).toEqual({ morph: false, animations: 0 });
+    expect(await page.evaluate(() => (window as unknown as { __heights: number }).__heights)).toBe(1);
+  });
+
+test("under reduced motion the result is at its own height in its first frame, with no slide", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await record(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toBeVisible();
+  await settle(page);
+  const end = await own(page);
+  const shown = (await frames(page)).filter((f) => f.result);
+  expect(shown.map((f) => [f.result!.top, f.result!.h, f.morph])).toEqual(shown.map(() => [end.top, end.h, false]));
+  expect(await page.evaluate(() => (window as unknown as { __heights: number }).__heights)).toBe(0);
+});
+
+test("Done can be tapped while the result travels, as during main's slide-in", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
+  await page.getByTestId("pay-result-close").tap();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+});
+
+test("a lock on the way ends the travel, and nothing of the payment stays drawn", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  expect(await traveling(page)).toBeNull();
+  await expect(page.locator(".sheet, .sheet-leaving")).toHaveCount(0);
+});
+
+test("leaving the app on the way ends the travel at the result's own height", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
+  const ended = await page.evaluate(async () => {
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+    await Promise.resolve();
+    await Promise.resolve();
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]');
+    return panel ? { morph: panel.hasAttribute("data-morph"), animations: panel.getAnimations({ subtree: true }).filter((a) => !("animationName" in a) && !("transitionProperty" in a) && a.playState !== "finished").length } : null;
+  });
+  expect(ended).not.toEqual(expect.objectContaining({ morph: true }));
+  expect(ended?.animations ?? 0).toBe(0);
+  await page.evaluate(() => window.__dwFixture!.shellEvent({ kind: "presence", state: "front" }));
+});
+
+test("the keyboard coming up on the way ends the travel at the result's own height there", async ({ page }) => {
+  await review(page, { width: 390, height: 844 }, "address", "ok");
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
+  await page.evaluate(() => document.documentElement.style.setProperty("--keyboard-inset", "336px"));
+  await expect.poll(() => traveling(page)).toEqual({ morph: false, animations: 0 });
+  await settle(page);
+  const box = await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>('[data-testid="pay-result"]')!;
+    const r = panel.getBoundingClientRect();
+    const body = panel.querySelector<HTMLElement>(":scope > .sheet-body")!;
+    const scrim = panel.parentElement!;
+    const pad = getComputedStyle(scrim);
+    const room = scrim.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+    return { bottom: r.bottom, h: r.height, natural: panel.querySelector<HTMLElement>(":scope > .sheet-header")!.offsetHeight + body.scrollHeight, room, inner: innerHeight, style: panel.getAttribute("style") ?? "" };
+  });
+  expect(box.bottom).toBeCloseTo(box.inner - 336, 0);
+  expect(box.h).toBeCloseTo(Math.min(box.natural, box.room), 0);
+  expect(box.style).toBe("");
+});
