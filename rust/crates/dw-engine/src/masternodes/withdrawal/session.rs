@@ -902,17 +902,10 @@ impl NetworkSession {
     ) -> Result<Request, WithdrawalError> {
         let network: Network = self.network.core_network();
         let (key, reviewed_payout, reviewed_key) = match &call.review {
-            WithdrawalReview::Owner {
-                address,
-                confirmed_not_p2sh,
-            } => {
+            WithdrawalReview::Owner { address } => {
                 let script = destination(network, address)
                     .map_err(|_| EngineError::InvalidArgument("invalid reviewed payout".into()))?;
-                (
-                    WithdrawalKeyChoice::Owner,
-                    Some((script, *confirmed_not_p2sh)),
-                    None,
-                )
+                (WithdrawalKeyChoice::Owner, Some(script), None)
             }
             WithdrawalReview::Payout {
                 identity_key_id,

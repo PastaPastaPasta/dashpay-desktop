@@ -154,7 +154,6 @@ const SHEETS: Sheet[] = [
       await expect(page.getByTestId("mn-add-key-result")).toBeVisible({ timeout: 20_000 });
       await page.getByTestId("mn-add-key-done").click();
       await page.getByTestId("mn-withdraw-max").click();
-      await page.getByTestId("mn-withdraw-ack").check();
       await page.getByTestId("mn-withdraw-next").click();
       await expect(page.getByTestId("mn-withdraw-review")).toBeVisible({ timeout: 20_000 });
       return page.getByTestId("mn-withdraw-send");

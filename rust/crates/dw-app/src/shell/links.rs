@@ -162,28 +162,16 @@ pub fn peer_https_host(raw: &str) -> Option<String> {
         return None;
     }
     let host = parsed.host_str()?;
-    if host.is_empty()
-        || host.len() > 253
-        || !host.contains('.')
+    if !host.contains('.')
         || host.parse::<std::net::IpAddr>().is_ok()
+        || !dw_uri::connect::is_plain_host_name(host)
     {
         return None;
     }
-    let valid_labels = host.split('.').all(|label| {
-        !label.is_empty()
-            && label.len() <= 63
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    });
-    let tld_starts_alpha = host
-        .rsplit('.')
-        .next()
-        .and_then(|last| last.bytes().next())
-        .is_some_and(|b| b.is_ascii_lowercase());
-    (valid_labels && tld_starts_alpha).then(|| host.to_owned())
+    let no_edge_hyphens = host
+        .split('.')
+        .all(|label| !label.starts_with('-') && !label.ends_with('-'));
+    no_edge_hyphens.then(|| host.to_owned())
 }
 
 /// Error returned when a WalletConnect `dashevo_appConnect` request cannot be

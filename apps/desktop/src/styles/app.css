@@ -10647,6 +10647,12 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
+.mg-notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
 /* Keys you added: one line per key with its Remove. */
 .mg-keys-added {
   display: flex;
