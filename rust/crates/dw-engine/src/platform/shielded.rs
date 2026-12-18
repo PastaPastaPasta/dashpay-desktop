@@ -640,6 +640,12 @@ pub struct ShieldedActivity {
     /// anchor exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_after: Option<u64>,
+    /// A payment the Dash wallet made to someone else's shielded address,
+    /// paid by its Core asset lock, not the pool: set when this install kept
+    /// the payment's link as it made it (its dispatch mark). A payment whose
+    /// mark this install never wrote reads as an ordinary send. Display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_from_core: bool,
 }
 
 /// Whether a spend's outcome is held open (`Held`: the wallet cannot rule
@@ -1127,6 +1133,7 @@ impl DashPay {
                 .await;
             session.name_shielded_payouts(wallet, &mut rows).await;
             session.mark_own_withdrawals(wallet, &mut rows).await;
+            session.mark_core_payments(wallet, &mut rows).await;
             Ok(rows)
         })
         .await

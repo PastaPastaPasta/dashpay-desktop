@@ -5094,7 +5094,12 @@ notBefore?: number,
 /**
  * Latest possible time (UNIX seconds) for an undated scan-derived row.
  */
-notAfter?: number, };
+notAfter?: number,
+/**
+ * A payment the Dash wallet made to someone else's shielded address:
+ * its Core asset lock paid it, not the pool.
+ */
+paidFromCore?: boolean, };
 
 export type ShieldedActivityKind = "shield" | "shieldFromCore" | "received" | "sent" | "unshield" | "withdrawal" | "identityCreate" | "identityTopUp" | "spend";
 

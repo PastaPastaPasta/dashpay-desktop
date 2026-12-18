@@ -271,11 +271,14 @@ button.explore-row:hover {
   min-width: 0;
 }
 
+/* A name or a place takes two lines before it is cut. */
 .explore-row-title,
 .explore-row-sub {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .explore-row-title {
@@ -291,7 +294,8 @@ button.explore-row:hover {
 }
 
 .explore-buy .explore-row-sub {
-  white-space: normal;
+  display: block;
+  -webkit-line-clamp: none;
 }
 
 .explore-row-maker {
