@@ -21,6 +21,8 @@
 #![recursion_limit = "256"]
 
 pub mod backup;
+#[cfg(test)]
+mod blocking_io_tests;
 mod bounded_read;
 pub mod coinjoin;
 mod coins;

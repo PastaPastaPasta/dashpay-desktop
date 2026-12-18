@@ -125,15 +125,13 @@ fn withdrawal_grant_binds_the_wallet_node_amount_and_payout_script() {
             )),
         }
     );
-    args["request"]["target"] =
-        json!({"key":"owner", "reviewedAddress": address, "confirmedNotP2sh": true});
+    args["request"]["target"] = json!({"key":"owner", "reviewedAddress": address});
     assert!(demo.ok("mn_review_withdrawal", args.clone())["purpose"]["destinationHash"].is_null());
     assert_eq!(
         signing_args(&args),
         (
             WithdrawalReview::Owner {
                 address: address.clone(),
-                confirmed_not_p2sh: true
             },
             None
         )

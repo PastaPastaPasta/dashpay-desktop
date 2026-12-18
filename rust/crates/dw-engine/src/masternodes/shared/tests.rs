@@ -1339,7 +1339,10 @@ fn test_QT_126_an_invitation_with_a_key_twice_is_refused_and_stores_nothing() {
     };
     let at = entries.iter().position(|(k, _)| k == b"terms").unwrap();
     let sent = entries[at].1.clone();
-    entries[at].1.push_kv("operatorReward", Json::int(9_999));
+    entries[at]
+        .1
+        .push_kv("operatorReward", Json::int(9_999))
+        .unwrap();
     entries.push((b"terms".to_vec(), sent));
     let altered = Json::Obj(entries);
     assert_eq!(fingerprint(&altered), inv.session.message_code);
