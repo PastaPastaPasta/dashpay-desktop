@@ -49,7 +49,7 @@ pub(crate) struct Request {
     /// A payout-key withdrawal's destination (`destination()`'s script);
     /// `None` pays the signing key's address. An owner-key one takes none.
     pub(crate) destination: Option<CoreScript>,
-    pub(crate) reviewed_payout: Option<(CoreScript, bool)>,
+    pub(crate) reviewed_payout: Option<CoreScript>,
     pub(crate) reviewed_key: Option<crate::masternodes::HeldWithdrawalKey>,
     /// The wallet, as a label (P5).
     pub(crate) created_by: String,
@@ -142,9 +142,8 @@ async fn signed_and_sent(
         return Err(WithdrawalError::Pending);
     }
     let plan = plan(net, keys, network, &identity, req).await?;
-    if let Some((reviewed, confirmed_not_p2sh)) = &req.reviewed_payout
-        && (plan.expected.as_ref() != Some(reviewed)
-            || (seen.payout_unknown && !confirmed_not_p2sh))
+    if let Some(reviewed) = &req.reviewed_payout
+        && plan.expected.as_ref() != Some(reviewed)
     {
         return Err(MasternodesError::WithdrawDestinationChanged.into());
     }

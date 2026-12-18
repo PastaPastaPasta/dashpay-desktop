@@ -29,23 +29,6 @@ export function destinationNote(d: WithdrawDestination | null | undefined): stri
   return null;
 }
 
-/** The quote's owner-key side (MG-13 `WithdrawalQuote`): its destination, and whether the wallets'
- * history can't confirm the evonode's current payout. */
-export type OwnerWithdrawQuote = { ownerDestination?: WithdrawDestination | null; ownerPayoutUnknown: boolean };
-
-/** The note and checkbox under the owner key's fixed destination while the wallet can't see whether
- * the payout is P2SH; `null` once the payout is known, or while the destination still checks. */
-export function ownerPayoutUnknownNote(q: OwnerWithdrawQuote): { note: string; confirm: string } | null {
-  if (!q.ownerPayoutUnknown || q.ownerDestination?.kind !== "fixed") return null;
-  return { note: t("masternodes.withdraw.ownerPayoutUnknown"), confirm: t("masternodes.withdraw.ownerPayoutUnknownConfirm") };
-}
-
-/** Whether the unknown-payout acknowledgement is satisfied: with no note to acknowledge, or once the
- * user ticked its checkbox. The destination's own checks still gate the withdrawal. */
-export function ownerPayoutAcknowledged(q: OwnerWithdrawQuote, ticked: boolean): boolean {
-  return ownerPayoutUnknownNote(q) === null || ticked;
-}
-
 export function keySource({ source, identityKeyId }: MnHeldKey): string {
   const label = source.kind === "keychain_owner" ? t("masternodes.withdraw.derived", { index: source.index })
     : source.kind === "wallet_payout" ? t("masternodes.withdraw.walletKey", { path: source.path })
@@ -53,13 +36,13 @@ export function keySource({ source, identityKeyId }: MnHeldKey): string {
   return t("masternodes.withdraw.keySource", { label, id: identityKeyId });
 }
 
-export function withdrawalRequest(quote: MnWithdrawalQuote, key: MnWithdrawalKey, credits: string, to: string, acknowledged: boolean): MnWithdrawalRequest | null {
+export function withdrawalRequest(quote: MnWithdrawalQuote, key: MnWithdrawalKey, credits: string, to: string): MnWithdrawalRequest | null {
   if (quote.open && quote.open.state !== "refused") return null;
   if (BigInt(credits) < BigInt(quote.minCredits) || BigInt(credits) > BigInt(quote.claimableCredits)) return null;
   const amounts = { proTxHash: quote.proTxHash, credits, feeCredits: quote.feeCredits };
   if (key === "owner") {
-    if (!quote.ownerKey || quote.ownerDestination?.kind !== "fixed" || !ownerPayoutAcknowledged(quote, acknowledged)) return null;
-    return { ...amounts, target: { key, reviewedAddress: quote.ownerDestination.address, confirmedNotP2sh: quote.ownerPayoutUnknown && acknowledged } };
+    if (!quote.ownerKey || quote.ownerDestination?.kind !== "fixed") return null;
+    return { ...amounts, target: { key, reviewedAddress: quote.ownerDestination.address } };
   }
   if (!quote.payoutKey || quote.payoutDestination?.kind !== "fixed" || !to.trim()) return null;
   return { ...amounts, target: { key, destination: to.trim(), reviewedKey: quote.payoutKey } };
