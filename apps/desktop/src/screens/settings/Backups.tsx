@@ -169,7 +169,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       setFolderProblem(folderErrorText(e));
     }
   };
-  /** A lower count waiting for its confirmation: it deletes files at once (D30). */
+  /** A lower count waiting for its confirmation: it deletes files at each wallet's next automatic backup (D30, D47). */
   const [asking, setAsking] = useState<{ keep: number; deleted: number | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const id = useId();

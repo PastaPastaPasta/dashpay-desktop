@@ -299,27 +299,10 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
     Ok(copy)
 }
 
-/// Deletes the vault file, its temp file and every replaced copy, then
-/// fsyncs the directory. Missing files are not an error.
+/// Deletes the vault file and its temp file, then fsyncs the directory.
+/// Replaced copies are kept. Missing files are not an error.
 pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
-    let mut doomed = vec![file_path(dir), dir.join(TMP_NAME)];
-    match std::fs::read_dir(dir) {
-        Ok(entries) => {
-            for entry in entries {
-                let entry = entry?;
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(REPLACED_PREFIX)
-                {
-                    doomed.push(entry.path());
-                }
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.into()),
-    }
-    for path in doomed {
+    for path in [file_path(dir), dir.join(TMP_NAME)] {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -327,7 +310,13 @@ pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
         }
     }
     #[cfg(unix)]
-    std::fs::File::open(dir)?.sync_all()?;
+    {
+        match std::fs::File::open(dir) {
+            Ok(d) => d.sync_all()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
     Ok(())
 }
 

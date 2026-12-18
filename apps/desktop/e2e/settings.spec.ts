@@ -522,18 +522,19 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-backup-folder")).toContainText(FIXTURE_BACKUP_DIR);
     const keep = await world(page, (w) => w.settings.keep);
     // D30: a count that deletes files asks first, and says how many and where.
-    await page.getByTestId("settings-backup-keep").selectOption("0");
-    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText(`deletes every automatic backup in ${FIXTURE_BACKUP_DIR} now`);
-    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("The list shown counts 2 of them; there can be more.");
+    await page.getByTestId("settings-backup-keep").selectOption("1");
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText(`newest automatic backup in ${FIXTURE_BACKUP_DIR} at that wallet's next automatic backup`);
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("The list shown counts 1 of them; there can be more.");
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("settings-backup-keep-sheet")).toHaveCount(0);
     expect(await world(page, (w) => w.settings.keep)).toBe(keep);
     await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("settings-backup-keep")).toHaveValue(String(keep));
+    // D47: off deletes no backup, so it is saved without a question and the list stays.
     await page.getByTestId("settings-backup-keep").selectOption("0");
-    await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
-    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(0);
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
   });
 
   // Issue 340: the engine's failed automatic backup shows as a toast at once and stays in the card,
@@ -564,7 +565,6 @@ test.describe("Backups", () => {
     await page.getByTestId("settings-tabs-backups").click();
     await expect(row).toHaveCount(1);
     await page.getByTestId("settings-backup-keep").selectOption("0");
-    await page.getByTestId("settings-backup-keep-confirm").click();
     await expect(row).toHaveCount(0);
   });
 
@@ -587,13 +587,14 @@ test.describe("Backups", () => {
     await expect(sheet).toContainText("so backups shown here can go too. The list shown counts none of them; there can be more.");
     await page.getByRole("button", { name: "Cancel" }).click();
     expect(await world(page, (w) => [w.settings.keep, w.settings.backups.length])).toEqual([5, 3]);
-    // D46: confirmed, the prune takes a backup the list shows, as the question warned.
+    // D46: the oldest the list shows is among those the next automatic backup would take.
     expect(listed.some((t) => t.includes(oldest))).toBe(true);
+    // D47: confirmed, the count is saved and nothing goes until that backup.
     await page.getByTestId("settings-backup-keep").selectOption("2");
     await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(2);
-    expect(await world(page, (w) => w.settings.backups.map((b) => b.path))).not.toContain(oldest);
-    expect(await world(page, (w) => w.settings.backups.some((b) => b.path.endsWith(".new")))).toBe(true);
+    expect(await world(page, (w) => w.settings.backups.map((b) => b.path))).toContain(oldest);
+    expect(await world(page, (w) => w.settings.backups.length)).toBe(3);
   });
 
   test("QT116_aListStillBeingReadAsksBeforeALowerCount", async ({ page }) => {

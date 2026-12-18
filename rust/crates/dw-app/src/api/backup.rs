@@ -562,8 +562,8 @@ commands! {
         Ok(policy.into())
     }
 
-    /// Sets how many automatic backups to keep per wallet (0..=10) and
-    /// deletes the oldest beyond it.
+    /// Sets how many automatic backups to keep per wallet (0..=10). Deletes
+    /// nothing: each wallet's next automatic backup prunes to the new count.
     #[facade("NetworkSession::set_backup_policy")]
     fn set_backup_policy(state, keep: u32) -> BackupPolicyInfo {
         Ok(state.session().await?.set_backup_policy(keep).await?.into())

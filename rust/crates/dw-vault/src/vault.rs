@@ -3669,8 +3669,10 @@ impl Vault {
     /// Forgot passphrase (IOS-014, DESIGN-opus §1.8).
     ///
     /// 1. Checks that `phrase` + `bip39_passphrase` derive `wallet` on this
-    ///    network, with standard BIP39 or else Dash Core's derivation
-    ///    (`RecoveryMismatch` when neither does, or the phrase is invalid).
+    ///    network, with standard BIP39 or else Dash Core's derivation, and
+    ///    that the current vault holds a seed for `wallet`
+    ///    (`RecoveryMismatch` when neither derives it, the phrase is invalid
+    ///    or the vault holds no seed for it).
     /// 2. Keeps a copy of the current file as `vault.dwv.replaced-<now>`:
     ///    the old secrets stay readable with the old passphrase.
     /// 3. Replaces the vault with a new one (new data key and vault id)
@@ -3702,6 +3704,9 @@ impl Vault {
         let old = self.file_copy(&writer)?;
         if old.slot_p.is_none() {
             return Err(VaultError::NotEncrypted);
+        }
+        if !old.records.contains_key(&record_id(wallet, REC_SEED)) {
+            return Err(VaultError::RecoveryMismatch);
         }
         let lost: Vec<WalletId> = old
             .records
@@ -3840,7 +3845,8 @@ impl Vault {
     }
 
     /// Deletes the vault (IOS-009 "Delete All", IOS-109 wipe): the vault
-    /// file, its replaced copies and the slot O key in the OS store. The
+    /// file and the slot O key in the OS store. Replaced copies are kept:
+    /// they hold other wallets' seeds under an older passphrase. The
     /// host deletes its slot B item. Refused while the vault holds any
     /// record (`NotEmpty`): remove every wallet first. An encrypted vault
     /// needs the passphrase (`CredentialRequired` for any other credential;

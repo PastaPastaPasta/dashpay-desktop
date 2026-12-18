@@ -244,17 +244,16 @@ describe("backups to keep (D30)", () => {
     // D42: by this list keeping 3 deletes nothing, but a backup written since may go.
     expect(deletedByKeep(list, 3)).toBe(0);
     expect(keepAsks(5, 3)).toBe(true);
-    expect(keepAsks(5, 0)).toBe(true);
+    expect(keepAsks(5, 1)).toBe(true);
     expect(keepAsks(5, 5)).toBe(false);
     expect(keepAsks(5, 8)).toBe(false);
+    // D47: off makes no backup, so it deletes none and asks nothing.
+    expect(keepAsks(5, 0)).toBe(false);
   });
 
   it("QT110_theQuestionNamesWhatGoesAndWhatTheListMayMiss", () => {
-    expect(FilesText.keepDeletes(0, 4, "/b")).toBe(
-      "Turning automatic backups off deletes every automatic backup in /b now, and no new ones are made. The list shown counts 4 of them; there can be more.",
-    );
     expect(FilesText.keepDeletes(1, 1, "/b")).toBe(
-      "Keeping 1 for each wallet deletes all but each wallet's newest automatic backup in /b now. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts 1 of them; there can be more.",
+      "Keeping 1 for each wallet deletes all but each wallet's newest automatic backup in /b at that wallet's next automatic backup. Which ones go is decided then: a backup written since this list was read counts among the newest, so backups shown here can go too. The list shown counts 1 of them; there can be more.",
     );
     // D46: no listed backup is promised to stay, even when the list counts none.
     const none = FilesText.keepDeletes(3, 0, "/b");
