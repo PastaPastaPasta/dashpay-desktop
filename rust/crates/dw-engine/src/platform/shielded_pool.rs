@@ -3264,6 +3264,7 @@ enum Held {
 
 /// [`shield_to`], a payment's lock funded from `coins` alone when given
 /// (coin control).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn shield_from(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
