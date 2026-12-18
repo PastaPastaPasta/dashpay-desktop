@@ -297,6 +297,11 @@ pub struct PendingShield {
     pub recipient_unavailable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipient: Option<String>,
+    /// The username `recipient` was paid as, when Send paid a username's
+    /// published address ([`ShieldPayee`]); `None` for a payment to an
+    /// address alone and for one made before the payee was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_user: Option<Counterparty>,
     /// The asset lock's txid (hex, display order).
     pub txid: String,
     pub duffs: u64,
@@ -310,6 +315,36 @@ pub struct PendingShield {
     /// balance, unconfirmed. `resume_shield` checks again; only a proved
     /// apply clears it. It blocks no new shield.
     pub consumption_unknown: bool,
+}
+
+/// Who a payment from the Core balance to a Shielded address paid, as Send
+/// named them: the DashPay identity whose published address it is, and its
+/// username. Kept beside the payment's dispatch mark, display only: the
+/// address alone is what the lock pays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShieldPayee {
+    /// Base58 identity id.
+    pub identity: String,
+    pub username: Option<String>,
+}
+
+impl ShieldPayee {
+    /// A base58 identity id and, when given, a valid DPNS username.
+    pub(crate) fn valid(&self) -> bool {
+        use dpp::platform_value::string_encoding::Encoding;
+        dpp::prelude::Identifier::from_string(&self.identity, Encoding::Base58).is_ok()
+            && (self.username.as_deref())
+                .is_none_or(dash_sdk::platform::dpns_usernames::is_valid_username)
+    }
+
+    pub(crate) fn counterparty(self) -> Counterparty {
+        Counterparty {
+            identity: self.identity,
+            username: self.username,
+            display_name: None,
+            avatar_url: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -761,14 +796,23 @@ impl DashPay {
     }
 
     /// Pays `amount_duffs` to the Shielded address `to` under `grant`, with
-    /// `coins` from those coins alone, as quoted.
+    /// `coins` from those coins alone, as quoted. `payee`: the username whose
+    /// published address `to` is, kept with the payment so its pending lock
+    /// and its history name them (an invalid one is `invalid_argument`).
     pub async fn shield_payment(
         &self,
         to: String,
         amount_duffs: u64,
         grant: String,
         coins: Option<Vec<dashcore::OutPoint>>,
+        payee: Option<ShieldPayee>,
     ) -> Result<ShieldOutcome, ShieldedError> {
+        if payee.as_ref().is_some_and(|p| !p.valid()) {
+            return Err(super::PlatformError::InvalidArgument {
+                detail: "payee is not a valid identity and username".into(),
+            }
+            .into());
+        }
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             pool::shield_from(
@@ -781,6 +825,7 @@ impl DashPay {
                 &grant,
                 Some(&to),
                 coins.as_deref(),
+                payee.as_ref(),
             )
             .await
         })

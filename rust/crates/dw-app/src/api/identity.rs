@@ -44,7 +44,8 @@ use self::registration::{
 };
 use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::shielded::{
-    FundAmount, MixedShieldQuote, ShieldOutcome, ShieldQuote, ShieldedActivity, ShieldedAddress,
+    FundAmount, MixedShieldQuote, ShieldOutcome, ShieldPayee, ShieldQuote, ShieldedActivity,
+    ShieldedAddress,
     ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
     UnshieldToPlatformOutcome,
@@ -1234,7 +1235,9 @@ commands! {
     }
 
     /// Pays the Shielded address `to` from the Dash wallet under `grant`,
-    /// with `coins` from those coins alone, as quoted.
+    /// with `coins` from those coins alone, as quoted. `payee`: the username
+    /// whose published address `to` is; the pending payment and its history
+    /// name them.
     #[facade("DashPay::shield_payment")]
     fn shield_payment(
         state,
@@ -1243,10 +1246,12 @@ commands! {
         amount_duffs: u64,
         grant: String,
         coins: Option<Vec<OutPoint>>,
+        payee: Option<ShieldPayee>,
     ) -> ShieldOutcome {
         let coins = coins.as_deref().map(OutPoint::to_core_all).transpose()?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.shield_payment(to, amount_duffs, grant, coins).await?.into())
+        let payee = payee.map(Into::into);
+        Ok(dashpay.shield_payment(to, amount_duffs, grant, coins, payee).await?.into())
     }
 
     /// Core → Shielded: moves `amount` of the Core balance into the pool

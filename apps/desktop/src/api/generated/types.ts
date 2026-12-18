@@ -3406,7 +3406,12 @@ state: UnfinishedState, };
 /**
  * A Core → Shielded lock not applied yet.
  */
-export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string, duffs: number, proved: boolean,
+export type PendingShield = { paymentPlan?: string, recipientUnavailable?: boolean, txid: string, recipient?: string,
+/**
+ * The username `recipient` was paid as, when Send paid a username's
+ * published address: the payment names them, never the address.
+ */
+recipientUser?: TxCounterparty, duffs: number, proved: boolean,
 /**
  * Broadcast evidence for this asset lock.
  */
@@ -5017,6 +5022,17 @@ txid: string, state: ShieldState,
 pendingDispatch?: PendingDispatch, };
 
 /**
+ * Who a payment from the Dash wallet to a Shielded address pays, as Send
+ * names them: the identity whose published address it is, and its
+ * username. Display only.
+ */
+export type ShieldPayee = {
+/**
+ * Base58 identity id.
+ */
+identity: string, username: string | null, };
+
+/**
  * What moving duffs of the Core balance into the pool costs and buys.
  */
 export type ShieldQuote = { paymentPlan?: string, duffs: number, feeDuffs: number, totalDuffs: number, poolFeeCredits: string,
@@ -5075,7 +5091,8 @@ export type ShieldedActivity = { id: string, kind: ShieldedActivityKind, directi
 pendingDispatch?: PendingDispatch, createdAt: number | null,
 /**
  * The DashPay contact a withdrawal paid, when it was a contact
- * payment.
+ * payment; for a payment the Dash wallet made (`paidFromCore`), the
+ * username Send paid.
  */
 contact?: TxCounterparty,
 /**
