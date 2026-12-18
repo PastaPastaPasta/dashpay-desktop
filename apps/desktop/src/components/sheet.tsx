@@ -28,7 +28,7 @@ import { t, useT } from "../i18n";
 import { DashButton } from "./basics";
 import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
-import { giveWay, leaveBehind } from "./sheetExit";
+import { appAway, giveWay, leaveBehind } from "./sheetExit";
 import { leavePlace, morphInto, takePlace } from "./sheetMorph";
 import { markAt, markSays, type StepSummary } from "./stepSummary";
 
@@ -632,14 +632,17 @@ export function Sheet({
   slides.current = compact && !inert && slideOut;
   const leaves = useRef(false);
   leaves.current = compact && !inert && !covered;
+  // The place it took: a development build runs this effect twice, and the second run travels from it too.
+  const took = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = panel.current;
-    const top = compact && takesPlaceOf ? takePlace(takesPlaceOf) : null;
+    took.current ??= compact && takesPlaceOf ? takePlace(takesPlaceOf) : null;
     giveWay();
-    if (el && top !== null) morphInto(el, top);
+    const endTravel = el && took.current !== null ? morphInto(el, took.current) : undefined;
     return () => {
+      endTravel?.();
       if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
-      if (el && leaves.current) leavePlace(testId, el);
+      if (el && leaves.current && !appAway()) leavePlace(testId, el);
       // On a phone a copy slides it back down, if it opted in (sheetExit.ts).
       if (el?.parentElement && slides.current) leaveBehind(el.parentElement);
     };

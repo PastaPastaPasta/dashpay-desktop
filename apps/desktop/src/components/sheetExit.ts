@@ -161,6 +161,7 @@ export function useClosing(open: boolean, animate: boolean): { shown: boolean; c
 /** Whether the app is away (`appLeft`) and not yet back: nothing starts an exit then, as no frame may draw it
  * until a return, which would show what had already gone. */
 let away = false;
+export const appAway = () => away;
 
 /** The app went to the background (hidden, the page going away, the shell's "away"): its timers may not run
  * until it is back, and nothing should wait there. What is leaving goes now, in this call. */

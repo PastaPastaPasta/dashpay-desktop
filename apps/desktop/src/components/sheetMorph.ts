@@ -41,8 +41,8 @@ export function endMorphs() {
 /** Opens `panel` in the place whose top edge was at `top` (`takePlace`): no slide in from the bottom, no dimming
  * fading in. It travels from that height to its own in 200 ms with the sheet's easing, read once now, as its
  * title and body fade in; at once under reduced motion. A change of the screen's height under it (the keyboard,
- * a turn) ends the travel there. */
-export function morphInto(panel: HTMLElement, top: number) {
+ * a turn) ends the travel there. Returns what ends it. */
+export function morphInto(panel: HTMLElement, top: number): (() => void) | undefined {
   const scrim = panel.parentElement;
   if (!scrim) return;
   scrim.dataset.takingPlace = "";
@@ -75,6 +75,7 @@ export function morphInto(panel: HTMLElement, top: number) {
   parts[0].addEventListener("finish", end);
   running.add(end);
   sized.observe(scrim);
+  return end;
 }
 
 /** How far what `body` scrolls reaches below its fold, to the fraction of a pixel. */
