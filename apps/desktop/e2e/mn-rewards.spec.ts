@@ -6,6 +6,7 @@ import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 const shots = process.env.DW_ROUTE_SHOTS;
+const THEMES = shots ? (["light", "dark"] as const) : FUNCTIONAL_THEMES;
 
 async function open(page: Page, theme: "light" | "dark", scenario = "mn-track", ticking = false) {
   const errors = trackPageErrors(page);
@@ -36,7 +37,7 @@ async function add(page: Page, role: "owner" | "payout", theme?: string) {
   expect(await page.evaluate(() => window.__dwCachedText!())).not.toContain(secret);
 }
 
-for (const theme of FUNCTIONAL_THEMES) {
+for (const theme of THEMES) {
   test(`regular nodes offer an owner key for registration but no rewards ${theme}`, async ({ page }) => {
     await open(page, theme);
     await page.getByTestId("mn-page-more").click();
@@ -86,9 +87,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await add(page, "owner", theme);
     await page.getByTestId("mn-withdraw-max").click();
     await expect(page.getByTestId("mn-withdraw-to")).toHaveCount(0);
-    await expect(page.getByTestId("mn-withdraw-next")).toBeDisabled();
+    await expect(page.getByTestId("mn-withdraw-p2sh-blocked")).toHaveCount(0);
+    await expect(page.getByTestId("mn-withdraw-next")).toBeEnabled();
     await shot(page, "owner", theme);
-    await page.getByTestId("mn-withdraw-ack").check();
     await page.getByTestId("mn-withdraw-next").click();
     const review = page.getByTestId("mn-withdraw-review");
     await expect(review).toContainText("0.42000000");
@@ -146,6 +147,22 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.world.masternodes.withdrawals)).toMatchObject([{ key: "payout", credits: "15000000000", destination }]);
     expect(errors).toEqual([]);
   });
+  test(`owner key alone: known P2SH payout blocks withdrawal with a clear warning ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme);
+    await page.evaluate((hash) => { window.__dwFixture!.world.masternodes.p2shPayouts = [hash]; }, CLUB);
+    await page.getByTestId("mn-more").click();
+    await page.getByTestId("mn-more-add-keys").click();
+    await add(page, "owner");
+    await page.getByTestId("mn-withdraw-open").click();
+    const blocked = page.getByTestId("mn-withdraw-p2sh-blocked");
+    await expect(blocked).toContainText("Withdrawal blocked: P2SH payout address");
+    await expect(blocked).toContainText("Your rewards are safe on Platform.");
+    await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
+    await expect(page.getByTestId("mn-withdraw-amount")).toHaveCount(0);
+    await shot(page, "owner-p2sh-blocked", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 }
 
 test("a payout changed during review discards consent without submitting", async ({ page }) => {
@@ -155,13 +172,12 @@ test("a payout changed during review discards consent without submitting", async
   await add(page, "owner");
   await page.getByTestId("mn-withdraw-open").click();
   await page.getByTestId("mn-withdraw-max").click();
-  await page.getByTestId("mn-withdraw-ack").check();
   await page.getByTestId("mn-withdraw-next").click();
   await page.getByTestId("mn-withdraw-passphrase").fill(FIXTURE_PASSPHRASE);
   await page.evaluate(() => { window.__dwFixture!.world.masternodes.rewardAddress = "yNewPayoutMn7qR2vWx9KfT4Mn7qR2vWx9"; });
   await page.getByTestId("mn-withdraw-send").click();
   await expect(page.getByTestId("mn-withdraw")).toContainText("Review them again");
-  await expect(page.getByTestId("mn-withdraw-ack")).not.toBeChecked();
+  await expect(page.getByTestId("mn-withdraw-review")).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("mn_withdraw_credits");
   expect(await page.evaluate((hash) => window.__dwFixture!.world.masternodes.credits[hash], CLUB)).toBe("42000000000");
 });

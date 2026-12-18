@@ -1828,20 +1828,22 @@ export const masternodes = {
     address: "Dash address",
     /** Evonodes whose only key here is the owner key: Platform pays their registered payout address. */
     ownerFixed: {
-      one: "{count} evonode signs with its owner key. Platform pays its registered payout address.",
-      other: "{count} evonodes sign with their owner keys. Platform pays their registered payout addresses.",
+      one: "{count} evonode signs with its owner key. Platform pays its registered payout address instead of this destination.",
+      other: "{count} evonodes sign with their owner keys. Platform pays their registered payout addresses instead of this destination.",
     },
-    ownerUnknown: {
-      one: "Can't check the payout address of {count} evonode. If it's a P2SH address, leave it out: the rewards would be lost.",
-      other: "Can't check the payout addresses of {count} evonodes. If one is a P2SH address, leave it out: the rewards would be lost.",
+    /** Trailing status chip on an evonode whose registered payout address is known to be P2SH. */
+    p2shBadge: "Blocked",
+    p2shTitle: {
+      one: "Withdrawal blocked for {names}",
+      other: "Withdrawal blocked for {count} evonodes: {names}",
     },
-    ownerUnknownConfirm: {
-      one: "I checked that its payout address isn't a P2SH address",
-      other: "I checked that none of these payout addresses is a P2SH address",
+    p2shMore: "{names} and {count} more",
+    p2shBlocked: {
+      one: "Its registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address rather than a chosen withdrawal destination, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change its registered payout address to a regular Dash address first, then withdraw again.",
+      other: "Their registered payout addresses are P2SH addresses. Owner-key withdrawals always pay each evonode's registered payout address rather than a chosen withdrawal destination, and Platform can't pay a P2SH address with an owner key—it would send the rewards to different, unspendable addresses. Your rewards are safe on Platform. Change each registered payout address to a regular Dash address first, then withdraw again.",
     },
-    /** After an evonode's address in the list: the key that signs, and a payout address the wallet can't check. */
+    /** After an evonode's address in the list: the key that signs. */
     ownerKey: "owner key",
-    unchecked: "owner key, address not checked",
     /** Under the review when an owner key signs: Platform, not the wallet, picks where it pays. */
     ownerWarning: "The wallet checks each registered payout address again before signing. A later change to a registered payout can still redirect that payment before Platform processes it.",
     /** Why an evonode with a key here is left out of this withdrawal. */
@@ -1850,7 +1852,7 @@ export const masternodes = {
       open: "An earlier withdrawal is still being checked",
       refused: "Its last withdrawal was refused. Open its Withdraw rewards to try again.",
       checking: "Waiting for a verified payout address",
-      p2sh: "The owner key can't withdraw to a P2SH payout address",
+      p2sh: "Owner key · registered payout address is P2SH",
       unverified: "Can't check this evonode yet",
       failed: "Couldn't read Platform",
     },
@@ -1909,7 +1911,6 @@ export const masternodes = {
     invalid: "Enter a valid Dash address for this network.",
     amountLabel: "Withdrawal amount",
     fee: "Platform fee reserve",
-    acknowledged: "You confirmed this address isn’t P2SH. The wallet couldn’t verify its type.",
     passphrase: "Enter your passphrase to withdraw rewards.",
     expected: "Expected after the Core fee",
     signedWith: "Signing key",
@@ -1964,16 +1965,10 @@ export const masternodes = {
     /** The withdrawal refused over that change: first, wait for it. */
     payoutUnconfirmedWait:
       "This evonode's payout is changing. Withdraw once the change confirms, so rewards go to the new address.",
-    /** The owner key's destination while the evonode's payout is a P2SH address. */
+    /** The owner key's destination while the evonode's payout is known to be a P2SH address. */
+    ownerPayoutP2shTitle: "Withdrawal blocked: P2SH payout address",
     ownerPayoutP2sh:
-      "The owner key can't withdraw to this P2SH payout address: the rewards would be lost. Change the payout to a regular address first.",
-    /** Under the owner key's fixed destination when the wallets' history doesn't show the evonode's
-     * current payout (registered elsewhere, or changed elsewhere since), so the wallet can't see
-     * whether it is P2SH (Platform issue 5840). */
-    ownerPayoutUnknown:
-      "Can't check this evonode's payout address. If it's a P2SH address, don't withdraw with the owner key: the rewards would be lost.",
-    /** The checkbox under that note; the owner-key withdrawal goes only once it is ticked. */
-    ownerPayoutUnknownConfirm: "I checked that this evonode's payout address isn't a P2SH address",
+      "This evonode's registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change the registered payout address to a regular Dash address first, then withdraw again.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
       "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",

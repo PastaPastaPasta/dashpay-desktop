@@ -30,6 +30,10 @@ const MAX_KEY_QUERY_SCALARS: usize = 4096;
 /// byte rounded up, plus slack for leading zeros.
 const MAX_KEY_BODY_CHARS: usize = (MAX_BODY_BYTES * 1366).div_ceil(1000) + 8;
 const MAX_CALLBACK_UTF16: usize = 512;
+/// Maximum DNS host name length (RFC 1035 / RFC 1123, without a trailing dot).
+pub const MAX_DNS_HOST_LEN: usize = 253;
+/// Maximum DNS label length (RFC 1035).
+pub const MAX_DNS_LABEL_LEN: usize = 63;
 /// How much of the text after `dashpay://` the verb classifier reads.
 const MAX_AUTHORITY_SCALARS: usize = 256;
 
@@ -962,12 +966,17 @@ fn is_strict_uri_text(text: &str) -> bool {
     })
 }
 
-/// Dot-separated labels of `[a-z0-9-]`, none empty, the last starting with
-/// a letter: no IP address in any spelling, no brackets, no
-/// percent-encoding and no capitals (a browser lowercases them).
-fn is_plain_host_name(host: &str) -> bool {
+/// Dot-separated DNS labels of 1 to 63 `[a-z0-9-]` characters, at most 253
+/// characters in total, the last starting with a letter: no IP address in any
+/// spelling, no brackets, no percent-encoding, no trailing dot and no capitals
+/// (a browser lowercases them).
+pub fn is_plain_host_name(host: &str) -> bool {
+    if host.is_empty() || host.len() > MAX_DNS_HOST_LEN {
+        return false;
+    }
     host.split('.').all(|label| {
         !label.is_empty()
+            && label.len() <= MAX_DNS_LABEL_LEN
             && label
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
