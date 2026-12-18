@@ -5480,7 +5480,7 @@ expiresAtSecs: number,
 /**
  * UNIX milliseconds: Platform's block time when read.
  */
-blockTimeMs: number, kind: string, summary: string, warnings: Array<SignWarning>, fields: Array<SignField>, items: Array<SignItem>, rawFieldsJson: string, descriptionComplete: boolean, userFeeIncrease: number, grant: GrantPurposeSpec, };
+blockTimeMs: number, kind: string, summary: string, summaryAmount: string | null, warnings: Array<SignWarning>, fields: Array<SignField>, items: Array<SignItem>, rawFieldsJson: string, descriptionComplete: boolean, userFeeIncrease: number, grant: GrantPurposeSpec, };
 
 /**
  * High-visibility warning flags rendered on the `dashpay://sign` sheet.

@@ -11,15 +11,28 @@ import { useCompact } from "../app/layout";
 import { stepLine } from "./sheet";
 
 /** `head`: the action with its amount or choice ("Send 0.10 tDASH", "Vote Yes"), never cut; `tail`:
- * to whom or on what ("to Bob Builder", "on dash-incubator-nov"), one line cut in the middle. */
-export type StepSummary = { head: string; tail: string };
+ * to whom or on what ("to Bob Builder", "on dash-incubator-nov"), one line cut in the middle;
+ * `amount`: when defined, the exact engine-formatted amount within `head` (or `""` for none),
+ * skipping regex detection so untrusted text in `head` is never highlighted as an amount. */
+export type StepSummary = { head: string; tail: string; amount?: string };
 export const NO_SUMMARY: StepSummary = { head: "", tail: "" };
 
 /** The attributes that mark a review's summary, on the element that draws it. `cap`: the most its
  * PIN approves, as the review formats it, for a review whose own total is not that figure: the
- * step's line says it ("Total, up to …"). */
-export function summaryMark(head: string, tail = "", cap?: string): { "data-step-summary": string; "data-step-summary-tail": string; "data-step-cap"?: string } {
-  return { "data-step-summary": head, "data-step-summary-tail": tail, ...(cap ? { "data-step-cap": cap } : {}) };
+ * step's line says it ("Total, up to …"). `amount`: when defined, the exact engine-formatted
+ * amount within `head` (or `""` when `head` contains no engine amount). */
+export function summaryMark(
+  head: string,
+  tail = "",
+  cap?: string,
+  amount?: string,
+): { "data-step-summary": string; "data-step-summary-tail": string; "data-step-cap"?: string; "data-step-summary-amount"?: string } {
+  return {
+    "data-step-summary": head,
+    "data-step-summary-tail": tail,
+    ...(cap ? { "data-step-cap": cap } : {}),
+    ...(amount !== undefined ? { "data-step-summary-amount": amount } : {}),
+  };
 }
 
 /** The element that marks `panel`'s summary: the marked row a press `at` is in (one of a list's),
@@ -32,8 +45,15 @@ export function markAt(panel: Element | null, at?: Element): HTMLElement | null 
 }
 
 /** What a mark says now; nothing once it is gone. */
-export const markSays = (mark: HTMLElement | null): StepSummary =>
-  mark?.isConnected ? { head: mark.dataset.stepSummary ?? "", tail: mark.dataset.stepSummaryTail ?? "" } : NO_SUMMARY;
+export const markSays = (mark: HTMLElement | null): StepSummary => {
+  if (!mark?.isConnected) return NO_SUMMARY;
+  const amount = mark.dataset.stepSummaryAmount;
+  return {
+    head: mark.dataset.stepSummary ?? "",
+    tail: mark.dataset.stepSummaryTail ?? "",
+    ...(amount !== undefined ? { amount } : {}),
+  };
+};
 
 /** `panel`'s summary as it reads now (`markAt`). */
 export const readSummary = (panel: Element | null, at?: Element): StepSummary => markSays(markAt(panel, at));
@@ -75,14 +95,27 @@ export function MiddleCut({ text, className }: { text: string; className?: strin
 const AMOUNT = /\d[\d.,\u00a0\u2009\u202f\u066b\u066c]*\s?(?:[mμ]?t?DASH|t?duffs)/u;
 
 /** The head with its amount held on one line, wherever the words around it break. */
-function Head({ text }: { text: string }) {
-  const at = AMOUNT.exec(text);
-  if (!at) return <span className="pin-step-summary-head">{text}</span>;
+function Head({ text, amount }: { text: string; amount?: string }) {
+  let start = -1;
+  let len = 0;
+  if (amount !== undefined) {
+    if (amount !== "") {
+      start = text.lastIndexOf(amount);
+      len = amount.length;
+    }
+  } else {
+    const at = AMOUNT.exec(text);
+    if (at) {
+      start = at.index;
+      len = at[0].length;
+    }
+  }
+  if (start < 0 || len === 0) return <span className="pin-step-summary-head">{text}</span>;
   return (
     <span className="pin-step-summary-head">
-      {text.slice(0, at.index)}
-      <span className="pin-step-summary-amount">{at[0]}</span>
-      {text.slice(at.index + at[0].length)}
+      {text.slice(0, start)}
+      <span className="pin-step-summary-amount">{text.slice(start, start + len)}</span>
+      {text.slice(start + len)}
     </span>
   );
 }
@@ -91,7 +124,7 @@ export function PinStepSummary({ summary, testId }: { summary: StepSummary; test
   if (!summary.head) return null;
   return (
     <p className="pin-step-summary" data-testid={testId}>
-      <Head text={summary.head} />
+      <Head text={summary.head} amount={summary.amount} />
       {summary.tail && <MiddleCut className="pin-step-summary-tail" text={summary.tail} />}
     </p>
   );
@@ -104,7 +137,11 @@ type Held = { summary: StepSummary; total: string; mark?: HTMLElement | null };
 /** Whether a review now says something other than at the press. A summary or total that is gone
  * (a quote being read again) is not a change: what comes back is compared. */
 export function reviewChanged(now: Held, pressed: Held): boolean {
-  const summary = now.summary.head !== "" && (now.summary.head !== pressed.summary.head || now.summary.tail !== pressed.summary.tail);
+  const summary =
+    now.summary.head !== "" &&
+    (now.summary.head !== pressed.summary.head ||
+      now.summary.tail !== pressed.summary.tail ||
+      now.summary.amount !== pressed.summary.amount);
   return summary || (now.total !== "" && now.total !== pressed.total);
 }
 
@@ -153,7 +190,7 @@ export function useReviewHeld(panel: HTMLElement | null, held: Held | null, leav
     const observer = new MutationObserver(() => {
       if (check()) observer.disconnect();
     });
-    observer.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "class"] });
+    observer.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-step-summary", "data-step-summary-tail", "data-step-summary-amount", "class"] });
     return () => observer.disconnect();
   }, [panel, held, busy, closes]);
 }
