@@ -24,6 +24,7 @@ const analysis = (patch: Partial<PsbtAnalysis> = {}): PsbtAnalysis => ({
   status: "needsSignatures",
   signability: "canSign",
   externalSent: 150_000_000,
+  finalizedTxid: null,
   unsignedTxid: "cd".repeat(32),
   ...patch,
 });
@@ -72,6 +73,20 @@ describe("PSBT (QT-076…079)", () => {
     expect(api.trezorSignPsbt).not.toHaveBeenCalled();
   });
 
+  it("does not authorize a Trezor payment cancelled during reanalysis, even after a new grant model mounts", async () => {
+    const { m, byPsbt, api, vault, grants } = psbt();
+    byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
+    await m.loadText(UNSIGNED);
+    const signing = m.sign(true);
+    grants.cancel();
+    m.grants = new GrantModel(vault.api);
+    await signing;
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.trezorSignPsbt).not.toHaveBeenCalled();
+    expect(m.psbt).toBe(UNSIGNED);
+    expect(m.step).toBe("ready");
+  });
+
   it("keeps the unsigned payment on a device refusal and requires a fresh grant for retry", async () => {
     const { m, byPsbt, api } = psbt();
     byPsbt[UNSIGNED] = analysis({ signability: "trezor" });
@@ -80,7 +95,7 @@ describe("PSBT (QT-076…079)", () => {
     await m.sign(true);
     expect(m.psbt).toBe(UNSIGNED);
     expect(m.canBroadcast).toBe(false);
-    expect(m.error).toContain("Cancelled on the Trezor");
+    expect(m.error).toContain("Trezor request cancelled");
     await m.sign(true);
     expect(api.trezorSignPsbt).toHaveBeenLastCalledWith(WALLET_A, UNSIGNED, "grant-2");
     expect(api.signPsbt).not.toHaveBeenCalled();

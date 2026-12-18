@@ -232,27 +232,11 @@ function Step({
       return (
         <>
           <Title>{t("onboarding.hardware.title")}</Title>
-          {model.account ? (
-            <>
-              <p className="onboarding-text">{t("onboarding.hardware.check")}</p>
-              <p className="address-full" data-testid="hardware-address">{model.account.firstAddress}</p>
-              <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="hardware-redisplay" onClick={() => void model.connectHardware()}>
-                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.redisplay")}
-              </DashButton>
-              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-confirm" onClick={() => void model.confirmHardware()}>
-                {t("onboarding.hardware.confirm")}
-              </DashButton>
-            </>
-          ) : (
-            <>
-              <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
-              <p className="onboarding-text">{t("onboarding.hardware.scope")}</p>
-              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
-                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
-              </DashButton>
-              {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
-            </>
-          )}
+          <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
+          <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
+            {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
+          </DashButton>
+          {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
         </>
       );
     case "choosePassphrase":
@@ -379,7 +363,7 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
           <path d="M14 25l7 7 13-15" />
         </svg>
       </span>
-      <Title>{t("onboarding.ready.title")}</Title>
+      <Title>{t(model.flow === "hardware" ? "onboarding.hardware.readyTitle" : "onboarding.ready.title")}</Title>
       <p className="onboarding-text">
         {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })

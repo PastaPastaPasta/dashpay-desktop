@@ -464,7 +464,7 @@ export const tools = {
     save: "Save…",
     /** Phone: the PSBT through the share sheet (a phone has no folder to save it in). */
     share: "Share",
-    hardware: "For a Trezor Model T account, check the recipient, amount and fee on your device. Signing does not send the payment. You can also copy or save this transaction to sign elsewhere.",
+    hardware: "For a Trezor account, check the recipient, amount and fee on your device. Signing does not send the payment. You can also copy or save this transaction to sign elsewhere.",
     sends: " * Sends {amount} to {to}",
     "sends@mobile": "Sends {amount} to {to}",
     sendsOwn: " * Sends {amount} to {to} (own address)",

@@ -4567,6 +4567,13 @@ select.verbatim,
   border: 0;
 }
 
+.pay-trezor-source {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  overflow-wrap: anywhere;
+}
+
 .pay-from > legend {
   padding: 0;
   margin-bottom: var(--dw-layout-form-label-gap);
@@ -5221,6 +5228,39 @@ select.verbatim,
 .receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
   align-self: center;
   text-align: center;
+}
+
+.receive-address-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+}
+
+.detail-value .receive-address-line {
+  justify-content: flex-start;
+}
+
+.receive-address-line .copy-value {
+  align-items: center;
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-footnote-size);
+}
+
+.receive-verify {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-accent);
+  background: transparent;
+}
+
+.receive-verify:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
 }
 
 .receive-columns > .receive-card > .card-actions {
@@ -6049,6 +6089,110 @@ select.verbatim,
 
 .secret-form .form-problem:empty {
   display: none;
+}
+
+.trezor-address {
+  text-align: center;
+  padding: var(--dw-space-l) var(--dw-space-s);
+  background: var(--dw-role-field-fill);
+  border-radius: var(--dw-radius-standard);
+  font-size: var(--dw-type-body-size);
+}
+
+.sheet-small:has(.trezor-pin) {
+  width: 360px;
+}
+
+.trezor-pin .sheet-text {
+  text-align: center;
+  text-wrap: balance;
+}
+
+.trezor-pin-entered,
+.trezor-pin-grid {
+  width: min(100%, 232px);
+  align-self: center;
+}
+
+.trezor-pin-entered {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 40px;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+.trezor-pin-dots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, 6px);
+  place-content: center;
+  gap: 3px;
+  margin: 0 40px;
+}
+
+.trezor-pin-dots > [aria-hidden] {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--dw-role-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+}
+
+.trezor-erase:disabled {
+  color: var(--dw-role-text-secondary);
+  opacity: var(--dw-opacity-disabled);
+}
+
+.trezor-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--dw-space-s);
+}
+
+.trezor-pin-cell {
+  display: grid;
+  place-items: center;
+  block-size: 60px;
+  padding: 0;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-text-secondary);
+  background: var(--dw-role-card-raised);
+  cursor: pointer;
+}
+
+.trezor-pin-cell::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase:hover:not(:disabled),
+.trezor-pin-cell:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+.trezor-pin-cell:active:not(:disabled) {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+.trezor-pin-cell:disabled {
+  cursor: default;
+  opacity: var(--dw-opacity-disabled);
 }
 
 .strength {

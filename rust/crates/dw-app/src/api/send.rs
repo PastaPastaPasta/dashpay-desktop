@@ -31,7 +31,7 @@ use self::draft::{
     PsbtAnalysis, Recipient, TxEstimate,
 };
 use self::uri::{AddressClass, QrMatrix, UriParse};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
@@ -123,6 +123,17 @@ async fn broadcast_inner(
 fn parse_psbt(psbt: &str) -> Result<dw_psbt::PartiallySignedTransaction, AppError> {
     dw_psbt::parse(psbt.as_bytes())
         .map_err(|e| AppError::from(EngineError::from(PsbtFailure::from(e))))
+}
+
+fn draft_psbt_error(error: EngineError) -> AppError {
+    match error {
+        EngineError::Psbt(PsbtFailure::Invalid(_) | PsbtFailure::FeeRateTooHigh { .. } | PsbtFailure::FeeUnknown)
+        | EngineError::Storage(_)
+        | EngineError::WalletNotFound(_)
+        | EngineError::Restored
+        | EngineError::NetworkNotOpen(_) => AppError::from(error).with(ErrorData::NotDispatched),
+        _ => error.into(),
+    }
 }
 
 commands! {
@@ -293,21 +304,25 @@ commands! {
     }
 
     #[facade("NetworkSession::trezor_sign_psbt")]
-    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
+    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String, operation_id: String) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id).await?;
+        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id, operation_id).await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 
     /// "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
     /// cap and broadcasts it. Returns the txid.
-    #[facade("NetworkSession::broadcast_psbt")]
-    fn broadcast_psbt(state, psbt: String) -> String {
+    #[facade("NetworkSession::broadcast_psbt", "TxDraft::broadcast_psbt")]
+    fn broadcast_psbt(state, psbt: String, draft: Option<u64>) -> String {
         let psbt = parse_psbt(&psbt)?;
         let session = state.session().await?;
         let _in_flight = state.broadcasting();
-        Ok(session.broadcast_psbt(psbt).await?.to_string())
+        let txid = match draft {
+            Some(id) => state.sends.for_payment(id, None)?.broadcast_psbt(psbt).await.map_err(draft_psbt_error)?,
+            None => session.broadcast_psbt(psbt).await?,
+        };
+        Ok(txid.to_string())
     }
 
     /// The coin control list of a wallet, largest first.
@@ -428,5 +443,33 @@ commands! {
     #[facade()]
     fn qr_matrix(state, text: String) -> QrMatrix {
         uri::qr_matrix(&text)
+    }
+}
+
+#[test]
+fn draft_psbt_errors_distinguish_local_refusals_from_lost_receipts() {
+    for error in [
+        EngineError::Psbt(PsbtFailure::Invalid("held".into())),
+        EngineError::Psbt(PsbtFailure::FeeRateTooHigh { duffs_per_kb: 10_000_001 }),
+        EngineError::Psbt(PsbtFailure::FeeUnknown),
+        EngineError::Storage("sent mark".into()),
+        EngineError::WalletNotFound("payer".into()),
+        EngineError::Restored,
+        EngineError::NetworkNotOpen("testnet".into()),
+    ] {
+        assert_eq!(draft_psbt_error(error).data, Some(ErrorData::NotDispatched));
+    }
+    assert_eq!(
+        draft_psbt_error(EngineError::RescanFirst(100)).data,
+        Some(ErrorData::TxAction {
+            refusal: crate::error::TxActionRefusalName::RescanFirst,
+            wallet_id: None,
+        })
+    );
+    for error in [
+        EngineError::Psbt(PsbtFailure::BroadcastUnknown { reason: "lost receipt".into() }),
+        EngineError::Internal("task ended".into()),
+    ] {
+        assert_ne!(draft_psbt_error(error).data, Some(ErrorData::NotDispatched));
     }
 }
