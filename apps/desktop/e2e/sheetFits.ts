@@ -54,6 +54,16 @@ export function sheetOverruns(page: Page, only?: "text") {
   }, [SIDEWAYS_SCROLLERS, only] as const);
 }
 
+/** The payee's lines in an open sheet (its name, and the @username or wallet under it) that are not drawn whole: cut by
+ * their ellipsis or clip. The text check above lets an ellipsis cut text on purpose; these lines must never be cut. */
+export function namesCut(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address))")]
+      .filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => `${e.closest(".sheet")!.getAttribute("data-testid")} ${e.className} cut: ${e.scrollWidth} in ${e.clientWidth}`),
+  );
+}
+
 /** A username as long as one can be (63 characters), with nowhere to break. */
 export const LONG_NAME = Array.from({ length: 63 }, (_, i) => "abcdefghjkmnpqrstuvwxyz"[i % 23]).join("");
 

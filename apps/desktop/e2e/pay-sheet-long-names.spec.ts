@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl } from "./helpers";
-import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, sheetOverruns } from "./sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, namesCut, sheetOverruns } from "./sheetFits";
 
 // In a window, as on a phone: a contact shown by a 63-character username keeps it inside every pay sheet that names it.
 
@@ -30,11 +30,12 @@ async function payUsername(page: Page, width: number, height: number, from: "cor
   await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
 }
 
-/** Nothing past the sheet; where the sheet names the payee (`named`), the name drawn whole. A window's result for a
- * payment from the Dash wallet names no one. */
+/** Nothing past the sheet, the payee's name and @username lines not cut, and where the sheet names the payee (`named`),
+ * the whole name in its text. A window's result for a payment from the Dash wallet names no one. */
 async function fits(page: Page, where: string, named = true) {
   await page.evaluate(() => document.fonts.ready);
   expect(await sheetOverruns(page), where).toEqual([]);
+  expect(await namesCut(page), where).toEqual([]);
   if (named) expect(await page.locator(".sheet").last().innerText(), where).toContain(LONG_NAME);
 }
 

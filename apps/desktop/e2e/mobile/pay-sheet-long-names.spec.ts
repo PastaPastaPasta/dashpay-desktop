@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, reachedByScroll, sheetOverruns } from "../sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, namesCut, reachedByScroll, sheetOverruns } from "../sheetFits";
 import { openPhone, settle, tab } from "./phone";
 
 // A contact shown by a username of 63 characters, which has nowhere to break: every pay sheet that names it, its title
@@ -23,11 +23,12 @@ async function typeAmount(page: Page, amount: string) {
   for (const k of amount) await page.getByTestId(key(k)).tap();
 }
 
-/** Nothing past the sheet; where the sheet names the payee (`named`), the name drawn whole in it (`where` names a
- * place it shows). */
+/** Nothing past the sheet, the payee's name and @username lines not cut, and where the sheet names the payee (`named`),
+ * the whole name in its text (`where` names a place it shows). */
 async function fits(page: Page, where: string, named = true) {
   await settle(page);
   expect(await sheetOverruns(page), where).toEqual([]);
+  expect(await namesCut(page), where).toEqual([]);
   if (named) expect(await page.locator(".sheet").last().innerText(), where).toContain(LONG_NAME);
 }
 
