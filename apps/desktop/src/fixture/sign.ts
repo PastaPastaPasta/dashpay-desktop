@@ -25,9 +25,14 @@ export const SIGN_LINKS = {
   broadcastFailed: "519a000000000000000000000000000a",
   rejected: "519a000000000000000000000000000b",
   credits: "519a000000000000000000000000000c",
+  engine: "519a000000000000000000000000000d",
 } as const;
 
 export type SignOutcome = keyof typeof SIGN_LINKS;
+
+/** What the engine's sheet says of a request, without the parts the fixture fills in: the
+ * `engine` request shows `world.signSheet`, a sheet captured from the real engine. */
+export type EngineSignSheet = Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">;
 
 export interface FixtureSign {
   outcome: SignOutcome;
@@ -130,6 +135,21 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
 
     const nowMs = FIXTURE_NOW.getTime();
     const expiresAtSecs = Math.floor(nowMs / 1000) + 600;
+
+    if (l.outcome === "engine") {
+      const sheet = w.signSheet;
+      if (!sheet) throw fail("invalid_argument", "invalid argument: no engine sheet in the world");
+      return {
+        ...sheet,
+        transitionHash: TRANSITION_HASH,
+        identity: id.identity,
+        username: id.mainName,
+        returnsTo: l.returnsTo,
+        expiresAtSecs,
+        blockTimeMs: nowMs,
+        grant: { kind: "appSign", identity: GRANT_IDENTITY_HEX, transitionHash: TRANSITION_HASH, keyId: sheet.signingKey.keyId },
+      };
+    }
 
     if (l.outcome === "masterKey") {
       return {

@@ -711,6 +711,7 @@ pub(crate) async fn approve_with_net(
 
     let contract_ids = batch_contract_ids(&st);
     let contracts = fetch_contracts(net, &contract_ids).await?;
+    net.register_contracts(&contracts);
     let (purposes, levels_by_purpose) = key_requirements(&st, &contracts)?;
 
     let key = identity

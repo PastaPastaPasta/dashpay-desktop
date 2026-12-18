@@ -3478,6 +3478,47 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
+/* Pages and the remaining sheets that name something: a failed backup's wallet, an identity in Identities, a stuck
+   registration in Repair, an app's host in Connected apps, a merchant's host on the Pay page, an app's document
+   types and its own name in App Connect, a name typed into Transfer, a saved link's title, a contact in a cancel,
+   a masternode or a share's participant. A line that runs past its box breaks inside the name; one that
+   fits is drawn as before. */
+[data-testid="settings-backup-failed"] .verbatim,
+.identity-row-title,
+[data-testid="repair-stuck"] li > span,
+.connected-app-returns,
+[data-testid="connected-apps-intro"] .verbatim,
+[data-testid="pay-request"] :is([data-testid="pay-request-loading"], [data-testid="pay-request-unverified-note"]),
+.sheet .connect-binding .check-row > span,
+.connect-group-name,
+[data-testid="marketplace-transfer-not-found"],
+.saved-link-title,
+.sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
+:is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
+.sh-participants td:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Pay page's loading line (a spinner and its words in a row) and App Connect's "signed in" line: WebKit sizes
+   their words by their unbroken width in a right-to-left page whatever `overflow-wrap` says; `word-break` reaches
+   it. */
+[data-testid="pay-request-loading"] > span:not(.spinner),
+.sheet [data-testid="connect-done"] {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* A phone's dropdown and choice list wrap an option too long for the screen; every other option is drawn as
+   before. A dropdown is never narrower than its trigger (`min-width`), so only a word wider than that breaks. */
+[data-layout="compact"] .sheet .dropdown-option-body {
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .choice-option-label {
+  overflow-wrap: break-word;
+}
+
 .sheet-close {
   display: grid;
   place-items: center;

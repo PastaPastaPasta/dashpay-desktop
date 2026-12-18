@@ -182,7 +182,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
       <details className="sign-raw" open={!sheet.descriptionComplete} data-testid="sign-raw">
         <summary data-testid="sign-raw-toggle">{t("dashpay.sign.rawFields")}</summary>
         <p className="field-hint">{t("dashpay.sign.rawFieldsHint")}</p>
-        <pre className="sign-raw-json mono" data-testid="sign-raw-json">
+        <pre className="sign-raw-json mono" data-testid="sign-raw-json" tabIndex={0} aria-label={t("dashpay.sign.rawFields")}>
           {sheet.rawFieldsJson}
         </pre>
       </details>

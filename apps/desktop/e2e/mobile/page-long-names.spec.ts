@@ -1,0 +1,15 @@
+import { test } from "./base";
+import { CASES, PHONE_CASES } from "../pageLongNames";
+
+// On a phone: a 63-character username, a 64-character wallet or node name and a long host stay inside the pages and
+// the remaining sheets that name them (pageLongNames.ts), App Connect's "Sign in as" list and a choice list among them.
+
+for (const lang of ["en", "ar"])
+  for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as const)
+    for (const [name, run] of Object.entries({ ...CASES, ...PHONE_CASES }))
+      test(`${name}, at ${width} × ${height}, text ${scale}${lang === "ar" ? ", in Arabic" : ""}`, async ({ page }, info) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width, height });
+        const extra = `&device=${info.project.name.startsWith("android") ? "android" : "ios"}${scale === "1" ? "" : `&textScale=${scale}`}`;
+        await run({ page, phone: true, lang, extra });
+      });
