@@ -7099,6 +7099,159 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
     });
 }
 
+fn alice() -> super::shielded::ShieldPayee {
+    super::shielded::ShieldPayee {
+        identity: dpp::prelude::Identifier::new([0x41; 32])
+            .to_string(dpp::platform_value::string_encoding::Encoding::Base58),
+        username: Some("a".repeat(60) + "-23"),
+    }
+}
+
+fn paid_row(id: &str) -> super::shielded::ShieldedActivity {
+    use super::shielded::{
+        ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus, ShieldedDirection,
+    };
+    ShieldedActivity {
+        id: id.into(),
+        kind: ShieldedActivityKind::Sent,
+        direction: ShieldedDirection::Out,
+        credits: 1,
+        fee_credits: None,
+        counterparty: Some(stranger().to_bech32m_string(Network::Regtest)),
+        memo: None,
+        block_height: None,
+        status: ShieldedActivityStatus::Confirmed,
+        created_at: None,
+        contact: None,
+        refusal: None,
+        core_txid: None,
+        not_before: None,
+        not_after: None,
+        paid_from_core: false,
+    }
+}
+
+/// A payment to a username keeps the username beside its lock: the pending
+/// lock, read back from the stored marks alone, names it with its address,
+/// and once settled its Core record and its Shielded row name it too. A
+/// payment to an address alone names no one, as before.
+#[test]
+fn a_payment_to_a_username_names_it_pending_settled_and_in_history() {
+    use crate::history::TxPurpose;
+    for payee in [Some(alice()), None] {
+        let fixture = Fixture::new(0);
+        let lib = real_rows(&fixture);
+        let wallet = fixture.wallet;
+        *lib.applies.lock().unwrap() = Some(Ok(Applied::Unknown));
+        let to = stranger().to_bech32m_string(Network::Regtest);
+        let named = payee
+            .clone()
+            .map(super::shielded::ShieldPayee::counterparty);
+        let (result, plan) = {
+            let (to, payee, named) = (to.clone(), payee.clone(), named.clone());
+            run(&fixture, &lib, move |session, lib| async move {
+                let quote = pool::payment_quote(&session, &*lib, &to, 1_000_000)
+                    .await
+                    .unwrap();
+                let grant = payment_grant(&session, wallet, quote.total_duffs, quote.payment_plan);
+                let amount = FundAmount::Duffs { duffs: 1_000_000 };
+                let result = pool::shield_from(
+                    &session,
+                    wallet,
+                    &*lib,
+                    amount,
+                    &grant,
+                    Some(&to),
+                    None,
+                    payee.as_ref(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(result.state, ShieldState::ConsumptionUnknown);
+                assert_eq!(
+                    pool::status(&*lib).await.unwrap().pending_shields[0].recipient_user,
+                    None
+                );
+                let status =
+                    pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+                        .await
+                        .unwrap();
+                let pending = &status.pending_shields[0];
+                assert_eq!(pending.recipient.as_deref(), Some(to.as_str()));
+                assert_eq!(pending.recipient_user, named);
+                (result, pending.payment_plan)
+            })
+        };
+        *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+        let txid: Txid = result.txid.parse().unwrap();
+        run(&fixture, &lib, move |session, lib| async move {
+            let grant = payment_grant(&session, wallet, 1, plan);
+            pool::resume(&session, wallet, &*lib, &result.txid, &grant)
+                .await
+                .unwrap();
+            let labels = session
+                .labels(&session.live().unwrap().appdb, wallet)
+                .await
+                .unwrap();
+            assert!(matches!(
+                labels.purpose.get(&result.txid),
+                Some(TxPurpose::ShieldPayment { .. })
+            ));
+            assert_eq!(labels.payees.get(&result.txid), named.as_ref());
+            session
+                .appdb_op(move |db| {
+                    db.set_setting_durable(
+                        &format!("shield-dispatch:{wallet}"),
+                        &format!("activity:{txid}"),
+                        Some("paid"),
+                    )
+                })
+                .await
+                .unwrap();
+            let mut rows = vec![paid_row("paid"), paid_row("other")];
+            session.mark_core_payments(wallet, &mut rows).await;
+            assert!(rows[0].paid_from_core && !rows[1].paid_from_core);
+            assert_eq!(rows[0].contact, named);
+            assert_eq!(rows[1].contact, None);
+        });
+    }
+}
+
+/// The payee is display only and checked before anything is signed: an
+/// identity that is not base58 or a username DPNS would refuse never pays.
+#[test]
+fn a_shield_payee_is_a_base58_identity_with_a_valid_username() {
+    use super::shielded::ShieldPayee;
+    assert!(alice().valid());
+    assert!(
+        ShieldPayee {
+            username: None,
+            ..alice()
+        }
+        .valid()
+    );
+    for bad in [
+        ShieldPayee {
+            identity: "not base58!".into(),
+            ..alice()
+        },
+        ShieldPayee {
+            username: Some("a".repeat(64)),
+            ..alice()
+        },
+        ShieldPayee {
+            username: Some("al ice".into()),
+            ..alice()
+        },
+        ShieldPayee {
+            username: Some("ab".into()),
+            ..alice()
+        },
+    ] {
+        assert!(!bad.valid(), "{bad:?}");
+    }
+}
+
 #[test]
 fn shield_move_reports_order_and_the_failed_step() {
     use super::shielded::move_progress;
