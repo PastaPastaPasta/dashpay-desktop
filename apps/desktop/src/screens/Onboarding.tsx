@@ -868,11 +868,9 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
 
 function ShowPhrase({ model }: { model: OnboardingModel }) {
   const t = useT();
-  const [written, setWritten] = useState(false);
+  const [writtenGen, setWrittenGen] = useState<number | null>(null);
   const [unsaved, setUnsaved] = useState(false);
-  useEffect(() => {
-    setWritten(false);
-  }, [model.phraseGeneration]);
+  const written = writtenGen === model.phraseGeneration;
   return (
     <>
       <Title>{t("onboarding.showPhrase.title")}</Title>
@@ -881,7 +879,13 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
       <PhraseCopy key={model.phraseGeneration} words={model.phraseWords} />
       {model.flow === "create" && <CreateAdvanced model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">
-        <input type="checkbox" data-testid="onboarding-written-down" checked={written} disabled={model.busy} onChange={(e) => setWritten(e.target.checked)} />
+        <input
+          type="checkbox"
+          data-testid="onboarding-written-down"
+          checked={written}
+          disabled={model.busy}
+          onChange={(e) => setWrittenGen(e.target.checked ? model.phraseGeneration : null)}
+        />
         {t("onboarding.showPhrase.writtenDown")}
       </label>
       <DashButton
@@ -930,7 +934,12 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
     edit({ text: "", confirmation: "" });
   };
   const renderAdded = (interactive: boolean) => (
-    <div className="onboarding-advanced" data-testid={interactive ? "create-bip39-passphrase" : undefined} aria-hidden={interactive ? undefined : true}>
+    <div
+      className="onboarding-advanced"
+      data-testid={interactive ? "create-bip39-passphrase" : undefined}
+      aria-hidden={interactive ? undefined : true}
+      inert={interactive ? undefined : true}
+    >
       <p className="onboarding-warning" role={interactive ? "note" : undefined} data-testid={interactive ? "create-bip39-warning" : undefined}>
         {t("onboarding.createPassphrase.warning")}
       </p>
@@ -940,6 +949,7 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
       <DashButton
         variant="tintedGray"
         data-testid={interactive ? "create-bip39-remove" : undefined}
+        disabled={!interactive}
         tabIndex={interactive ? undefined : -1}
         onClick={() => {
           setAcknowledged(false);
