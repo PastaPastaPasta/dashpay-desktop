@@ -512,6 +512,74 @@ fn the_callback_host_must_read_as_written() {
 }
 
 #[test]
+fn callback_host_enforces_dns_length_limits() {
+    let bad_cb = Refusal::invalid("callback is not an https URL without credentials");
+    let connect_base = connect_uri(connect_vector_r(), "v=2&n=d");
+    let dash_key_base = renew_uri();
+
+    let l63 = "a".repeat(63);
+    let host_253 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(53));
+    assert_eq!(host_253.len(), 253);
+    let host_254 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(54));
+    assert_eq!(host_254.len(), 254);
+
+    let label_63 = format!("{l63}.example");
+    let label_64 = format!("{}.example", "a".repeat(64));
+    let mid_label_64 = format!("app.{}.example", "a".repeat(64));
+    let tld_63 = format!("app.{}", "a".repeat(63));
+    let tld_64 = format!("app.{}", "a".repeat(64));
+    let punycode_63 = format!("xn--{}.example", "a".repeat(59));
+    let punycode_64 = format!("xn--{}.example", "a".repeat(60));
+    let giant_label = format!("{}.example", "a".repeat(400));
+    let host_253_trailing_dot = format!("{host_253}.");
+
+    for host in [
+        host_253.as_str(),
+        label_63.as_str(),
+        tld_63.as_str(),
+        punycode_63.as_str(),
+        "xn--bcher-kva.example",
+    ] {
+        assert!(is_plain_host_name(host), "should accept {host}");
+        let parsed = parse(&format!(
+            "{connect_base}&cb=https%3A%2F%2F{host}%3A8443%2Fconnect"
+        ))
+        .unwrap();
+        let cb = parsed.callback.unwrap();
+        assert_eq!(cb.host(), host);
+        assert_eq!(cb.port(), Some(8443));
+    }
+
+    for host in [
+        host_254.as_str(),
+        label_64.as_str(),
+        mid_label_64.as_str(),
+        tld_64.as_str(),
+        punycode_64.as_str(),
+        giant_label.as_str(),
+        "",
+        ".example",
+        "a..example",
+        "yap.pr.",
+        host_253_trailing_dot.as_str(),
+        "bücher.example",
+    ] {
+        assert!(!is_plain_host_name(host), "should refuse {host}");
+        if host.is_ascii() {
+            let connect_err =
+                parse(&format!("{connect_base}&cb=https%3A%2F%2F{host}%2F")).unwrap_err();
+            assert_eq!(connect_err, bad_cb, "connect cb host {host}");
+        }
+    }
+
+    for host in [host_254.as_str(), label_64.as_str(), giant_label.as_str()] {
+        let dash_key_err =
+            parse(&format!("{dash_key_base}&cb=https%3A%2F%2F{host}%2F")).unwrap_err();
+        assert_eq!(dash_key_err, bad_cb, "dash-key cb host {host}");
+    }
+}
+
+#[test]
 fn the_smallest_request_decodes() {
     let request = decode_parts(&[group_binding(), created_at_tlv()]).unwrap();
     assert_eq!(request.auth_bindings.len(), 1);
