@@ -17,7 +17,7 @@ import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { earlierPayment, kindFrom, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
+import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -641,7 +641,7 @@ export function Pay({
   const shielded = useShieldedPay({
     walletId, network, tip, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : tip && shieldedRoute && openPaymentTo(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending") : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
   const pair = contact === null && !card && !external && address ? pairRoute(source, address.route) : null;

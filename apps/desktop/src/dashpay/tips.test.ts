@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlierPayment, kindFrom, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
+import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
 
 const all: Published = { core: "yCore", platform: "tdash1platform", shielded: "tdash1zshielded" };
 const none: Published = { core: null, platform: null, shielded: null };
@@ -78,6 +78,17 @@ describe("an earlier payment that may still go through", () => {
     expect(earlierPayment(none, to)).toBe(false);
     expect(earlierPayment({ ...none, pendingShields: [lock] }, to)).toBe(false);
     expect(earlierPayment({ ...none, pendingShields: [{ ...lock, recipient: "tdash1zbob" }] }, to)).toBe(false);
+  });
+
+  it("holds a payment from the Shielded balance only for an open Dash wallet payment: its own spends are the engine's to refuse", async () => {
+    const read = (status: unknown) => ({ shieldedStatus: async () => status as never });
+    for (const [name, status] of Object.entries(cases)) {
+      const open = name.includes("Dash wallet");
+      expect(openPaymentTo(status, to)).toBe(open);
+      const checked = verifyNoEarlier(read(status), "wallet", to, openPaymentTo);
+      if (open) await expect(checked).rejects.toBeInstanceOf(TipPending);
+      else await expect(checked).resolves.toBeUndefined();
+    }
   });
 
   it("is checked on the status as it reads now, and a status that cannot be read refuses", async () => {
