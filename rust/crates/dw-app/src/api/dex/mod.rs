@@ -25,7 +25,8 @@ use self::address::{
 };
 use self::providers::{
     DexClients, MayaOutcome, NearQuoteBody, NearStatusEnvelope, base_units_to_human,
-    format_rfc3339_utc, human_to_base_units, maya_memo_limit, maya_outcome, maya_pool_usd_price,
+    format_rfc3339_utc, human_to_base_units, maya_outcome, maya_pool_usd_price,
+    validate_maya_memo,
 };
 use self::store::DexStore;
 use super::send::{self, BroadcastOutcome};
@@ -68,6 +69,7 @@ pub(crate) struct Dex {
 pub(crate) struct SellTerms {
     provider: DexProvider,
     asset_id: String,
+    maya_asset_id: Option<String>,
     symbol: String,
     chain: String,
     to_address: String,
@@ -80,6 +82,7 @@ impl SellTerms {
         Self {
             provider: quote.provider,
             asset_id: quote.asset_id.clone(),
+            maya_asset_id: asset.maya_asset_id.clone(),
             symbol: asset.symbol.clone(),
             chain: asset.chain.clone(),
             to_address: to_address.to_owned(),
@@ -206,13 +209,18 @@ impl Dex {
         quotes.insert(issued.key(), (issued, terms));
     }
 
-    /// The key of `quote`, refused unless this app issued exactly that quote.
-    fn reviewed_sell(&self, quote: &SellQuote) -> Result<[u8; 32], AppError> {
+    /// The key and terms of `quote`, refused unless this app issued exactly that quote.
+    fn reviewed_sell_terms(&self, quote: &SellQuote) -> Result<([u8; 32], SellTerms), AppError> {
         let key = quote.key();
         match self.quotes().get(&key) {
-            Some((issued, _)) if issued == quote => Ok(key),
+            Some((issued, terms)) if issued == quote => Ok((key, terms.clone())),
             _ => Err(fail("This swap quote changed. Review the swap again.")),
         }
+    }
+
+    #[cfg(test)]
+    fn reviewed_sell(&self, quote: &SellQuote) -> Result<[u8; 32], AppError> {
+        self.reviewed_sell_terms(quote).map(|(key, _)| key)
     }
 
     pub(crate) fn sell_quote(&self, key: &[u8; 32]) -> Option<SellQuote> {
@@ -702,14 +710,18 @@ async fn quote_swap(
             let (near_opt, maya_opt) = tokio::join!(near_future, maya_future);
 
             let near_ok = near_opt.as_ref().and_then(|r| r.as_ref().ok());
-            let maya_ok = maya_opt.as_ref().and_then(|r| {
-                r.as_ref().ok().filter(|q| {
-                    q.error.is_none()
-                        && q.expected_amount_out.is_some()
-                        && q.expiry.is_some()
-                        && q.memo.as_deref().is_some_and(|m| {
-                            m.len() <= MAX_SWAP_MEMO_BYTES && maya_memo_limit(m).is_some()
-                        })
+            let maya_ok = asset.maya_asset_id.as_deref().and_then(|maya_id| {
+                maya_opt.as_ref().and_then(|r| {
+                    let q = r.as_ref().ok()?;
+                    if q.error.is_some() || q.expected_amount_out.is_none() || q.expiry.is_none() {
+                        return None;
+                    }
+                    let memo = q.memo.as_deref()?;
+                    if memo.len() > MAX_SWAP_MEMO_BYTES {
+                        return None;
+                    }
+                    let limit = validate_maya_memo(memo, maya_id, &dest_addr)?;
+                    Some((q, limit))
                 })
             });
 
@@ -719,7 +731,7 @@ async fn quote_swap(
                 .and_then(|s| s.parse::<f64>().ok())
                 .unwrap_or(0.0);
             let maya_out_human = maya_ok
-                .and_then(|q| q.expected_amount_out.as_deref())
+                .and_then(|(q, _)| q.expected_amount_out.as_deref())
                 .map(|raw| base_units_to_human(raw, 8));
             let maya_out_f = maya_out_human
                 .as_deref()
@@ -770,18 +782,15 @@ async fn quote_swap(
                     fail("Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.")
                 }));
             };
-            if let Some(maya) = maya_ok {
+            if let Some((maya, limit)) = maya_ok {
                 let expected = maya_out_human.unwrap_or_else(|| "0".into());
-                let memo = maya.memo.clone().filter(|m| !m.trim().is_empty());
-                if let Some(m) = &memo
-                    && m.len() > MAX_SWAP_MEMO_BYTES
-                {
-                    return Err(fail("Maya swap memo exceeds the 80-byte OP_RETURN limit."));
-                }
-                let min_out = memo
+                let memo = maya
+                    .memo
                     .as_deref()
-                    .and_then(maya_memo_limit)
-                    .map(|lim| base_units_to_human(&lim.to_string(), 8));
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_owned);
+                let min_out = Some(base_units_to_human(&limit.to_string(), 8));
                 let fee_summary = maya.fees.as_ref().and_then(|f| {
                     f.total
                         .as_deref()
@@ -1466,22 +1475,29 @@ fn check_wallet_id(wallet_id: &str) -> Result<WalletId, AppError> {
     parse_wallet_id(wallet_id)
 }
 
-/// Refuses a Sell deposit whose quote has expired or whose swap memo carries no price limit.
+/// Refuses a Sell deposit whose quote has expired or whose swap memo does not match the quote.
 fn check_sell_draft(
     memo: Option<String>,
     expires_at: u64,
     now: u64,
+    terms: &SellTerms,
 ) -> Result<Option<String>, AppError> {
     if expires_at <= now {
         return Err(fail("This swap quote has expired. Refresh the quote and try again."));
     }
     let memo = memo.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    if let Some(m) = &memo
-        && maya_memo_limit(m).is_none()
-    {
-        return Err(fail("This swap has no price limit. Refresh the quote and try again."));
+    match (terms.provider, &memo) {
+        (DexProvider::Near, None) => Ok(None),
+        (DexProvider::Maya, Some(m))
+            if m.len() <= MAX_SWAP_MEMO_BYTES
+                && terms.maya_asset_id.as_deref().is_some_and(|asset| {
+                    validate_maya_memo(m, asset, &terms.to_address).is_some()
+                }) =>
+        {
+            Ok(memo)
+        }
+        _ => Err(fail("This swap quote changed. Review the swap again.")),
     }
-    Ok(memo)
 }
 
 /// Points `draft` at `quote` again right before it is signed: its one
@@ -1880,15 +1896,19 @@ commands! {
         expires_at: u64,
     ) -> u64 {
         let wid = check_wallet_id(&wallet_id)?;
-        let memo = check_sell_draft(memo, expires_at, now_secs())?;
+        let now = now_secs();
+        if expires_at <= now {
+            return Err(fail("This swap quote has expired. Refresh the quote and try again."));
+        }
         let quote = SellQuote::new(&deposit_address, amount_duffs, memo.as_deref(), expires_at);
-        let key = state.dex.reviewed_sell(&quote)?;
+        let (key, terms) = state.dex.reviewed_sell_terms(&quote)?;
+        let memo = check_sell_draft(memo, expires_at, now, &terms)?;
         let (session, epoch) = open_mainnet(&state).await?;
         refuse_paid(&session, key, None).await?;
         let draft = session.new_tx_draft(wid)?;
         draft.set_recipients(vec![deposit_recipient(&quote)])?;
         draft.keep_out_of_address_book();
-        if let Some(m) = quote.memo {
+        if let Some(m) = memo {
             draft.set_swap_memo(Some(m.into_bytes()))?;
         }
         state.sends.insert_send_draft(epoch, draft, Some(key))
@@ -2097,6 +2117,7 @@ mod tests {
         SellTerms {
             provider: quote.provider,
             asset_id: quote.asset_id.clone(),
+            maya_asset_id: (quote.provider == DexProvider::Maya).then(|| quote.asset_id.clone()),
             symbol: "BTC".into(),
             chain: "BTC".into(),
             to_address: DEST.into(),
@@ -2478,25 +2499,40 @@ mod tests {
 
     #[test]
     fn sell_draft_refuses_an_expired_quote() {
-        assert!(check_sell_draft(None, 1_000, 1_000).is_err());
-        assert!(check_sell_draft(Some(LIMITED.into()), 999, 1_000).is_err());
-        assert_eq!(check_sell_draft(None, 1_001, 1_000).unwrap(), None);
+        let near = terms(&sell_quote(None, 1_000));
+        let maya = terms(&sell_quote(Some(LIMITED), 999));
+        assert!(check_sell_draft(None, 1_000, 1_000, &near).is_err());
+        assert!(check_sell_draft(Some(LIMITED.into()), 999, 1_000, &maya).is_err());
+        assert_eq!(check_sell_draft(None, 1_001, 1_000, &near).unwrap(), None);
     }
 
     #[test]
-    fn sell_draft_refuses_a_memo_without_a_price_limit() {
+    fn sell_draft_refuses_a_mismatched_or_invalid_maya_memo() {
+        let maya = terms(&sell_quote(Some(LIMITED), 2_000));
+        let near = terms(&sell_quote(None, 2_000));
         for memo in [
             "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
             "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:",
             "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:0/1/0",
+            "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq:2717540/1/0",
+            "=:b:alice:2717540/1/0",
+            "=:e:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0",
+            "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0:ns:12",
+            "+:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0",
         ] {
-            assert!(check_sell_draft(Some(memo.into()), 2_000, 1_000).is_err(), "{memo}");
+            assert!(
+                check_sell_draft(Some(memo.into()), 2_000, 1_000, &maya).is_err(),
+                "{memo}"
+            );
         }
+        assert!(check_sell_draft(None, 2_000, 1_000, &maya).is_err());
+        assert!(check_sell_draft(Some("  ".into()), 2_000, 1_000, &maya).is_err());
+        assert!(check_sell_draft(Some(LIMITED.into()), 2_000, 1_000, &near).is_err());
         assert_eq!(
-            check_sell_draft(Some(format!(" {LIMITED} ")), 2_000, 1_000).unwrap(),
+            check_sell_draft(Some(format!(" {LIMITED} ")), 2_000, 1_000, &maya).unwrap(),
             Some(LIMITED.to_owned())
         );
-        assert_eq!(check_sell_draft(Some("  ".into()), 2_000, 1_000).unwrap(), None);
+        assert_eq!(check_sell_draft(Some("  ".into()), 2_000, 1_000, &near).unwrap(), None);
     }
 
     #[test]
@@ -2955,5 +2991,117 @@ mod tests {
         assert!(!known("XLAYER", "XLAYER", None));
         assert!(!known("MONAD", "MONAD", None));
         assert!(!known("ETH", &format!("USDC-{USDC_ETH}"), None));
+    }
+
+    fn scripted_maya_server(memos: Vec<&'static str>) -> (reqwest::Url, std::thread::JoinHandle<usize>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for memo in &memos {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(socket.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                let body = serde_json::json!({
+                    "expected_amount_out": "2773000",
+                    "inbound_address": DEPOSIT,
+                    "memo": memo,
+                    "expiry": now_secs() + 600,
+                    "inbound_confirmation_seconds": 60,
+                    "outbound_delay_seconds": 60,
+                })
+                .to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(head.as_bytes()).unwrap();
+                socket.write_all(body.as_bytes()).unwrap();
+            }
+            memos.len()
+        });
+        (reqwest::Url::parse(&format!("http://{addr}/mayachain/")).unwrap(), server)
+    }
+
+    #[test]
+    fn quote_swap_refuses_tampered_maya_memos_and_accepts_a_valid_one() {
+        let wrong_dest = "=:b:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq:2717540/1/0";
+        let maya_name = "=:b:alice:2717540/1/0";
+        let wrong_asset = "=:e:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0";
+        let affiliate = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0:ns:12";
+        let bad_op = "+:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0";
+        let zero_limit = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:0/1/0";
+        let valid = LIMITED;
+
+        let rejected = [wrong_dest, maya_name, wrong_asset, affiliate, bad_op, zero_limit];
+        let mut replies = rejected.to_vec();
+        replies.push(valid);
+        let expected_calls = replies.len();
+        let (base, server) = scripted_maya_server(replies);
+
+        let demo = crate::ipc_tests::Demo::new();
+        let state = demo.state();
+        let _ = state.dex.clients.set(Ok(DexClients::with_maya_base(base)));
+        state.dex.store_cache(
+            DexCatalog {
+                assets: vec![DexAsset {
+                    id: "BTC.BTC".into(),
+                    symbol: "BTC".into(),
+                    name: "Bitcoin".into(),
+                    chain: "BTC".into(),
+                    chain_name: "Bitcoin".into(),
+                    decimals: 8,
+                    price_usd: 90_000.0,
+                    near_asset_id: None,
+                    maya_asset_id: Some("BTC.BTC".into()),
+                    supports_buy: false,
+                    supports_sell: true,
+                    halted: false,
+                    example_address: Some(DEST.into()),
+                }],
+                dash_price_usd: 30.0,
+                maya_global_halt: false,
+                near_error: None,
+            },
+            None,
+        );
+
+        let request = || DexQuoteRequest {
+            direction: DexDirection::Sell,
+            asset_id: "BTC.BTC".into(),
+            amount: "1.5".into(),
+            exact_output: false,
+            address: Some(DEST.into()),
+            dry: false,
+        };
+
+        for memo in rejected {
+            let err = tauri::async_runtime::block_on(quote_swap(
+                &state,
+                request(),
+                PREVIEW_RECEIVE_ADDRESS.to_owned(),
+                None,
+            ))
+            .expect_err(&format!("tampered memo should be refused: {memo}"));
+            assert_eq!(err.message, "No swap route is currently available for this amount.");
+            assert!(state.dex.quotes().is_empty(), "refused memo must not issue a sell quote: {memo}");
+        }
+
+        let ok = tauri::async_runtime::block_on(quote_swap(
+            &state,
+            request(),
+            PREVIEW_RECEIVE_ADDRESS.to_owned(),
+            None,
+        ))
+        .expect("valid Maya memo should succeed");
+        assert_eq!(ok.provider, DexProvider::Maya);
+        assert_eq!(ok.deposit_memo.as_deref(), Some(valid));
+        assert_eq!(ok.min_to_amount.as_deref(), Some("0.0271754"));
+        assert_eq!(state.dex.quotes().len(), 1);
+        assert_eq!(server.join().unwrap(), expected_calls);
     }
 }
