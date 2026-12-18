@@ -18,7 +18,7 @@ import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { kindFrom, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
+import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -143,6 +143,8 @@ export function Pay({
   // The request that follows a payment to a username, offered once it is sent.
   const [contactOffer, setContactOffer] = useState<FoundHit | null>(null);
   const reviewedUser = useRef<FoundHit | null>(null);
+  // The username the Dash wallet's payment just paid: leaving it, once sent, offers the request.
+  const routePaid = useRef<FoundHit | null>(null);
   // The address the open review pays them at: a later read of what they publish never changes or drops it.
   const [reviewedTip, setReviewedTip] = useState<TipRecipient>();
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
@@ -642,12 +644,12 @@ export function Pay({
   const shielded = useShieldedPay({
     walletId, network, tip, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : tip && shieldedRoute && openPaymentTo(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending") : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
   const pair = !trezor && contact === null && !card && !external && address ? pairRoute(source, address.route) : null;
   // A username is paid in one payment or not at all: a balance that would need a second step says which move comes first.
-  const userMoveFirst = !!tip && pair !== null && pair.kind !== "direct";
+  const userMoveFirst = !!tip && pair !== null && pair.kind !== "direct" && pair.kind !== "coreToShielded";
   const moveFirst = userMoveFirst || pair?.kind === "moveFirst" || pair?.kind === "mixedToPlatform";
   const platformPay = platform && source === "platform";
   const routeSource = userMoveFirst ? null : pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
@@ -662,6 +664,8 @@ export function Pay({
     else if (routeSource !== "core") setRouteCoinsShown(false);
   }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
+    // A payment to a username waits while an earlier one, from Shielded or to that address, may still go through.
+    : tip && shieldedRoute && earlierPayment(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
@@ -675,7 +679,7 @@ export function Pay({
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee } | null>(null);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -999,7 +1003,7 @@ export function Pay({
         } else if (moveFirst) {
           return;
         } else if (routed) {
-          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined });
+          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined, tip });
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
@@ -1336,7 +1340,8 @@ export function Pay({
       {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
-          tip={tip}
+          tip={routeConfirm.tip}
+          onLeave={() => finished(routePaid.current)}
           quote={routeConfirm.quote}
           wallet={routeConfirm.wallet}
           walletId={walletId}
@@ -1344,6 +1349,7 @@ export function Pay({
           onClose={(started) => {
             const routedWallet = routeConfirm.wallet;
             const paidWithCoins = routeConfirm.quote.source === "core" && routeConfirm.quote.coins !== null;
+            routePaid.current = started && found !== null && routeConfirm.tip?.identity === found.identity ? found : null;
             setRouteConfirm(null);
             if (started) {
               // The chosen coins are spent, or may be: the next payment starts without them, as after any send.
