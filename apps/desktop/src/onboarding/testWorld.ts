@@ -7,6 +7,8 @@ import { BIP39_ENGLISH } from "./bip39English";
 import { normalizePhrase, RESTORE_COUNTS, wordsOf } from "./words";
 
 export const PHRASE = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+export const PHRASE_24 =
+  "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual";
 export const WALLET_A = "a1".repeat(32);
 export const WALLET_B = "b2".repeat(32);
 export const NEXT_WALLET = "c3".repeat(32);
@@ -83,6 +85,7 @@ export class FakeWorld implements Api {
   phrases = new Map<string, string>();
   checks = new Map<string, MnemonicCheck>();
   generated = PHRASE;
+  generated24 = PHRASE_24;
   /** `checkMnemonic` of these phrases answers once the promise settles (a late reply). */
   held = new Map<string, Promise<void>>();
 
@@ -193,8 +196,9 @@ export class FakeWorld implements Api {
     await this.generateGate;
     const scripted = this.generateErrors.shift();
     if (scripted) throw scripted;
-    this.generatedPhrases.set(this.generated, false);
-    return this.generated;
+    const phrase = wordCount === 24 ? this.generated24 : this.generated;
+    this.generatedPhrases.set(phrase, false);
+    return phrase;
   };
 
   checkMnemonic = async (phrase: string): Promise<MnemonicCheck> => {

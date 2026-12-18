@@ -9,9 +9,10 @@ import { birthHeightFor } from "./birthHeight";
 import { OnboardingModel, OnboardingText } from "./onboarding";
 import { passphraseStrength, PassphraseText } from "./passphrase";
 import { PhraseText } from "./phraseEntry";
-import { appError, FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "./testWorld";
+import { appError, FakeWorld, NEXT_WALLET, PHRASE, PHRASE_24, seeded, status, WALLET_A } from "./testWorld";
 
 const WORDS = PHRASE.split(" ");
+const WORDS_24 = PHRASE_24.split(" ");
 
 function make(world: FakeWorld, network: "mainnet" | "testnet" | "regtest" = "testnet") {
   return new OnboardingModel(world, network, { random: seeded(42n), now: () => new Date(world.clock) });
@@ -25,9 +26,9 @@ function unlockedWorld(): FakeWorld {
 }
 
 /** Picks the right chips for the whole challenge. */
-async function solve(model: OnboardingModel) {
+async function solve(model: OnboardingModel, words: readonly string[] = WORDS) {
   for (const position of model.verifyChallenge.slice(model.verifiedCount)) {
-    const chip = model.verifyChips.find((c) => c.word === WORDS[position] && !c.used)!;
+    const chip = model.verifyChips.find((c) => c.word === words[position] && !c.used)!;
     await model.select(chip.id);
   }
 }
@@ -91,11 +92,119 @@ describe("onboarding view model: create", () => {
   it("IOS002_offers12And24Words", async () => {
     const world = unlockedWorld();
     const model = make(world);
-    model.setWordCount(15);
+    await model.setWordCount(15);
     expect(model.wordCount).toBe(12);
-    model.setWordCount(24);
+    await model.setWordCount(24);
     await model.startCreate();
     expect(world.generateCalls).toEqual([24]);
+    expect(model.phraseWords).toEqual(WORDS_24);
+  });
+
+  it("regenerates the phrase when wordCount changes on showPhrase and drops the previous check", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    expect(model.step).toBe("showPhrase");
+    expect(model.phraseWords).toEqual(WORDS);
+    const initialGen = model.phraseGeneration;
+    const initialTickets = [...world.phraseTickets.keys()];
+    expect(initialTickets).toHaveLength(1);
+
+    // Same size is a no-op.
+    await model.setWordCount(12);
+    expect(world.generateCalls).toEqual([12]);
+    expect(model.phraseGeneration).toBe(initialGen);
+
+    // Switching to 24 words regenerates, drops the old check ticket, and keeps the BIP39 passphrase.
+    model.setBip39Passphrase("25th word");
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.wordCount).toBe(24);
+    expect(model.phraseWords).toEqual(WORDS_24);
+    expect(model.phraseGeneration).toBe(initialGen + 1);
+    expect(world.generateCalls).toEqual([12, 24]);
+    expect(world.phraseTickets.has(initialTickets[0])).toBe(false);
+    expect(world.phraseTickets.size).toBe(1);
+    expect(model.bip39Passphrase).toBe("25th word");
+
+    // Switching back to 12 words regenerates again.
+    await model.setWordCount(12);
+    expect(model.wordCount).toBe(12);
+    expect(model.phraseWords).toEqual(WORDS);
+    expect(model.phraseGeneration).toBe(initialGen + 2);
+    expect(world.generateCalls).toEqual([12, 24, 12]);
+
+    // Switching to 24 words and completing verifies and imports the 24-word phrase.
+    await model.setWordCount(24);
+    model.confirmWrittenDown();
+    await solve(model, WORDS_24);
+    expect(model.step).toBe("done");
+    expect(world.imports).toEqual([
+      { mnemonic: PHRASE_24, bip39Passphrase: "25th word", options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
+    ]);
+    // Completing resets wordCount to the 12-word default for the next wallet.
+    expect(model.wordCount).toBe(12);
+  });
+
+  it("keeps the existing phrase and vault choice when regeneration fails on showPhrase", async () => {
+    const world = new FakeWorld();
+    const model = make(world);
+    await model.startCreate();
+    await model.submitPassphrase("vault pass", "vault pass");
+    expect(model.step).toBe("showPhrase");
+    const gen = model.phraseGeneration;
+    world.generateErrors = [appError("io")];
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.wordCount).toBe(12);
+    expect(model.phraseWords).toEqual(WORDS);
+    expect(model.phraseGeneration).toBe(gen);
+    expect(model.wordCountError).toBeTruthy();
+    expect(model.failure).toBeNull();
+    expect(model.keepsVaultChoice).toBe(true);
+    // Proceeding with the existing phrase clears the error and finishes normally.
+    model.confirmWrittenDown();
+    expect(model.wordCountError).toBeNull();
+    await solve(model);
+    expect(model.step).toBe("done");
+    expect(world.imports[0].mnemonic).toBe(PHRASE);
+  });
+
+  it("clears a failed import's error on Back to showPhrase and ignores off-step setWordCount", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    model.confirmWrittenDown();
+    // Changing wordCount off showPhrase during an active create flow does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
+    expect(world.generateCalls).toEqual([12]);
+    world.importErrors = [appError("io")];
+    await solve(model);
+    expect(model.step).toBe("failed");
+    expect(model.failure).toBeTruthy();
+    model.back();
+    expect(model.step).toBe("showPhrase");
+    expect(model.failure).toBeNull();
+    expect(model.wordCountError).toBeNull();
+  });
+
+  it("stays on showPhrase when regenerating on a phone, and cancel resets wordCount to 12", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    model.phone = true;
+    await model.startCreate();
+    expect(model.step).toBe("backupOffer");
+    // Changing wordCount on backupOffer (mid-create) does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
+    model.backUpNow();
+    expect(model.step).toBe("showPhrase");
+    await model.setWordCount(24);
+    expect(model.step).toBe("showPhrase");
+    expect(model.phraseWords).toEqual(WORDS_24);
+    model.cancel();
+    expect(model.wordCount).toBe(12);
   });
 
   it("IOS006_theWordsAreOnScreenOnlyOnThePhraseStep", async () => {

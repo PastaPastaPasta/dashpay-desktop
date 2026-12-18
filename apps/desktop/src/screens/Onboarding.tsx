@@ -488,18 +488,10 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
           </DashButton>
         )}
       </div>
-      {!restoreOnly && (
+      {compact && !restoreOnly && (picked || fileRestore) && (
         <AdvancedDisclosure testId="onboarding-advanced" summary={t("onboarding.advanced")}>
-          {compact && picked}
-          <label className="check-row">
-            <SwitchInput
-              data-testid="onboarding-24-words"
-              checked={model.wordCount === 24}
-              onChange={(e) => model.setWordCount(e.target.checked ? 24 : 12)}
-            />
-            {t("onboarding.welcome.words24")}
-          </label>
-          {compact && fileRestore}
+          {picked}
+          {fileRestore}
         </AdvancedDisclosure>
       )}
     </>
@@ -876,24 +868,31 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
 
 function ShowPhrase({ model }: { model: OnboardingModel }) {
   const t = useT();
-  const [written, setWritten] = useState(false);
+  const [writtenGen, setWrittenGen] = useState<number | null>(null);
   const [unsaved, setUnsaved] = useState(false);
+  const written = writtenGen === model.phraseGeneration;
   return (
     <>
       <Title>{t("onboarding.showPhrase.title")}</Title>
       <p className="onboarding-text">{RecoveryText.writeDown}</p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
-      <PhraseCopy words={model.phraseWords} />
-      {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
+      <PhraseCopy key={model.phraseGeneration} words={model.phraseWords} />
+      {model.flow === "create" && <CreateAdvanced model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">
-        <input type="checkbox" data-testid="onboarding-written-down" checked={written} onChange={(e) => setWritten(e.target.checked)} />
+        <input
+          type="checkbox"
+          data-testid="onboarding-written-down"
+          checked={written}
+          disabled={model.busy}
+          onChange={(e) => setWrittenGen(e.target.checked ? model.phraseGeneration : null)}
+        />
         {t("onboarding.showPhrase.writtenDown")}
       </label>
       <DashButton
         variant="filledBlue"
         size="large"
         fill
-        disabled={!written || unsaved}
+        disabled={!written || unsaved || model.busy}
         data-testid="onboarding-phrase-continue"
         onClick={() => model.confirmWrittenDown()}
       >
@@ -908,14 +907,17 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
   );
 }
 
-export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingModel; onUnsaved: (unsaved: boolean) => void }) {
+export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; onUnsaved: (unsaved: boolean) => void }) {
   const t = useT();
+  const compact = useCompact();
   const id = useId();
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const added = model.bip39Passphrase !== "";
+  const customized = model.wordCount === 24 || added;
   const edit = (next: { text?: string; confirmation?: string }) => {
     const nextText = next.text ?? text;
     const nextConfirmation = next.confirmation ?? confirmation;
@@ -931,65 +933,103 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
     model.setBip39Passphrase(text);
     edit({ text: "", confirmation: "" });
   };
+  const renderAdded = (interactive: boolean) => (
+    <div
+      className="onboarding-advanced"
+      data-testid={interactive ? "create-bip39-passphrase" : undefined}
+      aria-hidden={interactive ? undefined : true}
+      inert={interactive ? undefined : true}
+    >
+      <p className="onboarding-warning" role={interactive ? "note" : undefined} data-testid={interactive ? "create-bip39-warning" : undefined}>
+        {t("onboarding.createPassphrase.warning")}
+      </p>
+      <p className="form-ok" role={interactive ? "status" : undefined} data-testid={interactive ? "create-bip39-added" : undefined}>
+        {t("onboarding.createPassphrase.added")}
+      </p>
+      <DashButton
+        variant="tintedGray"
+        data-testid={interactive ? "create-bip39-remove" : undefined}
+        disabled={!interactive}
+        tabIndex={interactive ? undefined : -1}
+        onClick={() => {
+          setAcknowledged(false);
+          model.setBip39Passphrase("");
+        }}
+      >
+        {t("onboarding.createPassphrase.remove")}
+      </DashButton>
+    </div>
+  );
   const warning = (
     <p className="onboarding-warning" role="note" data-testid="create-bip39-warning">
       {t("onboarding.createPassphrase.warning")}
     </p>
   );
-  if (added)
-    return (
-      <div className="onboarding-advanced" data-testid="create-bip39-passphrase">
-        {warning}
-        <p className="form-ok" role="status" data-testid="create-bip39-added">
-          {t("onboarding.createPassphrase.added")}
-        </p>
-        <DashButton
-          variant="tintedGray"
-          data-testid="create-bip39-remove"
-          onClick={() => {
-            setAcknowledged(false);
-            model.setBip39Passphrase("");
-          }}
-        >
-          {t("onboarding.createPassphrase.remove")}
-        </DashButton>
-      </div>
-    );
+  // On a phone the link sits behind the sheet, so its label stays steady while the sheet opens.
+  const summary = t((compact ? customized : !open && customized) ? "onboarding.options.custom" : "onboarding.advanced");
   return (
-    <AdvancedDisclosure testId="create-bip39-passphrase" summary={t("onboarding.createPassphrase.title")}>
-      <p className="onboarding-note">{t("onboarding.createPassphrase.text")}</p>
-      {warning}
-      <form className="secret-form" onSubmit={submit}>
-        <div className="form-field">
-          <label htmlFor={`${id}-new`}>{t("components.phrase.bip39")}</label>
-          <input id={`${id}-new`} type="password" autoComplete="off" data-testid="create-bip39-new" value={text} onChange={(e) => edit({ text: e.target.value })} />
+    <>
+      <AdvancedDisclosure testId="create-advanced" summary={summary} onOpenChange={setOpen}>
+        <div className="onboarding-advanced-body">
+          <label className="check-row">
+            <SwitchInput
+              data-testid="onboarding-24-words"
+              checked={model.wordCount === 24}
+              aria-disabled={model.busy || undefined}
+              onChange={(e) => {
+                if (!model.busy) void model.setWordCount(e.target.checked ? 24 : 12);
+              }}
+            />
+            {t("onboarding.welcome.words24")}
+          </label>
+          {model.wordCountError && (
+            <p className="form-problem" role="alert" data-testid="onboarding-wordcount-error">
+              {model.wordCountError}
+            </p>
+          )}
+          {added ? (
+            open && <div className="onboarding-advanced-section">{renderAdded(true)}</div>
+          ) : (
+            <div className="onboarding-advanced-section" data-testid="create-bip39-passphrase">
+              <span className="scan-start-title">{t("onboarding.createPassphrase.submit")}</span>
+              <p className="onboarding-note">{t("onboarding.createPassphrase.text")}</p>
+              {warning}
+              <form className="secret-form" onSubmit={submit}>
+                <div className="form-field">
+                  <label htmlFor={`${id}-new`}>{t("components.phrase.bip39")}</label>
+                  <input id={`${id}-new`} type="password" autoComplete="off" data-testid="create-bip39-new" value={text} onChange={(e) => edit({ text: e.target.value })} />
+                </div>
+                <div className="form-field">
+                  <label htmlFor={`${id}-repeat`}>{t("components.passphrase.repeat")}</label>
+                  <input id={`${id}-repeat`} type="password" autoComplete="off" data-testid="create-bip39-repeat" value={confirmation} onChange={(e) => edit({ confirmation: e.target.value })} />
+                </div>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="create-bip39-acknowledge"
+                    checked={acknowledged}
+                    onChange={(e) => {
+                      setAcknowledged(e.target.checked);
+                      setError(null);
+                    }}
+                  />
+                  {t("onboarding.createPassphrase.acknowledgement")}
+                </label>
+                {error && (
+                  <p className="form-problem" role="alert" data-testid="create-bip39-error">
+                    {error}
+                  </p>
+                )}
+                <DashButton type="submit" variant="tintedBlue" fill data-testid="create-bip39-submit" disabled={!text}>
+                  {t("onboarding.createPassphrase.submit")}
+                </DashButton>
+              </form>
+            </div>
+          )}
         </div>
-        <div className="form-field">
-          <label htmlFor={`${id}-repeat`}>{t("components.passphrase.repeat")}</label>
-          <input id={`${id}-repeat`} type="password" autoComplete="off" data-testid="create-bip39-repeat" value={confirmation} onChange={(e) => edit({ confirmation: e.target.value })} />
-        </div>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            data-testid="create-bip39-acknowledge"
-            checked={acknowledged}
-            onChange={(e) => {
-              setAcknowledged(e.target.checked);
-              setError(null);
-            }}
-          />
-          {t("onboarding.createPassphrase.acknowledgement")}
-        </label>
-        {error && (
-          <p className="form-problem" role="alert" data-testid="create-bip39-error">
-            {error}
-          </p>
-        )}
-        <DashButton type="submit" variant="tintedBlue" fill data-testid="create-bip39-submit" disabled={!text}>
-          {t("onboarding.createPassphrase.submit")}
-        </DashButton>
-      </form>
-    </AdvancedDisclosure>
+      </AdvancedDisclosure>
+      {added && (compact || !open) && renderAdded(!open)}
+    </>
   );
 }
 

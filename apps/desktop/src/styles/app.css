@@ -6053,6 +6053,20 @@ select.verbatim,
   margin-bottom: var(--dw-space-s);
 }
 
+.onboarding-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.onboarding-advanced-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
 .check-row {
   display: flex;
   align-items: center;
