@@ -1747,6 +1747,7 @@ pub(super) fn spend_quote(
             max_duffs: 0,
             max_credits: total,
         },
+        transitions: 1,
     }
 }
 

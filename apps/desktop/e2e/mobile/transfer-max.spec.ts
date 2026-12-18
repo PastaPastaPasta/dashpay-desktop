@@ -254,7 +254,7 @@ for (const [from, to] of ROUTES)
 for (const to of ["core", "platform"] as const)
   for (const when of ["while Max is quoted", "after Max fills"] as const)
     test(`shielded → ${to}: the most one move takes is read ${when}; Max fills and stays on in every frame`, async ({ page }, info) => {
-      await open(page, info.project.name, { scenario: "shielded-many-notes", extra: "&hold=shielded_most" });
+      await open(page, info.project.name, { scenario: "shielded-many-notes-own-key", extra: "&hold=shielded_most" });
       await route(page, "shielded", to);
       await sample(page);
       const quoted = when === "while Max is quoted";
@@ -263,14 +263,14 @@ for (const to of ["core", "platform"] as const)
       if (quoted) {
         await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: [string][] }).__sent.some(([c]) => c === "shielded_move_quote"))).toBe(true);
         await page.evaluate(() => window.__dwFixture!.release("shielded_most" as never));
-        await expect(page.getByTestId("transfer-limit-take")).toHaveText(/\d/, { timeout: 15_000 });
+        await expect(page.getByTestId("transfer-limit")).toHaveText(/\d/, { timeout: 15_000 });
         await settle(page);
         await page.evaluate(() => (window as unknown as { __quote: () => void }).__quote());
       }
       await expect(max(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
       if (!quoted) {
         await page.evaluate(() => window.__dwFixture!.release("shielded_most" as never));
-        await expect(page.getByTestId("transfer-limit-take")).toHaveText(/\d/, { timeout: 15_000 });
+        await expect(page.getByTestId("transfer-limit")).toHaveText(/\d/, { timeout: 15_000 });
       }
       await framesAfter(page, (await frames(page)).length);
       const all = await frames(page);
