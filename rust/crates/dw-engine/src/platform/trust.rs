@@ -1140,7 +1140,8 @@ fn multi_thread_handle() -> Option<tokio::runtime::Handle> {
 
 /// Handle given to `SdkBuilder::with_context_provider`: quorum keys from the
 /// layered provider; contracts, token configurations and the activation
-/// height from what this build holds (rule 6), with no network: a strict
+/// height from what this build holds (rule 6), plus the contracts a
+/// `dashpay://sign` approval fetched with proof, with no network: a strict
 /// session never contacts the trusted service.
 pub(crate) struct SharedContext {
     pub(crate) local: Arc<LocalContextResolver>,

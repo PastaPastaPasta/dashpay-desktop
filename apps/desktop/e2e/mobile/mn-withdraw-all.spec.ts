@@ -40,7 +40,6 @@ test("keys are imported and every evonode's rewards withdrawn with one PIN", asy
   await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("3 evonodes");
   await step(page, "choose");
   await all.getByTestId("mn-withdraw-all-to-wallet").tap();
-  await all.getByTestId("mn-withdraw-all-ack").check();
   await step(page, "to-wallet");
   await all.getByTestId("mn-withdraw-all-next").tap();
   await expect(all.getByTestId("mn-withdraw-all-review")).toContainText("2.275");

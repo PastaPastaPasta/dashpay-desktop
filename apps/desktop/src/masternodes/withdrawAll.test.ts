@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppError, MasternodeRow, MnWithdrawal, MnWithdrawalQuote } from "../api/generated/types";
 import { row as fixtureRow } from "../fixture/masternodes";
-import { ackKey, candidates, entryOf, holdsRewards, offersWithdrawAll, paysTo, pooled, requestOf, type RunApi, type RunItem, type RunStatus, runWithdrawals, snapshotOf, totals, unfinished, wasSent } from "./withdrawAll";
+import { candidates, entryOf, holdsRewards, offersWithdrawAll, paysTo, pooled, requestOf, type RunApi, type RunItem, type RunStatus, runWithdrawals, snapshotOf, totals, unfinished, wasSent } from "./withdrawAll";
 
 const err = (code: AppError["code"]): AppError => ({ code, message: code, data: null });
 const PAYOUT = "yPay8vK2Lw2dCsWHrPJeS4tYGmEGQnWm4c";
@@ -11,7 +11,7 @@ const hash = (c: string) => c.repeat(32);
 const evonode = (c: string, patch: Partial<MasternodeRow> = {}): MasternodeRow => fixtureRow(hash(c), null, { kind: "evonode", mine: false, tracked: true, ...patch });
 const quote = (c: string, patch: Partial<MnWithdrawalQuote> = {}): MnWithdrawalQuote => ({
   proTxHash: hash(c), claimableCredits: "5000000", minCredits: "1000000", feeCredits: "200000", expectedDuffs: 4000, open: null,
-  ownerKey: null, ownerDestination: null, ownerPayoutUnknown: false,
+  ownerKey: null, ownerDestination: null,
   payoutKey: { source: { kind: "attached_payout" }, identityKeyId: 1 }, payoutDestination: fixed,
   ...patch,
 });
@@ -56,9 +56,9 @@ describe("an evonode's part in Withdraw all rewards", () => {
   const row = evonode("b1");
 
   it("signs with the payout key when it is held, else the owner key, and is left out with no key", () => {
-    expect(entryOf(row, { quote: quote("b1") })).toMatchObject({ kind: "ready", key: "payout", needsAck: false });
-    expect(entryOf(row, { quote: quote("b1", { ownerKey: { source: { kind: "attached_owner" }, identityKeyId: 0 }, ownerDestination: fixed, ownerPayoutUnknown: true }) })).toMatchObject({ key: "payout", needsAck: false });
-    expect(entryOf(row, { quote: ownerOnly("b1", { ownerPayoutUnknown: true }) })).toMatchObject({ kind: "ready", key: "owner", needsAck: true });
+    expect(entryOf(row, { quote: quote("b1") })).toMatchObject({ kind: "ready", key: "payout" });
+    expect(entryOf(row, { quote: quote("b1", { ownerKey: { source: { kind: "attached_owner" }, identityKeyId: 0 }, ownerDestination: fixed }) })).toMatchObject({ kind: "ready", key: "payout" });
+    expect(entryOf(row, { quote: ownerOnly("b1") })).toMatchObject({ kind: "ready", key: "owner" });
     expect(entryOf(row, { quote: quote("b1", { payoutKey: null }) })).toBeNull();
   });
 
@@ -79,8 +79,8 @@ describe("an evonode's part in Withdraw all rewards", () => {
   });
 
   it("signs with the owner key when the payout key's address can't be fixed yet", () => {
-    const both = quote("b1", { payoutDestination: { kind: "checking", reason: "unverified" }, ownerKey: { source: { kind: "attached_owner" }, identityKeyId: 0 }, ownerDestination: fixed, ownerPayoutUnknown: true });
-    expect(entryOf(row, { quote: both })).toMatchObject({ kind: "ready", key: "owner", needsAck: true });
+    const both = quote("b1", { payoutDestination: { kind: "checking", reason: "unverified" }, ownerKey: { source: { kind: "attached_owner" }, identityKeyId: 0 }, ownerDestination: fixed });
+    expect(entryOf(row, { quote: both })).toMatchObject({ kind: "ready", key: "owner" });
     expect(entryOf(row, { quote: { ...both, ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } } })).toMatchObject({ kind: "skipped", reason: "unverified" });
   });
 
@@ -103,24 +103,12 @@ describe("where each withdrawal pays and what it asks for", () => {
 
   it("requests the whole claimable amount as Withdraw rewards does", () => {
     const payout = ready("c1");
-    expect(requestOf(payout, { kind: "address", address: OTHER }, false)).toEqual({
+    expect(requestOf(payout, { kind: "address", address: OTHER })).toEqual({
       proTxHash: hash("c1"), credits: "5000000", feeCredits: "200000", target: { key: "payout", destination: OTHER, reviewedKey: payout.quote.payoutKey },
     });
-    const unknown = ready("c2", ownerOnly("c2", { ownerPayoutUnknown: true }));
-    expect(requestOf(unknown, { kind: "payout" }, false)).toBeNull();
-    expect(requestOf(unknown, { kind: "payout" }, true)?.target).toEqual({ key: "owner", reviewedAddress: PAYOUT, confirmedNotP2sh: true });
-    expect(requestOf(payout, { kind: "address", address: "  " }, false)).toBeNull();
-  });
-
-  it("ties the unknown-payout tick to the evonodes it was given for", () => {
-    const unknown = (c: string) => ready(c, ownerOnly(c, { ownerPayoutUnknown: true }));
-    expect(ackKey([ready("c1"), ready("c2", ownerOnly("c2"))])).toBe("");
-    const ticked = ackKey([ready("c1"), unknown("c4"), unknown("c3")]);
-    expect(ticked).toBe(`${hash("c3")},${hash("c4")}`);
-    // The same evonodes in another order are the same tick; one more, or one fewer, is not.
-    expect(ackKey([unknown("c3"), unknown("c4")])).toBe(ticked);
-    expect(ackKey([unknown("c3"), unknown("c4"), unknown("c5")])).not.toBe(ticked);
-    expect(ackKey([unknown("c3")])).not.toBe(ticked);
+    const owner = ready("c2", ownerOnly("c2"));
+    expect(requestOf(owner, { kind: "payout" })?.target).toEqual({ key: "owner", reviewedAddress: PAYOUT });
+    expect(requestOf(payout, { kind: "address", address: "  " })).toBeNull();
   });
 
   it("adds the amounts up without a float", () => {
@@ -131,7 +119,7 @@ describe("where each withdrawal pays and what it asks for", () => {
 });
 
 describe("the run", () => {
-  const item = (c: string): RunItem => ({ proTxHash: hash(c), request: requestOf(ready(c), { kind: "payout" }, false)!, snapshot: snapshotOf(quote(c)), grantId: `grant-${c}` });
+  const item = (c: string): RunItem => ({ proTxHash: hash(c), request: requestOf(ready(c), { kind: "payout" })!, snapshot: snapshotOf(quote(c)), grantId: `grant-${c}` });
   const run = async (items: RunItem[], over: Partial<Pick<RunApi, "quote" | "withdraw">> = {}, stopped: () => boolean = () => false) => {
     const seen: [string, RunStatus["kind"]][] = [];
     const calls = {

@@ -2929,7 +2929,7 @@ export type MnWithdrawalKey = "owner" | "payout";
 
 export type MnWithdrawalMark = "received" | "not_received";
 
-export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, ownerPayoutUnknown: boolean, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
+export type MnWithdrawalQuote = { proTxHash: string, ownerKey: MnHeldKey | null, payoutKey: MnHeldKey | null, claimableCredits: string, expectedDuffs: number | null, minCredits: string, feeCredits: string, ownerDestination: MnDestination | null, payoutDestination: MnDestination | null, open: MnWithdrawal | null, };
 
 export type MnWithdrawalRequest = { proTxHash: string, target: MnWithdrawalTarget, credits: string, feeCredits: string, };
 
@@ -2937,7 +2937,7 @@ export type MnWithdrawalReview = { purpose: GrantPurposeSpec, expectedDuffs: num
 
 export type MnWithdrawalState = "signed" | "sent" | "refused" | "superseded" | "couldnt_confirm" | "marked_received" | "marked_not_received" | "done" | "sibling_paid" | "not_executed";
 
-export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, confirmedNotP2sh: boolean, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
+export type MnWithdrawalTarget = { "key": "owner", reviewedAddress: string, } | { "key": "payout", destination: string, reviewedKey: MnHeldKey, };
 
 /**
  * Word-by-word validation for the restore screen.

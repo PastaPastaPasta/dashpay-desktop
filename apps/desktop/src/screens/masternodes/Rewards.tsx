@@ -14,7 +14,7 @@ import type { Display } from "../../format/display";
 import { useT } from "../../i18n";
 import { canAttach, formatCredits, keyRoles, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useEvonodeCredits } from "../../masternodes/queries";
-import { destinationNote, keySource, ownerPayoutUnknownNote, payoutUnconfirmedRefusal, withdrawalRequest, withdrawUnverifiedText } from "../../masternodes/withdraw";
+import { destinationNote, keySource, payoutUnconfirmedRefusal, withdrawalRequest, withdrawUnverifiedText } from "../../masternodes/withdraw";
 import { CredentialField, useCredential } from "./credential";
 import { AddKeySheet } from "./tracking";
 
@@ -238,7 +238,6 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
   const [key, setKey] = useState<MnWithdrawalKey>(quote.payoutKey ? "payout" : "owner");
   const [amount, setAmount] = useState("");
   const [to, setTo] = useState(quote.payoutDestination?.kind === "fixed" ? quote.payoutDestination.address : "");
-  const [ack, setAck] = useState(false);
   const [review, setReview] = useState<(MnWithdrawalReview & { request: MnWithdrawalRequest }) | null>(null);
   const charge = review?.purpose.kind === "masternodeWithdraw" ? creditsToDuffsUp(review.purpose.maxCredits) : null;
   const credential = useCredential(walletId, t(`${P}.passphrase`), charge, !!review);
@@ -250,7 +249,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
   const owner = key === "owner";
   const source = owner ? quote.ownerKey : quote.payoutKey;
   const destination = owner ? quote.ownerDestination : quote.payoutDestination;
-  const note = owner ? ownerPayoutUnknownNote(quote) : null;
+  const p2shBlocked = owner && destination?.kind === "checking" && destination.reason === "owner_payout_p2sh";
   const available = formatCredits(quote.claimableCredits, shown.withUnit);
   const check = async () => {
     if (busy) return;
@@ -259,7 +258,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
     try {
       const duffs = await backend.parseAmount(amount.trim(), shown.unit);
       const credits = duffs && duffs > 0 ? String(BigInt(duffs) * CREDITS_PER_DUFF) : "0";
-      const request = withdrawalRequest(quote, key, credits, to, ack);
+      const request = withdrawalRequest(quote, key, credits, to);
       if (!request) return setError(t(`${P}.range`, { min: formatCredits(quote.minCredits, shown.withUnit), max: available }));
       if (!await recheck()) return setError(t(`${P}.changed`));
       const details = await backend.mnReviewWithdrawal(request);
@@ -305,7 +304,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
           <dt>{t(`${P}.${owner ? "fixed" : "to"}`)}</dt><dd className="mono" dir="ltr">{target.key === "owner" ? target.reviewedAddress : target.destination}</dd>
         </dl>
       </section>
-      {owner && <p className="mg-small">{note && t(`${P}.acknowledged`)} {t(`${P}.ownerWarning`)}</p>}
+      {owner && <p className="mg-small">{t(`${P}.ownerWarning`)}</p>}
       <CredentialField c={credential} busy={busy} testId="mn-withdraw" />
       <footer className="mg-sheet-footer">
         <DashButton variant="tintedGray" size="medium" disabled={busy} onClick={() => setReview(null)}>{t(`${P}.edit`)}</DashButton>
@@ -319,12 +318,19 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
     <div className="segmented" role="group" aria-label={t(`${P}.signedWith`)}>
       {(["owner", "payout"] as const).map((choice) => (choice === "owner" ? quote.ownerKey : quote.payoutKey) && (
         <button type="button" className="segment" key={choice} data-testid={`mn-withdraw-${choice}`} aria-pressed={key === choice}
-          onClick={() => { setKey(choice); setAck(false); setError(null); }}>{t(`masternodes.myMasternodes.keys.name.${choice}`)}</button>
+          onClick={() => { setKey(choice); setError(null); }}>{t(`masternodes.myMasternodes.keys.name.${choice}`)}</button>
       ))}
     </div>
     {source && <span className="mg-small mg-muted">{keySource(source)}</span>}
     {destination?.kind !== "fixed" ? (
-      <p role="status">{destinationNote(destination) ?? t(`${P}.${destination ? "waiting" : "noPayout"}`)}</p>
+      p2shBlocked ? (
+        <div className="mg-notice mg-notice-warning mg-notice-stack mg-small" role="status" data-testid="mn-withdraw-p2sh-blocked">
+          <strong>{t(`${P}.ownerPayoutP2shTitle`)}</strong>
+          <p className="mg-flush">{destinationNote(destination)}</p>
+        </div>
+      ) : (
+        <p role="status">{destinationNote(destination) ?? t(`${P}.${destination ? "waiting" : "noPayout"}`)}</p>
+      )
     ) : <>
       <div className="mg-notice-row">
         <label className="mg-field">{t(`${P}.amount`, { unit: shown.name })}
@@ -334,11 +340,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
       </div>
       {owner ? <div className="mg-field">{t(`${P}.fixed`)}<bdi className="mono">{destination.address}</bdi></div>
         : <PayoutAddress walletId={walletId} to={to} setTo={(value) => { setTo(value); setError(null); }} />}
-      {note && <div className="mg-notice mg-notice-info mg-small">
-        <p>{note.note}</p>
-        <label><input type="checkbox" data-testid="mn-withdraw-ack" checked={ack} onChange={(event) => setAck(event.target.checked)} /> {note.confirm}</label>
-      </div>}
-      <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-next" disabled={!amount.trim() || (!owner && !to.trim()) || (!!note && !ack)} onClick={() => void check()}>{t(`${P}.review`)}</DashButton>
+      <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-next" disabled={!amount.trim() || (!owner && !to.trim())} onClick={() => void check()}>{t(`${P}.review`)}</DashButton>
     </>}
   </>;
 }
