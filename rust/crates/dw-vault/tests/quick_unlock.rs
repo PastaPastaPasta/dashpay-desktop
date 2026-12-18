@@ -1051,7 +1051,9 @@ fn test_IOS_109_destroy_keeps_the_vault_a_recovery_replaced() {
     let wipe = v
         .authorize(GrantPurpose::Wipe, Some(&id), Credential::Passphrase(OTHER))
         .unwrap();
-    let token = v.redeem_grant(&wipe.id, GrantKind::Wipe, Some(&id)).unwrap();
+    let token = v
+        .redeem_grant(&wipe.id, GrantKind::Wipe, Some(&id))
+        .unwrap();
     assert!(v.wipe_wallet_secret(&id, &token).unwrap());
     assert_eq!(
         v.destroy(Credential::Passphrase(OTHER)).unwrap().state,
