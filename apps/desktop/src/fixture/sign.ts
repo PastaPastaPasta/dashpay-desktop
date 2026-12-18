@@ -6,7 +6,6 @@ import type { AppError } from "../api/generated/commands";
 import type { GrantPurposeSpec, LinkRoute, SignSheet } from "../api/generated/types";
 import type { DashPayWorld } from "./dashpay";
 import type { Handlers } from "./handlers";
-import { CHARTER_SHEETS } from "./signCharter";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID, type FixtureGrant, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -26,11 +25,14 @@ export const SIGN_LINKS = {
   broadcastFailed: "519a000000000000000000000000000a",
   rejected: "519a000000000000000000000000000b",
   credits: "519a000000000000000000000000000c",
-  charterElected: "519a000000000000000000000000000d",
-  charterProposal: "519a000000000000000000000000000e",
+  engine: "519a000000000000000000000000000d",
 } as const;
 
 export type SignOutcome = keyof typeof SIGN_LINKS;
+
+/** What the engine's sheet says of a request, without the parts the fixture fills in: the
+ * `engine` request shows `world.signSheet`, a sheet captured from the real engine. */
+export type EngineSignSheet = Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">;
 
 export interface FixtureSign {
   outcome: SignOutcome;
@@ -134,8 +136,9 @@ export function signHandlers({ wallet, dashpay, grant, useGrant }: SignDeps): Ha
     const nowMs = FIXTURE_NOW.getTime();
     const expiresAtSecs = Math.floor(nowMs / 1000) + 600;
 
-    if (l.outcome === "charterElected" || l.outcome === "charterProposal") {
-      const sheet = CHARTER_SHEETS[l.outcome];
+    if (l.outcome === "engine") {
+      const sheet = w.signSheet;
+      if (!sheet) throw fail("invalid_argument", "invalid argument: no engine sheet in the world");
       return {
         ...sheet,
         transitionHash: TRANSITION_HASH,

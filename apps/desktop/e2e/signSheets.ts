@@ -1,14 +1,12 @@
-// dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 // What the engine's `dashpay://sign` sheet says for two of Yappr's moderation-charter requests,
-// captured from live testnet (`testnet_app_sign` `live_testnet_dashpay_sign_uri_file`): an
-// electedCharter create carrying a 0.5 DASH contest deposit, and a submittedCharter create
-// with a 4,090-byte description.
+// captured from live testnet (dw-engine `testnet_app_sign` `live_testnet_dashpay_sign_uri_file`):
+// an electedCharter create carrying a 0.5 DASH contest deposit, and a submittedCharter create
+// with a 4,090-byte description. The fixture's `engine` signing request shows the one a test puts
+// in `world.signSheet`.
 
-import type { SignSheet } from "../api/generated/types";
+import type { EngineSignSheet } from "../src/fixture/sign";
 
-export type CharterSign = "charterElected" | "charterProposal";
-
-export const CHARTER_SHEETS: Record<CharterSign, Omit<SignSheet, "identity" | "username" | "returnsTo" | "expiresAtSecs" | "blockTimeMs" | "grant">> = {
+export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSignSheet> = {
   "charterElected": {
     "transitionHash": "77aeefd20749c4667d6ffe0a9f063af5a8d98d1de7612dc1f49d0559c87587c6",
     "signingKey": {
