@@ -747,12 +747,15 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   // A phone says it is looking while the status is still read, so the card that follows takes its
   // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
   const phone = device.info.mobile;
-  const hint = useHomeCardHintOnce(phone, network.dirName, walletId);
+  const kept = useHomeCardHintOnce(phone, network.dirName, walletId);
   const read = homeCard(inputs);
   const unread = inputs.status === undefined && !inputs.statusError;
   const statusPending = homeCardPending(inputs);
-  const card = !phone ? read : hint === "none" && statusPending ? null : (read ?? (unread || (hint !== null && statusPending) ? lookingCard() : null));
-  const room = useKeptRoom(phone, card !== null && (hint === null || card.state !== "looking"));
+  const [answered, setAnswered] = useState(false);
+  if (!answered && !statusPending) setAnswered(true);
+  const hint = answered || !statusPending ? null : kept;
+  const card = !phone ? read : hint === "none" ? null : (read ?? (unread || hint !== null ? lookingCard() : null));
+  const room = useKeptRoom(phone, card !== null && (hint === null || card.state !== "looking"), card !== null);
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
@@ -760,7 +763,7 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const joinShown = dismissedFor !== walletId && !joinRowDismissed(walletId);
-  const shown: HomeCardHint | null = !phone || statusPending || inputs.statusError ? null : !read || (read.state === "join" && !joinShown) ? "none" : read.state === "join" ? "join" : "card";
+  const shown: HomeCardHint | null = !phone || statusPending || inputs.statusError || inputs.mainFailed ? null : !read || (read.state === "join" && !joinShown) ? "none" : read.state === "join" ? "join" : "card";
   useEffect(() => {
     if (shown) keepHomeCardHint(network.dirName, walletId, shown);
   }, [shown, network.dirName, walletId]);
@@ -809,7 +812,7 @@ function useHomeCardHintOnce(on: boolean, network: string, walletId: string): Ho
 /** Holds History where it was while Home is on screen once the DashPay card above it goes (a state
  * resolved to nothing): an empty spacer takes the card's place, sized in the same layout pass so
  * nothing is drawn moved; shown again, Home lets it go. A phone only. */
-function useKeptRoom(on: boolean, present: boolean): { mark: ReactNode; spacer: ReactNode } {
+function useKeptRoom(on: boolean, present: boolean, drawn = present): { mark: ReactNode; spacer: ReactNode } {
   const mark = useRef<HTMLSpanElement>(null);
   const anchor = useRef<number | null>(null);
   const tries = useRef(0);
@@ -835,6 +838,7 @@ function useKeptRoom(on: boolean, present: boolean): { mark: ReactNode; spacer: 
       if (pad !== 0) setPad(0);
       return;
     }
+    if (drawn) return;
     // A few corrections at most: the spacer's own margins settle in one.
     const diff = anchor.current === null ? 0 : anchor.current - offset;
     if (Math.abs(diff) > 0.5 && tries.current < 3) {

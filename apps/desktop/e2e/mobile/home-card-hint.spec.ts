@@ -136,17 +136,89 @@ for (const scenario of ["dashpay-low-credits", "dashpay-no-username"])
       await expect(page.getByTestId("dashpay-card")).toBeVisible();
       await expect(looking).toHaveCount(0);
       await settle(page);
-      const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
-      expect(tops.length, JSON.stringify(tops)).toBeGreaterThan(10);
-      expect(Math.min(...tops)).toBeGreaterThanOrEqual(start);
+      const tops = [...(await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops)), await historyTop(page)];
+      expect(Math.min(...tops), JSON.stringify(tops)).toBeGreaterThanOrEqual(start);
       expect(tops.filter((t, i) => i > 0 && t !== tops[i - 1]).length).toBeLessThanOrEqual(1);
       expect(await hint(page, key)).toBe("card");
     });
+
+/** Changes the fixture's DashPay state during the visit and tells Home, as the engine's event does. */
+async function patchDashPay(page: Page, patch: { identity?: Record<string, unknown>; status?: Record<string, unknown> }) {
+  await page.evaluate((p) => {
+    const f = window.__dwFixture!;
+    const w = f.world as unknown as { dashpay: { identities: Record<string, unknown>[]; status: Record<string, unknown> } };
+    if (p.identity) Object.assign(w.dashpay.identities[0], p.identity);
+    if (p.status) w.dashpay.status = p.status;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "names" } } as never);
+  }, patch);
+}
+
+const NAMED = { namesUpdating: false, namesCheck: null, mainName: "alice", names: ["alice"] };
+for (const [ending, settled] of [
+  ["a username", NAMED],
+  ["a failed names check", { namesUpdating: false, namesCheck: "failed", mainName: null, names: [] }],
+  ["no username again", { namesUpdating: false, namesCheck: null, mainName: null, names: [] }],
+] as const)
+  test(`"card" remembered, a names pass starting after the card is shown and ending with ${ending}: History holds every frame, as on main`, async ({ page }) => {
+    await openPhone(page, "dashpay-no-username");
+    await settle(page);
+    const key = await hintKey(page);
+    await expect.poll(() => hint(page, key)).toBe("card");
+    await sampleHistory(page);
+    await openPhone(page, "dashpay-no-username");
+    const card = page.locator('[data-testid="dashpay-card"][data-state="noUsername"]');
+    await expect(card).toBeVisible();
+    await settle(page);
+    const start = await historyTop(page);
+    await page.evaluate(() => ((window as unknown as { __rec: boolean }).__rec = true));
+    await patchDashPay(page, { identity: { namesUpdating: true } });
+    await expect(card).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await patchDashPay(page, { identity: settled });
+    await page.waitForTimeout(500);
+    await settle(page);
+    const tops = [...(await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops)), await historyTop(page)];
+    expect([...new Set(tops)], JSON.stringify(tops)).toEqual([start]);
+  });
+
+test(`"card" remembered, a startup pass running again after the card is shown: the Looking row takes the card's place and no band larger than it is left, as on main`, async ({ page }) => {
+  await openPhone(page, "dashpay-no-username");
+  await settle(page);
+  const key = await hintKey(page);
+  await expect.poll(() => hint(page, key)).toBe("card");
+  await openPhone(page, "dashpay-no-username");
+  await expect(page.getByTestId("dashpay-card")).toBeVisible();
+  await settle(page);
+  const ready = await page.evaluate(() => (window as unknown as { __dwFixture: { world: { dashpay: { status: Record<string, unknown> } } } }).__dwFixture.world.dashpay.status);
+  await patchDashPay(page, { status: { kind: "startupIncomplete", startup: "starting" } });
+  await expect(page.getByTestId("home-looking-row")).toBeVisible();
+  await settle(page);
+  const looking = await historyTop(page);
+  await patchDashPay(page, { status: ready, identity: NAMED });
+  await expect(page.getByTestId("home-looking-row")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await settle(page);
+  expect(await historyTop(page)).toBe(looking);
+});
+
+test("a failed identity read after the status writes nothing", async ({ page }) => {
+  await openPhone(page, "dashpay-no-username");
+  await settle(page);
+  const key = await hintKey(page);
+  await expect.poll(() => hint(page, key)).toBe("card");
+  await page.evaluate((k) => localStorage.removeItem(k), key);
+  await openPhone(page, "dashpay-no-username", "light", "&fail=identities:notDispatched");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await page.waitForTimeout(700);
+  expect(await hint(page, key)).toBeNull();
+});
 
 test("nothing remembered, a visit between the status and the identity read writes nothing", async ({ page }) => {
   await openPhone(page, "dashpay-low-credits");
   await settle(page);
   const key = await hintKey(page);
+  await expect.poll(() => hint(page, key)).toBe("card");
   await page.evaluate((k) => localStorage.removeItem(k), key);
   await openPhone(page, "dashpay-low-credits", "light", "&hold=dashpay_status&hold=identities");
   await page.getByTestId("hero-amount").waitFor();

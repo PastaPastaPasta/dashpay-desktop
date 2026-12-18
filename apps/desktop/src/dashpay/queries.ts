@@ -338,6 +338,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       statusError: status.isError,
       main: shown,
       mainUnread: main !== null && identities.data === undefined && !identities.isError,
+      mainFailed: main !== null && identities.isError,
       registration,
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,

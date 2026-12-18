@@ -94,6 +94,8 @@ export interface StatusInputs {
   main: IdentitySummary | undefined;
   /** The status names a main identity whose summary has no answer yet (a failed read is not unread). */
   mainUnread?: boolean;
+  /** The main identity's summary read failed. */
+  mainFailed?: boolean;
   /** The registration the `registering` status names, `undefined` while unread or missing. */
   registration: RegistrationStatus | undefined;
   lock: LockStateName | undefined;

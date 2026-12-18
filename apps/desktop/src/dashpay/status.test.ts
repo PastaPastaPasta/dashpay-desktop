@@ -501,6 +501,9 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "starting" }))).toBe(true);
     expect(homeCardPending(inputs(READY, { mainUnread: true }))).toBe(true);
     expect(homeCardPending(inputs(READY, { main: summary({ mainName: null, names: [], namesUpdating: true }) }))).toBe(true);
+    expect(homeCardPending(inputs(READY, { main: summary({ mainName: null, names: [], namesCheck: "pending" }) }))).toBe(true);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "ready" }))).toBe(true);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "noIdentity" }))).toBe(true);
   });
 
   it("is not pending once there is an answer: a card, nothing to show, or a failure", () => {
@@ -510,5 +513,13 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs(READY, { mainUnread: false }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "noIdentity", reason: null }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "discoveryFailed" }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { main: summary({ mainName: null, names: [], namesCheck: "failed" }) }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { main: summary({ namesUpdating: true }) }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { mainFailed: true }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "registering", draft: "reg-1" }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "contestPending", identity: "A", label: "alice", endsAt: null, votePollMs: null }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "identityUnsettled" }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "notRun" }))).toBe(false);
+    expect(homeCardPending(inputs(READY, { statusError: true, mainUnread: true }))).toBe(false);
   });
 });
