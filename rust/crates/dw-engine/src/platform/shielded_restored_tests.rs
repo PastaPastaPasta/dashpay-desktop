@@ -1117,7 +1117,7 @@ fn a_payment_from_core_is_tied_to_the_one_lock_that_paid_it() {
         shield_leg(1, LOCK, LOCKED_AT),
         shield_leg(2, LOCK + 1_000, LOCKED_AT),
     ];
-    assert_eq!(tied(&[paid.clone()], &locks), [(paid.id, txid(1))]);
+    assert_eq!(tied(std::slice::from_ref(&paid), &locks), [(paid.id, txid(1))]);
     // A row the device recorded reads the same as the scan's.
     let recorded = ShieldedActivityEntry {
         created_at_ms: LOCKED_AT * 1000,
@@ -1125,7 +1125,7 @@ fn a_payment_from_core_is_tied_to_the_one_lock_that_paid_it() {
     };
     assert_eq!(tied(&[recorded], &locks), [(paid.id, txid(1))]);
     // No lock of its amount, or one only pending: nothing.
-    assert!(tied(&[paid.clone()], &locks[1..]).is_empty());
+    assert!(tied(std::slice::from_ref(&paid), &locks[1..]).is_empty());
     let pending = ShieldedActivityEntry {
         status: Status::Pending,
         ..paid
