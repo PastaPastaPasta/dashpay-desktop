@@ -230,12 +230,106 @@ fn the_owners_case_moves_17_03_in_two_transitions() {
 #[test]
 fn max_stops_at_the_ceiling_of_transitions() {
     let v = version(LATEST);
-    let notes: Vec<ShieldedNote> = (0..60).map(|n| note(n, DASH / 10)).collect();
+    let max = moves::MAX_TRANSITIONS;
+    let notes: Vec<ShieldedNote> = (0..6 * max as u64 + 6)
+        .map(|n| note(n, DASH / 10))
+        .collect();
     let (all, every) = whole_of(&notes, To::Core, v);
-    assert_eq!(all, 8 * (6 * (DASH / 10) - wfee(6)));
+    assert_eq!(all, max as u64 * (6 * (DASH / 10) - wfee(6)));
     assert!(!every);
-    assert!(plan_of(&notes, all, To::Core, v).unwrap().len() == moves::MAX_TRANSITIONS);
+    assert_eq!(plan_of(&notes, all, To::Core, v).unwrap().len(), max);
     assert!(plan_of(&notes, all + 1, To::Core, v).is_none());
+}
+
+/// Sixty-six notes of 0.1 (6.6 DASH), more than eight transitions take:
+/// on the vault's key Max is the whole balance less eleven transitions'
+/// fees, to the Dash wallet and to Platform. Its quote says eleven
+/// transitions and their summed fee, and one grant sends all eleven.
+#[test]
+fn max_moves_sixty_six_notes_whole_in_eleven_transitions() {
+    let tenths = || (0..66).map(|n| note(n, DASH / 10)).collect::<Vec<_>>();
+    for to in [To::Core, To::Platform] {
+        let (kind, fee) = match to {
+            To::Core => (moves::ShieldedSpendKind::Core, wfee(6)),
+            To::Platform => (moves::ShieldedSpendKind::Platform, ufee(6)),
+        };
+        let fx = Fixture::new(0);
+        let lib = wallet_of(tenths());
+        let one = 6 * (DASH / 10) - fee;
+        let most = most_of(&fx, &lib, kind, moves::MAX_TRANSITIONS);
+        assert_eq!(
+            (most.whole, most.whole_every, most.rest),
+            (11 * one, true, 0),
+            "{to:?}"
+        );
+        let q = quote(&fx, &lib, to, most.whole).unwrap();
+        assert_eq!(
+            (q.transitions, q.fee_credits, q.total_credits),
+            (11, 11 * fee, 66 * (DASH / 10)),
+            "{to:?}"
+        );
+        let got = start(&fx, &lib, to, most.whole, &fx.grant(q.total_credits)).unwrap();
+        assert_eq!(
+            (got.view.state, got.view.transitions, got.view.fee_credits),
+            (State::Done, 11, 11 * fee),
+            "{to:?}"
+        );
+        assert_eq!(lib.spent().len(), 11, "{to:?}");
+        assert!(lib.notes_now.lock().unwrap().as_ref().unwrap().is_empty());
+    }
+}
+
+/// A quote says how many transitions it takes: one for what one
+/// transition carries, else the plan's.
+#[test]
+fn a_quote_says_how_many_transitions_it_takes() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let q = quote(&fx, &lib, To::Core, DASH).unwrap();
+    assert_eq!(q.transitions, 1);
+    let all = 6 * DASH + 3 * (DASH / 2) - wfee(6) - wfee(3);
+    let q = quote(&fx, &lib, To::Core, all).unwrap();
+    assert_eq!((q.transitions, q.fee_credits), (2, wfee(6) + wfee(3)));
+}
+
+/// Beyond what one move takes, Max says what later moves would move: on a
+/// lease's own key, the five transitions' rest; past the vault key's
+/// ceiling, the transitions over it. A Send is one transition, never more.
+#[test]
+fn max_says_what_later_moves_would_move() {
+    let fx = Fixture::new(0);
+    let core = moves::ShieldedSpendKind::Core;
+    let one = 6 * (DASH / 10) - wfee(6);
+    let lib = wallet_of((0..66).map(|n| note(n, DASH / 10)).collect());
+    let own = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS_OWN_KEY);
+    assert_eq!(
+        (own.whole, own.whole_every, own.rest),
+        (5 * one, false, 6 * one)
+    );
+    let send = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Send,
+        moves::MAX_TRANSITIONS,
+    );
+    assert_eq!(send.rest, 0);
+
+    let max = moves::MAX_TRANSITIONS as u64;
+    let lib = wallet_of((0..6 * max + 6).map(|n| note(n, DASH / 10)).collect());
+    let most = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS);
+    assert_eq!(
+        (most.whole, most.whole_every, most.rest),
+        (max * one, false, one)
+    );
+
+    // Notes worth less than their fee move in no move: nothing is left for
+    // a later one.
+    let mut notes = nine();
+    let action = wfee(3) - wfee(2);
+    notes.extend((30..33).map(|n| note(n, action / 2)));
+    let lib = wallet_of(notes);
+    let most = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS);
+    assert_eq!((most.whole_every, most.rest), (false, 0));
 }
 
 /// A note worth less than the fee of its action, and a last transition
@@ -1662,10 +1756,32 @@ fn a_note_received_mid_move_waits_and_never_stops_the_move() {
 
 // MARK: a lease's own key
 
+/// What later moves would move never counts more than they move: a note
+/// over one withdrawal's limit counts that limit to the Dash wallet, its
+/// change none.
+#[test]
+fn later_moves_never_count_a_notes_change() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let cap = Rules::at(v).unwrap().max;
+    let one = 6 * (DASH / 10) - wfee(6);
+    let tenths: Vec<ShieldedNote> = (0..66).map(|n| note(n, DASH / 10)).collect();
+    let lib = wallet_of_sources(vec![note(70, cap + DASH)], tenths);
+    let core = moves::ShieldedSpendKind::Core;
+    let own = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS_OWN_KEY);
+    assert_eq!((own.whole, own.rest), (cap + 4 * one, 7 * one));
+    let most = most_of(&fx, &lib, core, moves::MAX_TRANSITIONS);
+    assert_eq!(
+        (most.whole, most.whole_every, most.rest),
+        (cap + 11 * one, false, 0)
+    );
+}
+
 /// A move whose lease will hold its own key (a locked vault opened for the
 /// payment alone) plans at most `MAX_TRANSITIONS_OWN_KEY` transitions, so it
 /// ends before that key lapses; on the vault's own key it plans up to
-/// `MAX_TRANSITIONS`. Max says so, and more is refused before anything.
+/// `MAX_TRANSITIONS`. Max says so and what later moves take, and more is
+/// refused before anything.
 #[test]
 fn a_locked_vaults_move_plans_at_most_five_transitions() {
     const PASS: &[u8] = b"move passphrase";
@@ -1678,9 +1794,11 @@ fn a_locked_vaults_move_plans_at_most_five_transitions() {
         })
         .unwrap()
     };
-    // The vault's own key: up to eight.
+    // The vault's own key: every note, in seventeen transitions.
     assert_eq!(moves::ceiling(&fx.s), moves::MAX_TRANSITIONS);
-    assert_eq!(most(&fx, &lib).whole, 8 * one);
+    let all = 16 * one + 4 * (DASH / 10) - wfee(4);
+    let whole = most(&fx, &lib);
+    assert_eq!((whole.whole, whole.whole_every, whole.rest), (all, true, 0));
     let got = start(&fx, &lib, To::Core, 8 * one, &fx.grant(10 * DASH)).unwrap();
     assert_eq!((got.view.state, got.view.transitions), (State::Done, 8));
 
@@ -1700,6 +1818,7 @@ fn a_locked_vaults_move_plans_at_most_five_transitions() {
     let capped = most(&fx, &lib);
     assert_eq!(capped.whole, 5 * one);
     assert!(!capped.whole_every);
+    assert_eq!(capped.rest, all - 8 * one - 5 * one);
     let grant = || {
         let purpose = dw_vault::GrantPurpose::PlatformOp {
             max_duffs: 0,
@@ -1714,8 +1833,8 @@ fn a_locked_vaults_move_plans_at_most_five_transitions() {
     };
     let own = grant();
     assert_eq!(fx.s.vault.grant_holds_key(&own), Some(true));
-    // Reviewed at eight (the vault unlocked), confirmed at five: "move up to
-    // what five take first", not a balance short of it.
+    // Reviewed with the vault unlocked, confirmed at five: "move up to what
+    // five take first", not a balance short of it.
     let e = start(&fx, &lib, To::Core, 6 * one, &own).unwrap_err();
     assert!(
         matches!(e, ShieldedError::TooManyNotes { most, .. } if most == capped.whole),
@@ -2387,36 +2506,40 @@ fn a_failed_tip_transition_the_library_holds_is_pending_and_kept_charged() {
     assert_eq!(lib.spent().len(), 2, "never sent again");
 }
 
-/// The ceilings count every transition, whatever its account: eight on the
-/// vault's key, five on a key of the payment's own.
+/// The ceilings count every transition, whatever its account:
+/// `MAX_TRANSITIONS` on the vault's key, five on a key of the payment's own.
 #[test]
 fn the_ceilings_count_transitions_of_every_account() {
     let v = version(LATEST);
     let fx = Fixture::new(0);
+    let max = moves::MAX_TRANSITIONS;
     let tenth = |n: u64| note(n, DASH / 10);
     let own: Vec<ShieldedNote> = (0..18).map(tenth).collect();
-    let tips: Vec<ShieldedNote> = (100..150).map(tenth).collect();
+    // One transition more than the ceiling: three of account 0's, the rest
+    // the tip account's.
+    let tips: Vec<ShieldedNote> = (18..18 + 6 * (max as u64 - 2)).map(tenth).collect();
     let one = 6 * (DASH / 10) - wfee(6);
     let lib = wallet_of_sources(own.clone(), tips.clone());
-    for (ceiling, want) in [
-        (moves::MAX_TRANSITIONS, 8),
-        (moves::MAX_TRANSITIONS_OWN_KEY, 5),
-    ] {
+    for (ceiling, want) in [(max, max as u64), (moves::MAX_TRANSITIONS_OWN_KEY, 5)] {
         let most = most_of(&fx, &lib, moves::ShieldedSpendKind::Core, ceiling);
-        assert_eq!((most.whole, most.whole_every), (want * one, false));
+        assert_eq!(
+            (most.whole, most.whole_every, most.rest),
+            (want * one, false, (max as u64 + 1 - want) * one)
+        );
     }
     let mut sources = account_0(&own);
     sources.insert(TIP, tips);
-    let steps = plan_of_sources(&sources, 8 * one, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
-    assert_eq!(
-        steps.iter().map(|s| s.account).collect::<Vec<_>>(),
-        [0, 0, 0, TIP, TIP, TIP, TIP, TIP]
-    );
+    let all = max as u64 * one;
+    let steps = plan_of_sources(&sources, all, To::Core, v, max).unwrap();
+    let accounts: Vec<u32> = steps.iter().map(|s| s.account).collect();
+    assert_eq!(accounts[..4], [0, 0, 0, TIP]);
+    assert_eq!(accounts.len(), max);
     assert!(plan_of_sources(&sources, 8 * one, To::Core, v, 5).is_none());
-    // More than eight move: the ceiling, not a shortfall, so the most one move takes.
-    let e = quote(&fx, &lib, To::Core, 8 * one + 1).unwrap_err();
+    // More than the ceiling moves: the ceiling, not a shortfall, so the most
+    // one move takes.
+    let e = quote(&fx, &lib, To::Core, all + 1).unwrap_err();
     assert!(
-        matches!(e, ShieldedError::TooManyNotes { most, .. } if most == 8 * one),
+        matches!(e, ShieldedError::TooManyNotes { most, .. } if most == all),
         "{e:?}"
     );
 }
@@ -2865,21 +2988,23 @@ fn every_most_a_refusal_names_quotes() {
 #[test]
 fn the_ceiling_is_refused_as_the_most_one_move_takes_not_as_a_fee() {
     let fx = Fixture::new(0);
-    let lib = wallet_of((0..60).map(|n| note(n, DASH / 10)).collect());
+    let max = moves::MAX_TRANSITIONS as u64;
+    let lib = wallet_of((0..6 * max + 6).map(|n| note(n, DASH / 10)).collect());
     let one = 6 * (DASH / 10) - wfee(6);
-    let e = quote(&fx, &lib, To::Core, 8 * one + DASH / 10).unwrap_err();
+    let e = quote(&fx, &lib, To::Core, max * one + DASH / 10).unwrap_err();
     let ShieldedError::TooManyNotes { most, .. } = e else {
         panic!("{e:?}")
     };
-    assert_eq!(most, 8 * one);
-    let every = 10 * one;
-    let e = quote(&fx, &lib, To::Core, 6 * DASH).unwrap_err();
+    assert_eq!(most, max * one);
+    let every = (max + 1) * one;
+    let balance = (6 * max + 6) * (DASH / 10);
+    let e = quote(&fx, &lib, To::Core, balance).unwrap_err();
     let ShieldedError::InsufficientFunds { needed, available } = e else {
         panic!("{e:?}")
     };
     assert_eq!(
-        (available, available - (needed - 6 * DASH)),
-        (6 * DASH, every)
+        (available, available - (needed - balance)),
+        (balance, every)
     );
 }
 

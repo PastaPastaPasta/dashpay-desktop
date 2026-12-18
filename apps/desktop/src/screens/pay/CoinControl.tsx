@@ -248,6 +248,7 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
 }
 
 interface Props {
+  trezor?: boolean;
   walletId: string;
   network: NetworkInfo;
   advanced: Advanced;
@@ -266,7 +267,7 @@ function CoinChoices(props: Props & { chosen: string | null; onChoose: () => voi
   return (
     <fieldset className="radio-group" data-testid="coin-choice">
       <legend>{t("pay.coins.payWith")}</legend>
-      {choices.map((c) => (
+      {choices.filter((c) => !props.trezor || c.id !== "mixed").map((c) => (
         <span key={c.id} className="coin-choice-row">
           {/* A press on the choice (its dot or its words) opens the coins; arrow keys and the click a
               label passes to its radio (detail 0) only choose (Choose coins opens them). */}
@@ -333,7 +334,7 @@ function PhoneAdvanced(props: Props & { fee: number | null }) {
     <div className="coin-control coin-control-rows ph-group" data-testid="pay-advanced">
       <ChoiceOnPhone
         title={t("pay.coins.payWith")}
-        choices={COIN_CHOICES.map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
+        choices={COIN_CHOICES.filter((c) => !props.trezor || c.id !== "mixed").map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
         current={advanced.coins}
         testId="coin-choice-row"
         onPick={(coins) => {

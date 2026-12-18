@@ -60,6 +60,7 @@ export interface ToolsWorld {
   /** A signed mixing round still holds its inputs: `reset_chain_data` is refused. */
   inputsHeld: boolean;
   addressBook: Record<string, AddressBookEntry[]>;
+  messages: Record<string, string>;
   psbts: Record<string, FixturePsbt>;
   /** Every PSBT broadcast, in order. */
   broadcasts: string[];
@@ -117,6 +118,7 @@ export function newToolsWorld(main: FixtureWallet): ToolsWorld {
     historyGap: null,
     inputsHeld: false,
     addressBook: { [walletId]: newAddressBook(main) },
+    messages: {},
     psbts: {
       [FIXTURE_PSBT.unsigned]: {
         outputs: [
@@ -278,7 +280,7 @@ function psbtOf(world: World, psbt: string): FixturePsbt {
   return p;
 }
 
-function analyze(world: World, deps: ToolsDeps, walletId: string | null, p: FixturePsbt): PsbtAnalysis {
+function analyze(world: World, deps: ToolsDeps, walletId: string | null, p: FixturePsbt, psbt: string): PsbtAnalysis {
   const watchOnly = walletId !== null && deps.wallet(world, walletId).summary.watchOnly;
   const device = watchOnly && walletId === p.signer && p.signedInputs === 0 && p.fee !== null;
   const outputs = p.outputs.map((o) => ({ ...o, isMine: o.isMine && walletId === p.signer }));
@@ -291,6 +293,7 @@ function analyze(world: World, deps: ToolsDeps, walletId: string | null, p: Fixt
     status: p.fee === null ? "missingInputInfo" : p.signedInputs === p.inputs ? "complete" : "needsSignatures",
     signability: walletId === null ? "noWallet" : device ? "trezor" : watchOnly ? "watchOnly" : walletId === p.signer ? "canSign" : "noMatchingKeys",
     externalSent: p.fee === null ? null : externalSent,
+    finalizedTxid: p.inputs === p.signedInputs ? txidOf(psbt) : null,
     unsignedTxid: txidOf(`unsigned:${p.tx}`),
   };
 }
@@ -402,7 +405,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
 
   function signPayment(world: World, walletId: string, psbt: string, grantId: string, device: boolean) {
     const payment = psbtOf(world, psbt);
-    const analysis = analyze(world, deps, walletId, payment);
+    const analysis = analyze(world, deps, walletId, payment, psbt);
     const auth = grant(world, grantId, walletId, ["spend"]);
     if (!auth) throw fail("vault.grant_invalid", "grant invalid");
     useGrant(world, grantId);
@@ -601,16 +604,35 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     verify_message: ({ address, signature: sig, message }, { world }) => verify(world, address, sig, message),
 
     // PSBT (QT-076…079)
-    analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt)),
+    analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt), psbt),
     // Signs every input the wallet holds the key of, under a `spend` grant covering the total.
     sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, false),
     trezor_sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, true),
-    broadcast_psbt: ({ psbt }, { world }) => {
+    tx_message: ({ walletId, txid }, { world }) => world.tools.messages[`${walletId}:${txid}`] ?? null,
+    broadcast_psbt: ({ psbt, draft }, { world }) => {
       const p = psbtOf(world, psbt);
+      if (draft !== null && world.send.rescanHold) throw refused("rescanFirst");
       if (p.signedInputs < p.inputs) throw fail("psbt.not_complete", "inputs left unsigned");
       if (!world.sync.running) throw fail("psbt.no_peers", "no peers");
+      const txid = txidOf(psbt);
+      if (draft !== null) {
+        const d = world.send.drafts[draft];
+        if (!d) throw fail("app.unknown_handle", "draft closed");
+        if (d.walletId !== p.signer || d.payment?.tx !== p.tx) throw fail("send.cancelled", "different payment");
+        const { recipients } = d.payment;
+        delete d.payment;
+        const entries = book(world, d.walletId);
+        const w = wallet(world, d.walletId);
+        for (const { address, label } of recipients) {
+          const entry = entries.find((e) => e.address === address);
+          if (!entry) entries.push({ address, label: label ?? "", purpose: owns(w, address) ? "receive" : "send", createdAt: secs(FIXTURE_NOW) });
+          else if (!entry.label && label) entry.label = label;
+        }
+        const note = recipients.map((r) => r.message).filter(Boolean).join("\n");
+        if (note) world.tools.messages[`${d.walletId}:${txid}`] = note;
+      }
       world.tools.broadcasts.push(psbt);
-      return txidOf(psbt);
+      return txid;
     },
 
     // Coin Selection (QT-070): user locks; a locked coin cannot be spent until unlocked.

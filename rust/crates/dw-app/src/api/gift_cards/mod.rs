@@ -63,10 +63,6 @@ pub(crate) struct GiftCards {
     pub(super) ctx_staging: OnceLock<Result<ctx::Ctx, AppError>>,
     #[cfg(test)]
     pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
-    /// Tests: CTX orders are not paid through their payment request, as on
-    /// mainnet with the owner's switch off.
-    #[cfg(test)]
-    pub(super) ctx_request_pay_off: AtomicBool,
     /// Tests: saving a CTX order fails, as on a full or read-only disk.
     #[cfg(test)]
     pub(super) ctx_saves_fail: AtomicBool,
@@ -123,8 +119,6 @@ impl Default for GiftCards {
             ctx_staging: OnceLock::new(),
             #[cfg(test)]
             ctx_test: OnceLock::new(),
-            #[cfg(test)]
-            ctx_request_pay_off: AtomicBool::new(false),
             #[cfg(test)]
             ctx_saves_fail: AtomicBool::new(false),
             ctx_logos: logo::Logos::new(logo::CTX),

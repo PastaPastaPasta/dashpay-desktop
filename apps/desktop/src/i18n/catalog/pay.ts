@@ -236,7 +236,7 @@ export const pay = {
   psbt: {
     summary: "Unsigned transaction (PSBT)",
     watchOnly:
-      "This wallet can't sign. Create an unsigned transaction, then sign it on your Trezor Model T or in the wallet that holds the keys.",
+      "Export this payment to sign it in another wallet. To pay directly with a Trezor, connect it once through Settings → Wallets → Add wallet.",
     note: "Nothing is signed or sent. Copy or save the PSBT and sign it in another wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
@@ -292,6 +292,20 @@ export const pay = {
     selectedCoins: { one: "{count} selected coin", other: "{count} selected coins" },
     needPassphrase: "Enter your passphrase to send this payment.",
     title: "Confirm payment",
+    trezor: {
+      review: "Check the address, amount and fee on your Trezor. Approving on the device sends the payment.",
+      address: "Use a Dash address. Trezor can’t send to Shielded or Platform addresses.",
+      swap: "Trezor can’t sign swaps. Choose a software wallet to swap Dash.",
+      passphrase: "DashPay passphrase",
+      send: "Confirm on Trezor",
+      preparing: "Preparing payment…",
+      signing: "Waiting for approval on your Trezor…",
+      checking: "Checking the signed payment…",
+      unsupported: "Your Trezor can’t sign this payment. Check the available coins and fee, then review it again.",
+      unknown: "We couldn’t confirm whether the payment was sent.",
+      earlier: "This payment may already have been sent. Check Activity before paying again.",
+      incomplete: "Your Trezor didn’t finish signing. Nothing was sent.",
+    },
     titleUnsigned: "Unsigned transaction",
     acceptQuestion: "Accept {name}'s contact request and send this payment?",
     unsignedQuestion:

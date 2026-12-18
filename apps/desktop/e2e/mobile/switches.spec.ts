@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, openPhone, settle } from "./phone";
+import { backUpNow, fromMore, openPhone, protectWallet, settle } from "./phone";
 
 // Every on/off control a phone draws as a switch is announced as one: role switch, its state, and
 // the words of its row as its name (VoiceOver read three of them as "0").
@@ -41,7 +41,10 @@ test("a switch's state follows a tap", async ({ page }) => {
 
 test("the onboarding switch is announced as a switch", async ({ page }) => {
   await openPhone(page, "no-wallet");
-  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-create").tap();
+  await protectWallet(page);
+  await backUpNow(page);
+  await page.getByTestId("create-advanced").tap();
   await settle(page);
   expect(await expectNamedSwitches(page)).toBeGreaterThan(0);
 });

@@ -8553,7 +8553,7 @@ async fn until_spends_wait(s: &NetworkSession, n: usize) {
         }
     })
     .await
-    .expect("the spend waits in hold_passes");
+    .expect("the spend or quote waits for the passes");
 }
 
 /// The time a spend gets to take a pass's turn: a parked wait lasts 120 s.
@@ -8669,7 +8669,7 @@ fn a_spend_takes_the_turn_of_a_background_pass_parked_in_a_quorum_wait() {
     });
 }
 
-/// #2295: a spend never ends a pass that is not parked. A pass whose
+/// #2295: a spend never cuts a lookup that is not parked. A pass whose
 /// quorums SPV has verified is served every key, also after a spend starts
 /// waiting, and the spend takes the lock after that pass ends.
 #[test]
@@ -8779,6 +8779,243 @@ fn a_waiting_spend_does_not_cut_a_pass_with_a_redrive_to_send() {
             .unwrap()
             .unwrap();
         assert!(pass.await.unwrap());
+    });
+}
+
+/// A move's quote (Shielded → Dash wallet) and Max read the notes, which a
+/// background pass holds through its scan, also while one of its proofs
+/// waits up to 120 s for a quorum SPV has not verified. The quote takes the
+/// parked pass's turn as a spend does: it answers at once, and the wait ends
+/// `Config`.
+#[test]
+fn a_move_quote_takes_the_turn_of_a_pass_parked_in_a_quorum_wait() {
+    use dash_sdk::error::ContextProviderError;
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    const NOTE: u64 = 100_000_000_000;
+    let (f, m) = pass_fixture();
+    let rig = QuorumRig::new();
+    let (s, trust, spv, wallet) = (
+        Arc::clone(&f.session),
+        rig.trust.clone(),
+        rig.spv.clone(),
+        f.wallet,
+    );
+    assert!(bound_address(&f.engine, &s, wallet).0.is_bound());
+    let version = PlatformVersion::latest().protocol_version;
+    *s.platform.protocol.test_fetch.lock().unwrap() = Some(Arc::new(move || Ok(version)));
+    f.engine.block_on(async move {
+        let coordinator = m.shielded_coordinator().await.unwrap();
+        {
+            let sub = SubwalletId::new(wallet.0, dw_vault::SHIELDED_ACCOUNT);
+            let mut store = coordinator.store().write().await;
+            let note = ShieldedNote {
+                position: 0,
+                cmx: [1; 32],
+                nullifier: [2; 32],
+                block_height: 1,
+                is_spent: false,
+                value: NOTE,
+                note_data: Vec::new(),
+            };
+            store.save_note(sub, &note).unwrap();
+            store.set_last_synced_note_index(sub, 1).unwrap();
+        }
+        let (looked_up, lookup) = tokio::sync::oneshot::channel();
+        let (t, scan) = (Arc::clone(&trust), Arc::clone(&coordinator));
+        probe_pass(&s, pool::PassPhase::Sync, async move {
+            let _scanning = scan.store().write().await;
+            let _ = looked_up.send(QuorumRig::lookup(&t, 1));
+        });
+        let from = spv.lookups();
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        spv.lookups_past(from, 2).await;
+        let dp = s.dashpay(wallet);
+        let quote = tokio::time::timeout(
+            TAKES_THE_TURN,
+            dp.shielded_move_quote(super::ShieldedMoveTo::Core, NOTE / 10),
+        )
+        .await
+        .expect("the quote took the parked pass's turn")
+        .unwrap();
+        assert_eq!(quote.credits, NOTE / 10);
+        let refused = lookup.await.unwrap();
+        assert!(
+            matches!(&refused, Err(ContextProviderError::Config(_))),
+            "{refused:?}"
+        );
+        assert!(pass.await.unwrap());
+    });
+}
+
+/// The library's scan holds the note store from its start to its end, also
+/// while a node it reads from does not answer (on testnet a quote waited
+/// 86 s behind one). A move's quote stops a background pass's scan, as
+/// upstream's stop does, and answers at once. A scan stopped before its
+/// first batch owes no full pass, so the next quote stops the next stalled
+/// scan too; one that had committed a batch owes one.
+#[test]
+fn a_move_quote_stops_a_background_scan_that_holds_the_note_store() {
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    const NOTE: u64 = 100_000_000_000;
+    let (f, m) = pass_fixture();
+    let (s, wallet) = (Arc::clone(&f.session), f.wallet);
+    assert!(bound_address(&f.engine, &s, wallet).0.is_bound());
+    let version = PlatformVersion::latest().protocol_version;
+    *s.platform.protocol.test_fetch.lock().unwrap() = Some(Arc::new(move || Ok(version)));
+    f.engine.block_on(async move {
+        let coordinator = m.shielded_coordinator().await.unwrap();
+        {
+            let sub = SubwalletId::new(wallet.0, dw_vault::SHIELDED_ACCOUNT);
+            let mut store = coordinator.store().write().await;
+            let note = ShieldedNote {
+                position: 0,
+                cmx: [1; 32],
+                nullifier: [2; 32],
+                block_height: 1,
+                is_spent: false,
+                value: NOTE,
+                note_data: Vec::new(),
+            };
+            store.save_note(sub, &note).unwrap();
+            store.set_last_synced_note_index(sub, 1).unwrap();
+        }
+        let (scanning, in_scan) = tokio::sync::oneshot::channel();
+        let (scan, stopped) = (Arc::clone(&coordinator), Arc::clone(&s));
+        *s.platform.scan_stand_in.lock().unwrap() = Some(Box::new(move || {
+            Box::pin(async move {
+                let _scanning = scan.store().write().await;
+                let _ = scanning.send(());
+                stopped.platform.scan_stopped.notified().await;
+            })
+        }));
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_scan.await.unwrap();
+        let dp = s.dashpay(wallet);
+        let quote = tokio::time::timeout(
+            TAKES_THE_TURN,
+            dp.shielded_move_quote(super::ShieldedMoveTo::Core, NOTE / 10),
+        )
+        .await
+        .expect("the quote stopped the scan")
+        .unwrap();
+        assert_eq!(quote.credits, NOTE / 10);
+        assert!(pass.await.unwrap());
+
+        let (scanning, in_scan) = tokio::sync::oneshot::channel();
+        let (scan, stopped) = (Arc::clone(&coordinator), Arc::clone(&s));
+        *s.platform.scan_stand_in.lock().unwrap() = Some(Box::new(move || {
+            Box::pin(async move {
+                let _scanning = scan.store().write().await;
+                let _ = scanning.send(());
+                stopped.platform.scan_stopped.notified().await;
+            })
+        }));
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_scan.await.unwrap();
+        assert_eq!(pool::preemptible_passes(&s), 1, "a stopped scan owes none");
+        let quote = tokio::time::timeout(
+            TAKES_THE_TURN,
+            dp.shielded_move_quote(super::ShieldedMoveTo::Core, NOTE / 10),
+        )
+        .await
+        .expect("the next quote stopped the next scan")
+        .unwrap();
+        assert_eq!(quote.credits, NOTE / 10);
+        assert!(pass.await.unwrap());
+
+        let (scanning, in_scan) = tokio::sync::oneshot::channel();
+        let (scan, stopped) = (Arc::clone(&coordinator), Arc::clone(&s));
+        *s.platform.scan_stand_in.lock().unwrap() = Some(Box::new(move || {
+            Box::pin(async move {
+                let _scanning = scan.store().write().await;
+                stopped.hub.note_shielded_batch();
+                let _ = scanning.send(());
+                stopped.platform.scan_stopped.notified().await;
+            })
+        }));
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_scan.await.unwrap();
+        let quote = tokio::time::timeout(
+            TAKES_THE_TURN,
+            dp.shielded_move_quote(super::ShieldedMoveTo::Core, NOTE / 10),
+        )
+        .await
+        .expect("the quote stopped a scan that had made progress")
+        .unwrap();
+        assert_eq!(quote.credits, NOTE / 10);
+        assert!(pass.await.unwrap());
+
+        let (scanning, in_scan) = tokio::sync::oneshot::channel();
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        *s.platform.scan_stand_in.lock().unwrap() = Some(Box::new(move || {
+            Box::pin(async move {
+                let _ = scanning.send(());
+                let _ = gone.await;
+            })
+        }));
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_scan.await.unwrap();
+        assert_eq!(
+            pool::preemptible_passes(&s),
+            0,
+            "a stopped scan that had made progress owes a full pass"
+        );
+        go.send(()).unwrap();
+        assert!(pass.await.unwrap());
+
+        let (scanning, in_scan) = tokio::sync::oneshot::channel();
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        let (ended, how) = tokio::sync::oneshot::channel();
+        let (scan, stopped) = (Arc::clone(&coordinator), Arc::clone(&s));
+        *s.platform.scan_stand_in.lock().unwrap() = Some(Box::new(move || {
+            Box::pin(async move {
+                let _scanning = scan.store().write().await;
+                let _ = scanning.send(());
+                let was_stopped = tokio::select! {
+                    biased;
+                    () = stopped.platform.scan_stopped.notified() => true,
+                    _ = gone => false,
+                };
+                let _ = ended.send(was_stopped);
+            })
+        }));
+        let pass = tokio::spawn({
+            let (s, m) = (Arc::clone(&s), Arc::clone(&m));
+            async move { pool::guarded_pass(&s, &m, false).await }
+        });
+        in_scan.await.unwrap();
+        assert_eq!(pool::preemptible_passes(&s), 1);
+        let most = tokio::spawn({
+            let dp = s.dashpay(wallet);
+            async move { dp.shielded_most(super::ShieldedSpendKind::Core).await }
+        });
+        let waited = tokio::time::timeout(Duration::from_millis(200), async {
+            while !most.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(waited.is_err(), "Max waits for the scan");
+        assert_eq!(pool::spends_waiting(&s), 0, "Max asks for no turn");
+        go.send(()).unwrap();
+        assert!(!how.await.unwrap(), "Max stopped no scan");
+        assert!(pass.await.unwrap());
+        most.await.unwrap().unwrap();
     });
 }
 

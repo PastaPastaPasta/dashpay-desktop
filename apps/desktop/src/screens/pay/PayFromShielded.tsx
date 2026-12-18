@@ -74,7 +74,7 @@ export function useShieldedPay({
       const dest = target.current;
       if (dest.to) return b.shieldedSendQuote(walletId, dest.to.address, credits);
       const route = await b.sendRouteQuote(walletId, "shielded", dest.coreRecipient!, creditsToDuffs(credits));
-      return { credits, totalCredits: route.step1Credits, feeCredits: String(BigInt(route.step1Credits) - BigInt(credits)), grant: route.grant, expectedDuffs: route.amountDuffs };
+      return { credits, totalCredits: route.step1Credits, feeCredits: String(BigInt(route.step1Credits) - BigInt(credits)), grant: route.grant, expectedDuffs: route.amountDuffs, transitions: 1 };
     }),
   );
   useModel(line);

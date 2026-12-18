@@ -99,16 +99,17 @@ export function sidebarJoins(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" || status?.kind === "registering";
 }
 
-export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean, walletConnect = false): SidebarItem[] {
+export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean, walletConnect = false, trezor = false): SidebarItem[] {
   const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  return [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(walletConnect ? [WALLETCONNECT] : []), ...(masternodesShown ? [MASTERNODES] : [])];
+  const primary = trezor ? [HOME, PAY, RECEIVE, ACTIVITY] : [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN];
+  return [...primary, ...(explore ? [EXPLORE] : []), ...(walletConnect ? [WALLETCONNECT] : []), ...(masternodesShown ? [MASTERNODES] : [])];
 }
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
 export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
-export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
+export function Sidebar({ joined, requests, masternodes, explore, walletConnect, trezor }: { trezor?: boolean; joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
   const t = useT();
   const route = useUi((s) => s.route);
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -127,7 +128,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
   }, []);
   const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
-  const items = sidebarItems(joined, explore, masternodes.shown, walletConnect);
+  const items = sidebarItems(joined, explore, masternodes.shown, walletConnect, trezor);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const title = t(`routes.${item.route}`);
@@ -686,6 +687,7 @@ export function StatusBar({
   lock,
   unitName,
   hd,
+  trezor,
   onUnlock,
   onSync,
   governance = null,
@@ -697,6 +699,7 @@ export function StatusBar({
   lock: LockStatus | undefined;
   unitName: string;
   hd: boolean;
+  trezor?: boolean;
   /** Opens the unlock sheet: the lock state is a button while unlocked for mixing only (U-02 D12). */
   onUnlock: () => void;
   /** Opens Sync progress. */
@@ -713,7 +716,7 @@ export function StatusBar({
       ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })
       : t("shell.status.showSyncState", { state: bar.text });
   const buttonText = bar.button && t(`shell.status.${bar.button}`);
-  const lockText = lock && t(`shell.status.lock.${lock.state}`);
+  const lockText = lock && !(trezor && lock.state === "noKeys") && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
       <span className="status-left" data-sync={bar.button}>
@@ -755,13 +758,13 @@ export function StatusBar({
       </span>
       <span className="status-right">
         <span>{unitName}</span>
-        {hd && <span>{t("shell.status.hd")}</span>}
+        {hd && <span>{t(trezor ? "onboarding.hardware.name" : "shell.status.hd")}</span>}
         {lock?.state === "unlockedMixingOnly" ? (
           <DashButton variant="tintedBlue" size="small" className="status-unlock" data-testid="status-unlock" title={t("shell.status.unlockFully")} onClick={onUnlock}>
             {lockText}
           </DashButton>
         ) : (
-          lock && <span>{lockText}</span>
+          lockText && <span>{lockText}</span>
         )}
         {sync && <span>{t("shell.status.peers", { count: sync.connectedPeers })}</span>}
         {governance}
