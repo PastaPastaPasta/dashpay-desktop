@@ -1,33 +1,42 @@
 import type { Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 
-/** What of an open sheet runs past its sides: its body scrolling sideways, every drawn element outside it, and text
- * that runs past its own box (which moves no element's box), unless an ellipsis, a scroller or a hidden copy cuts it on
- * purpose. */
-export function sheetOverruns(page: Page) {
-  return page.evaluate(() => {
+/** What may run past its box on purpose, so the text check below skips it (all else in a sheet, its body included,
+ * is held to its own box):
+ * - text cut with an ellipsis (`text-overflow: ellipsis`);
+ * - an address line's head (`.address-line-head`), which an ellipsis or a clip cuts, as the result's txid line does;
+ * - screen-reader text (`.sr-only`), and hidden copies that hold a place (`aria-hidden`, `visibility: hidden`);
+ * - a row that scrolls sideways by design, named here. */
+const SIDEWAYS_SCROLLERS = [".tabs", ".filter-chips", ".data-table", ".table-card", ".active-filters", ".tool-chips", ".pay-frequent-chips", ".phrase-suggestions", ".hero-breakdown", ".identity-keys-wrap"];
+
+/** What of an open sheet runs past its sides: its body scrolling sideways (unless `text` alone is asked), every
+ * drawn element outside it, and text that runs past its own box (which moves no element's box). */
+export function sheetOverruns(page: Page, only?: "text") {
+  return page.evaluate(([sideways, only]) => {
     const out: string[] = [];
     for (const sheet of document.querySelectorAll<HTMLElement>(".sheet")) {
       const s = sheet.getBoundingClientRect();
       const body = sheet.querySelector<HTMLElement>(".sheet-body");
-      if (body && body.scrollWidth > body.clientWidth) out.push(`${sheet.dataset.testid} body scrolls ${body.scrollWidth} in ${body.clientWidth}`);
-      for (const el of sheet.querySelectorAll<HTMLElement>("*")) {
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || getComputedStyle(el).visibility === "hidden" || el.closest('[aria-hidden="true"]')) continue;
-        if (r.right > s.right + 1 || r.left < s.left - 1) out.push(`${sheet.dataset.testid} ${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}–${Math.round(r.right)} past ${Math.round(s.left)}–${Math.round(s.right)}`);
+      if (only !== "text") {
+        if (body && body.scrollWidth > body.clientWidth) out.push(`${sheet.dataset.testid} body scrolls ${body.scrollWidth} in ${body.clientWidth}`);
+        for (const el of sheet.querySelectorAll<HTMLElement>("*")) {
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || getComputedStyle(el).visibility === "hidden" || el.closest('[aria-hidden="true"]')) continue;
+          if (r.right > s.right + 1 || r.left < s.left - 1) out.push(`${sheet.dataset.testid} ${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}–${Math.round(r.right)} past ${Math.round(s.left)}–${Math.round(s.right)}`);
+        }
       }
       // Text past its own block: the glyphs' boxes against the nearest box that is not inline.
       const walk = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
       for (let t = walk.nextNode(); t; t = walk.nextNode()) {
         if (!t.textContent!.trim()) continue;
-        let block = t.parentElement!;
-        while (block !== sheet && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement!;
-        let cut = false;
+        let exempt = false;
         for (let e: HTMLElement | null = t.parentElement; e && e !== sheet; e = e.parentElement) {
           const cs = getComputedStyle(e);
-          if (/(auto|scroll)/.test(cs.overflowX) || cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || (cs.position === "absolute" && e.clientWidth <= 2)) cut = true;
+          if (cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || e.classList.contains("sr-only") || e.classList.contains("address-line-head") || sideways.some((x) => e!.matches(x))) exempt = true;
         }
-        if (cut) continue;
+        if (exempt) continue;
+        let block = t.parentElement!;
+        while (block !== sheet && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement!;
         const b = block.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(t);
@@ -39,7 +48,7 @@ export function sheetOverruns(page: Page) {
       }
     }
     return [...new Set(out)];
-  });
+  }, [SIDEWAYS_SCROLLERS, only] as const);
 }
 
 /** A username as long as one can be (63 characters), with nowhere to break. */

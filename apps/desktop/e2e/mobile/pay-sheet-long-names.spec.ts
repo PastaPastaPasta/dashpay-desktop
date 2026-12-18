@@ -49,6 +49,21 @@ async function payUsername(page: Page, width: number, height: number, scale: str
   await page.getByTestId("pay-continue").tap();
 }
 
+/** Accept and pay for a contact request from Grace, shown by that username: its review. */
+async function acceptReview(page: Page, width: number, height: number, scale: string, project: string) {
+  await page.setViewportSize({ width, height });
+  await openPhone(page, "dashpay-registered", "light", scale === "1" ? "" : `&textScale=${scale}`, os(project));
+  await longGrace(page);
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").tap();
+  await page.getByTestId("pay-picker-row").filter({ hasText: LONG_NAME.slice(0, 12) }).first().tap();
+  await typeAmount(page, "0.02");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("pay-confirm-accept").waitFor({ timeout: 20_000 });
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled({ timeout: 15_000 });
+}
+
 for (const [width, height] of [[360, 640], [390, 844]] as const)
   for (const scale of ["1", "1.3"]) {
     test(`from the Dash wallet at ${width} × ${height}, text ${scale}: the review and the result keep the name inside`, async ({ page }, info) => {
@@ -126,6 +141,18 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
         await page.getByTestId(outcome).waitFor();
         // That result names no one.
         await fits(page, "result", false);
+      });
+    for (const end of ["notSent", "unknown", "changed"] as const)
+      test(`accepting a contact request whose payment ${end === "changed" ? "changed" : end === "notSent" ? "was not sent" : "has an unknown outcome"} at ${width} × ${height}, text ${scale}: the result keeps the name inside`, async ({ page }, info) => {
+        await acceptReview(page, width, height, scale, info.project.name);
+        await page.evaluate((e) => {
+          const w = window.__dwFixture!.world;
+          if (e === "changed") w.wallets[0].coins.filter((u) => u.spendable).toSorted((a, b) => b.amount - a.amount)[0].spendable = false;
+          else w.send.broadcast = e === "notSent" ? "noPeers" : "unknown";
+        }, end);
+        await page.getByTestId("pay-confirm-send").tap();
+        await expect(page.getByTestId("pay-result-text")).toContainText(LONG_NAME);
+        await fits(page, "accept result " + end);
       });
     for (const end of ["sent", "notSent", "pending"] as const)
       test(`from the Platform balance, ${end}, at ${width} × ${height}, text ${scale}: the confirm and the result keep the name inside`, async ({ page }, info) => {

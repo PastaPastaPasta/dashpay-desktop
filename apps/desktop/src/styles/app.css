@@ -3435,12 +3435,12 @@ select.verbatim,
 }
 
 /* A name in a sheet's words or its payee (a username of up to 63 characters has nowhere to break) wraps inside
-   the sheet rather than run past it, as does a payment result's note (an accepted contact, a merchant's words).
+   the sheet rather than run past it, as do a payment result's note and text (they name the contact accepted with it).
    Only names and free text: an address keeps its own one-line rules. */
 .sheet :is(.sheet-text, .topup-title, .confirm-question) .verbatim,
 .sheet .pay-found > .pay-banner > span .verbatim,
 .sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address)),
-.sheet [data-testid="pay-result-note"] {
+.sheet :is([data-testid="pay-result-note"], [data-testid="pay-result-text"]) {
   overflow-wrap: anywhere;
 }
 
