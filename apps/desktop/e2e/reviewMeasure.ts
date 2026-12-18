@@ -5,7 +5,9 @@ import type { Page } from "@playwright/test";
 
 export type Row = { key: string; label: string; labelLines: number; valueLines: number; valueFont: number; shown: number | null; h: number };
 export type Button = { id: string; top: number; h: number; lines: number; font: number; text: string };
-export type Sheet = { h: number; titleLines: number; over: number; rows: Row[]; buttons: Button[] } | null;
+/** A title, sentence or question outside the rows and buttons (a result's title and its words, a review's question). */
+export type Block = { key: string; lines: number; text: string };
+export type Sheet = { h: number; titleLines: number; over: number; rows: Row[]; buttons: Button[]; blocks: Block[] } | null;
 export type Measured = Record<string, Sheet>;
 
 export async function measure(page: Page, rootId: string): Promise<Sheet> {
@@ -47,6 +49,15 @@ export async function measure(page: Page, rootId: string): Promise<Sheet> {
       const r = b.getBoundingClientRect();
       return { id: b.getAttribute("data-testid") ?? `button${i}`, top: half(r.top), h: half(r.height), lines: lines(b), font: parseFloat(getComputedStyle(b).fontSize), text: b.textContent!.trim() };
     });
+    const seen = new Map<string, number>();
+    const blocks = [...sheet.querySelectorAll("p, h1, h2, h3, h4")]
+      .filter((el) => shown(el) && !el.closest('.detail-row, .dash-button, .sheet-header, [aria-hidden="true"]') && el.textContent!.trim() !== "")
+      .map((el) => {
+        const base = el.getAttribute("data-testid") ?? `${el.tagName.toLowerCase()}.${(el.getAttribute("class") ?? "").split(" ")[0]}`;
+        const n = seen.get(base) ?? 0;
+        seen.set(base, n + 1);
+        return { key: n ? `${base}#${n}` : base, lines: lines(el), text: el.textContent!.trim() };
+      });
     const title = sheet.querySelector(".sheet-title");
     // How far any row, card or button reaches past the inside of what holds it (its padding box, less its padding).
     const over = Math.max(0, ...[...sheet.querySelectorAll(".detail-row, .card-l1, .dash-button")].filter(shown).map((el) => {
@@ -56,7 +67,7 @@ export async function measure(page: Page, rootId: string): Promise<Sheet> {
       const r = el.getBoundingClientRect();
       return Math.max(r.right - (h.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)), h.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - r.left);
     }));
-    return { h: half(sheet.getBoundingClientRect().height), titleLines: title ? lines(title) : 0, over: half(over), rows, buttons };
+    return { h: half(sheet.getBoundingClientRect().height), titleLines: title ? lines(title) : 0, over: half(over), rows, buttons, blocks };
   }, rootId);
 }
 
@@ -80,6 +91,12 @@ export function grows(where: string, en: Sheet, sheet: Sheet): string[] {
     if (r.valueLines > e.valueLines) out.push(`${at} value ${e.valueLines} → ${r.valueLines} lines`);
     if (r.valueFont < e.valueFont - 0.01) out.push(`${at} value ${e.valueFont} → ${r.valueFont} px`);
     if (r.shown !== null && e.shown !== null && r.shown < e.shown) out.push(`${at} ${e.shown} → ${r.shown} characters shown`);
+  }
+  const enBlocks = new Map(en.blocks.map((b) => [b.key, b]));
+  for (const b of sheet.blocks) {
+    const e = enBlocks.get(b.key);
+    if (!e) out.push(`${where}: "${b.text}" (${b.key}) not drawn in English`);
+    else if (b.lines > e.lines) out.push(`${where}: "${b.text}" (${b.key}) ${e.lines} → ${b.lines} lines`);
   }
   const enButtons = new Map(en.buttons.map((b) => [b.id, b]));
   for (const b of sheet.buttons) {

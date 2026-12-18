@@ -38,6 +38,22 @@ if [ "${1:-}" = build ]; then
   if [ -n "$type" ]; then
     shift
     [ -n "$lib" ] || set -- --lib "$@"
+    # `tauri android build` builds the library, then Gradle's Rust task asks for the same build again. Build scripts
+    # rewrite the Kotlin files they watch, so cargo recompiles tauri and dw-app and links the library a second time.
+    # With DW_MOBILE_CARGO_ONCE (a file; ci/github/android-release-build.sh) a build that succeeded once in this run
+    # is not repeated with the same arguments.
+    once=${DW_MOBILE_CARGO_ONCE:-}
+    if [ -n "$once" ]; then
+      key=$(printf '%s\n' "$type" "$@" | { grep -vxE -- '-v+|--verbose' || true; })
+      if [ -f "$once" ] && [ "$(cat "$once")" = "$key" ]; then
+        echo "mobile-cargo: $package for $target is already built in this run" >&2
+        exit 0
+      fi
+      [ ! -f "$once" ] || echo "mobile-cargo: other arguments than this run's first $package build; building again" >&2
+      cargo rustc --crate-type "$type" "$@"
+      printf '%s\n' "$key" >"$once"
+      exit 0
+    fi
     exec cargo rustc --crate-type "$type" "$@"
   fi
 fi

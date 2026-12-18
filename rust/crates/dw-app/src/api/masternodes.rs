@@ -13,7 +13,7 @@ use crate::api::vault::GrantPurposeSpec;
 use crate::dto::governance::MasternodeTypeName;
 use crate::dto::masternodes::{
     AttachedKeyRoleName, DissolvePreview, DissolveRequest, EvonodeCredits, JoinSharedRequest,
-    KeyChangeRequest, KeyCheckName, ListedMasternode, MaintenanceSent, MasternodeDetail,
+    KeyChangeRequest, KeyCheckName, KeyImportLine, ListedMasternode, MaintenanceSent, MasternodeDetail,
     MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, MasternodeOverview,
     MasternodePayout, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest,
     MnWithdrawalReview, MnWithdrawalTarget, ProTxOperation, RevealedMasternodeKey, SharedCapability, SharedImport,
@@ -170,6 +170,40 @@ commands! {
         let key = Zeroizing::new(key);
         let masternodes = state.masternodes().await?;
         Ok(masternodes.attach_key(pro_tx_hash, role.into(), key).await?.into())
+    }
+
+    /// Stores many keys at once: `text` holds one a line, `key` or
+    /// `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
+    /// to the masternode it names or to every one that holds it, for the
+    /// roles it has there; the masternode is tracked first. `unlisted`: the
+    /// user says what stands beside a WIF is a ProTx hash, so one that is
+    /// no masternode the wallet knows is looked up on Platform (a
+    /// masternode that left the list); without it such a value is sent
+    /// nowhere, as it may be a key, and of two 64-hex values neither is
+    /// sent either way. Needs an unlocked vault; no grant. No key is
+    /// echoed: a row names its line.
+    #[facade("Masternodes::import_keys")]
+    fn mn_import_keys(state, text: String, unlisted: bool) -> Vec<KeyImportLine> {
+        let text = Zeroizing::new(text);
+        let rows = state.masternodes().await?.import_keys(text, unlisted).await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Shows the open dialog and imports the chosen key file as
+    /// `mn_import_keys` does; `null` when the user cancelled. The file's
+    /// text never reaches the renderer.
+    #[facade("Masternodes::import_keys")]
+    fn mn_import_keys_file(state, unlisted: bool) -> Option<Vec<KeyImportLine>> {
+        let Some(file) = crate::api::files::open(&state, FilePurpose::MasternodeKeys).await? else {
+            return Ok(None);
+        };
+        let data = Zeroizing::new(file.data);
+        let text = std::str::from_utf8(&data)
+            .map(|text| Zeroizing::new(text.to_owned()))
+            .map_err(|_| EngineError::InvalidArgument("the file is not a text file of keys".into()))?;
+        drop(data);
+        let rows = state.masternodes().await?.import_keys(text, unlisted).await?;
+        Ok(Some(rows.into_iter().map(Into::into).collect()))
     }
 
     /// Deletes the key attached for `role`; `false` when none was.

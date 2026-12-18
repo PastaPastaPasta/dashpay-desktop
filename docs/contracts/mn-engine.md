@@ -80,6 +80,7 @@ After `close_network` every call returns `network_not_open`.
 | `masternodes/records.rs` | MG-03 | the records of §3 |
 | `masternodes/reads.rs` | MG-03 | §2.1 |
 | `masternodes/tracking.rs` | MG-03 | §2.2 |
+| `masternodes/key_import.rs` | — | §2.2's `import_keys` and its records |
 | `masternodes/errors.rs` | MG-03 | `MasternodesError` |
 | `masternodes/aggregate.rs` | MG-03 | a wallet's masternodes from its provider transactions (not facade) |
 | `masternodes/follow.rs` | MG-03 | the list reader, the app.sqlite notes and the follower (not facade) |
@@ -142,6 +143,7 @@ Every call here sends §6's event after it changes something.
 | `set_label(pro_tx_hash: String, label: Option<String>)` | async | Trims the label; blank or `None` clears it (back to the default name, `type_index`). A tracked masternode's label is the registry's; a loaded wallet's masternode's or a listed one's is kept in app.sqlite (D12). Refusals in order: `invalid_argument` for a malformed hash or a label over `MAX_MASTERNODE_LABEL` characters, then for any other hash `masternodes.not_found`, or `masternodes.list_unavailable` while the list that might hold it isn't synced (D27). **Implemented.** | `MasternodesError` |
 | `attach_key(pro_tx_hash: String, role: AttachedKeyRole, key: Zeroizing<String>)` | async | Stores a compressed WIF (mainnet's for mainnet, a test network's otherwise; an uncompressed one is refused, D36) or 64-hex secp256k1 secret for `role` of a tracked masternode, never over a key already attached for `role` (`masternodes.key_exists{role}`; `detach_key` first, so no key is lost without a copy). Checked first (MG-00 D13): `voting` against the synced list's voting key id (`masternodes.list_unavailable` while it isn't synced; `unchecked` when the list no longer holds it); `owner` against the owner key id of a ProRegTx/ProUpRegTx a loaded wallet holds, otherwise `unchecked`; `payout` is `matched` when it pays that wallet's P2PKH payout script, otherwise `unchecked`, never refused (that script can be stale, D19). The hash160 of its public key is recorded in app.sqlite: the old id is cleared, durably (D34), before the vault write and the new one recorded after it succeeds, and every read compares it again (§5, D24). After a failed vault write no id is recorded: the key may be stored all the same, so it reads `key_id: None`, `unchecked`, holding nothing, until a later session's read records the id of the key the vault holds (D31). Tracking changes (`track`, `untrack`, `set_label`, `attach_key`, `detach_key`) run one at a time per session, so a key can't be stored for a masternode an `untrack` is removing. Returns `KeyCheck`. Refusals in order: `invalid_argument` (hash, key), `masternodes.not_tracked`, `vault` (locked or unlocked for mixing only: refused before any recorded id is cleared), `masternodes.key_exists{role}` (checked under the tracking mutation), `masternodes.list_unavailable`, `masternodes.key_mismatch{role}`, then the vault's write. **Implemented.** | `MasternodesError` |
 | `detach_key(pro_tx_hash: String, role: AttachedKeyRole)` | async | Deletes the key attached for `role`, then its recorded id. Returns whether there was one. `invalid_argument`, `masternodes.not_tracked`, then the vault's. **Implemented.** | `MasternodesError` |
+| `import_keys(text: Zeroizing<String>, unlisted: bool)` | async | Stores many keys at once. `text` holds one key a line, `key` or `key:proTxHash` (the key a compressed WIF of the session's network or 64 hex, as `attach_key` takes it; the two may also be parted by a comma, a semicolon or blanks, and the hash may come first; two 64-hex values read as the key, then the hash); an empty line and one that starts with `#` are skipped; `MAX_KEY_IMPORT_LINES` (500) keys at most. **Which masternode.** A line's second value is a ProTx hash only by the user's word, and two keys on one line look the same, so a value that may be a key never leaves the engine: an identity is read from Platform by id only for a hash the session knows as a masternode (in the synced list, of a loaded wallet, or tracked; of two 64-hex values, the one it knows is the hash). Any other hash is confirmed only through Platform's non-unique key index, which is asked which identities hold the key's hash160 (64 at most; both readings of a two-hex line): the hash counts once a masternode owner identity holding the key has it as its id, else `unknown_masternode` (`unavailable` while the list isn't synced, since it may still name it). That index holds the keys added to a masternode identity after its creation (a payout changed later), not the owner key or the first payout key, so it rarely confirms one; `unlisted` is for that: the caller vouches that what stands beside a WIF is a ProTx hash, and one the session doesn't know is then read by id (a masternode that left the list keeps its owner identity and its credits). A WIF is the key, so such a line's order is not in doubt; of two 64-hex values nothing tells the key from the hash, so with `unlisted` too neither is read by id and only the key index may confirm the line. A key with no hash goes to every masternode that has it: by the synced list's voting key, by a held ProTx (owner key or P2PKH payout), by the owner identities read for this import (those of the tracked masternodes, of the loaded wallets' and of the hashes other lines name), and by the key index. **Which roles.** `voting` when it is the synced list's voting key; `owner` and `payout` when the masternode's owner identity on Platform has an enabled ECDSA_HASH160 OWNER or TRANSFER key on its hash160 (MG-13 P2's selector), or a ProTx a loaded wallet holds says so (a held ProTx that names another owner key overrules Platform). The identity reads are proved but carry no rule-5 gate: they pick the role a key is stored for and move nothing, and every withdrawal reads the identity again (MG-13 P4, P12); they run outside the operation guard, each identity and key once. **Storing.** The masternode is tracked first when it isn't, with no label: one in the synced list, of a loaded wallet, tracked already, or one whose Platform identity has an OWNER key (only a masternode's owner identity does), so unlike `track` it needs no list entry. Each role's key is then stored as `attach_key` stores it, under the tracking mutation held for the whole store phase, never over another key (`key_exists`), and the same key again changes nothing. Returns one `KeyImportLine` per key and masternode, in line order: `added` (`roles`: stored now; `tracked`: this import started tracking), `already_added`, `key_exists` (`roles`: taken by another key), `invalid` (not a line of this form), `not_found` (no masternode holds the key of a line with no hash), `unknown_masternode` (above; with `unlisted`, Platform keeps no owner identity for the hash), `no_role` (a masternode, but the key is none of its active keys), `unavailable` (Platform or the list could not be read, so the role isn't known: try again) and `failed` (the vault or app.sqlite refused the write). No row and no refusal repeats a line, and `pro_tx_hash` is set only once the hash is a masternode's. One §6 event when anything was stored or tracked, or a write failed (D31). Refusals of the whole call, in order: `invalid_argument` (no key, or more than the most), then `vault` (locked or unlocked for mixing only), before any read and again before anything is stored. **Implemented.** | `MasternodesError` |
 
 ### 2.3 ProTx owner flows (MG-04)
 
@@ -408,9 +410,36 @@ impl MasternodesError {
 }
 impl From<dw_vault::VaultError> for MasternodesError;
 impl From<tokio::task::JoinError> for MasternodesError;
+// src/masternodes/key_import.rs
+pub const MAX_KEY_IMPORT_LINES: usize;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyImportResult {
+    Added,
+    AlreadyAdded,
+    KeyExists,
+    Invalid,
+    NotFound,
+    UnknownMasternode,
+    NoRole,
+    Unavailable,
+    Failed,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyImportLine {
+    pub line: u32,
+    pub pro_tx_hash: Option<String>,
+    pub result: KeyImportResult,
+    pub roles: Vec<AttachedKeyRole>,
+    pub tracked: bool,
+}
+impl Masternodes {
+    pub async fn import_keys(&self, text: Zeroizing<String>, unlisted: bool) -> Result<Vec<KeyImportLine>, MasternodesError>;
+}
 // src/masternodes/mod.rs
 pub use shared::standby_file_transactions;
 pub use errors::MasternodesError;
+pub use key_import::{ KeyImportLine, KeyImportResult, MAX_KEY_IMPORT_LINES };
 pub use protx_records::{ CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice, OwnerKeySource, PayoutChoice, PlatformFacts, PlatformNodeChoice, ProTxKeys, ProTxOperation, ProTxOperationKind, ProTxOperationState, ProTxTerms, RegistrationPreview, RegistrationRequest, SignRequest, UpdateRegistrarPreview, UpdateRegistrarRequest, VotingChoice, };
 pub use records::{ AttachedKey, AttachedKeyRole, CollateralCoin, CollateralState, EvonodeCredits, HeldShares, KeyCheck, ListFacts, ListedMasternode, MasternodeDetail, MasternodeListState, MasternodeOverview, MasternodePayout, MasternodeRoles, MasternodeRow, MasternodeStatus, MasternodeType, RegistrarCapability, RegistrarSigner, RegistrationFacts, UntrackOutcome, };
 pub use shared_records::{ AbandonSpend, AbandonSpendState, Activation, Blocked, BlockedReason, DeadReason, DissolvePreview, DissolveRequest, HandoffError, HandoffErrorOutcome, HandoffTx, JoinSharedRequest, KeyBase, KeyChangeRequest, KeyChangeView, MaintenanceSent, RecoveryAction, RewardAttempt, RewardAttemptState, RewardChoice, RewardDestination, RewardUpdate, SettledBy, Settlement, ShareFact, ShareReturn, ShareRow, ShareSlot, ShareTerms, ShareTermsView, SharedCapability, SharedEligibility, SharedImport, SharedKind, SharedMessage, SharedNext, SharedOutcome, SharedRecovery, SharedRole, SharedSession, SharedShares, SharedStage, SharedWarning, Standby, StandbyDescription, StandbyFile, StandbySource, StandbyVariant, StartSharedRequest, UnreadableSession, UpdateSharePreview, UpdateShareRequest, };

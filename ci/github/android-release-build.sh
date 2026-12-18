@@ -60,21 +60,22 @@ fi
 # Use a disposable Gradle home when the caller did not supply one so local runs never persist CI worker/heap limits
 # into $HOME/.gradle/gradle.properties.
 gradle_home_tmp=""
-cleanup_gradle_home() {
+once_dir=""
+cleanup() {
+  [[ -z "$once_dir" ]] || rm -rf "$once_dir"
   if [[ -n "$gradle_home_tmp" ]]; then
     "$gen/gradlew" --stop >/dev/null 2>&1 || true
     rm -rf "$gradle_home_tmp"
   fi
 }
-trap cleanup_gradle_home EXIT
+trap cleanup EXIT
 if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
   gradle_home_tmp=$(mktemp -d)
   export GRADLE_USER_HOME="$gradle_home_tmp"
 fi
 gradle_home=$GRADLE_USER_HOME
 mkdir -p "$gradle_home"
-# Kotlin compiles inside the Gradle daemon: a separate Kotlin daemon would stay resident through the library's
-# second link, the build's memory peak.
+# Kotlin compiles inside the Gradle daemon, so no separate Kotlin daemon stays resident for the rest of the build.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'
 systemProp.org.gradle.internal.repository.max.retries=8
 systemProp.org.gradle.internal.repository.initial.backoff=10000
@@ -106,9 +107,13 @@ sysroot=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -mindepth 2 -maxdepth 2 -nam
 [[ -d "$sysroot" ]] || { echo "::error::android-release-build: no sysroot in $NDK_HOME" >&2; exit 1; }
 (cd "$root/rust" && rustup target add aarch64-linux-android >&2)
 (cd "$root/apps/desktop" && pnpm install --frozen-lockfile >&2)
+# The CLI builds the library, then Gradle asks for the same build: mobile-cargo builds it once (#2520). A second
+# thin-LTO link took 16-28 min beside the Gradle daemon, the job's memory peak.
+once_dir=$(mktemp -d)
 # The CLI asks nothing in CI; a local run of this script needs it too.
 (cd "$root/apps/desktop" &&
-  CI=true DW_BUILD_VERSION=$version CARGO_PROFILE_RELEASE_STRIP=symbols CFLAGS_aarch64_linux_android="--sysroot=$sysroot" \
+  CI=true DW_MOBILE_CARGO_ONCE="$once_dir/built" DW_BUILD_VERSION=$version CARGO_PROFILE_RELEASE_STRIP=symbols \
+    CFLAGS_aarch64_linux_android="--sysroot=$sysroot" \
     node scripts/tauri.mjs android build --apk --target aarch64 --config "$config" >&2)
 
 apk=$gen/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk

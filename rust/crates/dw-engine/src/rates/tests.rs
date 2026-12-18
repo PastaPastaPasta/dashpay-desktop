@@ -1318,3 +1318,75 @@ pub(crate) mod stamps {
         assert_eq!(RateSourceId::from_stored("coingecko"), None);
     }
 }
+
+/// Counts the saves of `rates.json`, and those made on the calling thread
+/// (the one driving a current-thread runtime).
+fn count_saves(rig: &Rig) -> (Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let here = std::thread::current().id();
+    let saves = Arc::new(AtomicUsize::new(0));
+    let on_runtime = Arc::new(AtomicUsize::new(0));
+    let (s, r) = (Arc::clone(&saves), Arc::clone(&on_runtime));
+    rig.hub.on_save_for_tests(move || {
+        s.fetch_add(1, Ordering::SeqCst);
+        if std::thread::current().id() == here {
+            r.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    (saves, on_runtime)
+}
+
+/// Saving `rates.json` syncs it to disk: an attempt saves on the blocking
+/// pool, never on a thread that runs async tasks.
+#[test]
+fn an_attempt_saves_off_the_runtime_thread() {
+    let rig = Rig::new(vec![usd("49.0967", T0)], vec![Err("unused")]);
+    rig.on();
+    let (saves, on_runtime) = count_saves(&rig);
+    block_on(rig.hub.attempt());
+    assert_eq!(saves.load(Ordering::SeqCst), 1);
+    assert_eq!(on_runtime.load(Ordering::SeqCst), 0);
+    assert_eq!(stored_file(&rig).rates.len(), 2);
+}
+
+/// The task's retry of an Off that could not be saved runs on the
+/// blocking pool too.
+#[cfg(unix)]
+#[test]
+fn the_tasks_retried_off_saves_off_the_runtime_thread() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::with(vec![usd("49.0967", T0)], vec![Err("unused")], |c| {
+        RatesConfig {
+            tick: Duration::from_millis(5),
+            ..c
+        }
+    });
+    rig.on();
+    let mode =
+        |m: u32| std::fs::set_permissions(&rig.root, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    if std::fs::write(rig.root.join("probe"), b"").is_ok() {
+        mode(0o700);
+        eprintln!("skipped: the folder stays writable (run as root)");
+        return;
+    }
+    let res = rig.rates().set_settings(settings(false, Some("USD"), true));
+    assert_eq!(res.map_err(|e| e.code()), Err("rates.storage"));
+    let (saves, on_runtime) = count_saves(&rig);
+    let retried = block_on(async {
+        let waited = async {
+            while saves.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                () = super::service::run_for_tests(Arc::downgrade(&rig.hub)) => {}
+                () = waited => {}
+            }
+        })
+        .await
+    });
+    mode(0o700);
+    assert!(retried.is_ok(), "the task never retried the Off");
+    assert_eq!(on_runtime.load(Ordering::SeqCst), 0);
+}

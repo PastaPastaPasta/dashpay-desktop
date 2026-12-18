@@ -37,6 +37,9 @@ const COIN_CHOICES: { id: CoinChoice; readonly title: string }[] = (["any", "mix
   },
 }));
 
+/** What the Dash wallet may pay a Shielded address with: Mixed is its own source in From. */
+const ROUTE_COIN_CHOICES = COIN_CHOICES.filter((c) => c.id !== "mixed");
+
 /** How long a confirmation target waits ("15 minutes"). */
 function targetTime(blocks: number): string {
   const minutes = blocks * BLOCK_MINUTES;
@@ -56,7 +59,7 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
   return null;
 }
 
-function Coins({ walletId, network, advanced, onChange, payAmount }: Props) {
+function Coins({ walletId, network, advanced, onChange, payAmount, plain = false }: Props) {
   const t = useT();
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
@@ -65,7 +68,7 @@ function Coins({ walletId, network, advanced, onChange, payAmount }: Props) {
   const summary = useQuery({
     queryKey: ["coins", walletId, "summary", advanced.selected, payAmount, fee] as const,
     queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), payAmount === null ? [] : typeof payAmount === "number" ? (payAmount ? [payAmount] : []) : payAmount, fee!),
-    enabled: advanced.selected.length > 0 && !!fee,
+    enabled: !plain && advanced.selected.length > 0 && !!fee,
   });
   const toggle = (key: string, on: boolean) =>
     onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
@@ -73,7 +76,7 @@ function Coins({ walletId, network, advanced, onChange, payAmount }: Props) {
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
-  const s = summary.data;
+  const s = plain ? undefined : summary.data;
   return (
     <>
       <CoinTable coins={utxos.data} shown={shown} selected={selected} onToggle={toggle} />
@@ -252,16 +255,18 @@ interface Props {
   /** The amount being paid, duffs, when it parses, or each recipient's (one output each): coin
    * control's summary pays it. */
   payAmount: number | number[] | null;
+  /** The coin list without dash-qt's summary: the payment is no ordinary transaction, and its fee is not that one's. */
+  plain?: boolean;
 }
 
-function CoinChoices(props: Props & { chosen: string | null; onChoose: () => void }) {
+function CoinChoices(props: Props & { chosen: string | null; onChoose: () => void; choices?: typeof COIN_CHOICES }) {
   const t = useT();
-  const { advanced, onChange, chosen, onChoose } = props;
+  const { advanced, onChange, chosen, onChoose, choices = COIN_CHOICES } = props;
   const id = useId();
   return (
     <fieldset className="radio-group" data-testid="coin-choice">
       <legend>{t("pay.coins.payWith")}</legend>
-      {COIN_CHOICES.map((c) => (
+      {choices.map((c) => (
         <span key={c.id} className="coin-choice-row">
           {/* A press on the choice (its dot or its words) opens the coins; arrow keys and the click a
               label passes to its radio (detail 0) only choose (Choose coins opens them). */}
@@ -383,6 +388,41 @@ function WindowAdvanced(props: Props) {
       {choosing && <CoinsSheet {...props} onClose={() => setChoosing(false)} />}
       <FeeFields {...props} />
       <ChangeFields {...props} />
+    </div>
+  );
+}
+
+/** Coin control where only the coins are chosen: the Dash wallet paying a Shielded address, whose
+ * lock has its own fee and returns its change to the wallet. */
+export function RouteCoins(props: Props) {
+  const t = useT();
+  const compact = useCompact();
+  const { walletId, network, advanced, onChange } = props;
+  const [choosing, setChoosing] = useState(false);
+  const chosen = useChosenCoins(walletId, network, advanced.selected);
+  const selected = advanced.coins === "selected";
+  return (
+    <div className={compact ? "coin-control coin-control-rows ph-group" : "coin-control"} data-testid="pay-route-coin-control">
+      {compact ? (
+        <>
+          <ChoiceOnPhone
+            title={t("pay.coins.payWith")}
+            choices={ROUTE_COIN_CHOICES.map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
+            current={advanced.coins}
+            testId="coin-choice-row"
+            onPick={(coins) => {
+              onChange({ ...advanced, coins });
+              if (coins === "selected") setChoosing(true);
+            }}
+          >
+            {null}
+          </ChoiceOnPhone>
+          <SheetRow title={t("pay.coins.coinsRow")} value={selected ? (chosen ?? "") : t("pay.coins.coinsAutomatic")} testId="coin-choose" disabled={!selected} onOpen={() => setChoosing(true)} />
+        </>
+      ) : (
+        <CoinChoices {...props} choices={ROUTE_COIN_CHOICES} chosen={chosen} onChoose={() => setChoosing(true)} />
+      )}
+      {choosing && <CoinsSheet {...props} plain onClose={() => setChoosing(false)} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@
 //! the lease.
 
 pub(super) use self::dissolve::{list_settled, row_debit};
+pub(crate) use self::flow::{REFUND_LABEL, REWARD_LABEL};
 pub(super) use self::store::check_session_id;
 
 mod build;
@@ -1111,13 +1112,18 @@ impl Masternodes {
                 false => None,
             };
             let (w, id) = (wallet.to_string(), session.clone());
+            let evidence = recovery::imported_evidence_key(&id);
             let deleted = s
                 .appdb_op(move |db| {
                     let now = crate::coins::now_secs();
-                    match out {
-                        Some(txid) => db.delete_out_shared_session_durable(&w, &id, &txid, now),
-                        None => db.delete_unsent_shared_session_durable(&w, &id, now),
+                    let removed = match out {
+                        Some(txid) => db.delete_out_shared_session_durable(&w, &id, &txid, now)?,
+                        None => db.delete_unsent_shared_session_durable(&w, &id, now)?,
+                    };
+                    if removed && db.setting(&w, &evidence)?.is_some() {
+                        db.set_setting_durable(&w, &evidence, None)?;
                     }
+                    Ok(removed)
                 })
                 .await?;
             if !deleted {

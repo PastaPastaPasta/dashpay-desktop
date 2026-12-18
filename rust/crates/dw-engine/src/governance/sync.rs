@@ -233,6 +233,10 @@ impl GovernanceRuntime {
         }
     }
 
+    pub(crate) fn tx_source(&self) -> Option<Arc<dyn CollateralSource>> {
+        self.source.clone()
+    }
+
     pub fn enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
     }

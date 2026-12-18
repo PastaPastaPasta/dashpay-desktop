@@ -81,7 +81,8 @@ commands! {
 }
 
 /// A shared-masternode message or a standby dissolution is opened by dw-app
-/// itself (`mn_shared_import_file`), never through the renderer.
+/// itself (`mn_shared_import_file`), never through the renderer; so is a
+/// masternode key file (`mn_import_keys_file`), whose lines are secrets.
 fn refuse_shared_open(purpose: FilePurpose) -> Result<(), AppError> {
     if matches!(
         purpose,
@@ -89,6 +90,11 @@ fn refuse_shared_open(purpose: FilePurpose) -> Result<(), AppError> {
     ) {
         return Err(AppError::invalid_argument(
             "a shared-masternode file is read by mn_shared_import_file, never handed to the renderer",
+        ));
+    }
+    if purpose == FilePurpose::MasternodeKeys {
+        return Err(AppError::invalid_argument(
+            "a masternode key file is read by mn_import_keys_file, never handed to the renderer",
         ));
     }
     Ok(())
