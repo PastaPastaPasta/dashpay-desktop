@@ -35,6 +35,7 @@ import { PasteButton } from "../../components/PasteButton";
 type PickedPayee = { payee: Payee };
 
 type Props = {
+  addressOnly?: boolean;
   walletId: string;
   network: string;
   owner: ContactsOwner;
@@ -70,7 +71,7 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, wallets = [], wallet = null, walletChecking = false, disabled,
+  addressOnly, walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, wallets = [], wallet = null, walletChecking = false, disabled,
   addressError, shieldedHint, note, onText, onValidation, onAddress, onExternal, scanner, onContact, onWallet, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
@@ -98,7 +99,7 @@ export function RecipientField({
   const scanMode = useScreenScanMode();
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
   const phone = useCompact();
-  const placeholder = t(wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder");
+  const placeholder = t(addressOnly ? "pay.toAddress.placeholder" : wallets.length > 0 ? "pay.recipient.placeholderWithWallets" : "pay.recipient.placeholder");
   usePlaceholderFit(inputRef, placeholder, phone && !selectedRecipient);
   const [scanning, setScanning] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -246,9 +247,10 @@ export function RecipientField({
     none: namesFinished && prefix !== null && saved.length === 0 && matchedWallets.length === 0 ? "anyone" : null,
   });
   const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending && matchedWallets.length === 0;
-  const username = useUsernameCheck(identity === null && unmatched ? search.replace(/^@/, "") : "");
-  const problem = parsed.kind === "userLink" || username.data?.valid ? usernameProblem(owner) : null;
-  const invalid = fallbackMatched ? null
+  const username = useUsernameCheck(!addressOnly && identity === null && unmatched ? search.replace(/^@/, "") : "");
+  const problem = !addressOnly && (parsed.kind === "userLink" || username.data?.valid) ? usernameProblem(owner) : null;
+  const invalid = addressOnly && parsed.kind === "userLink" ? t("pay.error.invalidAddress")
+    : fallbackMatched ? null
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : problem ? problem.text
@@ -329,7 +331,7 @@ export function RecipientField({
       <div className="pay-recipient-head">
         {selectedRecipient ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
         <div className="pay-recipient-actions">
-          <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsingContacts} aria-controls={hasOptions && browsingContacts ? `${id}-options` : undefined} onClick={() => {
+          {!addressOnly && <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsingContacts} aria-controls={hasOptions && browsingContacts ? `${id}-options` : undefined} onClick={() => {
             if (open && browsingContacts) return close();
             scanner.dismiss();
             inputRef.current?.focus();
@@ -337,7 +339,7 @@ export function RecipientField({
             setPopup("contacts");
           }}>
             {t("pay.recipient.contacts")}
-          </DashButton>
+          </DashButton>}
           {wallets.length > 0 && (
             <DashButton variant="tintedGray" size="small" data-testid="pay-wallets" disabled={disabled} aria-expanded={open && browsingWallets} aria-controls={hasOptions && browsingWallets ? `${id}-options` : undefined} onClick={() => {
               if (open && browsingWallets) return close();

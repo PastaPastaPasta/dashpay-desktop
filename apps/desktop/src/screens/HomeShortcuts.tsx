@@ -81,12 +81,14 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && s.prefs.walletConnectNetworks.includes(network.dirName));
   const status = useDashPayShell(walletId).status;
   const lock = useLockStatus();
+  const trezor = useWallets().data?.some((w) => w.walletId === walletId && w.trezor) === true;
   return {
     compact,
     walletConnect,
     joined: status !== undefined && !sidebarJoins(status),
     canLock: lock.data?.encrypted === true,
     shielded,
+    trezor,
   };
 }
 

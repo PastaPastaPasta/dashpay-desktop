@@ -47,6 +47,7 @@ interface Draft {
   fee: FeeMode;
   change: ChangePolicy;
   swapMemo?: string;
+  payment?: { tx: string; recipients: Recipient[] };
   /** dw-engine `TxDraft::require_instant_send`: a BIP70 payment request's draft. */
   instantSend?: boolean;
 }
@@ -925,13 +926,15 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         ...d.recipients.map((r, i) => ({ address: r.address, amount: built.amounts[i], isMine: owns(w, r.address) })),
         ...(built.change === null ? [] : [{ address: change, amount: built.change, isMine: d.change.kind === "auto" || owns(w, change) }]),
       ];
+      const tx = JSON.stringify([built.inputs, outputs.map((o) => [o.address, o.amount])]);
+      d.payment = { tx, recipients: d.recipients };
       world.tools.psbts[psbt] = {
         outputs,
         fee: built.fee,
         inputs: built.inputs.length,
         signedInputs: 0,
         signer: d.walletId,
-        tx: JSON.stringify([built.inputs, outputs.map((o) => [o.address, o.amount])]),
+        tx,
       };
       return psbt;
     },

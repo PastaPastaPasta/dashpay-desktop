@@ -11,10 +11,11 @@ import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary,
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
+import { fixtureTrezorAddress, type FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
-import { BASE58, FIXTURE_NOW, makeIds, prng, secs } from "./wallet";
+import { BASE58, FIXTURE_NOW, secs } from "./wallet";
 
 /** dw-app's `settings.rs` defaults and bounds (a computer's; a phone's Auto-Lock is fixture/phone.ts's). */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
@@ -115,6 +116,8 @@ export interface FixtureFile {
 
 export interface SettingsWorld {
   trezorPairedAt?: number;
+  /** A Model One that asks the computer for its PIN or passphrase (trezor.ts). */
+  trezor?: FixtureTrezor;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -266,6 +269,8 @@ function fakeKey(prefix: string, seed: string): string {
   );
 }
 
+export const fixtureTrezorXpub = () => fakeKey("tpub", "device");
+
 export interface SettingsDeps {
   wallet(w: World, walletId: string): FixtureWallet;
   /** An unused grant of the wallet, of one of `kinds`, its key usable. */
@@ -283,12 +288,12 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     if (w.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
   };
   /** Registers a wallet an import or a restore made, its secrets in the vault. */
-  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null) => {
+  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false) => {
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
     const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
     if (phrase === null) {
-      w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+      w.summary = { ...w.summary, watchOnly: true, trezor, hasMnemonic: false };
       const account = noIdentity();
       account.status = { kind: "noIdentity", reason: "watchOnly" };
       account.startup = { ...account.startup, startup: "notRun", readOnly: true, finishedAt: null };
@@ -344,6 +349,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
           loaded,
           loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
           watchOnly: s.watchOnly,
+          trezor: s.trezor,
         };
       }),
     load_wallet: ({ walletId }, ctx) => {
@@ -413,14 +419,20 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     trezor_account: (_, { world }) => {
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() };
+      return { xpub: fixtureTrezorXpub(), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
       delete ctx.world.settings.trezorPairedAt;
       if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
-      if (xpub !== fakeKey("tpub", "device")) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
-      return register(ctx, walletIdOf(`xpub ${xpub}`), null, null);
+      if (xpub !== fixtureTrezorXpub()) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      const id = walletIdOf(`xpub ${xpub}`);
+      const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
+      if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {
+        existing.summary.trezor = true;
+        return id;
+      }
+      return register(ctx, id, null, null, true);
     },
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();

@@ -321,6 +321,7 @@ import type {
   TopUpOutcome,
   TopUpQuote,
   TrezorAccount,
+  TrezorPrompt,
   TxDetailExtrasInfo,
   TxDetails,
   TxEstimate,
@@ -1174,24 +1175,36 @@ export function importWallet(mnemonic: string, bip39Passphrase: string | null, o
   return invoke<string>("import_wallet", { mnemonic, bip39Passphrase, options });
 }
 
-export function trezorAccount(): Promise<TrezorAccount> {
-  return invoke<TrezorAccount>("trezor_account");
+export function trezorAccount(operationId: string): Promise<TrezorAccount> {
+  return invoke<TrezorAccount>("trezor_account", { operationId });
+}
+
+export function trezorPrompt(operationId: string): Promise<TrezorPrompt | null> {
+  return invoke<TrezorPrompt | null>("trezor_prompt", { operationId });
+}
+
+export function trezorCancel(operationId: string): Promise<boolean> {
+  return invoke<boolean>("trezor_cancel", { operationId });
+}
+
+export function trezorReply(operationId: string, promptId: string, answer: string | null, confirmation: string | null): Promise<boolean> {
+  return invoke<boolean>("trezor_reply", { operationId, promptId, answer, confirmation });
 }
 
 export function importTrezorAccount(xpub: string): Promise<string> {
   return invoke<string>("import_trezor_account", { xpub });
 }
 
-export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
-  return invoke<null>("trezor_verify_address", { walletId, address });
+export function trezorVerifyAddress(walletId: string, address: string, operationId: string): Promise<null> {
+  return invoke<null>("trezor_verify_address", { walletId, address, operationId });
 }
 
 export function trezorMessageSupported(message: string): Promise<boolean> {
   return invoke<boolean>("trezor_message_supported", { message });
 }
 
-export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
-  return invoke<string>("trezor_sign_message", { walletId, address, message, grantId });
+export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string, operationId: string): Promise<string> {
+  return invoke<string>("trezor_sign_message", { walletId, address, message, grantId, operationId });
 }
 
 /**
@@ -2002,16 +2015,16 @@ export function signPsbt(walletId: string, psbt: string, grantId: string): Promi
   return invoke<string>("sign_psbt", { walletId, psbt, grantId });
 }
 
-export function trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
-  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId });
+export function trezorSignPsbt(walletId: string, psbt: string, grantId: string, operationId: string): Promise<string> {
+  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId, operationId });
 }
 
 /**
  * "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
  * cap and broadcasts it. Returns the txid.
  */
-export function broadcastPsbt(psbt: string): Promise<string> {
-  return invoke<string>("broadcast_psbt", { psbt });
+export function broadcastPsbt(psbt: string, draft: number | null): Promise<string> {
+  return invoke<string>("broadcast_psbt", { psbt, draft });
 }
 
 /**
@@ -5629,11 +5642,14 @@ export type CommandArgs = {
   wallet_scan_height: { walletId: string };
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
-  trezor_account: {  };
+  trezor_account: { operationId: string };
+  trezor_prompt: { operationId: string };
+  trezor_cancel: { operationId: string };
+  trezor_reply: { operationId: string; promptId: string; answer: string | null; confirmation: string | null };
   import_trezor_account: { xpub: string };
-  trezor_verify_address: { walletId: string; address: string };
+  trezor_verify_address: { walletId: string; address: string; operationId: string };
   trezor_message_supported: { message: string };
-  trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
+  trezor_sign_message: { walletId: string; address: string; message: string; grantId: string; operationId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
   rename_wallet: { walletId: string; name: string };
@@ -5730,8 +5746,8 @@ export type CommandArgs = {
   draft_create_unsigned: { draft: number };
   analyze_psbt: { walletId: string | null; psbt: string };
   sign_psbt: { walletId: string; psbt: string; grantId: string };
-  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string };
-  broadcast_psbt: { psbt: string };
+  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string; operationId: string };
+  broadcast_psbt: { psbt: string; draft: number | null };
   utxos: { walletId: string; filter: UtxoFilter };
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
   unlock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
@@ -6259,6 +6275,9 @@ export type CommandResults = {
   create_wallet: CreatedWallet;
   import_wallet: string;
   trezor_account: TrezorAccount;
+  trezor_prompt: TrezorPrompt | null;
+  trezor_cancel: boolean;
+  trezor_reply: boolean;
   import_trezor_account: string;
   trezor_verify_address: null;
   trezor_message_supported: boolean;
@@ -6890,6 +6909,9 @@ export const COMMANDS: Record<CommandName, string> = {
   create_wallet: "wallets",
   import_wallet: "wallets",
   trezor_account: "wallets",
+  trezor_prompt: "wallets",
+  trezor_cancel: "wallets",
+  trezor_reply: "wallets",
   import_trezor_account: "wallets",
   trezor_verify_address: "wallets",
   trezor_message_supported: "wallets",

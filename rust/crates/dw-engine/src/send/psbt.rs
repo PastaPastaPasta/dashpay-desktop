@@ -369,6 +369,7 @@ pub struct PsbtAnalysis {
     /// whatever the signatures or other PSBT fields, so it names the payment
     /// across differently encoded copies of one PSBT.
     pub unsigned_txid: Txid,
+    pub finalized_txid: Option<Txid>,
 }
 
 /// What the wallet knows about a PSBT: the derivation paths of the inputs
@@ -453,6 +454,13 @@ pub(super) fn derivation_of(
         _ => return None,
     };
     Some((pk, fp, a.path))
+}
+
+/// Kept with the draft so private notes never enter a PSBT or a device request.
+pub(super) struct DraftPayment {
+    unsigned_txid: Txid,
+    records: Vec<super::RecipientRecord>,
+    policy: super::MetadataPolicy,
 }
 
 impl TxDraft {
@@ -580,9 +588,35 @@ impl TxDraft {
                     })
                     .collect();
                 drop(state);
-                dw_psbt::create_unsigned(tx, inputs, outputs)
-                    .map_err(|e| EngineError::Internal(format!("PSBT: {e}")))
+                let psbt = dw_psbt::create_unsigned(tx, inputs, outputs)
+                    .map_err(|e| EngineError::Internal(format!("PSBT: {e}")))?;
+                *this.psbt_payment.lock().unwrap_or_else(|p| p.into_inner()) = Some(DraftPayment {
+                    unsigned_txid: dw_psbt::unsigned_txid(&psbt),
+                    records: r.recipient_records(),
+                    policy: super::MetadataPolicy {
+                        address_book: r.address_book && r.contact.is_none(),
+                        coinjoin_send: r.fully_mixed_only && r.data.is_none(),
+                    },
+                });
+                Ok(psbt)
             })
+            .await
+    }
+
+    /// Direct Send hands back the signed version of this draft's payment.
+    pub async fn broadcast_psbt(
+        &self,
+        psbt: PartiallySignedTransaction,
+    ) -> Result<Txid, EngineError> {
+        let unsigned = dw_psbt::unsigned_txid(&psbt);
+        let payment = self
+            .psbt_payment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take_if(|p| p.unsigned_txid == unsigned)
+            .ok_or(super::SendFailure::Cancelled)?;
+        self.session
+            .broadcast_psbt_inner(psbt, Some((self.wallet_id, payment)))
             .await
     }
 }
@@ -631,6 +665,7 @@ impl NetworkSession {
                     signability: PsbtSignability::NoWallet,
                     external_sent: None,
                     unsigned_txid,
+                    finalized_txid: (base.unsigned_inputs == 0).then(|| psbt.extract_tx().txid()),
                 });
             };
             let w = this.wallet(&id).await?;
@@ -684,6 +719,7 @@ impl NetworkSession {
                 signability,
                 external_sent: Some(external_sent),
                 unsigned_txid,
+                finalized_txid: (base.unsigned_inputs == 0).then(|| psbt.extract_tx().txid()),
             })
         })
         .await
@@ -791,7 +827,15 @@ impl NetworkSession {
     /// it is listed pending, to be abandoned.
     pub async fn broadcast_psbt(
         self: &Arc<Self>,
+        psbt: PartiallySignedTransaction,
+    ) -> Result<Txid, EngineError> {
+        self.broadcast_psbt_inner(psbt, None).await
+    }
+
+    async fn broadcast_psbt_inner(
+        self: &Arc<Self>,
         mut psbt: PartiallySignedTransaction,
+        payment: Option<(WalletId, DraftPayment)>,
     ) -> Result<Txid, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -816,6 +860,12 @@ impl NetworkSession {
                 broadcaster.wait_until_ready(BROADCAST_READY_WAIT).await;
             }
             this.coin_fences.broadcast_pause_point().await;
+            // A draft must keep its paying wallet loaded from ownership through
+            // settlement. Tools can relay a transaction without a local wallet.
+            let _lifecycle = match &payment {
+                Some(_) => Some(this.wallet_lifecycle.hold().await),
+                None => None,
+            };
             // Held inputs are read under the coin fence of each wallet that
             // owns an input, kept through the send (review P2b r7): a
             // funding call keeps its wallet's fence until its lock is
@@ -852,6 +902,11 @@ impl NetworkSession {
                     let fence = this.coin_fences.acquire(id).await;
                     owning.push((id, w, own_inputs, fence));
                 }
+            }
+            if let Some((payer, _)) = &payment
+                && !owning.iter().any(|(id, _, inputs, _)| id == payer && inputs.len() == tx.input.len())
+            {
+                return Err(super::SendFailure::Cancelled.into());
             }
             // A hardware wallet's claim on this payment's coins does not
             // hold back the payment itself.
@@ -908,23 +963,9 @@ impl NetworkSession {
                     broadcaster.broadcast(&tx).await
                 }
             };
-            match broadcast_result {
-                Ok(txid) => {
-                    this.hub.note_announced(txid);
-                    for (id, _, _, _) in &owning {
-                        this.refresh_wallet_state(&manager, *id).await;
-                        this.hub.pump.mark_balances(*id);
-                        this.hub.pump.mark_history(*id, None);
-                    }
-                    Ok(txid)
-                }
+            let outcome = match broadcast_result {
+                Ok(sent) => Ok(sent),
                 Err(BroadcastError::MaybeSent { reason }) => {
-                    this.hub.note_announced(txid);
-                    for (id, _, _, _) in &owning {
-                        this.refresh_wallet_state(&manager, *id).await;
-                        this.hub.pump.mark_balances(*id);
-                        this.hub.pump.mark_history(*id, None);
-                    }
                     Err(PsbtFailure::BroadcastUnknown { reason }.into())
                 }
                 Err(BroadcastError::Rejected { reason }) => {
@@ -937,14 +978,26 @@ impl NetworkSession {
                     if drop_failed {
                         return Err(super::SendFailure::HeldUntilRestart.into());
                     }
-                    Err(if reason_means_no_peers(&reason) {
+                    return Err(if reason_means_no_peers(&reason) {
                         PsbtFailure::NoPeers
                     } else {
                         PsbtFailure::BroadcastRejected { reason }
                     }
-                    .into())
+                    .into());
                 }
+            };
+            this.hub.note_announced(txid);
+            if let Some((wallet, payment)) = payment
+                && let Err(e) = this.save_send_metadata(wallet, txid.to_string(), &payment.records, payment.policy).await
+            {
+                tracing::warn!(error = %e, %txid, "storing the payment's message and address-book entries failed");
             }
+            for (id, _, _, _) in &owning {
+                this.refresh_wallet_state(&manager, *id).await;
+                this.hub.pump.mark_balances(*id);
+                this.hub.pump.mark_history(*id, None);
+            }
+            outcome
         })
         .await
     }

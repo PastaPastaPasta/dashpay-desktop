@@ -38,6 +38,8 @@ for (const theme of THEMES) {
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
     await download(page);
+    await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("explore-need-place")).toHaveCount(0);
     await page.getByTestId("explore-privacy").click();
     // Who Spend & buy contacts, by name, and what they learn; no host names.
     const privacy = page.getByTestId("explore-privacy-sheet");
@@ -47,6 +49,7 @@ for (const theme of THEMES) {
     // The directory's own logos come from three hosts whatever the gift card settings: all named first.
     await expect(privacy.locator(".explore-privacy-lines > p").first()).toHaveText("Store list: Google Firebase. Logos: Google, CTX and PiggyCards. Each sees your IP address.");
     await page.keyboard.press("Escape");
+    await page.getByTestId("explore-scope-nearby").click();
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
     await expect(page.getByTestId("explore-location")).toContainText("Hoboken, New Jersey");
@@ -250,6 +253,7 @@ for (const theme of THEMES) {
     };
     await openExplore(page, theme);
     await download(page);
+    await page.getByTestId("explore-scope-nearby").click();
     await shot("02-need-place");
     await page.getByTestId("explore-location").click();
     await page.getByTestId("explore-place-input").fill("New");
@@ -258,8 +262,9 @@ for (const theme of THEMES) {
     await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).click();
     await expect(page.getByTestId("explore-detail")).toBeVisible();
     await shot("04-nearby");
+    await page.getByTestId("explore-scope-all").click();
     await page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).click();
-    await expect(page.getByTestId("explore-detail-name")).toHaveText("Hudson Market");
+    await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
     await shot("05-merchant-gift-card");
     await page.getByTestId("explore-filters").click();
     await shot("06-filters");

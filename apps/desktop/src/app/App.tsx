@@ -8,6 +8,7 @@ import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed, walletGateClosed } from "../api/lockGate";
+import { useTrezorPrompt } from "../api/trezorPrompt";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
@@ -25,6 +26,7 @@ import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
+import { TrezorPromptHost } from "../components/TrezorPrompt";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
@@ -373,7 +375,7 @@ function WalletChrome({
             />
           )}
           <div className="app-body">
-            {!compact && <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
+            {!compact && <Sidebar trezor={wallet?.trezor} joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
             <div className="app-pages" ref={slot} />
             {/* The compact layout's More hub covers the route, which stays kept beneath it. */}
             {more && (
@@ -423,6 +425,7 @@ function WalletChrome({
               lock={lock.data}
               unitName={unitName}
               hd={wallet?.hd ?? false}
+              trezor={wallet?.trezor}
               onUnlock={() => ui.set({ dialog: "unlock" })}
               onSync={() => ui.set({ dialog: "sync" })}
               governance={
@@ -918,6 +921,7 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  const trezorPrompt = useTrezorPrompt() !== null;
   // Onboarding and the error screens are the first frame worth showing; the lock screen and the
   // pages say so themselves.
   const shownAtOnce = firstRun || switchRefusal !== null || network.isError;
@@ -926,7 +930,7 @@ export function App() {
   }, [shownAtOnce]);
   return (
     <div className="app" data-testid="app-shell">
-      <div className="app-under-switch" inert={switching || restartRequired}>
+      <div className="app-under-switch" inert={switching || restartRequired || trezorPrompt}>
         {switchRefusal ? (
           <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
             onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
@@ -938,6 +942,7 @@ export function App() {
           <Splash error={network.isError ? openFailure(network.error) : null} retrying={network.isFetching} onRetry={() => void network.refetch()} />
         )}
       </div>
+      <TrezorPromptHost />
       <SwitchingCard />
       <UpdateRestartNotice />
       <ToastHost />

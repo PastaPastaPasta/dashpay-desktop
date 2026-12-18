@@ -4,7 +4,7 @@
 // lands, a route lives in history (RoutePending.tsx).
 
 import { summaryMark } from "../../components/stepSummary";
-import type { TipRecipient } from "../../dashpay/tips";
+import { tipName, type TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
@@ -115,7 +115,9 @@ export function useRouteSourceBalance(walletId: string, source: PaymentQuote["so
   return undefined;
 }
 
-export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClose }: {
+export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClose, onLeave = leaveFinishedFlow }: {
+  /** Leaves a payment shown as sent, after `onClose` (by default, back to where Send was opened from). */
+  onLeave?: () => void;
   tip?: TipRecipient;
   quote: PaymentQuote;
   wallet?: WalletPayee;
@@ -207,7 +209,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   // A payment to a Shielded address sent here: Done leaves it as Send's other results do.
   const leaveResult = () => {
     close();
-    if (result === "sent") leaveFinishedFlow();
+    if (result === "sent") onLeave();
   };
   // Resume's answer is the route as it stands: shown at once, so Resume can't be pressed again
   // before the list is read.
@@ -258,7 +260,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
           progress={progress}
           amount={pay.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
-          recipientName={wallet?.name}
+          recipientName={wallet?.name ?? (tip && tipName(tip))}
           refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
           resuming={flow.busy === "finish"}
@@ -270,7 +272,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     );
   }
   return (
-    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
+    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={result === "sent" ? leaveResult : close}>
       {/* A phone draws it as every review: inline rows, who is paid whole (B2-02). */}
       <div className={compact ? "form-stack review-rows" : "form-stack"}>
         <dl
@@ -279,11 +281,11 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
           {...summaryMark(
             t("components.pinStep.action.send", { amount: pay.duffs(quote.amountDuffs) }),
             // Another of this app's wallets: named as the review names it, with what tells two of one name apart.
-            wallet ? t("components.pinStep.tail.sendContact", { name: wallet.name, sub: walletPayeeSub(wallet, quote.recipient) }) : t("components.pinStep.tail.send", { who: quote.recipient }),
+            wallet ? t("components.pinStep.tail.sendContact", { name: wallet.name, sub: walletPayeeSub(wallet, quote.recipient) }) : t("components.pinStep.tail.send", { who: tip ? tipName(tip) : quote.recipient }),
           )}
         >
-          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !compact}>
-            {wallet ? (
+          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!wallet && !tip && !compact}>
+            {tip ? <span className="confirm-label verbatim">{tipName(tip)}</span> : wallet ? (
               <ReviewedWalletPayee wallet={wallet} address={quote.recipient} testId="pay-route-confirm-wallet-address" />
             ) : compact ? <span className="address-full"><AddressLine address={quote.recipient} /></span> : quote.recipient}
           </Row>

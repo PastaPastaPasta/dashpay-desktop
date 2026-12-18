@@ -44,6 +44,7 @@ import { pageLanded } from "../app/shellBridge";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
+import { trezorPromptsFor } from "./trezor";
 import { forgetPricesDefault } from "../fiat/consent";
 import { applyPhoneCoinJoin } from "./coinjoin";
 import { answerPrompt, applyPhone, PHONE_LOCKS, PHONE_WALLETS, PROMPT_ANSWERS, promptFor, systemPrompt, type PhoneOptions, type PromptAnswer } from "./phone";
@@ -133,6 +134,10 @@ export interface FixtureOptions {
   wcPersistenceBlocked?: boolean;
   /** `wcVerify=verified|unverified|domainMismatch|scam`: verification status on paired proposals. */
   wcVerify?: "verified" | "unverified" | "domainMismatch" | "scam";
+  /** `trezorPin=<positions>`: the Trezor asks for its PIN, these grid positions (7 8 9 / 4 5 6 / 1 2 3). */
+  trezorPin?: string;
+  /** `trezorPassphrase=standard|hidden`: the Trezor asks for a passphrase; the account added is the standard or a hidden wallet's. */
+  trezorPassphrase?: "standard" | "hidden";
 }
 
 export interface FixtureHandle {
@@ -366,6 +371,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (opts.wcVerify !== undefined) {
     world.walletConnect = { ...world.walletConnect, verifyStatus: opts.wcVerify };
   }
+  if (!carried && (opts.trezorPin || opts.trezorPassphrase)) {
+    world.settings.trezor = { pin: opts.trezorPin, passphrase: opts.trezorPassphrase !== undefined, account: opts.trezorPassphrase };
+  }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
@@ -421,6 +429,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
           else stages.push("shieldedProof", "platformSubmission");
         }
         if (cls) throw sampleError(cls);
+        const prompts = trezorPromptsFor(world, cmd, payload);
+        if (prompts) await prompts;
         answer = { result: handler(payload ?? {}, callContext) };
       } catch (error) {
         answer = { error };
@@ -529,7 +539,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
 
 const PIN_OPTIONS = ["unsupported", "noHardware"] as const;
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported|noHardware&pinUnknown=<n>&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported|noHardware&pinUnknown=<n>&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes&trezorPin=<positions>&trezorPassphrase=standard|hidden`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -586,6 +596,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
   const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   const wcVerify = oneOf(p, "wcVerify", ["verified", "unverified", "domainMismatch", "scam"] as const);
+  const trezorPin = p.get("trezorPin") ?? undefined;
+  if (trezorPin !== undefined && !/^[1-9]{1,50}$/.test(trezorPin)) throw new Error(`bad trezorPin=${trezorPin}: expected 1 to 50 grid positions 1-9`);
+  const trezorPassphrase = oneOf(p, "trezorPassphrase", ["standard", "hidden"] as const);
   const os = oneOf(p, "device", ["ios", "android"] as const);
   const promptMs = p.has("promptMs") ? Number(p.get("promptMs")) : undefined;
   const answers = p.getAll("prompt").map((a) => {
@@ -635,6 +648,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
     wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
     wcVerify,
+    trezorPin,
+    trezorPassphrase,
     phone,
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
     spendUnconfirmedOff: p.get("spendUnconfirmed") === "off" || undefined,
