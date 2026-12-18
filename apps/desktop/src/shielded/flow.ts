@@ -6,7 +6,7 @@
 // applied is finished with `resume`. One flow per wallet, kept while the app runs, so the sheet can
 // close while the call runs and reopen to its result (as withdraw does).
 
-import { verifyTip, TipChanged, type TipRecipient } from "../dashpay/tips";
+import { openPaymentTo, verifyNoEarlier, verifyTip, TipChanged, TipPending, type TipRecipient } from "../dashpay/tips";
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant, GrantRequest, ShieldedMoveOutcome, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
 import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
@@ -26,7 +26,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 export type ShieldedApi = Pick<
   Backend,
   "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "shieldedMove" | "shieldedMoveFinish" | "shieldedMoveDismiss" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
-> & Partial<Pick<Backend, "dashpayTipAddresses">>;
+> & Partial<Pick<Backend, "dashpayTipAddresses" | "shieldedStatus">>;
 
 /** What a sheet is for: the moves, Pay's send from Shielded (`send`), and finishing a lock that was not
  * applied. `toPlatform` moves to the wallet's own Platform receive address. */
@@ -426,6 +426,7 @@ function willBeSentText(data: Record<string, unknown> | null): string {
  * one move takes say only what to do. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false, brief = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
+  if (e instanceof TipPending) return t("dashpay.tips.spendPending");
   if (e instanceof ShieldedMoveStopped) return BigInt(e.left) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) }) : t("transfer.shielded.error.movedOnly", { moved: credits(e.moved) });
   const held = platformHoldText(e);
   if (held) return held;
@@ -895,7 +896,11 @@ export class ShieldedFlow extends Model {
     try {
       const purpose = request.kind === "resume" && request.paymentPlan ? { kind: "shieldPayment" as const, maxDuffs: 1, plan: request.paymentPlan } : platformOp(grant);
       const got = await this.grants.withGrant(purpose, this.walletId, async (g: AuthGrant) => {
-        if (request.kind === "send" && request.tip) await verifyTip(this.api, this.walletId, request.tip, request.to);
+        if (request.kind === "send" && request.tip) {
+          await verifyTip(this.api, this.walletId, request.tip, request.to);
+          // The engine refuses while a Shielded spend may still go through; an open Dash wallet payment to them is read here.
+          await verifyNoEarlier(this.api, this.walletId, request.to, openPaymentTo);
+        }
         ran = true;
         this.step = "running";
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];

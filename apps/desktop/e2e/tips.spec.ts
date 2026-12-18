@@ -265,28 +265,179 @@ for (const theme of FUNCTIONAL_THEMES) {
     });
   }
 
-  test(`a username paid in Shielded never becomes a resumable Dash wallet payment · ${theme}`, async ({ page }) => {
-    await page.goto(fixtureUrl("dashpay-registered", theme));
+  /** mallory publishes a Shielded address only, and this wallet's Shielded balance is empty: the Dash wallet pays it. */
+  async function onlyShieldedFromDashWallet(page: Page, earlier: "unresolved" | "unrecorded" | null = null, extra = "") {
+    await page.goto(fixtureUrl("dashpay-registered", theme, extra));
     await page.getByTestId("toolbar").waitFor();
-    await page.evaluate(id => {
+    await page.evaluate(([id, pending]) => {
       const f = window.__dwFixture!;
       const tips = f.world.dashpay.tips!;
-      tips[id] = { ...tips[id], core: null, platform: null };
+      tips[id as string] = { ...tips[id as string], core: null, platform: null };
       const s = f.world.pending.shielded!;
       s.balance = "0";
-      s.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 });
+      if (pending === "unresolved") s.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 });
+      if (pending === "unrecorded") s.unrecorded.push({ activityId: "earlier", since: 1 });
       f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
-    }, IDENTITY.mallory);
+    }, [IDENTITY.mallory, earlier] as const);
     await page.getByTestId("sidebar-pay").click();
     await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
     await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.shielded);
-    // The form starts on the balance that holds funds, which says how to pay them.
     await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
-    await expect(page.getByTestId("pay-from-core-reason")).toHaveText("This username is paid from your Shielded balance. Move funds there first.");
-    await expect(page.getByTestId("pay-from-core-next")).toHaveText("Move to Shielded");
-    await expect(page.getByTestId("pay-continue")).toHaveCount(0);
+  }
+
+  test(`the Dash wallet pays a username who publishes only a Shielded address · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    const address = (await published(page, "mallory")).shielded!;
+    await expect(page.getByTestId("pay-from-core-reason")).toHaveCount(0);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await addressUnseen(page, address);
     await fontsReady(page);
-    await shot(page, theme, "move-first-core");
+    await shot(page, theme, "dash-wallet-to-shielded");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText("@mallory");
+    await addressUnseen(page, address);
+    await shot(page, theme, "review-dash-wallet-to-shielded");
+    const reviewed = await page.evaluate(() => window.__dwFixture!.calls.length);
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("shield_payment"))).toBe(true);
+    const since = await page.evaluate(n => window.__dwFixture!.calls.slice(n), reviewed);
+    expect(since.slice(0, since.indexOf("shield_payment"))).toContain("dashpay_tip_addresses");
+    await addressUnseen(page, address);
+    // Leaving the sent payment offers the contact request, as after any payment to a username.
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-contact-offer")).toContainText("Send a contact request?");
+  });
+
+  test(`an address withdrawn before the Dash wallet's payment is authorized stops it · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText("@mallory");
+    // Withdrawn, and the wallet's own news reads what they publish again behind the open review.
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses").length);
+    const before = await reads();
+    await page.evaluate(id => {
+      const f = window.__dwFixture!;
+      f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], shielded: null };
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity } });
+    }, IDENTITY.mallory);
+    await expect.poll(reads).toBeGreaterThan(before);
+    await expect(page.getByTestId("pay-found-line")).toBeAttached();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText("@mallory");
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByText(/Could not confirm where this username receives payments/)).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shield_payment");
+  });
+
+  test(`Escape on the Dash wallet's sent payment offers the contact request too · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    await page.getByTestId("pay-route-go").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("pay-contact-offer")).toContainText("Send a contact request?");
+  });
+
+  test(`a Dash wallet payment to a username that is still being checked holds a second one · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.shield = "checking"; });
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment pending");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    // The same username again: the open payment to their address holds it.
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.shielded);
+    await page.getByTestId("pay-from-core").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText(/An earlier Shielded payment may still go through/);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shield_payment"))).toHaveLength(1);
+  });
+
+  test(`an open Dash wallet payment to a username holds a Shielded payment to them too · ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate((id) => {
+      const f = window.__dwFixture!;
+      f.world.dashpay.tips![id] = { ...f.world.dashpay.tips![id], core: null, platform: null };
+      f.world.pending.shielded!.shield = "checking";
+    }, IDENTITY.mallory);
+    const pick = async () => {
+      await page.getByTestId("sidebar-pay").click();
+      await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+      await expect(page.getByTestId("pay-recipient-note")).toContainText(RECEIVES.shielded);
+    };
+    await pick();
+    await page.getByTestId("pay-from-core").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment pending");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    // The same username from the Shielded balance, which holds funds: the open payment holds it.
+    await pick();
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText(/An earlier Shielded payment may still go through/);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter((c) => c === "shield_payment")).toHaveLength(1);
+    expect(calls).not.toContain("shielded_send");
+  });
+
+  test(`an open Dash wallet payment that turns up behind the Shielded review stops that payment · ${theme}`, async ({ page }) => {
+    await open(page, "pay", theme);
+    const address = (await published(page, "mallory")).shielded!;
+    await payFrom(page, "shielded");
+    await page.getByTestId("pay-continue").click();
+    await armed(page.getByTestId("shielded-go"));
+    // No event tells the form: only the status read as the payment is authorized shows it.
+    await page.evaluate((recipient) => { window.__dwFixture!.world.pending.shielded!.pendingShields.push({ txid: "f".repeat(64), duffs: 1_000_000, recipient, proved: false, consumptionUnknown: true }); }, address);
+    await page.getByTestId("shielded-go").click();
+    await authorize(page, "pending");
+    await expect(page.getByTestId("shielded-refusal")).toHaveText(/An earlier Shielded payment may still go through/);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shielded_send");
+  });
+
+  test(`an earlier payment that turns up behind the open review stops the Dash wallet's payment · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText("@mallory");
+    // No event tells the form: only the status read as the payment is authorized shows it.
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 }); });
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-refused")).toHaveText(/An earlier Shielded payment may still go through/);
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("shield_payment");
+  });
+
+  test(`a Dash wallet payment whose result is unknown offers no contact request · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page, null, "&fail=shield_payment:none");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment status unknown");
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Send to" })).toBeVisible();
+    await expect(page.getByTestId("pay-contact-offer")).toHaveCount(0);
+  });
+
+  for (const earlier of ["unresolved", "unrecorded"] as const) test(`an ${earlier} Shielded payment holds a Dash wallet payment to a username · ${theme}`, async ({ page }) => {
+    await onlyShieldedFromDashWallet(page, earlier);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText(/An earlier Shielded payment may still go through/);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await fontsReady(page);
+    if (earlier === "unresolved") await shot(page, theme, "dash-wallet-held");
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter(c => ["shield_payment_quote", "shield_payment", "send_route_start"].includes(c))).toEqual([]);
   });
