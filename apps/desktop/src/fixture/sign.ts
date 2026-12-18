@@ -44,7 +44,7 @@ export const SIGN_HOST = "gov.dashhq.example";
 
 const base58 = (seed: string) => (seed + "1111111111111111111111111111111111111111111").slice(0, 44);
 export const SIGN_APP_ID = base58("6GovDashHqCntrct9mZxWb6nH");
-const SIGN_APP_OWNER = base58("5GovOwnerMk2Lq9XzDhcP4fT");
+export const SIGN_APP_OWNER = base58("5GovOwnerMk2Lq9XzDhcP4fT");
 const RECIPIENT = base58("7BobRecipntCntrctBm9xWb6n");
 const PROPOSAL_CONTRACT = base58("8GovPrposlCntrctAq3vK8tQ");
 const UNKNOWN_ID = base58("9UnknownIdnttyMk2Lq9XzDh");
