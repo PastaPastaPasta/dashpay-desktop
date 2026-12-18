@@ -71,9 +71,9 @@ for (const lang of ["en", "ar"])
         await page.getByTestId("balance-info-sheet").locator(".sheet-close").tap();
         await expect(page.getByTestId("balance-info-sheet")).toHaveCount(0);
         await openActivity(page);
-        const row = page.locator(".tx-row").filter({ hasText: LONG.slice(0, 16) }).first();
-        expect(await atFirst(row.locator(".tx-row-party")), "@ before the name").toBe(true);
-        await row.tap();
+        const paid = page.locator(".tx-row").filter({ hasText: LONG.slice(0, 16) }).first();
+        expect(await atFirst(paid.locator(".tx-row-party")), "@ before the name").toBe(true);
+        await paid.tap();
         await expect(page.getByTestId("source-detail-counterparty")).toContainText(`@${LONG}`);
         await settle(page);
         expect(await sheetOverruns(page), "details").toEqual([]);
