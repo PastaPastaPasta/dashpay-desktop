@@ -358,8 +358,8 @@ shield() {
   home || return 1
   "$ax" press "$pid" '^Transfer$' 30 || return 1
   "$ax" wait "$pid" '^Transfer$' 30 >/dev/null || return 1
-  if ! "$ax" wait "$pid" '^To: Shielded' 3 >/dev/null 2>&1; then
-    "$ax" press "$pid" '^To:' 30 || return 1
+  if ! "$ax" wait "$pid" '^To:? Shielded' 3 >/dev/null 2>&1; then
+    "$ax" press "$pid" '^To(:| )' 30 || return 1
     "$ax" press "$pid" '^Shielded' 30 || return 1
   fi
   local off
