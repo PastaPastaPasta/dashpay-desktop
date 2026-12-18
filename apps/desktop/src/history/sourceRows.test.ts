@@ -1,4 +1,4 @@
-import { defaultTaxClass } from "./taxCategory";
+import { defaultTaxClass, taxClassOf } from "./taxCategory";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -1029,8 +1029,11 @@ describe("a Dash wallet payment to someone else's Shielded address with no kept 
   const listed = (row: TxRow, records: ShieldedActivity[]) => mergeActivity(withShieldedLegs([row], records), false, records.map((a) => shieldedRow(a)));
   const reads = (records: ShieldedActivity[]) => ({ shielded: { data: records, isPending: false }, status: { data: null, isPending: false }, names: { data: new Map(), isPending: false } });
 
+  // As the engine sends them: a payment it names is not an own move, a lock it names a Shield is.
+  const journal: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: null }, ownMove: false };
+  const restored: TxRow = { ...lock, purpose: { kind: "shield" }, ownMove: true };
+
   it("lists it once, as the Dash wallet's payment, after a failed link or a stop before its mark", () => {
-    const journal: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: null } };
     const rows = listed(journal, [paid]);
     expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
     expect(rows[0].purpose).toEqual({ kind: "shieldPayment", activityId: "pay1" });
@@ -1038,7 +1041,6 @@ describe("a Dash wallet payment to someone else's Shielded address with no kept 
   });
 
   it("lists it once on a restored wallet, whose lock the engine names a Shield by its funding account alone", () => {
-    const restored: TxRow = { ...lock, purpose: { kind: "shield" } };
     for (const row of [restored, lock]) {
       const rows = listed(row, [paid]);
       expect(rows.map((r) => r.txid)).toEqual(["lock1"]);
@@ -1049,6 +1051,23 @@ describe("a Dash wallet payment to someone else's Shielded address with no kept 
     expect(detailRow(restored, reads([paid])).settling).toBe(false);
   });
 
+  it("is a Transfer out, never Internal, as a payment the engine names is", () => {
+    for (const row of [journal, restored]) {
+      const [shown] = listed(row, [paid]);
+      expect(taxClassOf(shown, undefined)).toBe("transferOut");
+      expect(shown.ownMove).toBe(false);
+      expect(taxClassOf(detailRow(row, reads([paid])).row!, undefined)).toBe("transferOut");
+    }
+    // An own Shield Shielded's history ties no payment to stays Internal.
+    expect(taxClassOf(withShieldedLegs([restored], [])[0], undefined)).toBe("internal");
+  });
+
+  it("holds a restored lock's details name until Shielded's history answers", () => {
+    const waiting = { ...reads([]), shielded: { data: undefined, isPending: true } };
+    expect(detailRow(restored, waiting)).toEqual({ row: restored, settling: true });
+    expect(detailRow(journal, waiting).settling).toBe(false);
+  });
+
   it("is not Shielded's own: the Shielded list leaves it out", () => {
     const records = [paid, send];
     expect(ownShieldedRows(records, records.map((a) => shieldedRow(a))).map((r) => r.txid)).toEqual(["shielded:sent:send1"]);
@@ -1056,16 +1075,14 @@ describe("a Dash wallet payment to someone else's Shielded address with no kept 
 
   it("leaves both rows when nothing ties the payment to one lock", () => {
     const ambiguous = { ...paid, coreTxid: undefined, paidFromCore: undefined };
-    const journal: TxRow = { ...lock, purpose: { kind: "shieldPayment", activityId: null } };
     const rows = listed(journal, [ambiguous]);
     expect(rows.map((r) => r.txid)).toEqual(["shielded:sent:pay1", "lock1"]);
     expect(rows[1].purpose).toEqual({ kind: "shieldPayment", activityId: null });
-    const restored: TxRow = { ...lock, purpose: { kind: "shield" } };
     expect(withShieldedLegs([restored], [ambiguous])[0]).toBe(restored);
   });
 
   it("keeps a Shielded send to the same address and amount as Shielded's own row", () => {
-    const rows = listed({ ...lock, purpose: { kind: "shield" } }, [paid, send]);
+    const rows = listed(restored, [paid, send]);
     expect(rows.map((r) => r.txid)).toEqual(["shielded:sent:send1", "lock1"]);
     expect(txTitle(rows[0])).not.toBe("Sent to Shielded");
   });

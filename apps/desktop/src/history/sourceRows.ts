@@ -668,7 +668,7 @@ export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActiv
   if (shields.size === 0 && unlocks.size === 0 && payments.size === 0 && paid.size === 0) return rows;
   return rows.map((r) => {
     const activityId = r.txType === "assetLock" && mayNamePayment(r.purpose) ? paid.get(r.txid) : undefined;
-    if (activityId) return { ...r, purpose: { kind: "shieldPayment", activityId } };
+    if (activityId) return { ...r, purpose: { kind: "shieldPayment", activityId }, ownMove: false };
     if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) return { ...r, purpose: { kind: "shieldPayment", activityId: null } };
     if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
     if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
@@ -691,7 +691,10 @@ export function detailRow<T extends TxRow>(
   reads: { shielded: DetailRead<readonly ShieldedActivity[]>; status: DetailRead<ShieldedStatus | null>; names: DetailRead<ReadonlyMap<string, TxPurpose>> },
 ): { row: T | undefined; settling: boolean } {
   if (!row || (row.txType !== "platformTransfer" && row.txType !== "assetLock")) return { row, settling: false };
-  if (row.purpose) return { row: row.txType === "assetLock" && mayNamePayment(row.purpose) ? (withShieldedLegs([row], reads.shielded.data)[0] as T) : row, settling: false };
+  if (row.purpose) {
+    if (row.txType !== "assetLock" || !mayNamePayment(row.purpose)) return { row, settling: false };
+    return { row: withShieldedLegs([row], reads.shielded.data)[0] as T, settling: row.purpose.kind === "shield" && reads.shielded.isPending };
+  }
   const unlock = row.txType === "platformTransfer";
   const settling = reads.shielded.isPending || reads.status.isPending || (unlock && reads.names.isPending);
   const legs = withShieldedLegs([row], reads.shielded.data, reads.status.data?.pendingShields)[0] as T;

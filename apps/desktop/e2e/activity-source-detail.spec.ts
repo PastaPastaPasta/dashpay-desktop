@@ -95,7 +95,17 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       await expect(page.locator('button[data-txid="shielded:sent:sh-2"]')).toContainText("Sent from Shielded");
       await page.locator(`button[data-txid="${"d2".repeat(32)}"]`).click();
       await expect(page.getByTestId("tx-detail-title")).toHaveText("Sent to Shielded");
+      await expect(page.getByTestId("tx-tax-select")).toHaveText("Automatic (Transfer out)");
       await page.keyboard.press("Escape");
+      // A payment to someone else is a Transfer out, the restored one too: never Internal.
+      const payments = ["d1".repeat(32), "d2".repeat(32)].map((txid) => page.locator(`button[data-txid="${txid}"]`));
+      for (const [filter, count] of [["transferOut", 1], ["internal", 0]] as const) {
+        await page.getByTestId("tx-tax").click();
+        await page.getByTestId(`tx-tax-${filter}`).click();
+        for (const row of payments) await expect(row).toHaveCount(count);
+      }
+      await page.getByTestId("tx-tax").click();
+      await page.getByTestId("tx-tax-all").click();
       await page.getByTestId("tx-category-shielded").click();
       await expect(page.locator('button[data-txid="shielded:sent:sh-2"]')).toHaveCount(1);
       await expect(page.locator('button[data-txid^="shielded:sent:sh-paid-"]')).toHaveCount(0);
