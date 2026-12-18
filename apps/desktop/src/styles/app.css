@@ -3450,6 +3450,29 @@ select.verbatim,
   max-width: 100%;
 }
 
+/* The same for the other sheets that name someone: an app's owner, the host an app returns to, a wallet, a DPNS name
+   in the marketplace's sentences (`.verbatim` on the sentence itself), and a phone's own code. Add contact's link card
+   and its username line wrap too, wherever they sit. */
+.sheet :is(.connect-owner-value, .sheet-text.verbatim),
+.sheet :is([data-testid="connect-returns-to"], [data-testid="connect-walletconnect-origin"], [data-testid="connect-return-failed"]),
+.sheet :is([data-testid="sign-returns-to"], [data-testid="sign-return-failed"], [data-testid="sign-wrong-wallet"], [data-testid="disconnect-returns-to"]),
+.sheet[data-testid="settings-remove-sheet"] .sheet-warning,
+.sheet .my-code-who > :is(.my-code-name, .my-code-username),
+:is([data-testid="add-contact-checking"], [data-testid="add-contact-username"]) {
+  overflow-wrap: anywhere;
+}
+
+/* A button that names a host or a wallet wraps between words as before, and a name too long for a line of its own
+   ends in an ellipsis there: the sheet draws the whole name in the line above it. A clip keeps the button as wide as
+   its longest word, up to the row; iOS 15 has no `clip` and takes `hidden`, where a phone's buttons are full width. */
+.sheet :is([data-testid="connect-return"], [data-testid="sign-return"], [data-testid="sign-switch-wallet"]) {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
 .sheet-close {
   display: grid;
   place-items: center;

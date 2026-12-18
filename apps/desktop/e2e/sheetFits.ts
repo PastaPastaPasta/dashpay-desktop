@@ -1,5 +1,7 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { CONNECT_APP_OWNER, CONNECT_LINKS } from "../src/fixture/connect";
 import { IDENTITY } from "../src/fixture/dashpay";
+import { SIGN_APP_OWNER, SIGN_LINKS } from "../src/fixture/sign";
 
 /** What may run past its box on purpose, so the text check below skips it (all else in a sheet, its body included,
  * is held to its own box):
@@ -10,11 +12,12 @@ import { IDENTITY } from "../src/fixture/dashpay";
 const SIDEWAYS_SCROLLERS = [".tabs", ".filter-chips", ".data-table", ".table-card", ".active-filters", ".tool-chips", ".pay-frequent-chips", ".phrase-suggestions", ".hero-breakdown", ".identity-keys-wrap"];
 
 /** What of an open sheet runs past its sides: its body scrolling sideways (unless `text` alone is asked), every
- * drawn element outside it, and text that runs past its own box (which moves no element's box). */
-export function sheetOverruns(page: Page, only?: "text") {
-  return page.evaluate(([sideways, only]) => {
+ * drawn element outside it, and text that runs past its own box (which moves no element's box). `root` holds another
+ * box to its sides the same way, such as a card on a page. */
+export function sheetOverruns(page: Page, only?: "text", root = ".sheet") {
+  return page.evaluate(([sideways, only, root]) => {
     const out: string[] = [];
-    for (const sheet of document.querySelectorAll<HTMLElement>(".sheet")) {
+    for (const sheet of document.querySelectorAll<HTMLElement>(root)) {
       const s = sheet.getBoundingClientRect();
       const body = sheet.querySelector<HTMLElement>(".sheet-body");
       if (only !== "text") {
@@ -51,21 +54,69 @@ export function sheetOverruns(page: Page, only?: "text") {
       }
     }
     return [...new Set(out)];
-  }, [SIDEWAYS_SCROLLERS, only] as const);
+  }, [SIDEWAYS_SCROLLERS, only, root] as const);
 }
 
-/** The payee's lines in an open sheet (its name, and the @username or wallet under it) that are not drawn whole: cut by
- * their ellipsis or clip. The text check above lets an ellipsis cut text on purpose; these lines must never be cut. */
-export function namesCut(page: Page) {
-  return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address))")]
+/** The payee's lines in an open sheet (its name, and the @username or wallet under it). */
+export const PAYEE_NAMES = ".sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address))";
+
+/** The other lines in a sheet that name someone and wrap to stay inside it, Add contact's link card among them. */
+export const NAME_LINES = [
+  PAYEE_NAMES,
+  ".sheet :is(.connect-owner-value, .sheet-text.verbatim)",
+  '.sheet :is([data-testid="connect-returns-to"], [data-testid="connect-walletconnect-origin"], [data-testid="connect-return-failed"])',
+  '.sheet :is([data-testid="sign-returns-to"], [data-testid="sign-return-failed"], [data-testid="sign-wrong-wallet"], [data-testid="disconnect-returns-to"])',
+  '.sheet[data-testid="settings-remove-sheet"] .sheet-warning',
+  ".sheet .my-code-who > :is(.my-code-name, .my-code-username)",
+  ':is([data-testid="add-contact-checking"], [data-testid="add-contact-username"])',
+].join(", ");
+
+/** The lines `selector` finds (by default the payee's) that are not drawn whole: cut by their ellipsis or clip. The
+ * text check above lets an ellipsis cut text on purpose; these lines must never be cut. */
+export function namesCut(page: Page, selector = PAYEE_NAMES) {
+  return page.evaluate((selector) =>
+    [...document.querySelectorAll<HTMLElement>(selector)]
       .filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1)
-      .map((e) => `${e.closest(".sheet")!.getAttribute("data-testid")} ${e.className} cut: ${e.scrollWidth} in ${e.clientWidth}`),
-  );
+      .map((e) => `${e.closest("[data-testid]")?.getAttribute("data-testid")} ${e.className} cut: ${e.scrollWidth} in ${e.clientWidth}`),
+  selector);
 }
 
 /** A username as long as one can be (63 characters), with nowhere to break. */
 export const LONG_NAME = Array.from({ length: 63 }, (_, i) => "abcdefghjkmnpqrstuvwxyz"[i % 23]).join("");
+
+/** A wallet name as long as a wallet's name may be (64 characters), with nowhere to break. */
+export const LONG_WALLET = `${LONG_NAME}z`;
+
+/** A host with a 63-character label, as a link's return address or an app's origin may name. */
+export const LONG_HOST = `${LONG_NAME}.example`;
+
+/** Names wallet `index` `name`, as a rename does. */
+export async function nameWallet(page: Page, index: number, name: string) {
+  await page.evaluate(([i, n]) => {
+    const f = window.__dwFixture!;
+    f.world.wallets[i].summary = { ...f.world.wallets[i].summary, name: n, customName: n };
+    f.emit({ kind: "walletCreated", network: f.world.launch.network.dirName, walletId: f.world.wallets[i].summary.walletId });
+  }, [index, name] as const);
+}
+
+/** `identity` found under that username, as an app's owner is. */
+export async function longOwner(page: Page, identity: string) {
+  await page.evaluate(([id, n]) => {
+    window.__dwFixture!.world.dashpay!.directory.push({ identity: id, username: n, displayName: null, avatarUrl: null, relation: "stranger", unverified: false });
+  }, [identity, LONG_NAME] as const);
+}
+
+/** The wallet's own identity under that username, first of its names; `bare`, with no profile, so the name heads it. */
+export async function longSelf(page: Page, bare = false) {
+  await page.evaluate(([n, bare]) => {
+    const f = window.__dwFixture!;
+    const own = f.world.dashpay!.identities.find((i) => i.isMain)!;
+    own.names = [n, ...own.names];
+    own.mainName = n;
+    if (bare) own.profile = null;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
+  }, [LONG_NAME, bare] as const);
+}
 
 /** Bob, shown by that username: no display name, no profile. */
 export async function longBob(page: Page) {
@@ -127,4 +178,81 @@ export async function reachedByScroll(page: Page, ids: string[]) {
     }
     return out;
   }, ids);
+}
+
+/** Hosts and wallet names a button fits as on main: the fixture's own, and one of 30-odd characters with nowhere to break. */
+export const MAIN_HOSTS = ["gov.dashhq.example", "governance.dashcentral.example.org"];
+export const MAIN_WALLETS = ["Savings", "HouseholdSavingsAccount2024xyz"];
+
+/** A name listed in the fixture's marketplace, as long as DPNS allows. */
+export const MARKET_LONG = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
+
+/** Nothing past the sheet (or `root`), no name line cut, and each of `whole` in it. */
+export async function fits(page: Page, where: string, whole: string[], root = ".sheet") {
+  await page.evaluate(() => document.fonts.ready);
+  expect(await sheetOverruns(page, undefined, root), where).toEqual([]);
+  expect(await namesCut(page, NAME_LINES), where).toEqual([]);
+  const text = await page.locator(root).last().evaluate((e) => e.textContent ?? "");
+  for (const w of whole) expect(text, where).toContain(w);
+}
+
+/** A button that names `value`: wrapped between words into two lines at most, the name cut at its end, the whole label
+ * its accessible name, and `value` whole in `line`. */
+export async function cutButton(page: Page, id: string, value: string, line: string) {
+  const b = page.getByTestId(id);
+  await expect(b).toHaveAccessibleName(new RegExp(value));
+  const m = await b.evaluate((e) => {
+    const cs = getComputedStyle(e);
+    return { lines: Math.round((e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)), cut: e.scrollWidth > e.clientWidth };
+  });
+  expect(m.lines, `${id} lines`).toBeLessThanOrEqual(2);
+  expect(m.cut, `${id} ends in its ellipsis`).toBe(true);
+  await expect(page.getByTestId(line)).toContainText(value);
+  expect(await namesCut(page, `[data-testid="${line}"]`)).toEqual([]);
+}
+
+/** `id`'s box with this branch's button rule on, and with it off (as on main); the same box twice where there is no such rule. */
+export async function boxWithAndWithoutRule(page: Page, id: string) {
+  return page.evaluate(async (id) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let rule: CSSStyleRule | null = null;
+    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && r.selectorText.includes(`"${id}"`) && r.style.textOverflow === "ellipsis") rule = r;
+    const b = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const box = () => { const r = b.getBoundingClientRect(); return `${r.width.toFixed(1)}×${r.height.toFixed(1)} at ${r.left.toFixed(1)}`; };
+    const on = box();
+    if (!rule) return { on, off: on };
+    const selector = rule.selectorText;
+    rule.selectorText = ".no-such-element";
+    await frame();
+    const off = box();
+    rule.selectorText = selector;
+    await frame();
+    return { on, off };
+  }, id);
+}
+
+/** Draws the buttons as an engine without `overflow: clip` does (iOS 15's): the rule's `overflow: hidden` before it. */
+export async function withoutClip(page: Page) {
+  await page.evaluate(() => {
+    for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r instanceof CSSStyleRule && r.selectorText.includes('"connect-return"') && r.style.textOverflow === "ellipsis") r.style.setProperty("overflow", "hidden");
+  });
+}
+
+/** App Connect from the fixture app, owned by that username, returning to the long host (or reached through WalletConnect from it). */
+export async function connectLong(page: Page, walletConnect = false) {
+  await longOwner(page, CONNECT_APP_OWNER);
+  await page.evaluate(([link, host, wc]) => {
+    const f = window.__dwFixture!;
+    f.deliverLinks([wc ? { kind: "appConnect", linkId: link, returnsTo: null, walletConnect: { host, verified: false, walletId: f.world.wallets[0].summary.walletId } } : { kind: "appConnect", linkId: link, returnsTo: host }]);
+  }, [CONNECT_LINKS.ok, LONG_HOST, walletConnect] as const);
+  await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+  await expect(page.getByTestId("connect-owner")).toContainText(LONG_NAME);
+}
+
+/** App Sign from the fixture app, owned by that username, returning to the long host. */
+export async function signLong(page: Page, outcome: "ok" | "wrongWallet") {
+  await longOwner(page, SIGN_APP_OWNER);
+  await page.evaluate(([link, host]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: link, returnsTo: host }]), [SIGN_LINKS[outcome], LONG_HOST] as const);
+  await page.getByTestId("sign-sheet").waitFor();
+  await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
 }
