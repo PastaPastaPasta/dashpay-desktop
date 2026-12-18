@@ -258,11 +258,13 @@ async fn kept_key_off_runtime(data_dir: &Path) -> PathBuf {
 
 /// Whether a failed open still holds `data_dir`'s wallet database; an entry
 /// whose database was released since is dropped.
+#[cfg(test)]
 pub(crate) fn held_after_failed_open(data_dir: &Path) -> bool {
     held_at(&kept_key(data_dir))
 }
 
-/// [`held_after_failed_open`] for the directory whose [`kept_key`] is `key`.
+/// Whether a failed open still holds the wallet database of the directory
+/// whose [`kept_key`] is `key`; an entry released since is dropped.
 fn held_at(key: &Path) -> bool {
     let mut kept = KEPT_AFTER_FAILED_OPEN
         .lock()
