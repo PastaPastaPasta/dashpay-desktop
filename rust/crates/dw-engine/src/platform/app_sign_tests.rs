@@ -57,6 +57,8 @@ struct FakeSignNet {
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, DataContract>>,
     registered: Mutex<Vec<Identifier>>,
+    /// How many contracts were registered when each broadcast began.
+    registered_at_broadcast: Mutex<Vec<usize>>,
     reads: Mutex<Vec<&'static str>>,
     broadcasts: Mutex<Vec<Vec<u8>>>,
     next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
@@ -74,6 +76,7 @@ impl FakeSignNet {
             identities: Mutex::new(identities),
             contracts: Mutex::new(HashMap::new()),
             registered: Mutex::new(Vec::new()),
+            registered_at_broadcast: Mutex::new(Vec::new()),
             reads: Mutex::new(Vec::new()),
             broadcasts: Mutex::new(Vec::new()),
             next_broadcast: Mutex::new(Vec::new()),
@@ -135,6 +138,11 @@ impl SignNet for FakeSignNet {
         _owner: Identifier,
         signed_bytes: &[u8],
     ) -> Result<(), SignBroadcastError> {
+        let registered = self.registered.lock().unwrap().len();
+        self.registered_at_broadcast
+            .lock()
+            .unwrap()
+            .push(registered);
         self.broadcasts.lock().unwrap().push(signed_bytes.to_vec());
         let mut queue = self.next_broadcast.lock().unwrap();
         if queue.is_empty() {
@@ -1026,5 +1034,5 @@ fn document_batch_registers_its_contract_before_broadcast_and_signs_with_high_ke
     let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
     assert_eq!(done.key_id, sheet.signing_key.key_id);
     assert_eq!(*f.net.registered.lock().unwrap(), vec![charters().id()]);
-    assert_eq!(f.net.broadcasts().len(), 1);
+    assert_eq!(*f.net.registered_at_broadcast.lock().unwrap(), vec![1]);
 }
