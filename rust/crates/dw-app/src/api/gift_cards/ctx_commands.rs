@@ -2570,15 +2570,13 @@ mod tests {
         assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
     }
 
-    /// Paying CTX requests is off on mainnet unless the owner turned it on,
-    /// and on everywhere else.
+    /// CTX requests are paid on every network, mainnet included.
     #[test]
-    fn ctx_requests_are_paid_off_mainnet_or_once_the_owner_turns_them_on() {
-        use dashcore::Network::*;
-        assert!(!request::request_pay_allowed(Mainnet, false));
-        assert!(request::request_pay_allowed(Mainnet, true));
-        for network in [Testnet, Devnet, Regtest] {
-            assert!(request::request_pay_allowed(network, false), "{network:?}");
+    fn ctx_requests_are_paid_on_every_network() {
+        let demo = Demo::new();
+        let state = demo.state();
+        for network in [dashcore::Network::Mainnet, dashcore::Network::Testnet, dashcore::Network::Devnet, dashcore::Network::Regtest] {
+            assert!(request::requests(&state, network).paid, "{network:?}");
         }
     }
 
