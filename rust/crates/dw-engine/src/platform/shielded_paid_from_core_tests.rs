@@ -180,3 +180,39 @@ fn a_shielded_send_to_the_same_address_and_amount_stays_shielded() {
         sorted(vec![(id(0xa0), txid(1), true), (id(0xc0), None, false)])
     );
 }
+
+/// While the notes cannot be read, nothing says which of the wallet's notes
+/// a scanned send spent: no row is tied.
+#[test]
+fn no_payment_is_tied_while_the_notes_cannot_be_read() {
+    let lib = FakeShielded {
+        activity: vec![sent(0xa0, 0)],
+        notes_unreadable: AtomicBool::new(true),
+        paying: vec![lock(1, LOCK)],
+        ..FakeShielded::default()
+    };
+    assert_eq!(shown(lib), [(id(0xa0), None, false)]);
+}
+
+/// A scanned send of no change whose spends the scan could not link names
+/// none of the wallet's notes spent, yet a spent note no row names could
+/// have paid it: it may be a send from the pool, and stays Shielded's.
+#[test]
+fn a_send_whose_spends_the_scan_left_unknown_is_never_tied() {
+    let spent = ShieldedNote {
+        position: 4,
+        cmx: [0xd0; 32],
+        nullifier: [0xd1; 32],
+        block_height: 1,
+        is_spent: true,
+        value: PAID + 123_456_789,
+        note_data: Vec::new(),
+    };
+    let lib = FakeShielded {
+        activity: vec![sent(0xa0, 0)],
+        all_notes: Mutex::new(Some(vec![spent])),
+        paying: vec![lock(1, LOCK)],
+        ..FakeShielded::default()
+    };
+    assert_eq!(shown(lib), [(id(0xa0), None, false)]);
+}

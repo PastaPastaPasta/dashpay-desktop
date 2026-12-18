@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-use dashcore::{ScriptBuf, Txid};
+use dashcore::{ScriptBuf, TxOut, Txid};
 use dpp::balances::credits::CREDITS_PER_DUFF;
 use key_wallet::transaction_checking::TransactionContext;
 use platform_wallet::wallet::shielded::{
@@ -711,11 +711,12 @@ fn withdrawal_row(
     }
 }
 
-/// Whether `e` may be a payment the Dash wallet made to someone else's
-/// shielded address (issue 2551): a confirmed send of one note to an
-/// address not the wallet's that spent none of the wallet's notes. A send
-/// from the pool spends some: the library records them, and the scan or
-/// [`match_sent_spends`] links them when it can.
+/// Whether `e` has the shape of a payment the Dash wallet made to someone
+/// else's shielded address (issue 2551): a confirmed send of one note to an
+/// address not the wallet's that names none of the wallet's notes spent. A
+/// send from the pool spends some: the library records them; the scan or
+/// [`match_sent_spends`] links them only when it can, so a scanned row that
+/// names none may still have spent some ([`paid_from_core`]).
 pub(crate) fn may_be_paid_from_core(e: &ShieldedActivityEntry) -> bool {
     e.kind == Kind::Sent
         && e.direction == Direction::Out
@@ -729,25 +730,34 @@ pub(crate) fn may_be_paid_from_core(e: &ShieldedActivityEntry) -> bool {
 /// Read from the chain alone, so a restored wallet or another install
 /// reads them as the device that made them did.
 ///
-/// A row that may be such a payment ([`may_be_paid_from_core`]) is paid by
-/// the one lock of `locks` (the wallet's shield locks that may pay someone
-/// else) that `matched` does not already give a row, whose credits less
-/// Platform's pool fee `shield_fee` are the row's amount, when no other row
-/// of that amount may claim a lock of it: another possible payment, or a
-/// row that is not a send out (an own shield of it). Anything else is
-/// ambiguous, and its rows stay as they are.
+/// A row of that shape ([`may_be_paid_from_core`]) spent none of the
+/// wallet's notes when the device recorded it, or, for the scan's row, when
+/// the wallet's spent `notes` no row names are worth less than its amount:
+/// they cannot have paid it. Such a row is paid by the one lock of `locks`
+/// (the wallet's shield locks that may pay someone else) that `matched`
+/// does not already give a row, whose credits less Platform's pool fee
+/// `shield_fee` are the row's amount, when no other row of that amount may
+/// claim a lock of it: another row of that shape, or a row that is not a
+/// send out (an own shield of it). Anything else is ambiguous, and its rows
+/// stay as they are.
 pub(crate) fn paid_from_core(
     rows: &[ShieldedActivityEntry],
     locks: &[CoreLeg],
     matched: &HashMap<[u8; 32], Txid>,
+    notes: &[ShieldedNote],
     shield_fee: u64,
 ) -> HashMap<[u8; 32], Txid> {
     let taken: HashSet<&Txid> = matched.values().collect();
     let open: Vec<&ShieldedActivityEntry> = (rows.iter())
         .filter(|e| !matched.contains_key(&e.id))
         .collect();
+    let claimed: HashSet<&[u8; 32]> = rows.iter().flat_map(|e| &e.spent_nullifiers).collect();
+    let unclaimed = (notes.iter())
+        .filter(|n| n.is_spent && !claimed.contains(&n.nullifier))
+        .fold(0u64, |sum, n| sum.saturating_add(n.value));
+    let spent_none = |e: &ShieldedActivityEntry| !scanned(e) || unclaimed < e.amount;
     let mut paid = HashMap::new();
-    for row in open.iter().filter(|e| may_be_paid_from_core(e)) {
+    for row in (open.iter()).filter(|e| may_be_paid_from_core(e) && spent_none(e)) {
         let fits: BTreeSet<Txid> = (locks.iter())
             .filter(|l| !taken.contains(&l.txid))
             .filter(|l| l.credits.checked_sub(shield_fee) == Some(row.amount))
@@ -768,11 +778,28 @@ pub(crate) fn paid_from_core(
     paid
 }
 
-/// The settled asset locks of `txs` (mined or InstantSend-locked) whose
-/// credit output pays the wallet's shielded funding account (`funding`),
-/// less those `own` names a shield to the wallet itself: the locks that
-/// may have paid someone else's shielded address ([`paid_from_core`]).
-/// Ordered by txid.
+/// A lock's leg at `at`: the credits of its credit `outputs`.
+pub(crate) fn lock_leg<'a>(
+    txid: Txid,
+    at: u64,
+    outputs: impl IntoIterator<Item = &'a TxOut>,
+) -> CoreLeg {
+    CoreLeg {
+        txid,
+        credits: (outputs.into_iter())
+            .map(|o| o.value)
+            .sum::<u64>()
+            .saturating_mul(CREDITS_PER_DUFF),
+        at,
+        script: Vec::new(),
+    }
+}
+
+/// The settled asset locks of `txs` (mined or InstantSend-locked) with a
+/// credit output that pays the wallet's shielded funding account
+/// (`funding`), each with the credits of those outputs alone, less those
+/// `own` names a shield to the wallet itself: the locks that may have paid
+/// someone else's shielded address ([`paid_from_core`]). Ordered by txid.
 pub(crate) fn paying_locks(
     txs: &HashMap<Txid, TxEntry>,
     funding: &BTreeMap<ScriptBuf, LockFamily>,
@@ -789,17 +816,11 @@ pub(crate) fn paying_locks(
             let settled = e.context.block_info().is_some()
                 || e.instant_locked
                 || matches!(e.context, TransactionContext::InstantSend(_));
-            let shield = (p.credit_outputs.iter())
-                .any(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::Shield));
-            (settled && shield).then(|| CoreLeg {
-                txid: *txid,
-                credits: (p.credit_outputs.iter())
-                    .map(|o| o.value)
-                    .sum::<u64>()
-                    .saturating_mul(CREDITS_PER_DUFF),
-                at: timestamp_of(e).unwrap_or(0),
-                script: Vec::new(),
-            })
+            let shield: Vec<&TxOut> = (p.credit_outputs.iter())
+                .filter(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::Shield))
+                .collect();
+            (settled && !shield.is_empty())
+                .then(|| lock_leg(*txid, timestamp_of(e).unwrap_or(0), shield))
         })
         .collect();
     locks.sort_by_key(|l| l.txid);

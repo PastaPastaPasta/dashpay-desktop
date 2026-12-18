@@ -1103,7 +1103,7 @@ fn payment(n: u8) -> ShieldedActivityEntry {
 }
 
 fn tied(rows: &[ShieldedActivityEntry], locks: &[CoreLeg]) -> Vec<([u8; 32], Txid)> {
-    let mut paid: Vec<_> = paid_from_core(rows, locks, &Default::default(), POOL_FEE)
+    let mut paid: Vec<_> = paid_from_core(rows, locks, &Default::default(), &[], POOL_FEE)
         .into_iter()
         .collect();
     paid.sort();
@@ -1144,6 +1144,7 @@ fn a_lock_a_shield_already_took_pays_no_payment() {
         &[paid],
         &[shield_leg(1, LOCK, LOCKED_AT)],
         &matched,
+        &[],
         POOL_FEE,
     );
     assert!(found.is_empty());
@@ -1226,7 +1227,7 @@ fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
         .script_pubkey()
     };
     let mined = TransactionContext::InBlock(BlockInfo::new(6, BlockHash::all_zeros(), 1_000));
-    let lock = |n: u8, credit: ScriptBuf, context: TransactionContext, instant_locked: bool| {
+    let lock = |n: u8, credits: Vec<ScriptBuf>, context: TransactionContext, instant_locked: bool| {
         let tx = Transaction {
             version: 3,
             lock_time: u32::from(n),
@@ -1235,10 +1236,12 @@ fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
             special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
                 AssetLockPayload {
                     version: 1,
-                    credit_outputs: vec![TxOut {
-                        value: 20_000_000,
-                        script_pubkey: credit,
-                    }],
+                    credit_outputs: (credits.into_iter())
+                        .map(|script_pubkey| TxOut {
+                            value: 20_000_000,
+                            script_pubkey,
+                        })
+                        .collect(),
                 },
             )),
         };
@@ -1258,13 +1261,16 @@ fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
         (address(3), LockFamily::PlatformTopUp),
     ]);
     let txs: HashMap<Txid, TxEntry> = [
-        lock(1, address(1), mined.clone(), false),
-        lock(2, address(1), TransactionContext::Mempool, true),
-        lock(3, address(1), TransactionContext::Mempool, false),
-        lock(4, address(2), mined.clone(), false),
-        lock(5, address(3), mined.clone(), false),
-        lock(6, address(9), mined.clone(), false),
-        lock(7, address(1), mined, false),
+        lock(1, vec![address(1)], mined.clone(), false),
+        lock(2, vec![address(1)], TransactionContext::Mempool, true),
+        lock(3, vec![address(1)], TransactionContext::Mempool, false),
+        lock(4, vec![address(2)], mined.clone(), false),
+        lock(5, vec![address(3)], mined.clone(), false),
+        lock(6, vec![address(9)], mined.clone(), false),
+        lock(7, vec![address(1)], mined.clone(), false),
+        // One output to the shielded account beside one to an identity's:
+        // the lock's leg is that output's credits alone.
+        lock(8, vec![address(2), address(1)], mined, false),
     ]
     .into_iter()
     .collect();
@@ -1277,5 +1283,35 @@ fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
             l.txid
         })
         .collect();
-    assert_eq!(found, HashSet::from([txid_of(1), txid_of(2)]));
+    assert_eq!(found, HashSet::from([txid_of(1), txid_of(2), txid_of(8)]));
+}
+
+/// A scanned send that names none of the wallet's notes spent may still
+/// have spent some: the scan links a send's spends only when it can. While
+/// the spent notes no row names are worth its amount, it may be a send from
+/// the pool, and is never tied; once they are not, it is.
+#[test]
+fn a_scanned_send_whose_spends_may_be_unknown_is_never_tied() {
+    let paid = payment(20);
+    let lock = [shield_leg(1, LOCK, LOCKED_AT)];
+    let unnamed = note(40, ADDED + TRANSFER_FEE, true, None);
+    let tie = |rows: &[ShieldedActivityEntry], notes: &[ShieldedNote]| {
+        paid_from_core(rows, &lock, &Default::default(), notes, POOL_FEE)
+    };
+    assert!(tie(std::slice::from_ref(&paid), std::slice::from_ref(&unnamed)).is_empty());
+    // A row names that spend: nothing is left that could have paid it.
+    let withdrawal = scanned(Kind::ShieldedSpend, Direction::Out, ADDED, &[], &[40]);
+    assert_eq!(
+        tie(&[paid.clone(), withdrawal], std::slice::from_ref(&unnamed)).len(),
+        1
+    );
+    // Too little is left unnamed to have paid it.
+    let small = note(41, ADDED / 2, true, None);
+    assert_eq!(tie(std::slice::from_ref(&paid), &[small]).len(), 1);
+    // A row the device recorded names every note it spent.
+    let recorded = ShieldedActivityEntry {
+        created_at_ms: LOCKED_AT * 1000,
+        ..paid
+    };
+    assert_eq!(tie(&[recorded], &[unnamed]).len(), 1);
 }

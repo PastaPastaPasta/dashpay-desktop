@@ -179,8 +179,8 @@ use super::shielded::{
 };
 use super::shielded_bound as bound;
 use super::shielded_restored::{
-    CoreLeg, CoreLegs, Fees, Restored, bounds_of, may_be_paid_from_core, paid_from_core, restore,
-    scanned,
+    CoreLeg, CoreLegs, Fees, Restored, bounds_of, lock_leg, may_be_paid_from_core, paid_from_core,
+    restore, scanned,
 };
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
@@ -1305,13 +1305,16 @@ pub(crate) async fn history(
         }
         _ => Restored::as_they_are(entries),
     };
-    let paid = match &fees {
-        Some(fees) if restored.rows.iter().any(may_be_paid_from_core) => paid_from_core(
-            &restored.rows,
-            &lib.paying_locks().await,
-            &restored.legs,
-            fees.shield,
-        ),
+    let paid = match (&fees, &notes) {
+        (Some(fees), Some(notes)) if restored.rows.iter().any(may_be_paid_from_core) => {
+            paid_from_core(
+                &restored.rows,
+                &lib.paying_locks().await,
+                &restored.legs,
+                notes,
+                fees.shield,
+            )
+        }
         _ => HashMap::new(),
     };
     let clock = clock.map(|c| {
@@ -5869,15 +5872,9 @@ impl ShieldedLib for PwShielded {
             };
             let shields = timed()
                 .filter_map(|(txid, e, at)| match &e.tx.special_transaction_payload {
-                    Some(TransactionPayload::AssetLockPayloadType(p)) => Some(CoreLeg {
-                        txid,
-                        credits: (p.credit_outputs.iter())
-                            .map(|o| o.value)
-                            .sum::<u64>()
-                            .saturating_mul(CREDITS_PER_DUFF),
-                        at,
-                        script: Vec::new(),
-                    }),
+                    Some(TransactionPayload::AssetLockPayloadType(p)) => {
+                        Some(lock_leg(txid, at, &p.credit_outputs))
+                    }
                     _ => None,
                 })
                 .collect();
