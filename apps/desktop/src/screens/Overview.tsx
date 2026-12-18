@@ -11,6 +11,7 @@ import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
+import { keepHomeCardHint, readHomeCardHint, type HomeCardHint } from "../app/homeCardHint";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
@@ -102,7 +103,7 @@ function useBalanceTooltip() {
 }
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; hoveredId: string | null; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, syncMark, provisional = false }: { title: string; description: string; subtitle: string; detail: string; hoveredId: string | null; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; syncMark?: string; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -144,7 +145,7 @@ function BreakdownCell({ title, description, subtitle, detail, hoveredId, amount
         {syncing && (
           <span className="compact-only">
             <VectorIcon name="sync" size={13} className="breakdown-sync" />
-            <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>
+            <VisuallyHidden>{syncMark ?? tr("home.hero.syncingMark")}</VisuallyHidden>
           </span>
         )}
       </span>
@@ -355,6 +356,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
+  const syncMark = !syncLine || syncLine === HERO_SYNC.syncing || syncLine === HERO_SYNC.unknownSyncing ? tr("home.hero.syncingMark") : syncLine;
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
   const describe = (pool: Pool, f: (duffs: number) => string) => {
     const reading = home ? home.pools[pool] : "loading";
@@ -460,7 +462,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           }}
         >
           {settling || !home || !digits ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
-          {provisional && !settling && <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>}
+          {provisional && !settling && <VisuallyHidden>{syncMark}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
       ) : (
@@ -530,6 +532,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
+                  syncMark={syncMark}
                   provisional={reread && !uncounted}
                   fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
@@ -745,14 +748,23 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   // A phone says it is looking while the status is still read, so the card that follows takes its
   // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
   const phone = device.info.mobile;
-  const card = homeCard(inputs) ?? (phone && inputs.status === undefined && !inputs.statusError ? lookingCard() : null);
-  const room = useKeptRoom(phone, card !== null);
+  const hint = useHomeCardHintOnce(phone, network.dirName, walletId);
+  const read = homeCard(inputs);
+  const unread = inputs.status === undefined && !inputs.statusError;
+  const statusPending = unread || read?.state === "looking";
+  const card = phone && hint === "none" && statusPending ? null : (read ?? (phone && unread ? lookingCard() : null));
+  const room = useKeptRoom(phone, card !== null && (hint === null || card.state !== "looking"));
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  const joinShown = dismissedFor !== walletId && !joinRowDismissed(walletId);
+  const shown: HomeCardHint | null = !phone || statusPending || inputs.statusError ? null : !read || (read.state === "join" && !joinShown) ? "none" : read.state === "join" ? "join" : "card";
+  useEffect(() => {
+    if (shown) keepHomeCardHint(network.dirName, walletId, shown);
+  }, [shown, network.dirName, walletId]);
   if (!card)
     return (
       <>
@@ -769,7 +781,7 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
       {room.mark}
       <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
       {looking && <HomeLookingRow title={card.title} />}
-      {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
+      {join && joinShown && (
         <HomeJoinRow
           title={card.title}
           onOpen={() => onAction("join")}
@@ -782,6 +794,17 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
       )}
     </>
   );
+}
+
+/** The hint as Home found it when it drew for this wallet: what the read writes later is for the next visit. */
+function useHomeCardHintOnce(on: boolean, network: string, walletId: string): HomeCardHint | null {
+  const [kept, setKept] = useState(() => ({ network, walletId, hint: on ? readHomeCardHint(network, walletId) : null }));
+  if (kept.network !== network || kept.walletId !== walletId) {
+    const next = { network, walletId, hint: on ? readHomeCardHint(network, walletId) : null };
+    setKept(next);
+    return next.hint;
+  }
+  return kept.hint;
 }
 
 /** Holds History where it was while Home is on screen once the DashPay card above it goes (a state
