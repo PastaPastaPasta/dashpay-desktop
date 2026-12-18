@@ -293,7 +293,10 @@ wallet and restoring it from its phrase drops a change the network forgot and se
 that way out. Rescan keeps the entry. The owner key's destination also reads `checking{owner_payout_p2sh}` when the
 others hold and the latest payout of the masternode in the loaded wallets' history is P2SH while Drive's window pays
 P2PKH (Drive would pay the P2PKH of its 20 bytes, which nobody can spend), and the recheck holds the rebroadcast of an
-open owner-key record then; a payout key is unaffected. While only Platform is behind, the quote starts one wait per masternode in the background (every 20 s, for at
+open owner-key record then; a payout key is unaffected. As a known and accepted edge case, if the masternode's latest
+payout is not visible in any loaded wallet's history (for example, a tracked evonode registered or updated elsewhere,
+or an undecoded change), `owner_payout_p2sh` does not trigger and owner-key withdrawals proceed without an
+unknown-payout warning (MG-13 §4). While only Platform is behind, the quote starts one wait per masternode in the background (every 20 s, for at
 most 240 s) and sends §6's event (`withdrawal_ready`) when the destination is fixed; the host reads the quote again
 and asks for consent then. The grant is that consent: a `MasternodeWithdraw{pro_tx_hash, max_credits, destination}`
 grant (m4 item 86) bound to the masternode the user acted on, whose `max_credits` covers the amount and Drive's fee
