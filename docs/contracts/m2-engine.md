@@ -1,12 +1,12 @@
 > The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
-> and its Swift side ([`m2-swift.md`](m2-swift.md)) are retired; they are in git history before #1916.
+> and its Swift side (`m2-swift.md`) are retired; they are in git history (the Swift code before #1916).
 
 # M2 engine contract (`dw-ffi`)
 
 Status: **contract**, 2026-10-06. Milestone M2 "dash-qt L1 parity" (DESIGN-opus §5.1). Code:
 `rust/crates/dw-ffi/src/api/{multiwallet,tx_actions,fees,tools,console,compat,backup,psbt,vault_m2,desktop}.rs`
 plus the additions to M1 enums listed in §5. Generated Swift: `Sources/DashWalletCore/Generated/DashWalletCore.swift`.
-The Swift side is [`m2-swift.md`](m2-swift.md). Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions)
+The Swift side was `m2-swift.md` (retired). Everything in [`m1-engine.md`](m1-engine.md) §1 (conventions)
 still applies.
 
 Every M2 call exists in the FFI now. Each stub first does what the finished call will do before any work:

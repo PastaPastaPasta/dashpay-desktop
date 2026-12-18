@@ -381,4 +381,42 @@ mod tests {
             DeepLink::DashSign("dashpay://sign?v=2&ret=uphold".into())
         );
     }
+
+    #[test]
+    fn callback_host_enforces_dns_length_limits() {
+        let st = base64url_encode(&sample_st());
+        let base = format!("dashpay://sign?v=2&n=t&exp=1800000000&st={st}");
+        let bad_cb = Refusal::invalid("callback is not an https URL without credentials");
+
+        let l63 = "a".repeat(63);
+        let host_253 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(53));
+        assert_eq!(host_253.len(), 253);
+        let host_254 = format!("{l63}.{l63}.{l63}.{}.example", "b".repeat(54));
+        assert_eq!(host_254.len(), 254);
+        let label_63 = format!("{l63}.example");
+        let label_64 = format!("{}.example", "a".repeat(64));
+        let giant_label = format!("{}.example", "a".repeat(400));
+
+        for host in [
+            host_253.as_str(),
+            label_63.as_str(),
+            "xn--bcher-kva.example",
+        ] {
+            let uri = format!("{base}&cb=https%3A%2F%2F{host}%2Fsign");
+            let parsed = parse(&uri, MAX_SIGN_URI_BYTES_SCANNER).unwrap();
+            assert_eq!(parsed.callback.unwrap().host(), host);
+        }
+
+        for host in [
+            host_254.as_str(),
+            label_64.as_str(),
+            giant_label.as_str(),
+            "a..example",
+            "gov.dashhq.org.",
+        ] {
+            let uri = format!("{base}&cb=https%3A%2F%2F{host}%2Fsign");
+            let err = parse(&uri, MAX_SIGN_URI_BYTES_SCANNER).unwrap_err();
+            assert_eq!(err, bad_cb, "sign cb host {host}");
+        }
+    }
 }
