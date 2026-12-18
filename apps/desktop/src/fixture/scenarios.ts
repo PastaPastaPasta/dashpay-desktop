@@ -11,7 +11,7 @@ import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
 import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
-import type { FixtureSign } from "./sign";
+import type { EngineSignSheet, FixtureSign } from "./sign";
 import type { CtxSaved } from "./giftCards";
 import { sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
@@ -173,6 +173,8 @@ export interface World {
   connect?: Record<string, FixtureConnect>;
   /** dw-app's `dashpay://sign` requests by inbox id (fixture/sign.ts). */
   sign?: Record<string, FixtureSign>;
+  /** The sheet the `engine` signing request shows (fixture/sign.ts), captured from the engine. */
+  signSheet?: EngineSignSheet;
   /** Approved App Connect sessions still enabled on Platform, for Connected apps (connect.ts). */
   connectedApps?: ConnectedApp[];
   /** When true, `app_connect_list` fails with `platform.unavailable`. */

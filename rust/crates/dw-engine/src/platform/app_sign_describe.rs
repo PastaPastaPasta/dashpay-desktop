@@ -10,6 +10,10 @@
 use std::collections::BTreeMap;
 
 use dpp::data_contract::DataContract;
+use dpp::data_contract::accessors::v0::DataContractV0Getters;
+use dpp::data_contract::document_type::accessors::DocumentTypeV0Getters;
+use dpp::data_contract::document_type::array::ArrayItemType;
+use dpp::data_contract::document_type::DocumentPropertyType;
 use dpp::data_contract::accessors::v1::DataContractV1Getters;
 use dpp::data_contract::associated_token::token_configuration::accessors::v0::TokenConfigurationV0Getters;
 use dpp::data_contract::associated_token::token_configuration_convention::accessors::v0::TokenConfigurationConventionV0Getters;
@@ -19,6 +23,7 @@ use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV
 use dpp::identity::identity_public_key::accessors::v1::IdentityPublicKeyGettersV1;
 use dpp::identity::identity_public_key::contract_bounds::ContractBounds;
 use dpp::identity::{Identity, IdentityPublicKey, KeyID, KeyType, Purpose, SecurityLevel};
+use dpp::platform_value::Value;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::state_transition::StateTransition;
@@ -27,7 +32,10 @@ use dpp::state_transition::batch_transition::batched_transition::BatchedTransiti
 use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v0::v0_methods::DocumentBaseTransitionV0Methods;
 use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v1::v1_methods::DocumentBaseTransitionV1Methods;
 use dpp::state_transition::batch_transition::batched_transition::document_base_transition::v2::v2_methods::DocumentBaseTransitionV2Methods;
+use dpp::state_transition::batch_transition::batched_transition::document_create_transition::v0::v0_methods::DocumentCreateTransitionV0Methods;
+use dpp::state_transition::batch_transition::batched_transition::document_base_transition::DocumentBaseTransition;
 use dpp::state_transition::batch_transition::batched_transition::document_purchase_transition::v0::v0_methods::DocumentPurchaseTransitionV0Methods;
+use dpp::state_transition::batch_transition::batched_transition::document_replace_transition::v0::v0_methods::DocumentReplaceTransitionV0Methods;
 use dpp::state_transition::batch_transition::batched_transition::document_transfer_transition::v0::v0_methods::DocumentTransferTransitionV0Methods;
 use dpp::state_transition::batch_transition::batched_transition::document_transition::{
     DocumentTransition, DocumentTransitionV0Methods,
@@ -304,6 +312,66 @@ fn describe_disabled_key(key_id: KeyID, identity: &Identity) -> SignItem {
     }
 }
 
+fn is_identifier_type(t: &DocumentPropertyType) -> bool {
+    match t {
+        DocumentPropertyType::Identifier | DocumentPropertyType::IdentifierWithReference(_) => true,
+        DocumentPropertyType::Array(ArrayItemType::Identifier) => true,
+        DocumentPropertyType::TypedArray(a) => is_identifier_type(&a.item_type),
+        _ => false,
+    }
+}
+
+/// One document property's value in plain words: text as written, ids
+/// (by the contract's schema) in base58, other bytes in hex. An array keeps
+/// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
+pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
+    match value {
+        Value::Text(text) => text.clone(),
+        Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
+        Value::Bytes(bytes) if as_id && bytes.len() == 32 => {
+            Identifier::from_bytes(bytes).map_or_else(|_| hex::encode(bytes), |id| b58(&id))
+        }
+        Value::Identifier(bytes) | Value::Bytes32(bytes) => hex::encode(bytes),
+        Value::Bytes20(bytes) => hex::encode(bytes),
+        Value::Bytes36(bytes) => hex::encode(bytes),
+        Value::Bytes(bytes) => hex::encode(bytes),
+        Value::Array(items) => {
+            let shown: Vec<String> = items
+                .iter()
+                .map(|item| match item {
+                    Value::Text(text) => serde_json::to_string(text).unwrap_or_default(),
+                    other => document_value_text(other, as_id),
+                })
+                .collect();
+            format!("[{}]", shown.join(", "))
+        }
+        other => serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}")),
+    }
+}
+
+/// A document create's or replace's own properties, one row each, so the
+/// sheet shows what will be written rather than only the raw fields.
+fn document_data_fields(
+    contracts: &BTreeMap<Identifier, DataContract>,
+    base: &DocumentBaseTransition,
+    data: &BTreeMap<String, Value>,
+) -> Vec<SignField> {
+    let properties = contracts
+        .get(&base.data_contract_id())
+        .and_then(|c| c.document_type_for_name(base.document_type_name()).ok())
+        .map(|dt| dt.flattened_properties().clone())
+        .unwrap_or_default();
+    data.iter()
+        .map(|(name, value)| {
+            let as_id = properties
+                .get(name)
+                .is_some_and(|p| is_identifier_type(&p.property_type));
+            let mono = !matches!(value, Value::Text(_));
+            field(name, document_value_text(value, as_id), mono)
+        })
+        .collect()
+}
+
 fn raw_json(st: &StateTransition) -> (String, bool) {
     // Format the decoded StateTransition into human-readable JSON (falling back
     // to structured Debug if JSON conversion is unavailable for any variant).
@@ -533,13 +601,37 @@ pub(crate) fn describe_transition(
                             description_complete = false;
                             mfields.push(field("Action fee agreement", format!("{fee:?}"), true));
                         }
+                        let mut item_warning = None;
                         let action = match doc {
-                            DocumentTransition::Create(_) => {
+                            DocumentTransition::Create(create) => {
                                 description_complete = false;
-                                format!("Create {doc_type} document")
+                                let mut action = format!("Create {doc_type} document");
+                                if let Some((index_name, credits)) =
+                                    create.prefunded_voting_balance()
+                                {
+                                    warnings.push(SignWarning::MovesFunds);
+                                    let deposit = format_credits(*credits);
+                                    mfields.push(field("Contest deposit", &deposit, false));
+                                    mfields.push(field("Contested index", index_name, true));
+                                    item_warning = Some(format!(
+                                        "Pays a {deposit} contest deposit from this identity's credits. It is not refunded."
+                                    ));
+                                    action.push_str(&format!(" with a {deposit} contest deposit"));
+                                }
+                                mfields.extend(document_data_fields(
+                                    contracts,
+                                    base,
+                                    create.data(),
+                                ));
+                                action
                             }
-                            DocumentTransition::Replace(_) => {
+                            DocumentTransition::Replace(replace) => {
                                 description_complete = false;
+                                mfields.extend(document_data_fields(
+                                    contracts,
+                                    base,
+                                    replace.data(),
+                                ));
                                 format!("Replace {doc_type} document")
                             }
                             DocumentTransition::Delete(_) => format!("Delete {doc_type} document"),
@@ -570,7 +662,7 @@ pub(crate) fn describe_transition(
                         items.push(SignItem {
                             heading: format!("#{}: {action}", idx + 1),
                             fields: mfields,
-                            warning: None,
+                            warning: item_warning,
                         });
                     }
                     BatchedTransitionRef::Token(tok) => {
