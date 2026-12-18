@@ -3,7 +3,7 @@ import { authorize, fixtureUrl } from "./helpers";
 import { fromMore } from "./mobile/phone";
 import { CONNECT_LINKS } from "../src/fixture/connect";
 import { CLUB } from "../src/fixture/masternodes";
-import { LONG_NAME, LONG_WALLET, lineFits, sheetOverruns } from "./sheetFits";
+import { ellipsisFits, LONG_NAME, LONG_WALLET, lineFits, sheetOverruns } from "./sheetFits";
 
 // The pages and remaining sheets that name something, each driven to where it draws a 63-character username, a
 // 64-character wallet or node name, a long host or a 25-character token name. Values the fixture cannot hold are
@@ -55,7 +55,7 @@ async function sheetFits(page: Page, where: string) {
 }
 
 export const CASES: Record<string, (w: Where) => Promise<void>> = {
-  "Backups: a 64-character wallet name in the automatic-backup list and in a failed backup's sentence": async (w) => {
+  "Backups: a 64-character wallet name in a failed backup's sentence, and cut by its ellipsis in the automatic-backup list on a phone": async (w) => {
     await open(w, "funded");
     await w.page.evaluate((n) => {
       const f = window.__dwFixture!;
@@ -70,7 +70,8 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
       await w.page.getByTestId("settings-tabs-backups").click();
     }
     await w.page.getByTestId("settings-backup-list").waitFor();
-    await lineFits(w.page, "backup list", '[data-testid="settings-backup-list"] li', LONG_WALLET);
+    if (w.phone) await ellipsisFits(w.page, "backup list", '[data-testid="settings-backup-list"] .ph-item-value');
+    else await lineFits(w.page, "backup list", '[data-testid="settings-backup-list"] li', LONG_WALLET);
     await lineFits(w.page, "failed backup", '[data-testid="settings-backup-failed"] p', LONG_WALLET);
   },
 

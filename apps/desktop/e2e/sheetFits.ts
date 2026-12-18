@@ -201,28 +201,43 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
   }
 }
 
-/** Each drawn `selector` holds `value` whole and keeps it on the screen: not cut, no text past its own box or the
- * screen's sides, and nothing around it scrolling sideways (but the rows that scroll so by design). */
-export async function lineFits(page: Page, where: string, selector: string, value: string) {
+/** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
+ * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
+ * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
+ * included) that clip what runs past them. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left
+ * out. Nothing around it may scroll sideways (but the rows that do so by design), nor the page. */
+async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
   // A phone's page slides in from its side: read it once it has come to rest.
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
-  const found = await page.evaluate(([selector, value, scrollers]) => {
+  return page.evaluate(([selector, mode, value, scrollers]) => {
     const out: string[] = [];
     const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);
-    if (!els.some((e) => (e.textContent ?? "").includes(value))) out.push(`no drawn ${selector} holds the value`);
+    if (!els.length) out.push(`no drawn ${selector}`);
+    if (mode === "whole" && !els.some((e) => (e.textContent ?? "").includes(value))) out.push(`no drawn ${selector} holds the value`);
     for (const el of els) {
       const r = el.getBoundingClientRect();
-      if (el.scrollWidth > el.clientWidth + 1) out.push(`${selector} cut (${el.scrollWidth}/${el.clientWidth})`);
+      const cut = el.scrollWidth > el.clientWidth + 1;
+      if (mode === "whole" && cut) out.push(`${selector} cut (${el.scrollWidth}/${el.clientWidth})`);
+      if (mode === "ellipsis" && (!cut || getComputedStyle(el).textOverflow !== "ellipsis")) out.push(`${selector} not cut by its ellipsis`);
+      if (r.left < -1 || r.right > innerWidth + 1) out.push(`${selector} past the screen (${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let t = walker.nextNode(); t; t = walker.nextNode()) {
         if (!t.nodeValue?.trim() || t.parentElement!.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
+        let clip = { l: -Infinity, t: -Infinity, r: Infinity, b: Infinity };
+        for (let p: HTMLElement | null = t.parentElement; p; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+          const q = p.getBoundingClientRect();
+          clip = { l: Math.max(clip.l, q.left), t: Math.max(clip.t, q.top), r: Math.min(clip.r, q.right), b: Math.min(clip.b, q.bottom) };
+        }
         const range = document.createRange();
         range.selectNodeContents(t);
         for (const q of range.getClientRects()) {
-          if (q.width === 0) continue;
-          if (q.left < r.left - 1 || q.right > r.right + 1) out.push(`${selector} text past its box (${q.left.toFixed(0)}..${q.right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
-          if (q.left < -1 || q.right > innerWidth + 1) out.push(`${selector} text past the screen (${q.left.toFixed(0)}..${q.right.toFixed(0)})`);
+          const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
+          if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
+          if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
+          if (left < -1 || right > innerWidth + 1) out.push(`${selector} text past the screen (${left.toFixed(0)}..${right.toFixed(0)})`);
         }
       }
       for (let p = el.parentElement; p; p = p.parentElement) {
@@ -231,13 +246,21 @@ export async function lineFits(page: Page, where: string, selector: string, valu
         if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && p.scrollWidth > p.clientWidth + 1) out.push(`${p.className || p.tagName} scrolls sideways (${p.scrollWidth}/${p.clientWidth})`);
       }
     }
-    for (const el of els) {
-      const r = el.getBoundingClientRect();
-      if (r.left < -1 || r.right > innerWidth + 1) out.push(`${selector} past the screen (${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
-    }
+    const doc = document.scrollingElement!;
+    if (mode === "ellipsis" && doc.scrollWidth > doc.clientWidth + 1) out.push(`the page scrolls sideways (${doc.scrollWidth}/${doc.clientWidth})`);
     return [...new Set(out)];
-  }, [selector, value, SIDEWAYS_SCROLLERS] as const);
-  expect(found, where).toEqual([]);
+  }, [selector, mode, value, SIDEWAYS_SCROLLERS] as const);
+}
+
+/** Each drawn `selector` holds `value` whole and keeps it on the screen (`lineCheck`). */
+export async function lineFits(page: Page, where: string, selector: string, value: string) {
+  expect(await lineCheck(page, selector, "whole", value), where).toEqual([]);
+}
+
+/** Each drawn `selector` is a row value cut by its ellipsis by design, inside its box and the screen, and the page does
+ * not scroll sideways (`lineCheck`). */
+export async function ellipsisFits(page: Page, where: string, selector: string) {
+  expect(await lineCheck(page, selector, "ellipsis"), where).toEqual([]);
 }
 
 /** A button that names `value`: wrapped between words into two lines at most, its label cut at the name's end, the
