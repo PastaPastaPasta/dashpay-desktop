@@ -7,7 +7,8 @@ import { SIGN_APP_OWNER, SIGN_LINKS } from "../src/fixture/sign";
  * is held to its own box):
  * - text cut with an ellipsis (`text-overflow: ellipsis`);
  * - an address line's head (`.address-line-head`), which an ellipsis or a clip cuts, as the result's txid line does;
- * - screen-reader text (`.sr-only`), and hidden copies that hold a place (`aria-hidden`, `visibility: hidden`);
+ * - screen-reader text (`.sr-only`, or the same pattern by hand: absolute, 1 × 1 px and `clip-path: inset(50%)`), and
+ *   hidden copies that hold a place (`aria-hidden`, `visibility: hidden`);
  * - a row that scrolls sideways by design, named here. */
 const SIDEWAYS_SCROLLERS = [".tabs", ".filter-chips", ".data-table", ".table-card", ".active-filters", ".tool-chips", ".pay-frequent-chips", ".phrase-suggestions", ".hero-breakdown", ".identity-keys-wrap"];
 
@@ -36,7 +37,7 @@ export function sheetOverruns(page: Page, only?: "text", root = ".sheet") {
         let exempt = false;
         for (let e: HTMLElement | null = t.parentElement; e && e !== sheet; e = e.parentElement) {
           const cs = getComputedStyle(e);
-          if (cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || e.classList.contains("sr-only") || e.classList.contains("address-line-head") || sideways.some((x) => e!.matches(x))) exempt = true;
+          if (cs.textOverflow === "ellipsis" || cs.visibility === "hidden" || e.getAttribute("aria-hidden") === "true" || e.classList.contains("sr-only") || (cs.clipPath === "inset(50%)" && cs.position === "absolute" && e.getBoundingClientRect().width <= 1 && e.getBoundingClientRect().height <= 1) || e.classList.contains("address-line-head") || sideways.some((x) => e!.matches(x))) exempt = true;
         }
         if (exempt) continue;
         let block = t.parentElement!;
@@ -187,13 +188,108 @@ export const MAIN_WALLETS = ["Savings", "HouseholdSavingsAccount2024xyz"];
 /** A name listed in the fixture's marketplace, as long as DPNS allows. */
 export const MARKET_LONG = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
 
-/** Nothing past the sheet (or `root`), no name line cut, and each of `whole` in it. */
+/** Nothing past the sheet (or `root`), no name line cut, and each of `whole` in it on its own: a value is looked for
+ * with every other of `whole` that holds it taken out (a long host holds the long username it starts with). */
 export async function fits(page: Page, where: string, whole: string[], root = ".sheet") {
   await page.evaluate(() => document.fonts.ready);
   expect(await sheetOverruns(page, undefined, root), where).toEqual([]);
   expect(await namesCut(page, NAME_LINES), where).toEqual([]);
   const text = await page.locator(root).last().evaluate((e) => e.textContent ?? "");
-  for (const w of whole) expect(text, where).toContain(w);
+  for (const w of whole) {
+    const rest = whole.filter((v) => v !== w && v.includes(w)).reduce((t, v) => t.split(v).join(" "), text);
+    expect(rest, `${where}: ${w.slice(0, 12)}… on its own`).toContain(w);
+  }
+}
+
+/** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
+ * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
+ * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
+ * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, unless a box that scrolls
+ * between lies inside it on that axis) is a fault too: in `whole` any glyph it hides past the glyph's own line box, in
+ * `ellipsis` any of what the line's own ellipsis leaves. In `whole` no element inside the line is cut either. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
+ * sideways (but the rows that do so by design), nor the page. */
+async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
+  await page.evaluate(() => document.fonts.ready);
+  // A phone's page slides in from its side: read it once it has come to rest.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+  return page.evaluate(([selector, mode, value, scrollers]) => {
+    const out: string[] = [];
+    const els = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length > 0);
+    if (!els.length) out.push(`no drawn ${selector}`);
+    if (mode === "whole" && !els.some((e) => (e.textContent ?? "").includes(value))) out.push(`no drawn ${selector} holds the value`);
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      const cut = el.scrollWidth > el.clientWidth + 1;
+      if (mode === "whole" && cut) out.push(`${selector} cut (${el.scrollWidth}/${el.clientWidth})`);
+      // Nor is any element inside it cut (its own ellipsis or clip), on either axis.
+      if (mode === "whole")
+        for (const d of el.querySelectorAll<HTMLElement>("*")) {
+          if (d.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
+          const cs = getComputedStyle(d);
+          if ((cs.overflowX !== "visible" && d.scrollWidth > d.clientWidth + 1) || (cs.overflowY !== "visible" && d.scrollHeight > d.clientHeight + 1))
+            out.push(`${selector} cut inside by ${d.tagName.toLowerCase()}${d.className ? "." + d.className : ""} (${d.scrollWidth}/${d.clientWidth}, ${d.scrollHeight}/${d.clientHeight})`);
+        }
+      if (mode === "ellipsis" && (!cut || getComputedStyle(el).textOverflow !== "ellipsis")) out.push(`${selector} not cut by its ellipsis`);
+      if (r.left < -1 || r.right > innerWidth + 1) out.push(`${selector} past the screen (${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (!t.nodeValue?.trim() || t.parentElement!.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
+        const open = () => ({ l: -Infinity, t: -Infinity, r: Infinity, b: Infinity });
+        // `clip`: every box that clips, scrolling ones included (what shows now). `own` and `around`: the boxes that
+        // hide what runs past them for good (hidden or clip), at or inside the line and around it, each on its own
+        // axis; a box that scrolls between excuses one only if it lies inside it on that axis (what it holds is then
+        // read by scrolling it).
+        const clip = open(), own = open(), around = open();
+        const panes: Record<"l" | "t", [number, number][]> = { l: [], t: [] };
+        for (let p: HTMLElement | null = t.parentElement; p; p = p.parentElement) {
+          const cs = getComputedStyle(p), q = p.getBoundingClientRect(), cuts = el.contains(p) ? own : around;
+          for (const [axis, lo, hi] of [[cs.overflowX, "l", "r"], [cs.overflowY, "t", "b"]] as const) {
+            if (axis === "visible") continue;
+            const [a, b] = lo === "l" ? [q.left, q.right] : [q.top, q.bottom];
+            clip[lo] = Math.max(clip[lo], a); clip[hi] = Math.min(clip[hi], b);
+            if ((axis === "hidden" || axis === "clip") && !panes[lo].some(([pa, pb]) => pa >= a - 1 && pb <= b + 1)) { cuts[lo] = Math.max(cuts[lo], a); cuts[hi] = Math.min(cuts[hi], b); }
+            if (axis === "auto" || axis === "scroll") panes[lo].push([a, b]);
+          }
+        }
+        // A glyph box may stand past its line box by half their difference on each side; a clip may take that, no more.
+        const lh = parseFloat(getComputedStyle(t.parentElement!).lineHeight);
+        // Whole: no glyph is hidden by a box that clips. Ellipsis: what the line's own clip leaves is not hidden again
+        // by a box around it.
+        const cut = mode === "whole" ? { l: Math.max(own.l, around.l), r: Math.min(own.r, around.r), t: Math.max(own.t, around.t), b: Math.min(own.b, around.b) } : around;
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const q of range.getClientRects()) {
+          if (q.width <= 0.5) continue;
+          const [l, r2, tp, bt] = mode === "whole" ? [q.left, q.right, q.top, q.bottom] : [Math.max(q.left, own.l), Math.min(q.right, own.r), Math.max(q.top, own.t), Math.min(q.bottom, own.b)];
+          const slack = Math.max(0, (q.height - (Number.isNaN(lh) ? q.height : lh)) / 2) + 1;
+          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
+          const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
+          if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
+          if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
+          if (left < -1 || right > innerWidth + 1) out.push(`${selector} text past the screen (${left.toFixed(0)}..${right.toFixed(0)})`);
+        }
+      }
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (scrollers.some((s) => p!.matches(s))) break;
+        const cs = getComputedStyle(p);
+        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && p.scrollWidth > p.clientWidth + 1) out.push(`${p.className || p.tagName} scrolls sideways (${p.scrollWidth}/${p.clientWidth})`);
+      }
+    }
+    const doc = document.scrollingElement!;
+    if (mode === "ellipsis" && doc.scrollWidth > doc.clientWidth + 1) out.push(`the page scrolls sideways (${doc.scrollWidth}/${doc.clientWidth})`);
+    return [...new Set(out)];
+  }, [selector, mode, value, SIDEWAYS_SCROLLERS] as const);
+}
+
+/** Each drawn `selector` holds `value` whole and keeps it on the screen (`lineCheck`). */
+export async function lineFits(page: Page, where: string, selector: string, value: string) {
+  expect(await lineCheck(page, selector, "whole", value), where).toEqual([]);
+}
+
+/** Each drawn `selector` is a row value cut by its ellipsis by design, inside its box and the screen, and the page does
+ * not scroll sideways (`lineCheck`). */
+export async function ellipsisFits(page: Page, where: string, selector: string) {
+  expect(await lineCheck(page, selector, "ellipsis"), where).toEqual([]);
 }
 
 /** A button that names `value`: wrapped between words into two lines at most, its label cut at the name's end, the
@@ -345,4 +441,5 @@ export async function signLong(page: Page, outcome: "ok" | "wrongWallet") {
   await page.evaluate(([link, host]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: link, returnsTo: host }]), [SIGN_LINKS[outcome], LONG_HOST] as const);
   await page.getByTestId("sign-sheet").waitFor();
   await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+  if (outcome === "ok") await expect(page.getByTestId("sign-app-owner")).toContainText(`@${LONG_NAME}`);
 }
