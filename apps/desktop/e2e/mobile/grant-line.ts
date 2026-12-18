@@ -16,9 +16,17 @@ export async function recordGrants(page: Page) {
   });
 }
 export type Purpose = { kind: string; maxDuffs?: number; maxCredits?: string };
-export const grantAsks = (page: Page) => page.evaluate(() => (window as unknown as { __grantAsks: { command: string; args: { purpose?: Purpose; purposes?: Purpose[] } }[] }).__grantAsks);
+export const grantAsks = (page: Page) => page.evaluate(() => (window as unknown as { __grantAsks: { command: string; args: { purpose?: Purpose; purposes?: Purpose[]; operation?: string } }[] }).__grantAsks);
 /** A grant's cap in duffs (credits are a thousandth of a duff). */
 export const capOf = (p: Purpose) => (p.maxDuffs ?? 0) + Number(p.maxCredits ?? 0) / 1000;
+/** What a grant ask caps, in duffs: its purposes' caps, or for a Platform send (which names its quoted
+ * operation) that quote's `credits`, the cap the engine binds to it; `null` for an ask that names none. */
+export async function askCap(page: Page, args: { purpose?: Purpose; purposes?: Purpose[]; operation?: string }): Promise<number | null> {
+  if (args.operation)
+    return (await page.evaluate((op) => Number(window.__dwFixture!.world.pending.platform!.operations[op].quote.credits), args.operation)) / 1000;
+  const purposes = args.purposes ?? (args.purpose ? [args.purpose] : []);
+  return purposes.length > 0 ? purposes.reduce((n, p) => n + capOf(p), 0) : null;
+}
 /** A line's figure in duffs ("Total, up to 1.845 tDASH" → 184_500_000). */
 export const lineDuffs = (line: string) => {
   const [whole, frac = ""] = line.match(/(\d[\d,]*(?:\.\d+)?)\s*t?DASH/)![1].replace(/,/g, "").split(".");

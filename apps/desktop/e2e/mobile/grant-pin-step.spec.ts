@@ -8,7 +8,7 @@ import { fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad, expectSummaryFits } from "./geometry";
 import { expectTappable } from "./reach";
-import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
+import { askCap, capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 import { UNNAMED_EXPECTED } from "./unnamed";
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
@@ -561,10 +561,8 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     // The line showed the review's total exactly where the grant caps that figure.
     if (total) {
       const asks = await grantAsks(page);
-      const last = asks[asks.length - 1].args;
-      // A Platform send's grant names no amount (the engine caps it from its operation).
-      const purposes = last.purposes ?? (last.purpose ? [last.purpose] : []);
-      const cap = purposes.length > 0 ? Math.ceil(purposes.reduce((n, p) => n + capOf(p), 0)) : null;
+      const named = await askCap(page, asks[asks.length - 1].args);
+      const cap = named === null ? null : Math.ceil(named);
       expect(lineText === total, `the line names the review's total exactly when the grant caps it (${total}, cap ${cap} duffs)`).toBe(cap !== null && lineDuffs(total) === cap);
     }
   });
@@ -846,11 +844,7 @@ for (const name of WITH_TOTAL)
     await enterPin(page, "grant-sheet-pin", PIN);
     await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
     const [ask] = await grantAsks(page);
-    // A Platform send's grant names its quoted operation, whose cap is that quote's `credits`.
-    const operation = (ask.args as { operation?: string }).operation;
-    const cap = operation
-      ? (await page.evaluate((op) => Number(window.__dwFixture!.world.pending.platform!.operations[op].quote.credits), operation)) / 1000
-      : (ask.args.purposes ?? [ask.args.purpose!]).reduce((sum, p) => sum + capOf(p), 0);
+    const cap = (await askCap(page, ask.args)) ?? 0;
     info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
     // A cap in credits is shown rounded up to the duff, never below what the PIN binds.
     expect(lineDuffs(line), `"${line}" against the grant's cap`).toBe(Math.ceil(cap));
