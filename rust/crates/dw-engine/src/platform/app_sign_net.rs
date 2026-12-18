@@ -2,6 +2,7 @@
 //! `app_connect_net.rs`): [`SdkSign`] asks the SDK with proofs; unit tests
 //! script a fake [`SignNet`]. Not part of the facade.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -56,6 +57,12 @@ pub(crate) trait SignNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<DataContract>, PlatformError>> + Send;
+
+    /// Hands the proved contracts a transition names to the SDK's context
+    /// provider before its broadcast: the broadcast's proof of a document or
+    /// token batch is verified against them, and the provider otherwise holds
+    /// only the DPNS, DashPay and Withdrawals contracts.
+    fn register_contracts(&self, _contracts: &BTreeMap<Identifier, DataContract>) {}
 
     /// The wallet's wall clock in Unix seconds; `None` if before the epoch.
     fn wallet_now_secs(&self) -> Option<u64> {
@@ -153,15 +160,16 @@ impl SignNet for SdkSign {
         Ok((identity, metadata.time_ms, metadata.height))
     }
 
-    /// Also hands the proved contract to the SDK's context provider: the
-    /// broadcast's proof of a document batch is verified against it, and the
-    /// provider holds only the DPNS, DashPay and Withdrawals contracts.
     async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
-        let contract = DataContract::fetch(&self.0, id).await?;
-        if let (Some(contract), Some(provider)) = (&contract, self.0.context_provider()) {
-            provider.register_data_contract(Arc::new(contract.clone()));
+        Ok(DataContract::fetch(&self.0, id).await?)
+    }
+
+    fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {
+        if let Some(provider) = self.0.context_provider() {
+            for contract in contracts.values() {
+                provider.register_data_contract(Arc::new(contract.clone()));
+            }
         }
-        Ok(contract)
     }
 
     async fn broadcast_signed(
@@ -216,6 +224,69 @@ mod tests {
     use dpp::identity::identity_nonce::MergeIdentityNonceResult;
 
     use super::*;
+
+    #[derive(Clone, Default)]
+    struct Recording(Arc<std::sync::Mutex<Vec<Identifier>>>);
+
+    impl ContextProvider for Recording {
+        fn get_data_contract(
+            &self,
+            _id: &Identifier,
+            _platform_version: &dpp::version::PlatformVersion,
+        ) -> Result<Option<Arc<DataContract>>, dash_context_provider::ContextProviderError>
+        {
+            Ok(None)
+        }
+
+        fn register_data_contract(&self, contract: Arc<DataContract>) {
+            use dpp::data_contract::accessors::v0::DataContractV0Getters;
+            self.0.lock().unwrap().push(contract.id());
+        }
+
+        fn get_token_configuration(
+            &self,
+            _token_id: &Identifier,
+        ) -> Result<
+            Option<dpp::data_contract::TokenConfiguration>,
+            dash_context_provider::ContextProviderError,
+        > {
+            Ok(None)
+        }
+
+        fn get_quorum_public_key(
+            &self,
+            _quorum_type: u32,
+            _quorum_hash: [u8; 32],
+            _core_chain_locked_height: u32,
+        ) -> Result<[u8; 48], dash_context_provider::ContextProviderError> {
+            Ok([0; 48])
+        }
+
+        fn get_platform_activation_height(
+            &self,
+        ) -> Result<dpp::prelude::CoreBlockHeight, dash_context_provider::ContextProviderError>
+        {
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn registers_the_transition_contracts_with_the_sdk_context_provider() {
+        use dpp::data_contract::accessors::v0::DataContractV0Getters;
+        let charters = dpp::system_data_contracts::load_system_data_contract(
+            dpp::system_data_contracts::SystemDataContract::ModerationCharters,
+            dpp::version::PlatformVersion::latest(),
+        )
+        .unwrap();
+        let recording = Recording::default();
+        let sdk = dash_sdk::SdkBuilder::new_mock()
+            .with_context_provider(recording.clone())
+            .build()
+            .unwrap();
+        SdkSign(Arc::new(sdk))
+            .register_contracts(&BTreeMap::from([(charters.id(), charters.clone())]));
+        assert_eq!(*recording.0.lock().unwrap(), vec![charters.id()]);
+    }
 
     #[test]
     fn classifies_checktx_and_delivertx_nonce_errors_as_stale() {

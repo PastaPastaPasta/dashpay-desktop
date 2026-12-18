@@ -56,6 +56,7 @@ struct FakeSignNet {
     block_time_ms: Mutex<u64>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, DataContract>>,
+    registered: Mutex<Vec<Identifier>>,
     reads: Mutex<Vec<&'static str>>,
     broadcasts: Mutex<Vec<Vec<u8>>>,
     next_broadcast: Mutex<Vec<Result<(), SignBroadcastError>>>,
@@ -72,6 +73,7 @@ impl FakeSignNet {
             block_time_ms: Mutex::new(NOW_SECS * 1000),
             identities: Mutex::new(identities),
             contracts: Mutex::new(HashMap::new()),
+            registered: Mutex::new(Vec::new()),
             reads: Mutex::new(Vec::new()),
             broadcasts: Mutex::new(Vec::new()),
             next_broadcast: Mutex::new(Vec::new()),
@@ -115,6 +117,13 @@ impl SignNet for FakeSignNet {
     async fn data_contract(&self, id: Identifier) -> Result<Option<DataContract>, PlatformError> {
         self.reads.lock().unwrap().push("data_contract");
         Ok(self.contracts.lock().unwrap().get(&id).cloned())
+    }
+
+    fn register_contracts(&self, contracts: &BTreeMap<Identifier, DataContract>) {
+        self.registered
+            .lock()
+            .unwrap()
+            .extend(contracts.keys().copied());
     }
 
     fn wallet_now_secs(&self) -> Option<u64> {
@@ -992,4 +1001,30 @@ fn decodes_and_describes_yappr_sign_vector() {
                 "Document type submittedCharter in contract {}",
                 b58(&charters().id())
             )));
+}
+
+#[test]
+fn document_batch_registers_its_contract_before_broadcast_and_signs_with_high_key() {
+    let f = SignFixture::new();
+    f.net
+        .contracts
+        .lock()
+        .unwrap()
+        .insert(charters().id(), charters());
+    let link = f.sign_uri(
+        &document_create_st(id(ME), Some(50_000_000_000)),
+        NOW_SECS + 300,
+        NetworkSel::Devnet,
+    );
+    let sheet = f.sheet(&link).unwrap();
+    assert_eq!(sheet.signing_key.security_level, "HIGH");
+    assert!(
+        f.net.registered.lock().unwrap().is_empty(),
+        "a sheet registers nothing"
+    );
+
+    let done = f.approve(&link, f.grant_for(&sheet)).unwrap();
+    assert_eq!(done.key_id, sheet.signing_key.key_id);
+    assert_eq!(*f.net.registered.lock().unwrap(), vec![charters().id()]);
+    assert_eq!(f.net.broadcasts().len(), 1);
 }

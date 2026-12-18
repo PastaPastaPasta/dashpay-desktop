@@ -530,10 +530,10 @@ fn live_testnet_dashpay_sign_uri_file() {
 /// the ModerationCharters `submittedCharter` type, with the added key's own
 /// proof-of-possession signature (what Yappr's `charterKeyInCreation` sends),
 /// is described and signed with the MASTER key. Only with
-/// `DW_TESTNET_SIGN_APPROVE=1` is it approved and broadcast, which adds a
+/// `DW_TESTNET_SIGN_ADD_KEY=1` is it approved and broadcast, which adds a
 /// key the identity can never remove: use a throwaway identity.
 #[test]
-#[ignore = "live Dash Platform testnet; with DW_TESTNET_SIGN_APPROVE=1 adds a bound key to the wallet's first identity"]
+#[ignore = "live Dash Platform testnet; with DW_TESTNET_SIGN_ADD_KEY=1 adds a bound key to the wallet's first identity"]
 fn live_testnet_dashpay_sign_identity_update_adds_bound_key() {
     use dpp::identity::contract_bounds::ContractBounds;
     use dpp::identity::{KeyType, SecurityLevel};
@@ -616,7 +616,7 @@ fn live_testnet_dashpay_sign_identity_update_adds_bound_key() {
     assert!(sheet.items[0].fields.iter().any(|f| f.label == "Bounds"
         && f.value == format!("Document type submittedCharter in contract {CHARTERS}")));
 
-    if std::env::var("DW_TESTNET_SIGN_APPROVE").is_ok_and(|v| v == "1") {
+    if std::env::var("DW_TESTNET_SIGN_ADD_KEY").is_ok_and(|v| v == "1") {
         approve_and_check_added_key(&wallet, &sdk, link, &sheet, &before, new_id, &public);
     }
     wallet.engine.block_on(wallet.engine.shutdown()).unwrap();
