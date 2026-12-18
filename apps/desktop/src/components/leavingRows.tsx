@@ -131,7 +131,8 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
     const next = el.nextElementSibling;
     const edge = () => (next ? next.getBoundingClientRect().top : parent.getBoundingClientRect().bottom);
     const style = el.getAttribute("style");
-    Object.assign(el.style, { boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
+    // As the collapse ends (its animation, which outranks these, off for the measure).
+    Object.assign(el.style, { animation: "none", boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
     const collapsed = edge();
     parent.removeChild(el);
     const gone = edge();

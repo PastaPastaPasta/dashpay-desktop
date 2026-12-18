@@ -180,7 +180,7 @@ const SURFACES: Surface[] = [
   {
     name: "Tokens, a removed token",
     open: async (page, extra = "") => {
-      await openPhone(page, "dashpay-tokens", "light", extra);
+      await openPhone(page, "dashpay-tokens-unreadable", "light", extra);
       await fromMore(page, "profile");
       await page.getByTestId("profile-tokens-row").tap();
       await page.getByTestId("profile-tokens-row-sheet").getByTestId("tokens-list").waitFor();
@@ -196,7 +196,7 @@ const SURFACES: Surface[] = [
   {
     name: "My masternodes, an untracked masternode",
     open: async (page, extra = "") => {
-      await openPhone(page, "mn-track-voting", "light", extra);
+      await openPhone(page, "mn-list", "light", extra);
       await fromMore(page, "masternodes");
       await page.getByTestId(`mn-row-${CLUB}`).waitFor();
       await navDone(page);
@@ -213,7 +213,7 @@ const SURFACES: Surface[] = [
   {
     name: "A masternode's added keys, a removed key",
     open: async (page, extra = "") => {
-      await openPhone(page, "mn-track-voting", "light", extra);
+      await openPhone(page, "mn-list", "light", extra);
       await fromMore(page, "masternodes");
       await page.getByTestId(`mn-row-${CLUB}`).tap();
       await page.getByTestId("mn-keys-added").waitFor();
@@ -222,7 +222,7 @@ const SURFACES: Surface[] = [
     // Its only key: the block, its title too, collapses.
     row: (page) => page.getByTestId("mn-keys-added"),
     remove: async (page) => {
-      await page.getByTestId("mn-key-remove-voting").tap();
+      await page.getByTestId("mn-key-remove-owner").tap();
       await page.getByTestId("mn-remove-key-confirm").tap();
     },
   },
@@ -305,17 +305,24 @@ const CONTACTS = SURFACES[0];
 const REQUESTS = '[data-testid="contacts-group-requests"]';
 
 test("a removal held: the row stays as it is until the reply, then collapses", async ({ page }) => {
-  await CONTACTS.open(page, "&hold=dashpay_ignore_contact");
+  // Saved links re-read once the removal answers. (Contacts learn of an ignore from the engine's change event,
+  // which comes before the reply: the row leaves then, on main too.)
+  const links = SURFACES[2];
+  await links.open(page, "&hold=dismiss_stashed_link");
   await watchLeaving(page);
-  const row = CONTACTS.row(page);
+  const list = page.getByTestId("saved-links-list");
+  const row = links.row(page);
   const box = await row.boundingBox();
-  await CONTACTS.remove(page);
+  const titles = await list.locator(".saved-link-title").allTextContents();
+  await links.remove(page);
   await page.waitForTimeout(600);
   expect(await lefts(page)).toEqual([]);
   expect(await row.boundingBox()).toEqual(box);
-  await page.evaluate(() => window.__dwFixture!.release("dashpay_ignore_contact"));
+  expect(await list.locator(".saved-link-title").allTextContents()).toEqual(titles);
+  await page.evaluate(() => window.__dwFixture!.release("dismiss_stashed_link"));
   await expect.poll(async () => (await lefts(page)).length).toBe(1);
-  await expect(page.locator(REQUESTS).locator("li")).toHaveCount(1);
+  expect((await lefts(page))[0].what).toContain(titles[0]);
+  await expect(list.locator("li")).toHaveCount(2);
 });
 
 test("a removal that fails leaves the row as it is, with the error as before; nothing collapses", async ({ page }) => {
