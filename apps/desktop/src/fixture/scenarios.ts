@@ -1797,6 +1797,28 @@ const SCENARIOS = {
     ];
     return w;
   },
+  /** Two payments the Dash wallet made to someone else's Shielded address whose link this install did not keep
+   * (issue 2551): one whose link failed when it was made (0.1 to the address the Shielded balance also paid 0.1),
+   * and one made before a restore, its lock named a Shield by its funding account alone and its Shielded row the
+   * scan's. Shielded's history ties each row to the lock that paid it, from the chain. */
+  "shielded-paid-from-core": (t) => {
+    const w = base(t);
+    const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+    const confirmed = { kind: "confirmed" as const, confirmations: 12, instantLocked: true, chainLocked: true, maturesIn: null };
+    const lock = (txid: string, at: number, duffs: number, purpose: TxRow["purpose"]): TxRow => ({
+      txid, recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: at, blockHeight: 1_200_400, amount: -(duffs + 226), fee: 226, address: null, label: null, purpose, countsTowardBalance: true, involvesWatchOnly: false,
+    });
+    const [linkFailed, restored] = ["d1".repeat(32), "d2".repeat(32)];
+    w.wallets[0].rows = [lock(linkFailed, now - 600, 10_010_000, { kind: "shieldPayment", activityId: null }), lock(restored, now - 1_200, 20_010_000, { kind: "shield" }), ...w.wallets[0].rows.slice(0, 2)];
+    const s = w.pending.shielded!;
+    const paid = { kind: "sent", direction: "out", feeCredits: "10000000", memo: null, blockHeight: null, status: "confirmed", paidFromCore: true } as const;
+    s.activity = [
+      { ...paid, id: "sh-paid-link-failed", credits: "10000000000", counterparty: "tdash1zxyz", createdAt: now - 600, coreTxid: linkFailed },
+      { ...paid, id: "sh-paid-restored", credits: "20000000000", counterparty: "tdash1zpaid7c3k9m2x5v8n4q6w1e0r", createdAt: null, coreTxid: restored },
+      ...s.activity.filter((a) => a.id === "sh-2"),
+    ];
+    return w;
+  },
   /** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
    * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
    * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the

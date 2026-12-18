@@ -10,7 +10,7 @@ use platform_wallet::wallet::shielded::{
 };
 
 use super::shielded_restored::{
-    CoreLeg, CoreLegs, Fees, Restored, TimeBound, paid_from_core, restore,
+    CoreLeg, CoreLegs, Fees, Restored, TimeBound, paid_from_core, paying_locks, restore,
 };
 
 const LOCK: u64 = 20_000_000_000;
@@ -1186,4 +1186,82 @@ fn a_shielded_send_to_the_same_address_and_amount_is_never_tied() {
     assert!(tied(std::slice::from_ref(&with_change), std::slice::from_ref(&lock)).is_empty());
     let unlinked = payment(34);
     assert!(tied(&[unlinked, paid], &[lock]).is_empty());
+}
+
+/// The locks a payment from Core may be tied to: the wallet's settled
+/// asset locks whose credit output pays its shielded funding account, less
+/// those the journal or its marks name an own shield. A lock only in the
+/// mempool, or one paying another funding account (an identity's, the
+/// Platform addresses'), pays no payment.
+#[test]
+fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
+    use std::collections::{BTreeMap, HashMap, HashSet};
+
+    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    use dashcore::blockdata::transaction::special_transaction::asset_lock::AssetLockPayload;
+    use dashcore::{Address, BlockHash, Network, PubkeyHash, ScriptBuf, Transaction, TxOut};
+    use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+
+    use crate::history::{LockFamily, TxEntry};
+
+    let address = |n: u8| {
+        Address::new(
+            Network::Regtest,
+            dashcore::address::Payload::PubkeyHash(PubkeyHash::from_byte_array([n; 20])),
+        )
+        .script_pubkey()
+    };
+    let mined = TransactionContext::InBlock(BlockInfo::new(6, BlockHash::all_zeros(), 1_000));
+    let lock = |n: u8, credit: ScriptBuf, context: TransactionContext, instant_locked: bool| {
+        let tx = Transaction {
+            version: 3,
+            lock_time: u32::from(n),
+            input: Vec::new(),
+            output: Vec::new(),
+            special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
+                AssetLockPayload {
+                    version: 1,
+                    credit_outputs: vec![TxOut {
+                        value: 20_000_000,
+                        script_pubkey: credit,
+                    }],
+                },
+            )),
+        };
+        let entry = TxEntry {
+            tx,
+            context,
+            instant_locked,
+            first_seen: Some(900),
+            own_inputs: BTreeMap::new(),
+            abandoned: false,
+        };
+        (entry.tx.txid(), entry)
+    };
+    let funding = BTreeMap::from([
+        (address(1), LockFamily::Shield),
+        (address(2), LockFamily::Registration),
+        (address(3), LockFamily::PlatformTopUp),
+    ]);
+    let txs: HashMap<Txid, TxEntry> = [
+        lock(1, address(1), mined.clone(), false),
+        lock(2, address(1), TransactionContext::Mempool, true),
+        lock(3, address(1), TransactionContext::Mempool, false),
+        lock(4, address(2), mined.clone(), false),
+        lock(5, address(3), mined.clone(), false),
+        lock(6, address(9), mined.clone(), false),
+        lock(7, address(1), mined, false),
+    ]
+    .into_iter()
+    .collect();
+    let txid_of = |n: u32| *txs.iter().find(|(_, e)| e.tx.lock_time == n).unwrap().0;
+    let own = HashSet::from([txid_of(7)]);
+    let found: HashSet<Txid> = paying_locks(&txs, &funding, &own)
+        .into_iter()
+        .map(|l| {
+            assert_eq!(l.credits, LOCK);
+            l.txid
+        })
+        .collect();
+    assert_eq!(found, HashSet::from([txid_of(1), txid_of(2)]));
 }

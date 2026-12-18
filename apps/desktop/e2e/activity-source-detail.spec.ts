@@ -87,6 +87,23 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
   });
 
   for (const theme of THEMES) {
+    test(`a Dash wallet payment to someone else's Shielded address with no kept link lists once, as the Dash wallet's (issue 2551, ${theme})`, async ({ page }) => {
+      const errors = await activity(page, "shielded-paid-from-core", theme);
+      for (const txid of ["d1".repeat(32), "d2".repeat(32)]) await expect(page.locator(`button[data-txid="${txid}"]`)).toContainText("Sent to Shielded");
+      await expect(page.locator('button[data-txid^="shielded:sent:sh-paid-"]')).toHaveCount(0);
+      // The Shielded balance's own send to the same address, of the same amount, stays its own row.
+      await expect(page.locator('button[data-txid="shielded:sent:sh-2"]')).toContainText("Sent from Shielded");
+      await page.locator(`button[data-txid="${"d2".repeat(32)}"]`).click();
+      await expect(page.getByTestId("tx-detail-title")).toHaveText("Sent to Shielded");
+      await page.keyboard.press("Escape");
+      await page.getByTestId("tx-category-shielded").click();
+      await expect(page.locator('button[data-txid="shielded:sent:sh-2"]')).toHaveCount(1);
+      await expect(page.locator('button[data-txid^="shielded:sent:sh-paid-"]')).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const theme of THEMES) {
     test(`undated Shielded rows are under Date unknown at the end, their windows in their details (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));

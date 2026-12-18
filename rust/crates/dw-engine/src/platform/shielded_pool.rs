@@ -5903,9 +5903,6 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn paying_locks(&self) -> Vec<CoreLeg> {
-        use crate::history::LockFamily;
-        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-        use key_wallet::transaction_checking::TransactionContext;
         let wallet = self.pw.wallet_id;
         let funding = {
             let wm = self.manager.wallet_manager_arc();
@@ -5939,33 +5936,9 @@ impl ShieldedLib for PwShielded {
                 return Vec::new();
             }
         }
-        let mut locks: Vec<CoreLeg> = (self.pw.session.hub.history).read(&wallet, |txs| {
-            (txs.iter())
-                .filter_map(|(txid, e)| {
-                    let Some(TransactionPayload::AssetLockPayloadType(p)) =
-                        &e.tx.special_transaction_payload
-                    else {
-                        return None;
-                    };
-                    let settled = e.context.block_info().is_some()
-                        || e.instant_locked
-                        || matches!(e.context, TransactionContext::InstantSend(_));
-                    let shield = (p.credit_outputs.iter())
-                        .any(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::Shield));
-                    (settled && shield && !own.contains(txid)).then(|| CoreLeg {
-                        txid: *txid,
-                        credits: (p.credit_outputs.iter())
-                            .map(|o| o.value)
-                            .sum::<u64>()
-                            .saturating_mul(CREDITS_PER_DUFF),
-                        at: crate::history::timestamp_of(e).unwrap_or(0),
-                        script: Vec::new(),
-                    })
-                })
-                .collect()
-        });
-        locks.sort_by_key(|l| l.txid);
-        locks
+        (self.pw.session.hub.history).read(&wallet, |txs| {
+            super::shielded_restored::paying_locks(txs, &funding, &own)
+        })
     }
 
     async fn sync_now(&self) -> PassOutcome {

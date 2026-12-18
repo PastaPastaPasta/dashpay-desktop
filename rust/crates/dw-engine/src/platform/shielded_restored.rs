@@ -21,11 +21,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use dashcore::Txid;
+use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+use dashcore::{ScriptBuf, Txid};
+use dpp::balances::credits::CREDITS_PER_DUFF;
+use key_wallet::transaction_checking::TransactionContext;
 use platform_wallet::wallet::shielded::{
     ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
     ShieldedDirection as Direction, ShieldedNote, compute_activity_id, sort_activity_for_display,
 };
+
+use crate::history::{LockFamily, TxEntry, timestamp_of};
 
 /// The most spends one withdrawal or send is matched across, and the most
 /// unmatched spends for which sets of more than one are tried.
@@ -761,6 +766,44 @@ pub(crate) fn paid_from_core(
         }
     }
     paid
+}
+
+/// The settled asset locks of `txs` (mined or InstantSend-locked) whose
+/// credit output pays the wallet's shielded funding account (`funding`),
+/// less those `own` names a shield to the wallet itself: the locks that
+/// may have paid someone else's shielded address ([`paid_from_core`]).
+/// Ordered by txid.
+pub(crate) fn paying_locks(
+    txs: &HashMap<Txid, TxEntry>,
+    funding: &BTreeMap<ScriptBuf, LockFamily>,
+    own: &HashSet<Txid>,
+) -> Vec<CoreLeg> {
+    let mut locks: Vec<CoreLeg> = (txs.iter())
+        .filter(|(txid, _)| !own.contains(*txid))
+        .filter_map(|(txid, e)| {
+            let Some(TransactionPayload::AssetLockPayloadType(p)) =
+                &e.tx.special_transaction_payload
+            else {
+                return None;
+            };
+            let settled = e.context.block_info().is_some()
+                || e.instant_locked
+                || matches!(e.context, TransactionContext::InstantSend(_));
+            let shield = (p.credit_outputs.iter())
+                .any(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::Shield));
+            (settled && shield).then(|| CoreLeg {
+                txid: *txid,
+                credits: (p.credit_outputs.iter())
+                    .map(|o| o.value)
+                    .sum::<u64>()
+                    .saturating_mul(CREDITS_PER_DUFF),
+                at: timestamp_of(e).unwrap_or(0),
+                script: Vec::new(),
+            })
+        })
+        .collect();
+    locks.sort_by_key(|l| l.txid);
+    locks
 }
 
 /// What is left of a scan's receipt or spend row once the Core legs explain
