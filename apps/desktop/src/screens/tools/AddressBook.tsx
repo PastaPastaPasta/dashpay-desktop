@@ -259,7 +259,7 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
 
   const removeEntry = async (address: string) => {
     markRemoved(REMOVED_ENTRIES, address);
-    if (!(await model.delete(address))) unmarkRemoved(REMOVED_ENTRIES, address);
+    await model.delete(address, () => unmarkRemoved(REMOVED_ENTRIES, address));
   };
   const edit = (entry: AddressBookEntry | null | undefined) => {
     model.clearError();
