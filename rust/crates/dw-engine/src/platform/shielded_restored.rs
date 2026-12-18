@@ -706,6 +706,63 @@ fn withdrawal_row(
     }
 }
 
+/// Whether `e` may be a payment the Dash wallet made to someone else's
+/// shielded address (issue 2551): a confirmed send of one note to an
+/// address not the wallet's that spent none of the wallet's notes. A send
+/// from the pool spends some: the library records them, and the scan or
+/// [`match_sent_spends`] links them when it can.
+pub(crate) fn may_be_paid_from_core(e: &ShieldedActivityEntry) -> bool {
+    e.kind == Kind::Sent
+        && e.direction == Direction::Out
+        && e.status == Status::Confirmed
+        && e.note_cmxs.len() == 1
+        && e.spent_nullifiers.is_empty()
+}
+
+/// The rows of `rows` that payments the Dash wallet made to someone else's
+/// shielded address added, each with the lock that paid it (issue 2551).
+/// Read from the chain alone, so a restored wallet or another install
+/// reads them as the device that made them did.
+///
+/// A row that may be such a payment ([`may_be_paid_from_core`]) is paid by
+/// the one lock of `locks` (the wallet's shield locks that may pay someone
+/// else) that `matched` does not already give a row, whose credits less
+/// Platform's pool fee `shield_fee` are the row's amount, when no other row
+/// of that amount may claim a lock of it: another possible payment, or a
+/// row that is not a send out (an own shield of it). Anything else is
+/// ambiguous, and its rows stay as they are.
+pub(crate) fn paid_from_core(
+    rows: &[ShieldedActivityEntry],
+    locks: &[CoreLeg],
+    matched: &HashMap<[u8; 32], Txid>,
+    shield_fee: u64,
+) -> HashMap<[u8; 32], Txid> {
+    let taken: HashSet<&Txid> = matched.values().collect();
+    let open: Vec<&ShieldedActivityEntry> = (rows.iter())
+        .filter(|e| !matched.contains_key(&e.id))
+        .collect();
+    let mut paid = HashMap::new();
+    for row in open.iter().filter(|e| may_be_paid_from_core(e)) {
+        let fits: BTreeSet<Txid> = (locks.iter())
+            .filter(|l| !taken.contains(&l.txid))
+            .filter(|l| l.credits.checked_sub(shield_fee) == Some(row.amount))
+            .map(|l| l.txid)
+            .collect();
+        let [txid] = fits.into_iter().collect::<Vec<_>>()[..] else {
+            continue;
+        };
+        let rival = open.iter().any(|e| {
+            e.id != row.id
+                && e.amount == row.amount
+                && (may_be_paid_from_core(e) || e.direction != Direction::Out)
+        });
+        if !rival {
+            paid.insert(row.id, txid);
+        }
+    }
+    paid
+}
+
 /// What is left of a scan's receipt or spend row once the Core legs explain
 /// some of its notes: the row as it was when they explain none, no row when
 /// they explain all of it or it holds only zero-value padding. Notes left

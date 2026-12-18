@@ -178,7 +178,10 @@ use super::shielded::{
     move_progress,
 };
 use super::shielded_bound as bound;
-use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, bounds_of, restore, scanned};
+use super::shielded_restored::{
+    CoreLeg, CoreLegs, Fees, Restored, bounds_of, may_be_paid_from_core, paid_from_core, restore,
+    scanned,
+};
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
 use crate::{EngineError, MoveStage, NetworkSession, PlatformChange, WalletId};
@@ -375,6 +378,14 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// history, the legs [`history`] dates restored rows by.
     fn core_legs(&self) -> impl Future<Output = CoreLegs> + Send {
         async { CoreLegs::default() }
+    }
+    /// The wallet's settled shield locks in its Core history that may have
+    /// paid someone else's shielded address: those whose credit output
+    /// pays the wallet's shielded funding account, less those the dispatch
+    /// journal or its marks name a shield to the wallet itself. The locks
+    /// [`history`] ties payments from Core by ([`paid_from_core`]).
+    fn paying_locks(&self) -> impl Future<Output = Vec<CoreLeg>> + Send {
+        async { Vec::new() }
     }
     /// The rows of the account this device recorded, as the engine keeps
     /// them ([`super::shielded_kept`]), and the activity ids of the spends
@@ -1296,6 +1307,15 @@ pub(crate) async fn history(
         }
         _ => Restored::as_they_are(entries),
     };
+    let paid = match &fees {
+        Some(fees) if restored.rows.iter().any(may_be_paid_from_core) => paid_from_core(
+            &restored.rows,
+            &lib.paying_locks().await,
+            &restored.legs,
+            fees.shield,
+        ),
+        _ => HashMap::new(),
+    };
     let clock = clock.map(|c| {
         let order = ChainOrder::new(&c, notes.as_deref().unwrap_or_default(), &recorded);
         (c, order)
@@ -1305,9 +1325,11 @@ pub(crate) async fn history(
         .take(limit as usize)
         .map(|e| {
             let seen = (clock.as_ref()).and_then(|(c, order)| first_seen(c, order, &e, now));
-            let core = restored.legs.get(&e.id).map(Txid::to_string);
+            let from_core = paid.get(&e.id);
+            let core = (restored.legs.get(&e.id).or(from_core)).map(Txid::to_string);
             let bound = restored.bounds.get(&e.id).copied();
             let mut row = activity(e, network);
+            row.paid_from_core = from_core.is_some();
             row.created_at = row.created_at.or(seen);
             if row.created_at.is_none()
                 && let Some(bound) = bound
@@ -5878,6 +5900,72 @@ impl ShieldedLib for PwShielded {
         legs.unlocks
             .sort_by(|a, b| (a.txid, &a.script).cmp(&(b.txid, &b.script)));
         legs
+    }
+
+    async fn paying_locks(&self) -> Vec<CoreLeg> {
+        use crate::history::LockFamily;
+        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+        use key_wallet::transaction_checking::TransactionContext;
+        let wallet = self.pw.wallet_id;
+        let funding = {
+            let wm = self.manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            let Some(info) = wm.get_wallet_info(&wallet.0) else {
+                return Vec::new();
+            };
+            crate::history_ops::funding_scripts(info)
+        };
+        let leases = &self.pw.session.leases;
+        let mut own: HashSet<Txid> =
+            match (leases.shield_lock_txids(wallet), leases.shield_payment_txids(wallet)) {
+                (Some(locks), Some(payments)) => locks.difference(&payments).copied().collect(),
+                _ => HashSet::new(),
+            };
+        let marks = self
+            .on_appdb(move |db| {
+                let scope = format!("shield-dispatch:{wallet}");
+                let own = (db.settings_with_prefix(&scope, "own:")?.into_iter())
+                    .filter(|(_, value)| value == "1");
+                let remainders = db.settings_with_prefix(&scope, "remainder:")?;
+                Ok((own.chain(remainders))
+                    .filter_map(|(key, _)| key.split_once(':')?.1.parse::<Txid>().ok())
+                    .collect::<Vec<_>>())
+            })
+            .await;
+        match marks {
+            Ok(marks) => own.extend(marks),
+            Err(e) => {
+                tracing::warn!(wallet_id = %wallet, error = %e, "the shield dispatch marks could not be read");
+                return Vec::new();
+            }
+        }
+        let mut locks: Vec<CoreLeg> = (self.pw.session.hub.history).read(&wallet, |txs| {
+            (txs.iter())
+                .filter_map(|(txid, e)| {
+                    let Some(TransactionPayload::AssetLockPayloadType(p)) =
+                        &e.tx.special_transaction_payload
+                    else {
+                        return None;
+                    };
+                    let settled = e.context.block_info().is_some()
+                        || e.instant_locked
+                        || matches!(e.context, TransactionContext::InstantSend(_));
+                    let shield = (p.credit_outputs.iter())
+                        .any(|o| funding.get(&o.script_pubkey) == Some(&LockFamily::Shield));
+                    (settled && shield && !own.contains(txid)).then(|| CoreLeg {
+                        txid: *txid,
+                        credits: (p.credit_outputs.iter())
+                            .map(|o| o.value)
+                            .sum::<u64>()
+                            .saturating_mul(CREDITS_PER_DUFF),
+                        at: crate::history::timestamp_of(e).unwrap_or(0),
+                        script: Vec::new(),
+                    })
+                })
+                .collect()
+        });
+        locks.sort_by_key(|l| l.txid);
+        locks
     }
 
     async fn sync_now(&self) -> PassOutcome {
