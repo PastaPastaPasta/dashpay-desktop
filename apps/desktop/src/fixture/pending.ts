@@ -7,6 +7,7 @@
 import type { TipBinding, AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { EXP, experimentalOverride, isExperimentalEnabled } from "../settings/experimental";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable, moveCoreBalance } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
@@ -347,7 +348,11 @@ const movable = (p: PlatformWorld) => {
 
 /** As the engine's `address_sends_open`: on everywhere, unless the world is a build that keeps the
  * addresses' funds paths off on mainnet (`addressSendsOff`). */
-const sendsOff = (world: Ctx["world"]) => world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+const sendsOff = (world: Ctx["world"]) => {
+  const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+  if (override !== undefined) return !override;
+  return world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+};
 
 function refuseSendsOff(world: Ctx["world"]) {
   if (sendsOff(world)) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
@@ -733,7 +738,7 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
 }
 
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source !== "platform" || world.launch.network.kind !== "mainnet") return;
+  if (source !== "platform" || isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformContactPayment)) return;
   const feature = "platform_contact_payment";
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }

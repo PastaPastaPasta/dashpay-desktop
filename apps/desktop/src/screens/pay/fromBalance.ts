@@ -7,7 +7,9 @@
 import { createElement, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AppError, AuthGrant, CoinJoinStatus, ContactActivityItem, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentLockInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import type { AppError, AuthGrant, CoinJoinStatus, ContactActivityItem, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentLockInfo, PaymentSourceName, PlatformActivity, UiSettings } from "../../api/generated/types";
+import { ui } from "../../app/ui";
+import { isExperimentalEnabled } from "../../settings/experimental";
 import { SHIELDED_CODES } from "../../api/pending";
 import type { ShieldedHold } from "../../api/queries";
 import type { PoolReading } from "../../format/homeBalance";
@@ -32,7 +34,13 @@ export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", 
 
 const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded"]);
 
-export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? MAINNET_SOURCES : LIVE_SOURCES);
+export const liveSources = (
+  network: NetworkInfo["kind"] | Pick<NetworkInfo, "kind" | "dirName">,
+  prefs: Pick<UiSettings, "experimentalOverrides"> = ui.get().prefs,
+): ReadonlySet<PaySource> => {
+  const info = typeof network === "string" ? { kind: network } : network;
+  return isExperimentalEnabled(prefs, info, "platformContactPayment") ? LIVE_SOURCES : MAINNET_SOURCES;
+};
 
 /** What Pay offers from any coins (Max and the available line): while the mixer runs, no more than
  * the Dash wallet row, which leaves out the funds Home shows set aside as Mixing. */

@@ -24,6 +24,7 @@ import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
 import { PIN_ONLY } from "../tools/grant";
+import { EXP, isExperimentalEnabled } from "../settings/experimental";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
@@ -40,7 +41,7 @@ import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
@@ -1498,14 +1499,14 @@ export const HANDLERS: Handlers = {
     }
     if (funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (funding.kind === "shielded") {
-      // Shielded-funded username registration remains separately gated on mainnet.
-      if (world.launch.network.kind === "mainnet") throw shieldedOff();
-      const spendsOff = shieldedSpendsOff(world.pending.shielded);
+      // Shielded-funded username registration remains separately gated on mainnet unless overridden.
+      if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
+      const spendsOff = shieldedSpendsOff(world);
       if (spendsOff) throw spendsOff;
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
-    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, world.launch.network.kind === "mainnet", dashpay(world, walletId));
+    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId));
     const { contested, lockDuffs, feeDuffs, totalDuffs, credits: names } = costs(label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;
     return {
@@ -1546,7 +1547,7 @@ export const HANDLERS: Handlers = {
   dashpay_send_request: ({ walletId, identity, to, scan, username, grant }, ctx) => {
     const { world } = ctx;
     const dp0 = dashpay(world, walletId);
-    if (username !== null && !checkUsername(username.trim().replace(/\.dash$/i, "")).valid) throw fail("invalid_argument", "not a username");
+    if (username !== null && !dpnsUsernameValid(username.trim().replace(/\.dash$/i, ""))) throw fail("invalid_argument", "not a username");
     if (!isIdentityId(identity) || !isIdentityId(to)) throw fail("invalid_argument", "not an identity id");
     let claim: FixtureScan | undefined;
     if (scan !== null) {

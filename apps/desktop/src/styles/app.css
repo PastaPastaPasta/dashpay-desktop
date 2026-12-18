@@ -3431,6 +3431,23 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* A name in a sheet's words or its payee (a username of up to 63 characters has nowhere to break) wraps inside
+   the sheet rather than run past it, as do a payment result's note and text (they name the contact accepted with it).
+   Only names and free text: an address keeps its own one-line rules. */
+.sheet :is(.sheet-text, .topup-title, .confirm-question) .verbatim,
+.sheet .pay-found > .pay-banner > span .verbatim,
+.sheet .pay-payee-names > :is(.pay-payee-name, .contact-row-username:not(.pay-payee-address)),
+.sheet :is([data-testid="pay-result-note"], [data-testid="pay-result-text"]) {
+  overflow-wrap: anywhere;
+}
+
+/* The result's text sits in a centred column at its own width: WebKit sizes that width past the sheet when the
+   name is inside bidi isolates (a right-to-left page), so the column caps it. */
+.sheet [data-testid="pay-result-text"] {
+  max-width: 100%;
 }
 
 .sheet-close {
@@ -6520,6 +6537,38 @@ select.verbatim,
 
 .settings-hint {
   margin: 0;
+}
+
+.settings-experimental-meta {
+  margin-inline-start: var(--dw-space-s);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.settings-experimental-meta.is-overridden {
+  color: var(--dw-role-text-link);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.settings-experimental-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.settings-experimental-warning {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 .updates-feedback {

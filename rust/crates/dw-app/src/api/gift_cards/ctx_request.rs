@@ -56,14 +56,24 @@ const RETRY_AFTER: &[u64] = &[30, 120, 600, 1_800, 7_200];
 /// Posts in all: the one right after the broadcast and the retries.
 pub(super) const MAX_POSTS: u32 = RETRY_AFTER.len() as u32 + 1;
 
-/// How CTX payment requests are reached on one network.
+/// How CTX payment requests are reached and whether they are paid, on one
+/// network.
 pub(super) struct Requests {
     pub network: Network,
     pub transport: Transport,
+    pub paid: bool,
 }
 
-pub(super) fn requests(state: &AppState, network: Network) -> Requests {
-    Requests { network, transport: state.bip70.guarded_transport(CTX_REQUEST_DOMAINS) }
+pub(super) fn requests(state: &AppState, dash_network: &dw_engine::DashNetwork) -> Requests {
+    let network = dash_network.core_network();
+    let paid = settings::read(&state.data_root)
+        .experimental_override(&dash_network.dir_name(), "ctxRequestPay")
+        .unwrap_or(true);
+    Requests {
+        network,
+        transport: state.bip70.guarded_transport(CTX_REQUEST_DOMAINS),
+        paid,
+    }
 }
 
 /// A `Payment` CTX has not acknowledged yet, kept with its order.
@@ -153,6 +163,9 @@ pub(super) fn request_quote(
     let Some(link) = request_link(uri, r.network, &r.transport).map_err(|_| Problem::Unreadable)? else {
         return Ok(None);
     };
+    if !r.paid {
+        return Err(Problem::Unreadable);
+    }
     let duffs = data.dash_duffs().ok_or(Problem::Unreadable)?;
     if link.duffs.is_some_and(|d| d != duffs) {
         return Err(Problem::Unreadable);
@@ -231,7 +244,7 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
         }
         drop_unsent(&context, &mut stored).await?;
         check_ctx_enabled(state, &context.session)?;
-        let r = requests(state, context.session.network().core_network());
+        let r = requests(state, context.session.network());
         let data = context.order_status(&order_id).await?;
         let answered_at = tokio::time::Instant::now();
         let link = current_link(&data, &r, &quoted)?;
@@ -301,7 +314,7 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
         .request
         .clone()
         .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
-    let r = requests(state, context.session.network().core_network());
+    let r = requests(state, context.session.network());
     let data = context.order_status(&stored.view.id).await.map_err(|e| {
         if e.message == super::super::ctx::UNREACHABLE { unreachable() } else { e }
     })?;
@@ -359,7 +372,7 @@ pub(in super::super) async fn ctx_request_broadcast(
         let previous = context.session.invoice_payment(key).await?;
         if previous.is_none() {
             let data = context.order_status(&order_id).await?;
-            let link = current_link(&data, &requests(state, context.session.network().core_network()), &quoted)?;
+            let link = current_link(&data, &requests(state, context.session.network()), &quoted)?;
             if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
                 return Err(changed_request());
             }

@@ -14,6 +14,7 @@ import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { toastPendingTransfer } from "../transfer/dispatch";
+import { ui } from "../app/ui";
 import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
 import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
@@ -334,7 +335,11 @@ export function moveErrorText(e: unknown, credits: (c: string) => string, activi
     case "credits.quote_changed":
       return t("transfer.move.error.quoteChanged");
     case "platform.feature_off":
-      return isAddressSendsOff(e) ? MAINNET_OFF_COPY.refused : t("transfer.move.error.featureOff");
+      return isAddressSendsOff(e)
+        ? Object.values(ui.get().prefs.experimentalOverrides).some((m) => m.platformAddressSends === false)
+          ? t("settings.experimental.disabledInSettings")
+          : MAINNET_OFF_COPY.refused
+        : t("transfer.move.error.featureOff");
     case "credits.rules_unsupported":
     case "credits.preflight_refused":
       return preflightText(e.code, stillHeld(activity, exitOf) ? earlierKind(moveExit(activity, exitOf)) : null);

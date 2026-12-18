@@ -1048,13 +1048,23 @@ impl MixView {
     /// inputs it spends: fully mixed coins on the CoinJoin account (the
     /// session signer's), final, free, shuffled (`SelectRebalanceInputs`,
     /// client.cpp:1308-1365). Those without enough inputs are left out.
+    #[cfg(test)]
     pub(crate) fn rebalance_plan(
         &self,
         network: &crate::DashNetwork,
         goal: u32,
         v24_active: bool,
     ) -> Vec<(Rebalance, Vec<MixCoin>)> {
-        if !conversions_allowed(network) {
+        self.rebalance_plan_allowed(conversions_allowed(network), goal, v24_active)
+    }
+
+    pub(crate) fn rebalance_plan_allowed(
+        &self,
+        allowed: bool,
+        goal: u32,
+        v24_active: bool,
+    ) -> Vec<(Rebalance, Vec<MixCoin>)> {
+        if !allowed {
             return Vec::new();
         }
         let mut coins: Vec<MixCoin> = self
@@ -2662,11 +2672,14 @@ impl NetworkSession {
         // Post-V24 conversions are looked for before the "nothing to do"
         // exits (client.cpp:1035-1062): they matter once everything is
         // mixed.
-        let wanted = conversions_allowed(&self.network)
+        let allow_conversions =
+            self.feature_enabled(crate::ExperimentalFeature::CoinJoinConversions);
+        let wanted = allow_conversions
             && !rebalance::opportunities(&view.rebalance_counts(), settings.denoms_goal, true)
                 .is_empty();
         let v24_active = wanted && self.v24_known_active().await;
-        let rebalances = view.rebalance_plan(&self.network, settings.denoms_goal, v24_active);
+        let rebalances =
+            view.rebalance_plan_allowed(allow_conversions, settings.denoms_goal, v24_active);
         if needs < 0 && rebalances.is_empty() {
             self.set_mix_status(wallet_id, StatusCode::Idle);
             return Ok(());
@@ -5189,11 +5202,14 @@ pub(crate) fn fully_mixed_candidates(view: &MixView) -> Vec<Utxo> {
         .collect()
 }
 
-/// Promotion and demotion run on test networks only for now. On mainnet
-/// mixing stays 1:1: a promotion's check that other participants' inputs
+/// Promotion and demotion default to test networks only for now (Settings can
+/// override this per network via
+/// [`crate::ExperimentalFeature::CoinJoinConversions`]). On mainnet mixing
+/// stays 1:1 by default: a promotion's check that other participants' inputs
 /// cover ours reads their values from the denominations, not from their
 /// previous outputs, so a coordinator could make our ten inputs the only
 /// ones at their denomination and link them.
+#[cfg(test)]
 pub(crate) fn conversions_allowed(network: &crate::DashNetwork) -> bool {
     *network != crate::DashNetwork::Mainnet
 }

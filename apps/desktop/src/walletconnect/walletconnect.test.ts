@@ -155,16 +155,26 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     });
   });
 
-  it("refuses WalletConnect on mainnet even if settings contain mainnet", async () => {
+  it("keeps WalletConnect off by default on mainnet and activates when enabled in Settings", async () => {
     clearMocks();
     fixture = installFixture({ scenario: "funded", network: "mainnet" });
     b = new IpcBackend("fixture", () => fixture.now, fixture.locale);
-    fixture.world.settings.ui.walletConnectNetworks = ["mainnet", "testnet"];
-    const status = await b.walletconnectStatus();
-    expect(status.networkSupported).toBe(false);
-    expect(status.enabled).toBe(false);
-    expect(status.active).toBe(false);
+    const statusOff = await b.walletconnectStatus();
+    expect(statusOff.networkSupported).toBe(true);
+    expect(statusOff.enabled).toBe(false);
+    expect(statusOff.active).toBe(false);
     await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({ code: "invalid_argument" });
+
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["mainnet"] });
+    const statusOn = await b.walletconnectStatus();
+    expect(statusOn.networkSupported).toBe(true);
+    expect(statusOn.enabled).toBe(true);
+    expect(statusOn.active).toBe(true);
+    const pairing = await b.walletconnectPair(VALID_URI);
+    expect(pairing.topic).toBe("ab".repeat(32));
+    const proposals = await b.walletconnectProposals();
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].chains).toContain("dashevo:evo1");
   });
 
   it("pairs, reviews proposal, approves, lists session, and disconnects", async () => {

@@ -104,6 +104,9 @@ const ACCOUNT: u32 = 0;
 /// `platform_fund_tests.rs` scripts a fake.
 pub(crate) trait FundLib: Send + Sync {
     fn network(&self) -> Network;
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        feature.default_for_core(self.network())
+    }
     /// The network's protocol version after one proved read (the one held
     /// when the read fails).
     fn refresh_protocol_version(&self) -> impl Future<Output = u32> + Send;
@@ -425,7 +428,12 @@ pub(crate) async fn quote(
     lib: &impl FundLib,
     amount: FundAmount,
 ) -> Result<PlatformFundQuote, CreditsError> {
-    platform_moves::address_sends_open(lib.network())?;
+    if !lib.feature_enabled(crate::ExperimentalFeature::PlatformAddressSends) {
+        return Err(PlatformError::FeatureOff {
+            feature: platform_moves::PLATFORM_ADDRESS_SENDS.into(),
+        }
+        .into());
+    }
     match amount {
         FundAmount::Duffs { duffs } => plan(session, wallet, lib, duffs).await,
         FundAmount::All | FundAmount::QuotedAll { .. } => {
@@ -506,7 +514,12 @@ pub(crate) async fn fund(
     amount: FundAmount,
     grant: &str,
 ) -> Result<PlatformFundOutcome, CreditsError> {
-    platform_moves::address_sends_open(lib.network())?;
+    if !lib.feature_enabled(crate::ExperimentalFeature::PlatformAddressSends) {
+        return Err(PlatformError::FeatureOff {
+            feature: platform_moves::PLATFORM_ADDRESS_SENDS.into(),
+        }
+        .into());
+    }
     (session.platform)
         .settle_startup_hold(wallet, || lib.funding_hold())
         .await;
@@ -844,6 +857,10 @@ impl Signer<PlatformAddress> for NoInputs {
 impl FundLib for PwFund {
     fn network(&self) -> Network {
         self.pw.session.vault.network()
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        self.pw.session.feature_enabled(feature)
     }
 
     async fn refresh_protocol_version(&self) -> u32 {

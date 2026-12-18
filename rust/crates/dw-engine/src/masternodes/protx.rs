@@ -56,10 +56,20 @@ pub(crate) const CHANGE_LEN: usize = 25;
 /// Previews, discards and the exits (abandon, dissolution, standby) are not
 /// affected.
 pub(super) fn require_protx_sending(s: &NetworkSession) -> Result<(), MasternodesError> {
-    if s.network.core_network() == dashcore::Network::Mainnet {
+    if !s.feature_enabled(crate::ExperimentalFeature::ProtxSending) {
         return Err(MasternodesError::Unsupported {
             feature: "protx_sending".into(),
-            field: Some("mainnet".into()),
+            field: Some(s.network.dir_name()),
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn require_shared_sending(s: &NetworkSession) -> Result<(), MasternodesError> {
+    if !s.feature_enabled(crate::ExperimentalFeature::SharedMasternodeSends) {
+        return Err(MasternodesError::Unsupported {
+            feature: "protx_sending".into(),
+            field: Some(s.network.dir_name()),
         });
     }
     Ok(())
@@ -737,8 +747,10 @@ impl Masternodes {
             if shared {
                 sending?;
             }
-            if kind_of(&row.kind) != ProTxOperationKind::Dissolve {
-                require_protx_sending(&s)?;
+            match kind_of(&row.kind) {
+                ProTxOperationKind::Dissolve => {}
+                ProTxOperationKind::UpdateShare => require_shared_sending(&s)?,
+                _ => require_protx_sending(&s)?,
             }
             // An update resends only while no other update of its
             // masternode would race it, held against a new update (D43, D49;

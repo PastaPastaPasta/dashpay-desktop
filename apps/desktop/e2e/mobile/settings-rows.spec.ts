@@ -387,3 +387,26 @@ test("More's search leaves the masternode keys out while Show Masternodes is Off
   await expect(page.getByTestId("more-results").or(page.getByTestId("more-no-results")).first()).toBeVisible();
   await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
 });
+
+test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  const card = page.getByTestId("settings-experimental");
+  await expect(card).toBeVisible();
+  const protx = page.getByTestId("settings-experimental-protxSending");
+  const reset = page.getByTestId("settings-experimental-reset");
+  await expect(protx).not.toBeChecked();
+  await expect(reset).toBeDisabled();
+  await expect(page.getByTestId("settings-experimental-mainnet-warning")).toBeVisible();
+  await protx.click();
+  await expect(page.getByTestId("settings-experimental-confirm")).toBeVisible();
+  await page.getByTestId("settings-experimental-confirm-confirm").tap();
+  await expect(protx).toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toBeVisible();
+  await expect(reset).toBeEnabled();
+  await noSideways(page);
+  await reset.tap();
+  await expect(protx).not.toBeChecked();
+  await expect(page.getByTestId("settings-experimental-active-warning")).toHaveCount(0);
+  await expect(reset).toBeDisabled();
+});
