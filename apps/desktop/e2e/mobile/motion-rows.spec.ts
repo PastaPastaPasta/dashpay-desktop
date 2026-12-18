@@ -62,7 +62,8 @@ function watchFrames(below: Locator, count = "") {
       const leaving = document.querySelector("[data-collapsing]");
       const r = el.getBoundingClientRect();
       // Against what holds it: a sheet fitted to its rows shrinks from its top edge.
-      const from = el.parentElement!.getBoundingClientRect().top;
+      // Drawn anew, it shows as no box at all (NaN), not as a stall.
+      const from = el.parentElement?.getBoundingClientRect().top ?? NaN;
       const px = (name: string) => parseFloat((leaving as HTMLElement | null)?.style.getPropertyValue(name) ?? "");
       const share = leaving ? (px("--leave-height") + px("--leave-gap")) / px("--leave-height") : null;
       const scroller = document.querySelector(".app-pages main") ?? document.scrollingElement!;
@@ -107,11 +108,13 @@ const frames = (page: Page) =>
 
 /** The frames, once one is drawn without the leaving row after the last one with it. */
 async function framesPastIt(page: Page) {
-  await page.waitForFunction(() => {
-    const f = (window as unknown as { __frames: { leaving: number | null }[] }).__frames;
-    const last = f.findLastIndex((x) => x.leaving !== null);
-    return last >= 0 && f.length > last + 1;
-  });
+  const state = () =>
+    page.evaluate(() => {
+      const f = (window as unknown as { __frames: { leaving: number | null }[] }).__frames;
+      const last = f.findLastIndex((x) => x.leaving !== null);
+      return last >= 0 && f.length > last + 1 ? "past it" : `${f.length} frames, last with the row ${last}, rows leaving now ${document.querySelectorAll("[data-collapsing]").length}`;
+    });
+  await expect.poll(state).toBe("past it");
   return frames(page);
 }
 
@@ -160,7 +163,7 @@ async function removeAndWatch(page: Page, s: Surface) {
   const during = shot.slice(first, last + 2);
   for (let i = 1; i < during.length; i++) expect(during[i].top, `frame ${i}: the rows below only move up`).toBeLessThanOrEqual(during[i - 1].top + 0.5);
   // On screen too: a page pulled back by its scroll would show here.
-  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}: on screen the rows below never move down ${JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]))}`).toBeLessThanOrEqual(during[i - 1].vtop + 0.5);
+  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}: on screen the rows below never move down ${JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]))}`).toBeLessThanOrEqual(during[i - 1].vtop + 1);
   // The last frame with the row and the first without it: no jump at the end.
   expect(endJump(during, (f) => f.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.top, Math.round(f.at)]))}`).toBeLessThanOrEqual(1.5);
   // It moved, over several frames, as far as the row took.
@@ -333,6 +336,27 @@ test("two removals in quick succession: each row collapses in its own place", as
   await expect(list.locator(".saved-link-title")).toHaveText(titles[2]);
 });
 
+test("a key's confirm sheet closing as the key's block collapses: focus goes to the masternode's sheet", async ({ page }) => {
+  // The order the guard is for, made certain: the end of the re-read (governance, last) is held, so the confirm sheet
+  // closes because its key left the data, after the block started to collapse, onto an opener that is inert.
+  const keys = SURFACES[6];
+  await keys.open(page);
+  await page.getByTestId("mn-key-remove-owner").tap();
+  await page.getByTestId("mn-remove-key-sheet").waitFor();
+  await holdLeaving(page);
+  await page.evaluate(() => {
+    (window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("governance_info");
+  });
+  await page.getByTestId("mn-remove-key-confirm").tap();
+  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
+  await expect(page.getByTestId("mn-remove-key-sheet")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest(".sheet")?.getAttribute("data-testid") ?? document.activeElement?.tagName)).toBe("mn-detail-sheet");
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await endLeaving(page);
+  await expect(page.locator("[data-collapsing]")).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.closest(".sheet")?.getAttribute("data-testid"))).toBe("mn-detail-sheet");
+});
+
 for (const [width, height] of [
   [390, 886],
   [390, 840],
@@ -356,7 +380,8 @@ for (const [width, height] of [
     const during = shot.slice(Math.max(0, first - 1), last + 2);
     const trace = JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]));
     for (let i = 1; i < during.length; i++) {
-      expect(during[i].vtop, `frame ${i}: the row below never moves down on screen ${trace}`).toBeLessThanOrEqual(during[i - 1].vtop + 0.5);
+      // Within a pixel: the page scrolls by whole pixels while the rows' heights are fractional.
+      expect(during[i].vtop, `frame ${i}: the row below never moves down on screen ${trace}`).toBeLessThanOrEqual(during[i - 1].vtop + 1);
       expect(during[i].scroll, `frame ${i}: the page only comes back ${trace}`).toBeLessThanOrEqual(during[i - 1].scroll + 0.5);
     }
     // It ends where the page now ends (or at its top, if it no longer scrolls), and never went past it.
@@ -552,7 +577,7 @@ test("a masternode group beside Needs attention collapses with In progress drawn
   expect(first, `a frame drew the group collapsing: ${JSON.stringify(await lefts(page))} ${shot.length} frames`).toBeGreaterThanOrEqual(0);
   const during = shot.slice(first, shot.findLastIndex((f) => f.leaving !== null) + 2);
   // The page at its end comes back with the collapse: what stands above it moves down with it, and no more.
-  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}`).toBeGreaterThanOrEqual(during[i - 1].vtop - 0.5);
+  for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}`).toBeGreaterThanOrEqual(during[i - 1].vtop - 1);
   expect(endJump(during, (f) => -f.vtop), `no jump as the group goes ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.vtop, f.scroll, f.count]))}`).toBeLessThanOrEqual(1.5);
   await expect(page.getByTestId(`mn-row-${hash}`)).toHaveCount(0);
 });
