@@ -871,7 +871,7 @@ impl DashPay {
         let payment = self.token_payment(&token, amount).await?;
         // Not aborted: the pool call may bind the Shielded accounts first.
         let wallet = self.wallet_id;
-        let quote = pool::on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+        let quote = pool::on_pool_notes(&self.session, wallet, move |session, lib| async move {
             pool::token_quote(&session, wallet, &lib, &payment, &recipient).await
         });
         bounded_unaborted(read_budget(&self.session), quote).await

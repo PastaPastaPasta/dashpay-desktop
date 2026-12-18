@@ -21,7 +21,7 @@ use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
 use super::payments::Counterparty;
 use super::shielded_pool::{
-    self as pool, on_pool, on_pool_keyset, on_pool_signing, on_pool_signing_keyset,
+    self as pool, on_pool, on_pool_keyset, on_pool_notes, on_pool_signing, on_pool_signing_keyset,
 };
 use crate::EngineError;
 
@@ -884,7 +884,7 @@ impl DashPay {
         to: String,
         credits: u64,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+        on_pool_notes(&self.session, self.wallet_id, move |_, lib| async move {
             pool::send_quote(&lib, &to, credits).await
         })
         .await
@@ -927,7 +927,7 @@ impl DashPay {
         credits: u64,
         to: Option<String>,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+        on_pool_notes(&self.session, self.wallet_id, move |_, lib| async move {
             pool::unshield_quote(&lib, credits, to.as_deref()).await
         })
         .await
@@ -1005,7 +1005,7 @@ impl DashPay {
         to: super::ShieldedMoveTo,
         credits: u64,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(
+        on_pool_notes(
             &self.session,
             self.wallet_id,
             move |session, lib| async move {
