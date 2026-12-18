@@ -204,9 +204,9 @@ export async function fits(page: Page, where: string, whole: string[], root = ".
 /** What of each drawn `selector` is off: `whole` asks for `value` held whole, not cut, and `ellipsis` for a row value cut
  * with its ellipsis by design. Either way its box is on the screen and no text is painted past its box or the screen,
  * a text run counting only where it shows: its rects are cut to the boxes of the elements around it (the line's own
- * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, with no box that scrolls
- * on that axis between) is a fault too: in `whole` any glyph it hides, in `ellipsis` any of what the line's own ellipsis
- * leaves. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
+ * included) that clip what runs past them. What a box hides for good (overflow hidden or clip, unless a box that scrolls
+ * between lies inside it on that axis) is a fault too: in `whole` any glyph it hides past the glyph's own line box, in
+ * `ellipsis` any of what the line's own ellipsis leaves. In `whole` no element inside the line is cut either. Runs in `.address-line-head`, screen-reader text and `aria-hidden` are left out. Nothing around it may scroll
  * sideways (but the rows that do so by design), nor the page. */
 async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis", value = "") {
   await page.evaluate(() => document.fonts.ready);
@@ -221,6 +221,14 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
       const r = el.getBoundingClientRect();
       const cut = el.scrollWidth > el.clientWidth + 1;
       if (mode === "whole" && cut) out.push(`${selector} cut (${el.scrollWidth}/${el.clientWidth})`);
+      // Nor is any element inside it cut (its own ellipsis or clip), on either axis.
+      if (mode === "whole")
+        for (const d of el.querySelectorAll<HTMLElement>("*")) {
+          if (d.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
+          const cs = getComputedStyle(d);
+          if ((cs.overflowX !== "visible" && d.scrollWidth > d.clientWidth + 1) || (cs.overflowY !== "visible" && d.scrollHeight > d.clientHeight + 1))
+            out.push(`${selector} cut inside by ${d.tagName.toLowerCase()}${d.className ? "." + d.className : ""} (${d.scrollWidth}/${d.clientWidth}, ${d.scrollHeight}/${d.clientHeight})`);
+        }
       if (mode === "ellipsis" && (!cut || getComputedStyle(el).textOverflow !== "ellipsis")) out.push(`${selector} not cut by its ellipsis`);
       if (r.left < -1 || r.right > innerWidth + 1) out.push(`${selector} past the screen (${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -228,20 +236,23 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
         if (!t.nodeValue?.trim() || t.parentElement!.closest(".address-line-head, .sr-only, [aria-hidden=true]")) continue;
         const open = () => ({ l: -Infinity, t: -Infinity, r: Infinity, b: Infinity });
         // `clip`: every box that clips, scrolling ones included (what shows now). `own` and `around`: the boxes that
-        // hide what runs past them for good (hidden or clip, with no box that scrolls on that axis between), at or
-        // inside the line and around it, each on its own axis.
+        // hide what runs past them for good (hidden or clip), at or inside the line and around it, each on its own
+        // axis; a box that scrolls between excuses one only if it lies inside it on that axis (what it holds is then
+        // read by scrolling it).
         const clip = open(), own = open(), around = open();
-        const scrolled = { l: false, t: false };
+        const panes: Record<"l" | "t", [number, number][]> = { l: [], t: [] };
         for (let p: HTMLElement | null = t.parentElement; p; p = p.parentElement) {
           const cs = getComputedStyle(p), q = p.getBoundingClientRect(), cuts = el.contains(p) ? own : around;
           for (const [axis, lo, hi] of [[cs.overflowX, "l", "r"], [cs.overflowY, "t", "b"]] as const) {
             if (axis === "visible") continue;
             const [a, b] = lo === "l" ? [q.left, q.right] : [q.top, q.bottom];
             clip[lo] = Math.max(clip[lo], a); clip[hi] = Math.min(clip[hi], b);
-            if ((axis === "hidden" || axis === "clip") && !scrolled[lo]) { cuts[lo] = Math.max(cuts[lo], a); cuts[hi] = Math.min(cuts[hi], b); }
-            if (axis === "auto" || axis === "scroll") scrolled[lo] = true;
+            if ((axis === "hidden" || axis === "clip") && !panes[lo].some(([pa, pb]) => pa >= a - 1 && pb <= b + 1)) { cuts[lo] = Math.max(cuts[lo], a); cuts[hi] = Math.min(cuts[hi], b); }
+            if (axis === "auto" || axis === "scroll") panes[lo].push([a, b]);
           }
         }
+        // A glyph box may stand past its line box by half their difference on each side; a clip may take that, no more.
+        const lh = parseFloat(getComputedStyle(t.parentElement!).lineHeight);
         // Whole: no glyph is hidden by a box that clips. Ellipsis: what the line's own clip leaves is not hidden again
         // by a box around it.
         const cut = mode === "whole" ? { l: Math.max(own.l, around.l), r: Math.min(own.r, around.r), t: Math.max(own.t, around.t), b: Math.min(own.b, around.b) } : around;
@@ -250,8 +261,8 @@ async function lineCheck(page: Page, selector: string, mode: "whole" | "ellipsis
         for (const q of range.getClientRects()) {
           if (q.width <= 0.5) continue;
           const [l, r2, tp, bt] = mode === "whole" ? [q.left, q.right, q.top, q.bottom] : [Math.max(q.left, own.l), Math.min(q.right, own.r), Math.max(q.top, own.t), Math.min(q.bottom, own.b)];
-          const showsHigh = Math.min(bt, cut.b) - Math.max(tp, cut.t);
-          if (l < cut.l - 1 || r2 > cut.r + 1 || showsHigh < (bt - tp) / 2) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
+          const slack = Math.max(0, (q.height - (Number.isNaN(lh) ? q.height : lh)) / 2) + 1;
+          if (l < cut.l - 1 || r2 > cut.r + 1 || cut.t - tp > slack || bt - cut.b > slack) out.push(`${selector} text hidden by a box that clips (${l.toFixed(0)}..${r2.toFixed(0)} shows ${Math.max(l, cut.l).toFixed(0)}..${Math.min(r2, cut.r).toFixed(0)})`);
           const left = Math.max(q.left, clip.l), right = Math.min(q.right, clip.r);
           if (right - left <= 0.5 || Math.min(q.bottom, clip.b) - Math.max(q.top, clip.t) <= 0.5) continue;
           if (left < r.left - 1 || right > r.right + 1) out.push(`${selector} text past its box (${left.toFixed(0)}..${right.toFixed(0)} in ${r.left.toFixed(0)}..${r.right.toFixed(0)})`);
