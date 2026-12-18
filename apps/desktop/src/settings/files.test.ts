@@ -69,9 +69,11 @@ describe("back up", () => {
 
   it("QT116_automaticBackupsAndFolder", async () => {
     expect(await b.backupDirectory()).toBe(FIXTURE_BACKUP_DIR);
-    expect((await b.automaticBackups(null)).map((x) => x.automatic)).toEqual([true, true]);
+    const listed = await b.automaticBackups(null);
+    expect(listed.map((x) => x.automatic)).toEqual([true, true]);
     expect(await b.setBackupPolicy(0)).toEqual({ keep: 0, directory: FIXTURE_BACKUP_DIR });
-    expect(await b.automaticBackups(null)).toEqual([]);
+    // D47: turning automatic backups off deletes none.
+    expect(await b.automaticBackups(null)).toEqual(listed);
   });
 });
 
