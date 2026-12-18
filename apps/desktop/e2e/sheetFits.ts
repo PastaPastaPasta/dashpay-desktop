@@ -67,6 +67,15 @@ export async function longBob(page: Page) {
   }, LONG_NAME);
 }
 
+/** Bob, shown by his display name over that username (the payee's second line). */
+export async function longBobNamed(page: Page) {
+  await page.evaluate((n) => {
+    const c = window.__dwFixture!.world.dashpay!.contacts.find((x) => x.summary.username === "bob")!;
+    c.summary = { ...c.summary, username: n };
+    c.usernames = [n];
+  }, LONG_NAME);
+}
+
 /** Grace, whose contact request waits, shown by that username. */
 export async function longGrace(page: Page) {
   await page.evaluate((n) => {

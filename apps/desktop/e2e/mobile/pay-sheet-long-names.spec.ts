@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { authorize } from "../helpers";
-import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, reachedByScroll, sheetOverruns } from "../sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, reachedByScroll, sheetOverruns } from "../sheetFits";
 import { openPhone, settle, tab } from "./phone";
 
 // A contact shown by a username of 63 characters, which has nowhere to break: every pay sheet that names it, its title
@@ -50,9 +50,9 @@ async function payUsername(page: Page, width: number, height: number, scale: str
 }
 
 /** Accept and pay for a contact request from Grace, shown by that username: its review. */
-async function acceptReview(page: Page, width: number, height: number, scale: string, project: string) {
+async function acceptReview(page: Page, width: number, height: number, scale: string, project: string, lang = "en") {
   await page.setViewportSize({ width, height });
-  await openPhone(page, "dashpay-registered", "light", scale === "1" ? "" : `&textScale=${scale}`, os(project));
+  await openPhone(page, "dashpay-registered", "light", `${scale === "1" ? "" : `&textScale=${scale}`}${lang === "en" ? "" : `&lang=${lang}`}`, os(project));
   await longGrace(page);
   await page.getByTestId("shortcut-send").tap();
   await page.getByTestId("pay-address").tap();
@@ -142,9 +142,10 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
         // That result names no one.
         await fits(page, "result", false);
       });
+    for (const lang of ["en", "ar"])
     for (const end of ["notSent", "unknown", "changed"] as const)
-      test(`accepting a contact request whose payment ${end === "changed" ? "changed" : end === "notSent" ? "was not sent" : "has an unknown outcome"} at ${width} × ${height}, text ${scale}: the result keeps the name inside`, async ({ page }, info) => {
-        await acceptReview(page, width, height, scale, info.project.name);
+      test(`accepting a contact request whose payment ${end === "changed" ? "changed" : end === "notSent" ? "was not sent" : "has an unknown outcome"} at ${width} × ${height}, text ${scale}${lang === "ar" ? ", in Arabic" : ""}: the result keeps the name inside`, async ({ page }, info) => {
+        await acceptReview(page, width, height, scale, info.project.name, lang);
         await page.evaluate((e) => {
           const w = window.__dwFixture!.world;
           if (e === "changed") w.wallets[0].coins.filter((u) => u.spendable).toSorted((a, b) => b.amount - a.amount)[0].spendable = false;
@@ -154,6 +155,21 @@ for (const [width, height] of [[360, 640], [390, 844]] as const)
         await expect(page.getByTestId("pay-result-text")).toContainText(LONG_NAME);
         await fits(page, "accept result " + end);
       });
+    test(`a contact shown by a display name over a 63-character username at ${width} × ${height}, text ${scale}: the Platform-balance confirm keeps both inside`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, "dashpay-registered", "light", scale === "1" ? "" : `&textScale=${scale}`, os(info.project.name));
+      await longBobNamed(page);
+      await tab(page, "contacts");
+      await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+      await page.getByTestId("contact-pay").tap();
+      await page.getByTestId("pay-from-fold").tap();
+      await page.getByTestId("pay-from-platform").tap();
+      await typeAmount(page, "0.1");
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-balance-go").waitFor();
+      await expect(page.getByTestId("pay-balance-payee")).toContainText("Bob Builder");
+      await fits(page, "confirm");
+    });
     for (const end of ["sent", "notSent", "pending"] as const)
       test(`from the Platform balance, ${end}, at ${width} × ${height}, text ${scale}: the confirm and the result keep the name inside`, async ({ page }, info) => {
         await openPay(page, width, height, scale, info.project.name);

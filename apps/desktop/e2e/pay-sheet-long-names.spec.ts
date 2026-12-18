@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl } from "./helpers";
-import { LONG_MALLORY_LINK, LONG_NAME, longBob, longGrace, longMallory, sheetOverruns } from "./sheetFits";
+import { LONG_MALLORY_LINK, LONG_NAME, longBob, longBobNamed, longGrace, longMallory, sheetOverruns } from "./sheetFits";
 
 // In a window, as on a phone: a contact shown by a 63-character username keeps it inside every pay sheet that names it.
 
@@ -39,9 +39,9 @@ async function fits(page: Page, where: string, named = true) {
 }
 
 /** Accept and pay for a contact request from Grace, shown by that username: its review, the passphrase typed. */
-async function acceptReview(page: Page, width: number, height: number) {
+async function acceptReview(page: Page, width: number, height: number, lang = "en") {
   await page.setViewportSize({ width, height });
-  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.goto(fixtureUrl("dashpay-registered", "light", lang === "en" ? "" : `&lang=${lang}`));
   await page.getByTestId("toolbar").waitFor();
   await longGrace(page);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
@@ -132,9 +132,10 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
       await page.getByTestId(outcome).waitFor();
       await fits(page, "result", false);
     });
+  for (const lang of ["en", "ar"])
   for (const end of ["notSent", "unknown", "changed"] as const)
-    test(`accepting a contact request whose payment ${end === "changed" ? "changed" : end === "notSent" ? "was not sent" : "has an unknown outcome"} in a ${width} × ${height} window: the result keeps the name inside`, async ({ page }) => {
-      await acceptReview(page, width, height);
+    test(`accepting a contact request whose payment ${end === "changed" ? "changed" : end === "notSent" ? "was not sent" : "has an unknown outcome"} in a ${width} × ${height} window${lang === "ar" ? ", in Arabic" : ""}: the result keeps the name inside`, async ({ page }) => {
+      await acceptReview(page, width, height, lang);
       await page.evaluate((e) => {
         const w = window.__dwFixture!.world;
         if (e === "changed") w.wallets[0].coins.filter((u) => u.spendable).toSorted((a, b) => b.amount - a.amount)[0].spendable = false;
@@ -144,6 +145,23 @@ for (const [width, height] of [[920, 600], [1280, 820]] as const) {
       await expect(page.getByTestId("pay-result-text")).toContainText(LONG_NAME);
       await fits(page, "accept result " + end, false);
     });
+  test(`a contact shown by a display name over a 63-character username in a ${width} × ${height} window: the Platform-balance confirm keeps both inside`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await longBobNamed(page);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().click();
+    await page.getByTestId("contact-pay").click();
+    await page.getByTestId("pay-from").waitFor();
+    await page.getByTestId("pay-from-platform").locator("input").check();
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-fee-line").waitFor();
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-balance-confirm").waitFor();
+    await expect(page.getByTestId("pay-balance-payee")).toContainText("Bob Builder");
+    await fits(page, "confirm");
+  });
   for (const end of ["sent", "notSent", "pending"] as const)
     test(`from the Platform balance, ${end}, in a ${width} × ${height} window: the confirm and the result keep the name inside`, async ({ page }) => {
       await openPay(page, width, height);

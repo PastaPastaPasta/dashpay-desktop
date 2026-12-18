@@ -3444,6 +3444,12 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
+/* The result's text sits in a centred column at its own width: WebKit sizes that width past the sheet when the
+   name is inside bidi isolates (a right-to-left page), so the column caps it. */
+.sheet [data-testid="pay-result-text"] {
+  max-width: 100%;
+}
+
 .sheet-close {
   display: grid;
   place-items: center;
