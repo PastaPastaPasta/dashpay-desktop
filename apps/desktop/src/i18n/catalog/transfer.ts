@@ -167,6 +167,10 @@ export const transfer = {
     mainnetHeldExitSeveral: "{count} payments or moves you made earlier from your Platform balance haven't finished, and DashPay Desktop can't tell yet whether they will go through. You can move what's on those Platform addresses to your Dash wallet instead. If one of them goes through first, its recipient is paid and this move fails. If this move goes through, none of them do, so whatever they paid for stays unpaid.",
     /** After `mainnetHeldExit` while the addresses outside the hold hold credits. */
     mainnetHeldExitRest: "The rest of your Platform balance, {rest}, is still yours. This version can only move it on test networks.",
+    /** In place of `mainnetHeld` when Platform address transfers are disabled in Settings on a non-mainnet network. */
+    settingsHeld: "{amount} is on Platform. It's still yours, but Platform address transfers are disabled in Settings for this network.",
+    /** In place of `mainnetHeldExitRest` when Platform address transfers are disabled in Settings on a non-mainnet network. */
+    settingsHeldExitRest: "The rest of your Platform balance, {rest}, is still yours. Platform address transfers are disabled in Settings for this network.",
   },
   none: {
     absent: "Shielded and Platform aren't available in this version.",

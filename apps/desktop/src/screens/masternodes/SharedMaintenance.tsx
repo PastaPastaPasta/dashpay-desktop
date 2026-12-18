@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, KeyChangeRequest, SharedSession, SharedShares, Standby, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -74,7 +75,8 @@ export function Standbys({ c, actions, onSheet }: { c: MaintenanceCtx; actions: 
   const { dash } = useSharedText(c.network);
   const own = new Set(c.legend.filter((l) => l.mine).map((l) => l.index));
   const labelled = c.standbys.some((s) => !own.has(s.shareIndex));
-  const sends = sharedSendsOn(c.network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = sharedSendsOn(c.network, prefs);
   const missing = standbyMissing(mineOf(c), c.standbys, c.shares.fullValidNow);
   if (c.standbys.length === 0 && !(actions && missing)) return null;
   return (
@@ -204,6 +206,7 @@ function DoneFooter({ onClose, testId }: { onClose: () => void; testId: string }
 /** `sh-dissolve` (§2.7): Alone, now · Together · Standby. */
 function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: MaintenanceCtx; segment: Segment; onSheet: (s: MaintenanceSheet) => void; onClose: () => void }) {
   const t = useT();
+  const prefs = useUi((s) => s.prefs);
   const [segment, setSegment] = useState<Segment>(first);
   const segments: Segment[] = ["alone", "together", "standby"];
   return (
@@ -222,7 +225,7 @@ function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: Maintenance
           <>
             {c.standbys.length === 0 && !mineOf(c).length && <p className="mg-muted">{t(`${P}.dissolve.noStandby`)}</p>}
             <Standbys c={c} actions onSheet={onSheet} />
-            {!sharedSendsOn(c.network) && <MainnetDissolveNote />}
+            {!sharedSendsOn(c.network, prefs) && <MainnetDissolveNote network={c.network} />}
           </>
         )}
       </div>
@@ -230,11 +233,11 @@ function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: Maintenance
   );
 }
 
-export function MainnetDissolveNote() {
+export function MainnetDissolveNote({ network }: { network?: NetworkInfo }) {
   const t = useT();
   return (
     <Notice tone="info" testId="sh-mainnet-dissolve-note">
-      {t(`${P}.mainnetDissolveNote`)}
+      {network && network.kind !== "mainnet" ? t("settings.experimental.disabledInSettings") : t(`${P}.mainnetDissolveNote`)}
     </Notice>
   );
 }
@@ -247,7 +250,8 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const share = aloneActorShare(c.session);
   const [accepted, setAccepted] = useState(false);
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
-  const sends = sharedSendsOn(c.network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = sharedSendsOn(c.network, prefs);
   const g = useGranted(c, t(`${P}.dissolve.ask`));
   const preview = useQuery({
     queryKey: [...mnKeys.detail(c.wallet.walletId, c.hash), "previewDissolve", share, DISSOLVE_FEE],
@@ -263,7 +267,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
       </p>
     );
   }
-  if (!sends) return <MainnetDissolveNote />;
+  if (!sends) return <MainnetDissolveNote network={c.network} />;
   if (sent)
     return (
       <div data-testid={sent.refused ? "sh-dissolve-not-sent" : "sh-dissolve-sent"}>

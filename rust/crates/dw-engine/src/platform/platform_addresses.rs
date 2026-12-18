@@ -500,7 +500,7 @@ impl DashPay {
     /// The Platform addresses' balance as the sync loop left it.
     pub async fn platform_addresses(&self) -> Result<PlatformAddressBalance, CreditsError> {
         self.on_wallet(move |session, manager, wallet| async move {
-            Ok(platform_moves::balance(&manager, &wallet, session.vault.network()).await)
+            Ok(platform_moves::balance(&session, &manager, &wallet, session.vault.network()).await)
         })
         .await
     }
@@ -525,7 +525,7 @@ impl DashPay {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, manager, wallet| async move {
             platform_moves::sync(&session, &manager, wallet_id).await?;
-            Ok(platform_moves::balance(&manager, &wallet, session.vault.network()).await)
+            Ok(platform_moves::balance(&session, &manager, &wallet, session.vault.network()).await)
         })
         .await
     }

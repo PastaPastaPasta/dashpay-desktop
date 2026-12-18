@@ -12,7 +12,7 @@ import { isAppError } from "../../api/backend";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { CollateralCoin, MnRegistrationPreview, MasternodeTypeName, NetworkInfo, ProTxKeys, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { ui } from "../../app/ui";
+import { ui, useUi } from "../../app/ui";
 import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { DetailRow } from "../../components/detail";
@@ -64,7 +64,8 @@ export function RegisterSheet({
 }) {
   const t = useT();
   const backend = useBackend();
-  const sends = registrationSends(network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = registrationSends(network, prefs);
   const b = registrationCalls(backend, sends);
   const shown = useDisplay(network);
   const id = useId();

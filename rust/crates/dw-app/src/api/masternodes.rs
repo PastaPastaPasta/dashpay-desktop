@@ -6,7 +6,9 @@
 
 use zeroize::Zeroizing;
 
-use dw_engine::{DashNetwork, EngineError};
+#[cfg(test)]
+use dw_engine::DashNetwork;
+use dw_engine::EngineError;
 use dw_engine::platform::WithdrawAmount;
 use crate::api::vault::GrantPurposeSpec;
 
@@ -310,7 +312,7 @@ commands! {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         let masternodes = session.masternodes();
-        if !shared_sends_allowed(session.network())
+        if !session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends)
             && masternodes
                 .operations(wallet)
                 .await?
@@ -324,7 +326,7 @@ commands! {
                         )
                 })
         {
-            require_shared_send_on(session.network())?;
+            require_shared_send_on(&session)?;
         }
         let op = masternodes.resend_operation(wallet, operation, grant).await?;
         Ok(op.into())
@@ -925,32 +927,35 @@ fn withdrawal_purpose(network: dashcore::Network, request: &MnWithdrawalRequest)
 /// maintenance starts and the abandon calls (`abandon_shared_session`,
 /// `resend_shared_abandon`, the unreadable abandon) send nothing of a share
 /// and are never gated.
+#[cfg(test)]
 pub(crate) fn shared_sends_allowed(network: &DashNetwork) -> bool {
     !matches!(network, DashNetwork::Mainnet)
 }
 
-/// [`shared_sends_allowed`] for `network`, as an error.
-fn require_shared_send_on(network: &DashNetwork) -> Result<(), AppError> {
-    if shared_sends_allowed(network) {
+/// Checks whether shared-masternode sends are allowed for `session`, honoring
+/// Settings overrides.
+fn require_shared_send_on(session: &dw_engine::NetworkSession) -> Result<(), AppError> {
+    if session.feature_enabled(dw_engine::ExperimentalFeature::SharedMasternodeSends) {
         return Ok(());
     }
-    Err(AppError::app(
-        AppCode::SharedSendOff,
-        "this version sends shared-masternode transactions on test networks only",
-    )
-    .with(ErrorData::SharedSendNetwork {
-        network: network.dir_name(),
+    let msg = if matches!(session.network(), dw_engine::DashNetwork::Mainnet) {
+        "this version sends shared-masternode transactions on test networks only"
+    } else {
+        "shared-masternode sends are disabled in Settings for this network"
+    };
+    Err(AppError::app(AppCode::SharedSendOff, msg).with(ErrorData::SharedSendNetwork {
+        network: session.network().dir_name(),
     }))
 }
 
-/// [`shared_sends_allowed`] for the open session's network, returning that
-/// session's [`dw_engine::masternodes::Masternodes`] so the check and the call
-/// use the same session.
+/// Checks whether shared-masternode sends are allowed for the open session's
+/// network, returning that session's [`dw_engine::masternodes::Masternodes`]
+/// so the check and the call use the same session.
 async fn require_shared_send(
     state: &AppState,
 ) -> Result<dw_engine::masternodes::Masternodes, AppError> {
     let session = state.session().await?;
-    require_shared_send_on(session.network())?;
+    require_shared_send_on(&session)?;
     Ok(session.masternodes())
 }
 

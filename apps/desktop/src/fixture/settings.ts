@@ -43,9 +43,24 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   // scenario's sidebar stays as it was, and e2e/cardsrelay.spec.ts turns it on.
   cardsrelayGiftCardsNetworks: [],
   walletConnectNetworks: [],
+  experimentalOverrides: {},
   homeShortcuts: {},
 };
 const MAX_AUTO_LOCK_SECS = 86_400;
+const overridesOk = (map: Record<string, Record<string, boolean> | undefined> | undefined) => {
+  if (!map) return true;
+  const entries = Object.entries(map);
+  return (
+    entries.length <= 32 &&
+    entries.every(
+      ([net, features]) =>
+        /^[a-z0-9](?:[a-z0-9-]{0,70}[a-z0-9])?$/.test(net) &&
+        features !== undefined &&
+        Object.keys(features).length <= 64 &&
+        Object.keys(features).every((k) => /^[A-Za-z0-9]{1,64}$/.test(k)),
+    )
+  );
+};
 /** dw-app `settings.rs`: at most 8 shortcuts for each of at most 256 wallets, ids of 1–64 letters or digits. */
 const shortcutsOk = (map: Record<string, string[]>) =>
   Object.keys(map).length <= 256 &&
@@ -313,8 +328,12 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (settings.autoLockSecs !== null && (settings.autoLockSecs < 1 || settings.autoLockSecs > MAX_AUTO_LOCK_SECS))
         throw fail("invalid_argument", "auto lock must be 1 s to 24 hours");
       if (settings.language !== null && !isLanguageTag(settings.language)) throw fail("invalid_argument", "language must be a BCP 47 tag");
+      if (!overridesOk(settings.experimentalOverrides)) throw fail("invalid_argument", "experimental overrides must use valid network and feature keys");
       if (!shortcutsOk(settings.homeShortcuts)) throw fail("invalid_argument", "home shortcuts must be at most 8 known ids per wallet");
-      world.settings.ui = { ...settings };
+      world.settings.ui = {
+        ...settings,
+        walletConnectNetworks: settings.walletConnectNetworks.filter((n) => n === "mainnet" || n === "testnet"),
+      };
       return world.settings.ui;
     },
 

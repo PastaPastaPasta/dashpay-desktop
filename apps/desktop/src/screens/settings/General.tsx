@@ -4,7 +4,7 @@
 // Options (D8).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
@@ -25,7 +25,8 @@ import { SettingsDashPayCard } from "../dashpay/MyProfile";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
-import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { walletConnectNetworkSupported, walletConnectPlatformSupported } from "../../walletconnect/model";
+import { invalidateExperimentalQueries, MainnetEnableSheet } from "./Experimental";
 import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
 import { layoutClass, useCompact } from "../../app/layout";
@@ -199,6 +200,11 @@ export const generalMoreTab = (): "general" | "advanced" => (layoutClass() === "
 /** General's cards after Local currency: in a window under it, on a phone in Advanced. */
 function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo } & ReturnType<typeof useSavePrefs>) {
   const t = useT();
+  const [confirmingWc, setConfirmingWc] = useState(false);
+  const wcEnabled = prefs.walletConnectNetworks.includes(network.dirName);
+  useEffect(() => {
+    setConfirmingWc(false);
+  }, [network.dirName]);
   return (
     <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
@@ -264,22 +270,51 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
       <RegularOnly>
         <WalletCard />
       </RegularOnly>
-      {walletConnectPlatformSupported() && network.kind === "testnet" && (
-        <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
-          <SwitchRow
-            icon="walletConnect"
-            tone="blue"
-            data-testid="settings-walletconnect-toggle"
-            checked={prefs.walletConnectNetworks.includes("testnet")}
-            onChange={(e) => void save({
-              walletConnectNetworks: e.target.checked
-                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
-            })}
-          >
-            {t("walletconnect.enable")}
-          </SwitchRow>
-        </SettingsCard>
+      {walletConnectPlatformSupported() && walletConnectNetworkSupported(network.kind) && (
+        <>
+          <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
+            {network.kind === "mainnet" && wcEnabled && (
+              <p className="settings-experimental-warning" role="status" data-testid="settings-walletconnect-mainnet-warning">
+                {t("settings.experimental.walletConnectMainnetWarning")}
+              </p>
+            )}
+            <SwitchRow
+              icon="walletConnect"
+              tone="blue"
+              data-testid="settings-walletconnect-toggle"
+              checked={wcEnabled}
+              onChange={(e) => {
+                if (network.kind === "mainnet" && e.target.checked) {
+                  setConfirmingWc(true);
+                  return;
+                }
+                void save({
+                  walletConnectNetworks: e.target.checked
+                    ? [...prefs.walletConnectNetworks.filter((name) => name !== network.dirName), network.dirName]
+                    : prefs.walletConnectNetworks.filter((name) => name !== network.dirName),
+                });
+              }}
+            >
+              {t("walletconnect.enable")}
+            </SwitchRow>
+          </SettingsCard>
+          {confirmingWc && network.kind === "mainnet" && (
+            <MainnetEnableSheet
+              featureLabel={t("walletconnect.title")}
+              riskText={t("settings.experimental.risks.walletConnect")}
+              problem={problem}
+              testId="settings-walletconnect-confirm"
+              onCancel={() => setConfirmingWc(false)}
+              onConfirm={() => {
+                void save({
+                  walletConnectNetworks: [...prefs.walletConnectNetworks.filter((name) => name !== network.dirName), network.dirName],
+                }).then((ok) => {
+                  if (ok) setConfirmingWc(false);
+                });
+              }}
+            />
+          )}
+        </>
       )}
       <DustCard />
       <PrivacyCard />
@@ -301,6 +336,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
   const compact = useCompact();
+  const client = useQueryClient();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
   // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
@@ -309,6 +345,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
   const reset = () =>
     void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
+      invalidateExperimentalQueries(client);
       setResetting(false);
       setResetDone(true);
     });

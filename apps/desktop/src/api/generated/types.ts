@@ -6182,9 +6182,16 @@ bitrefillGiftCardsNetworks: Array<string>,
  */
 cardsrelayGiftCardsNetworks: Array<string>,
 /**
- * Networks on which the user enabled experimental WalletConnect.
+ * Networks on which the user enabled experimental WalletConnect
+ * (`mainnet`, `testnet`).
  */
 walletConnectNetworks: Array<string>,
+/**
+ * Per-network overrides for experimental and network-gated features:
+ * network dir name -> (feature key -> enabled). Absent entries follow
+ * the network's default.
+ */
+experimentalOverrides: { [key in string]: { [key in string]: boolean } },
 /**
  * Home's shortcut bar as each wallet's user arranged it: wallet id to
  * shortcut ids in order, at most 8. A wallet not listed shows the

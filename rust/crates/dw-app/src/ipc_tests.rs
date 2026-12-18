@@ -460,6 +460,48 @@ fn filter_retention_reaches_open_and_live_sessions_over_ipc() {
 }
 
 #[test]
+fn experimental_overrides_reach_open_and_live_sessions_over_ipc() {
+    use dw_engine::ExperimentalFeature;
+
+    let demo = launched_on_mainnet();
+    let mut settings = demo.ok("ui_settings", json!({}));
+    assert_eq!(settings["experimentalOverrides"], json!({}));
+    settings["experimentalOverrides"] = json!({
+        "mainnet": {
+            "protxSending": true,
+            "sharedMasternodeSends": true,
+            "platformAddressSends": false
+        },
+        "regtest": {
+            "protxSending": false,
+            "shieldedSpends": true
+        }
+    });
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+
+    demo.ok("open_network", json!({}));
+    let main_session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    assert!(main_session.feature_enabled(ExperimentalFeature::ProtxSending));
+    assert!(main_session.feature_enabled(ExperimentalFeature::SharedMasternodeSends));
+    assert!(!main_session.feature_enabled(ExperimentalFeature::PlatformAddressSends));
+    // Live update via set_ui_settings updates the open session immediately.
+    settings["experimentalOverrides"]["mainnet"]["protxSending"] = json!(false);
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+    assert!(!main_session.feature_enabled(ExperimentalFeature::ProtxSending));
+    drop(main_session);
+    demo.ok("close_network", json!({}));
+
+    // Opening regtest applies regtest's overrides independently of mainnet's.
+    demo.ok(
+        "open_network",
+        json!({ "network": "regtest", "settings": offline_settings() }),
+    );
+    let reg_session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    assert!(!reg_session.feature_enabled(ExperimentalFeature::ProtxSending));
+    assert!(reg_session.feature_enabled(ExperimentalFeature::ShieldedSpends));
+}
+
+#[test]
 fn engine_and_session_commands_over_ipc() {
     let demo = Demo::new();
     // Session commands before a network is open.

@@ -98,7 +98,7 @@ mod recovery_tests;
 mod registration;
 pub(crate) mod registration_flow;
 pub(crate) mod registration_ledger;
-mod registration_platform;
+pub(crate) mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
@@ -223,6 +223,7 @@ pub use platform_addresses::{
     PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
     PlatformShieldQuote, RecipientProblem,
 };
+pub(crate) use platform_moves::ADDRESS_SENDS_ON_MAINNET;
 pub use profile::{
     AvatarCandidate, AvatarChange, AvatarImage, AvatarSize, AvatarSource, CropRect, Profile,
     ProfileBaseline, ProfileEdit, ProfileField, ProfileLimits,
@@ -246,6 +247,7 @@ pub use shielded_move::{
     MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
     ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
 };
+pub(crate) use shielded_pool::release_keyset_spends;
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,
     VaultScanKey,

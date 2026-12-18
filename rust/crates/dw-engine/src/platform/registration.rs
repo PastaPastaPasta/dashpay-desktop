@@ -586,10 +586,10 @@ async fn plan<L: RegistrationLib>(
         return Err(faucet_off().into());
     }
     if let RegistrationFunding::PlatformAddresses { .. } = &req.funding {
-        registration_platform::refuse_on_mainnet(&lib.network())?;
+        registration_platform::require_enabled_lib(lib)?;
     }
     if let RegistrationFunding::Shielded { .. } = &req.funding {
-        registration_shielded::refuse_on_mainnet(&lib.network())?;
+        registration_shielded::require_enabled_lib(lib)?;
     }
     let mut credits = if req.identity_only {
         0
@@ -1011,7 +1011,7 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
                 plan,
             },
         )) => {
-            registration_platform::refuse_on_mainnet(&lib.network())?;
+            registration_platform::require_enabled_lib(lib)?;
             if plan
                 .as_ref()
                 .is_some_and(|p| !plan_as_made(p, funding_credits))
@@ -1774,12 +1774,12 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
     // before any grant is redeemed; a named one still settles by evidence.
     let paid = PaidFrom::of(&funding);
     if paid == PaidFrom::Platform {
-        registration_platform::refuse_on_mainnet(&lib.network())?;
+        registration_platform::require_enabled_lib(lib.as_ref())?;
     }
     if let Funding::Shielded { identity: None, .. } = funding
         && phase.unfunded()
     {
-        registration_shielded::refuse_on_mainnet(&lib.network())?;
+        registration_shielded::require_enabled_lib(lib.as_ref())?;
     }
     let credits_only = matches!(
         funding,
@@ -1971,7 +1971,7 @@ async fn finish_under<L: RegistrationLib>(
         // runs on mainnet.
         if matches!(funding, Funding::Invitation { .. })
             || (matches!(funding, Funding::PlatformAddresses { .. })
-                && registration_platform::refuse_on_mainnet(&lib.network()).is_err())
+                && registration_platform::require_enabled_lib(lib).is_err())
         {
             continue;
         }
