@@ -1736,8 +1736,8 @@
   }
 }
 
-/* A row the user removed (components/leavingRows.tsx): it fades as its height, and the gap after it, go to
-   nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
+/* A row the user removed (components/leavingRows.tsx): it fades as its height, and the spacing that goes with it,
+   go to nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
    (screens/contacts/RequestButtons.tsx), so the two read as one motion. Reduced motion never starts it. */
 [data-layout="compact"] [data-leaving] {
   box-sizing: border-box;
@@ -1756,7 +1756,7 @@
     height: 0;
     padding-block: 0;
     border-block-width: 0;
-    margin-block-end: calc(-1 * var(--leave-gap, 0px));
+    margin-block: 0 calc(-1 * var(--leave-gap, 0px));
     opacity: 0;
   }
 }

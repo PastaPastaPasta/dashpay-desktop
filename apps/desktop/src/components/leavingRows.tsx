@@ -117,16 +117,29 @@ export function Leaving({ leaving, onGone, children }: { leaving: boolean; onGon
   useEffect(() => {
     if (gone) onGone();
   }, [gone]);
-  // Its height and the gap after it, as they were: the collapse takes both to nothing. It is no longer one of the
-  // list's rows: nothing finds it by its test ids (the row it was is gone for every count).
+  // Its height as it was; and how far what follows it moves once it is truly gone, beyond the collapse itself: a
+  // gap, or a margin kept between siblings, goes with it, so the collapse takes that up too and nothing jumps at
+  // its end. It is no longer one of the list's rows: focus leaves it (as it would leave a row that went), and
+  // nothing finds it by its test ids.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !exit.closing) return;
+    const parent = el?.parentElement;
+    if (!el || !parent || !exit.closing) return;
+    if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     for (const named of [el, ...el.querySelectorAll("[data-testid]")]) named.removeAttribute("data-testid");
-    el.style.setProperty("--leave-height", `${el.getBoundingClientRect().height}px`);
-    const parent = el.parentElement;
-    const gap = parent && el.nextElementSibling ? parseFloat(getComputedStyle(parent).rowGap) || 0 : 0;
-    el.style.setProperty("--leave-gap", `${gap}px`);
+    const height = el.getBoundingClientRect().height;
+    const next = el.nextElementSibling;
+    const edge = () => (next ? next.getBoundingClientRect().top : parent.getBoundingClientRect().bottom);
+    const style = el.getAttribute("style");
+    Object.assign(el.style, { boxSizing: "border-box", height: "0", minHeight: "0", paddingBlock: "0", borderBlockWidth: "0", marginBlock: "0", overflow: "hidden" });
+    const collapsed = edge();
+    parent.removeChild(el);
+    const gone = edge();
+    parent.insertBefore(el, next);
+    if (style === null) el.removeAttribute("style");
+    else el.setAttribute("style", style);
+    el.style.setProperty("--leave-height", `${height}px`);
+    el.style.setProperty("--leave-gap", `${collapsed - gone}px`);
   }, [exit.closing]);
   if (gone) return null;
   if (!exit.closing) return children({ ref });
