@@ -995,8 +995,8 @@ for (const theme of THEMES) {
     await shoot(page, "pay-username", theme);
   });
 
-  // They publish a Shielded address only and this wallet's Shielded balance is empty: the move that comes first.
-  test(`visual pay-username-move-first ${theme}`, async ({ page }) => {
+  // They publish a Shielded address only and this wallet's Shielded balance is empty: the Dash wallet pays it.
+  test(`visual pay-username-dash-wallet ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();
     const statusReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
@@ -1012,10 +1012,12 @@ for (const theme of THEMES) {
     await expect.poll(statusReads).toBeGreaterThan(before);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
     await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
-    await page.getByTestId("pay-from-core-next").waitFor();
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
     await page.mouse.move(0, 0);
-    await shoot(page, "pay-username-move-first", theme);
+    await shoot(page, "pay-username-dash-wallet", theme);
   });
 
   test(`visual pay-contact-accept ${theme}`, async ({ page }) => {

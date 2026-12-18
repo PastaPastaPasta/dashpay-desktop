@@ -37,7 +37,7 @@ describe("the From step for a payment to a username", () => {
     const shieldedOnly = { core: null, platform: null, shielded: "tdash1zshielded" };
     const why = "This username is paid from your Shielded balance. Move funds there first.";
     expect(reasons({ ...address, dest: "shielded", payUser: shieldedOnly })).toEqual({
-      core: [why, "coreToShielded"], mixed: [why, "mixedToShielded"], shielded: [null, null], platform: [why, "platformToShielded"],
+      core: [null, null], mixed: [why, "mixedToShielded"], shielded: [null, null], platform: [why, "platformToShielded"],
     });
     const coreOnly = { core: "yCore", platform: null, shielded: null };
     const toCore = "This username is paid from your Dash wallet. Move funds there first.";
@@ -53,10 +53,11 @@ describe("the From step for a payment to a username", () => {
     ]);
   });
 
-  it("never offers the Dash wallet's resumable payment to a Shielded address", () => {
-    const row = fromRows({ ...address, dest: "shielded", payUser: { core: null, platform: null, shielded: "tdash1zshielded" } })[0];
-    expect(row.source).toBe("core");
-    expect(row.reason).not.toBeNull();
+  it("the Dash wallet pays their Shielded address when they publish no Dash one; Platform alone it cannot pay", () => {
+    expect(reasons({ ...address, dest: "shielded", payUser: { core: null, platform: null, shielded: "tdash1zshielded" } }).core).toEqual([null, null]);
+    expect(reasons({ ...address, dest: "platform", payUser: { core: null, platform: "tdash1platform", shielded: null } }).core).toEqual([
+      "This username is paid from your Platform balance. Move funds there first.", "coreToPlatform",
+    ]);
   });
 });
 

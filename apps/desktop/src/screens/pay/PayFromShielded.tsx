@@ -74,7 +74,7 @@ export function useShieldedPay({
       const dest = target.current;
       if (dest.to) return b.shieldedSendQuote(walletId, dest.to.address, credits);
       const route = await b.sendRouteQuote(walletId, "shielded", dest.coreRecipient!, creditsToDuffs(credits));
-      return { credits, totalCredits: route.step1Credits, feeCredits: String(BigInt(route.step1Credits) - BigInt(credits)), grant: route.grant, expectedDuffs: route.amountDuffs };
+      return { credits, totalCredits: route.step1Credits, feeCredits: String(BigInt(route.step1Credits) - BigInt(credits)), grant: route.grant, expectedDuffs: route.amountDuffs, transitions: 1 };
     }),
   );
   useModel(line);
@@ -83,8 +83,12 @@ export function useShieldedPay({
   const available = shieldedDuffs(status);
   const hold = shieldedHold(status);
   const maxOn = filled !== null && filled.text === text && filled.payee === payee && filled.available === available;
+  // The Max clicked for this text and payee, until its answer is in the field: the line stops maxing a render
+  // before the fill lands.
+  const [started, setStarted] = useState<{ text: string; payee: string | null } | null>(null);
+  const maxing = line.maxing || (started !== null && started.text === text && started.payee === payee);
   // Max's quote is out, or its fill is still settling in the field: the form is being checked.
-  const maxPending = line.maxing || maxOn;
+  const maxPending = maxing || maxOn;
 
   return {
     flow,
@@ -101,15 +105,18 @@ export function useShieldedPay({
     max: {
       run: () => {
         if (!available) return;
+        const run = { text, payee };
+        setStarted(run);
         void sendMax(line, available).then((d) => {
+          setStarted((s) => (s === run ? null : s));
           if (d === null) return;
           const most = fieldAmount(fmt.shown, d);
           setFilled({ text: most, payee, available });
           setAmount(most);
         });
       },
-      disabled: why !== null || (!to && !coreRecipient) || !available || line.maxing || flow.running,
-      busy: line.maxing,
+      disabled: why !== null || (!to && !coreRecipient) || !available || maxing || flow.running,
+      busy: maxing,
       why,
       on: maxOn,
     },

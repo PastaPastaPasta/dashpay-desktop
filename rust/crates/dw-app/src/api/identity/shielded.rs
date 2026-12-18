@@ -654,6 +654,9 @@ pub struct ShieldedSpendQuote {
     /// For an unshield, what reaches the Core address.
     pub expected_duffs: Option<u64>,
     pub grant: GrantRequest,
+    /// How many transitions it takes, one after another: 1, or a move's
+    /// plan (`shieldedMoveQuote`).
+    pub transitions: u32,
 }
 
 impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
@@ -664,6 +667,7 @@ impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
             total_credits,
             expected_duffs,
             grant,
+            transitions,
         } = q;
         ShieldedSpendQuote {
             credits,
@@ -671,6 +675,7 @@ impl From<engine::ShieldedSpendQuote> for ShieldedSpendQuote {
             total_credits,
             expected_duffs,
             grant: grant.into(),
+            transitions,
         }
     }
 }
@@ -1184,6 +1189,11 @@ pub struct ShieldedMost {
     #[serde(with = "crate::dto::credits")]
     pub whole: u64,
     pub whole_every: bool,
+    /// What later moves would move after `whole`: 0 when `whole` takes
+    /// every note that moves.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub rest: u64,
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub spendable: u64,
@@ -1196,6 +1206,7 @@ impl From<engine::ShieldedMost> for ShieldedMost {
             one_every,
             whole,
             whole_every,
+            rest,
             spendable,
         } = m;
         ShieldedMost {
@@ -1203,6 +1214,7 @@ impl From<engine::ShieldedMost> for ShieldedMost {
             one_every,
             whole,
             whole_every,
+            rest,
             spendable,
         }
     }

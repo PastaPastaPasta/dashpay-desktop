@@ -35,6 +35,8 @@ export interface ShortcutContext {
   canLock: boolean;
   /** Shielded is active on this network. */
   shielded: boolean;
+  /** A paired Trezor account: Core payments only, no DashPay, Platform, Shielded, CoinJoin or recovery phrase. */
+  trezor?: boolean;
 }
 
 export interface ShortcutDef {
@@ -43,22 +45,23 @@ export interface ShortcutDef {
 }
 
 const always = () => true;
+const notTrezor = (c: ShortcutContext) => !c.trezor;
 
 /** Every destination, in the order the editor lists them. */
 export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: "receive", shows: always },
   { id: "send", shows: always },
   { id: "scan", shows: always },
-  { id: "transfer", shows: always },
-  { id: "payContact", shows: (c) => c.joined },
+  { id: "transfer", shows: notTrezor },
+  { id: "payContact", shows: (c) => c.joined && !c.trezor },
   { id: "requestAmount", shows: always },
-  { id: "swap", shows: always },
+  { id: "swap", shows: notTrezor },
   { id: "stores", shows: always },
   { id: "atms", shows: always },
   { id: "buyDash", shows: always },
-  { id: "coinJoin", shows: always },
-  { id: "shielded", shows: (c) => c.shielded },
-  { id: "backup", shows: always },
+  { id: "coinJoin", shows: notTrezor },
+  { id: "shielded", shows: (c) => c.shielded && !c.trezor },
+  { id: "backup", shows: notTrezor },
   { id: "walletConnect", shows: (c) => c.walletConnect },
   { id: "activity", shows: always },
   { id: "lock", shows: (c) => c.canLock },

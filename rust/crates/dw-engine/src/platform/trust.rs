@@ -923,11 +923,12 @@ impl WaitBound {
     }
 }
 
-/// The quorum waits of one background shielded pass that a spend waiting
-/// for the pass to end may take the turn of (#2295), set on its task with
-/// [`Preempt::scope`]. Only a wait for a quorum SPV has not verified ends,
-/// while a spend asks: whether it was parked when the spend came or parks
-/// while the spend waits. A verified key is served as without it, and each
+/// The quorum waits of one background shielded pass that a spend or a quote
+/// waiting for the pass to end may take the turn of (#2295), set on its task
+/// with [`Preempt::scope`]; the pass stops its library scan too
+/// (`shielded_pool::PassTurn::scan`). Only a wait for a quorum SPV has not
+/// verified ends, while a call asks: whether it was parked when the call
+/// came or parks while the call waits. A verified key is served as without it, and each
 /// wait keeps its own [`UNKNOWN_QUORUM_WAIT`]. An ended wait refuses with
 /// `Config`, as a [`WaitBound`]'s cut does ([`read_ended`]): no quorum is
 /// marked failed closed, and the SDK neither retries it nor bans a node for
@@ -945,7 +946,7 @@ tokio::task_local! {
 
 impl Preempt {
     /// Runs `fut` under `preempt`: its quorum waits on this task end when a
-    /// spend asks.
+    /// spend or a quote asks.
     pub(crate) async fn scope<F: Future>(preempt: Arc<Self>, fut: F) -> F::Output {
         PREEMPT.scope(preempt, fut).await
     }
@@ -954,31 +955,38 @@ impl Preempt {
         PREEMPT.try_with(Arc::clone).ok()
     }
 
-    /// A spend waits for the pass: its waits for unverified quorums end.
+    /// A spend or a quote waits for the pass: its waits for unverified
+    /// quorums end.
     pub(crate) fn ask(&self) {
         self.asked.store(true, Ordering::SeqCst);
         self.asked_now.notify_waiters();
     }
 
-    /// No spend waits any more: later waits run their course.
+    /// No call waits any more: later waits run their course.
     pub(crate) fn withdraw(&self) {
         self.asked.store(false, Ordering::SeqCst);
     }
 
-    /// Whether it ended one of the pass's waits.
+    /// Whether it ended one of the pass's waits, or a scan that had made
+    /// progress.
     pub(crate) fn cut_a_wait(&self) -> bool {
         self.cut.load(Ordering::SeqCst)
+    }
+
+    /// The pass stopped a scan that had committed a batch.
+    pub(crate) fn cut_a_progressing_scan(&self) {
+        self.cut.store(true, Ordering::SeqCst);
     }
 
     fn cuts(&self, quorum_hash: [u8; 32]) -> ContextProviderError {
         self.cut.store(true, Ordering::SeqCst);
         ContextProviderError::Config(format!(
-            "quorum {} is not verified by SPV and a waiting spend took the pass's turn",
+            "quorum {} is not verified by SPV and a waiting call took the pass's turn",
             hex::encode(quorum_hash)
         ))
     }
 
-    async fn asked(&self) {
+    pub(crate) async fn asked(&self) {
         loop {
             let asked = self.asked_now.notified();
             tokio::pin!(asked);

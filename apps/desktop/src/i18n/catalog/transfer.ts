@@ -16,6 +16,8 @@ export const transfer = {
   limitPerMove: "Up to {amount} per move",
   /** The same line's name for a screen reader: a tap fills the amount with that figure. */
   limitFill: "Fill up to {amount} per move",
+  /** The same line once the amount holds what one move takes: what later moves would take of the rest. */
+  limitRest: "Later moves: {amount}",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
@@ -82,7 +84,11 @@ export const transfer = {
       total: "Total",
       totalAbout: "Total, about",
       totalAtMost: "Total, up to",
+      /** A move out of Shielded in several steps, run one after another: how many. */
+      steps: "Moves in",
     },
+    /** The steps row's figure. */
+    stepsCount: { one: "{count} step", other: "{count} steps" },
     /** A phone's short figure for an estimate, or one that drops digits: the exact one is a tap away. */
     approx: "≈ {amount}",
     /** The fees line's name for a screen reader: its label, then the fees. */
@@ -428,6 +434,8 @@ export const transfer = {
       to: "To",
       memo: "Memo",
       slow: "This takes up to a minute. Keep DashPay Desktop open.",
+      /** A move of more steps than fit in a minute: about how many minutes they take, one after another. */
+      slowSteps: { one: "This takes about a minute. Keep DashPay Desktop open.", other: "This takes about {count} minutes. Keep DashPay Desktop open." },
       slowFirst: "The first Shielded payment takes a little longer.",
       back: "Back",
       go: "Confirm",

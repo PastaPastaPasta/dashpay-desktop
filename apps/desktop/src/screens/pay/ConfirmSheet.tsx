@@ -2,9 +2,8 @@
 // whom, the fee and the coins used; the passphrase when the payment policy asks (U-03 D3).
 // Send: a `spend` grant capped at the confirmed total, the signature, the check that the signed
 // transaction keeps the sheet's promise, then the broadcast (U-03 D2). Create Unsigned makes the
-// draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a watch-only wallet can only do
-// that (U-05 D18), and so does Advanced's unsigned path (P15), which opens this sheet as a review
-// of the PSBT only.
+// draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a paired Trezor signs directly
+// in this sheet. Advanced can still open an export-only review.
 // To a DashPay contact (DP3-06 D9–D12): "Pay to" names the contact, there is no Create Unsigned,
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
@@ -72,6 +71,7 @@ import {
   type Outcome,
   type Sending,
 } from "./model";
+import { sendOnTrezor, watchPayment, type TrezorStage } from "./trezor";
 import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
@@ -107,6 +107,7 @@ export function ConfirmSheet({
   wallet,
   tip,
   unsigned = false,
+  trezor = false,
 }: {
   tip?: TipRecipient;
   contact?: ConfirmContact;
@@ -114,6 +115,7 @@ export function ConfirmSheet({
   wallet?: WalletPayee;
   /** Advanced's Create unsigned transaction (P15): the sheet reviews a PSBT and sends nothing. */
   unsigned?: boolean;
+  trezor?: boolean;
   confirmed: Confirmed;
   spec: DraftSpec;
   coins: Advanced;
@@ -155,7 +157,14 @@ export function ConfirmSheet({
     return () => window.clearInterval(id);
   }, [request?.expiresAt]);
   const requestExpired = request !== undefined && !requestLive(request.expiresAt, nowMs);
-  const actions = canCreateUnsigned ? confirmActions(unsigned, watchOnlyKnown) : contactConfirmActions(watchOnlyKnown);
+  const hardware = trezor && watchOnlyKnown === true && !unsigned && canCreateUnsigned && !isContact(confirmed.recipient);
+  const actions = canCreateUnsigned ? confirmActions(unsigned, hardware ? false : watchOnlyKnown) : contactConfirmActions(watchOnlyKnown);
+  const payment = useRef<ReturnType<typeof watchPayment> | null>(null);
+  const [stage, setStage] = useState<TrezorStage | null>(null);
+  const close = () => {
+    payment.current?.cancel();
+    onCancel();
+  };
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): Send raises the phone's prompt.
@@ -534,15 +543,26 @@ export function ConfirmSheet({
       attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
       if (attempt) {
         release = draft.own?.();
-        await sendOnce(attempt, withDevice);
+        if (hardware) {
+          payment.current = watchPayment(walletId);
+          if (payment.current.signal.aborted) {
+            setError(t("pay.error.cancelled"));
+            return attempt.release();
+          }
+          setStage("preparing");
+        }
+        await sendOnce(attempt, withDevice, payment.current?.signal);
       }
     } finally {
+      payment.current?.dispose();
+      payment.current = null;
+      setStage(null);
       inFlight.current = false;
       attempt?.finish?.();
       release?.();
     }
   };
-  const sendOnce = async (attempt: PayAttempt, withDevice: boolean) => {
+  const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
     setBusy(true);
@@ -691,6 +711,23 @@ export function ConfirmSheet({
         return;
       }
     }
+    if (signal) {
+      const result = await sendOnTrezor({
+        api: b, walletId, grantId: authId, confirmed, signal,
+        create: () => draft.createUnsigned(spec),
+        stage: setStage,
+        broadcasting: (sent) => {
+          setStage(null);
+          attempt.broadcasting(sent);
+        },
+      });
+      if (typeof result === "string") {
+        attempt.release();
+        setBusy(false);
+        setError(result);
+      } else attempt.outcome(result);
+      return;
+    }
     const toContact = isContact(spec.recipient);
     let held;
     setCheckingContact(toContact);
@@ -749,10 +786,11 @@ export function ConfirmSheet({
   };
 
   const mounted = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      payment.current?.cancel();
     };
   }, []);
 
@@ -768,7 +806,7 @@ export function ConfirmSheet({
     try {
       if (tip) await verifyTip(b, walletId, tip, isContact(spec.recipient) ? "" : spec.recipient.address).catch(() => Promise.reject(new TipChanged()));
       if (!mounted.current) return;
-      psbt = await draft.createUnsigned(spec);
+      psbt = (await draft.createUnsigned(spec)).psbt;
     } catch (e) {
       if (!mounted.current) return;
       unsignedFailed.current = true;
@@ -805,7 +843,7 @@ export function ConfirmSheet({
   );
 
   return (
-    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
+    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={close}>
       <form
         ref={form}
         className="confirm"
@@ -821,6 +859,7 @@ export function ConfirmSheet({
             <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
               {contact?.acceptsToo
                 ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                : hardware ? t("pay.confirm.trezor.review")
                 : actions.unsignedFirst
                 ? t("pay.confirm.unsignedQuestion")
                 : t("pay.confirm.question")}
@@ -958,7 +997,7 @@ export function ConfirmSheet({
           </>
         )}
         {changeAddress !== null && <p className="placeholder-note">{t("pay.confirm.changeNote")}</p>}
-        {unmixed && (
+        {unmixed && !hardware && (
           <p className="placeholder-note" data-testid="pay-confirm-unmixed">
             {t(fullyMixed ? "pay.confirm.unmixedSome" : "pay.confirm.unmixed")}
           </p>
@@ -998,9 +1037,9 @@ export function ConfirmSheet({
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
-          prompt === "passphrase" && !deviceLock && (
+          prompt === "passphrase" && !deviceLock && !(hardware && busy) && (
             <div className="form-field">
-              <label htmlFor={fieldId}>{t("pay.confirm.passphrase")}</label>
+              <label htmlFor={fieldId}>{t(hardware ? "pay.confirm.trezor.passphrase" : "pay.confirm.passphrase")}</label>
               <input
                 ref={field}
                 id={fieldId}
@@ -1049,21 +1088,29 @@ export function ConfirmSheet({
             {watchOnlyNote}
           </p>
         )}
+        {stage && (
+          <div className="sheet-actions sheet-actions-fit">
+            <p className="sheet-text" role="status" data-testid="pay-trezor-wait">{t(`pay.confirm.trezor.${stage}`)}</p>
+            <DashButton type="button" variant="tintedGray" size="large" data-testid="pay-trezor-cancel" onClick={() => payment.current?.cancel()}>
+              {t("common.cancel")}
+            </DashButton>
+          </div>
+        )}
         {/* A phone, while it sends: the actions keep their place and the one at work says so with a
             spinner (B-03); the words are said here for a screen reader, and a PIN step's pad heading
             says them. The window keeps its one status line in place of the actions (DEC-1058). */}
         {compact ? (
           <VisuallyHidden>
-            <span role="status">{busy ? busyText : ""}</span>
+            <span role="status">{busy && !stage ? busyText : ""}</span>
           </VisuallyHidden>
         ) : (
-          busy && <p className="sheet-text" role="status">{busyText}</p>
+          busy && !stage && <p className="sheet-text" role="status">{busyText}</p>
         )}
-        <div className="sheet-actions sheet-actions-fit" style={busy && !compact ? { display: "none" } : undefined}>
-          <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
+        <div className="sheet-actions sheet-actions-fit" style={(busy && !compact) || stage ? { display: "none" } : undefined}>
+          <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={close}>
             {t("common.cancel")}
           </DashButton>
-          {canCreateUnsigned && (
+          {!hardware && canCreateUnsigned && (
             <DashButton
               key="unsigned"
               ref={unsignedButton}
@@ -1082,6 +1129,8 @@ export function ConfirmSheet({
             <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy || promptAhead ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
+                : hardware
+                  ? t("pay.confirm.trezor.send")
                 : contact?.acceptsToo
                   ? t("pay.confirm.acceptAndPay")
                   : deviceLock && prompt === "passphrase"

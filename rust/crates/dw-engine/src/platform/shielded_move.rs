@@ -32,9 +32,25 @@
 //! (`shielded-move:<id>`, JSON of version [`RECORD_V`]; a backup carries
 //! none, so a restore revives no move), written under the spend's hold
 //! before the first transition is handed to the library. It keeps each
-//! transition's account, amount, fee and the nullifiers of its notes. A
-//! record written before the account was kept planned account 0 alone, and
-//! reads as account 0's; no release wrote one. A transition
+//! transition's account, amount, fee and the nullifiers of its notes, and
+//! a tag over them ([`MoveRecord::tag`]): a MAC under a key the lease's
+//! shielded spend key derives from the seed for move records alone
+//! ([`dw_vault::ShieldedSpendKey::move_record_tag`]), the same from a
+//! lease's own key as from the vault's. A start tags its record once its
+//! first transition's lease is begun; a finish checks the tag under the
+//! lease its grant begins, before its first transition is handed off. A
+//! record whose tag does not verify never runs: it is marked
+//! (`shielded-move-forged:<id>`) and reads unreadable from then on. A record
+//! with no tag, of another version (version 1, which no tag covered,
+//! included), or whose step count or totals are out of bounds
+//! ([`MoveRecord::totals`]) reads unreadable at once. An unreadable record
+//! holds no note: what it planned stays in Shielded, free for a new move.
+//! The tag covers what the review fixed (the destination, each
+//! transition's account, amount, fee and notes), not what a run notes as it
+//! goes: what a writer of the record can still do is mark a step otherwise
+//! (display only, and the notes decide each step's state), or undo a
+//! dismissal or the opening flag of a move that was reviewed and tagged,
+//! which then runs only as reviewed. A transition
 //! signs only when the record's address is the wallet's own, the fee of its
 //! notes is still the reviewed fee, and the selection under its hold is
 //! exactly those notes and that amount ([`pool::arm_checked`]). An address
@@ -69,7 +85,8 @@
 //! noted and its notes free never went: the move reads stopped. A listing
 //! while a move or a finish of the wallet runs reads any handed-off
 //! transition whose notes read free pending: it may be with the library. A
-//! record of another version is shown unreadable and never acted on.
+//! record that does not read as this build's is shown unreadable and never
+//! acted on.
 //!
 //! [`DashPay::shielded_move_finish`]: super::dashpay::DashPay
 
@@ -84,7 +101,7 @@ use serde::{Deserialize, Serialize};
 
 use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
-use super::lease::Lease;
+use super::lease::{Lease, LeaseError};
 use super::registration::grant_cap;
 use super::registration_flow::CREDITS_PER_DUFF;
 use super::shielded::{
@@ -98,8 +115,10 @@ use crate::{EngineError, NetworkSession, WalletId};
 
 /// The most transitions one move plans under a lease that signs with the
 /// vault's key (the vault unlocked, or unencrypted), which has no key
-/// lifetime of its own: at about 21 s each, about three minutes.
-pub const MAX_TRANSITIONS: usize = 8;
+/// lifetime of its own: 144 notes, at about 21 s each about eight and a
+/// half minutes, the wallet's shielded lock held throughout. A balance in
+/// more notes than that moves in more moves ([`ShieldedMost::rest`]).
+pub const MAX_TRANSITIONS: usize = 24;
 
 /// The most transitions one move plans when its lease holds its own copy of
 /// the key (a locked vault opened for the payment alone: passphrase, PIN,
@@ -119,8 +138,13 @@ pub(crate) const MOVE_PREFIX: &str = "shielded-move:";
 /// Settings key prefix of a record of another version the user left.
 const LEFT_PREFIX: &str = "shielded-move-left:";
 
-/// The version of the record this build writes and acts on.
-pub const RECORD_V: u32 = 1;
+/// Settings key prefix of a record whose tag did not verify: it reads
+/// unreadable from then on.
+const FORGED_PREFIX: &str = "shielded-move-forged:";
+
+/// The version of the record this build writes and acts on: 2, tagged
+/// ([`MoveRecord::tag`]). Version 1 had no tag; it reads unreadable.
+pub const RECORD_V: u32 = 2;
 
 /// A finished or dismissed record is kept this long, for History.
 const KEEP_SECS: u64 = 30 * 24 * 3600;
@@ -183,6 +207,12 @@ pub struct ShieldedMost {
     pub whole: u64,
     /// `whole` takes every spendable note.
     pub whole_every: bool,
+    /// What later moves would move after `whole` (Core, Platform; 0 for
+    /// Send): what transitions of every note move with no ceiling, less
+    /// `whole`. 0 when `whole` takes every note that moves. Never more than
+    /// they move: a note over one withdrawal's limit counts that limit, its
+    /// change none.
+    pub rest: u64,
     /// The spendable balance.
     pub spendable: u64,
 }
@@ -246,16 +276,109 @@ pub struct MoveRecord {
     /// written before the field reads `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opening: bool,
+    /// The MAC over what the review fixed ([`Signed`]), hex: written by the
+    /// start, checked by a finish before its first transition. A record
+    /// without one reads unreadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
 }
 
 impl MoveRecord {
     pub fn credits(&self) -> u64 {
-        self.steps.iter().map(|s| s.credits).sum()
+        (self.steps.iter()).fold(0u64, |t, s| t.saturating_add(s.credits))
     }
 
     pub fn fee(&self) -> u64 {
-        self.steps.iter().map(|s| s.fee).sum()
+        (self.steps.iter()).fold(0u64, |t, s| t.saturating_add(s.fee))
     }
+
+    /// What arrives and the sum of the fees, when the record is in bounds:
+    /// one to [`MAX_TRANSITIONS`] steps, and every amount and fee summed
+    /// with no overflow. A record out of them reads unreadable, so the
+    /// sums over a read record never overflow.
+    pub fn totals(&self) -> Option<(u64, u64)> {
+        if self.steps.is_empty() || self.steps.len() > MAX_TRANSITIONS {
+            return None;
+        }
+        let (mut credits, mut fee) = (0u64, 0u64);
+        for s in &self.steps {
+            credits = credits.checked_add(s.credits)?;
+            fee = fee.checked_add(s.fee)?;
+        }
+        credits.checked_add(fee)?;
+        Some((credits, fee))
+    }
+}
+
+/// What a record's tag covers: what the review fixed, bound to the wallet.
+/// Not what a run notes as it goes (each step's note and activity row, the
+/// dismissal, the opening flag), which a listing or a dismissal rewrites
+/// with no key.
+#[derive(Serialize)]
+struct Signed<'a> {
+    domain: &'static str,
+    wallet: String,
+    v: u32,
+    id: &'a str,
+    to: ShieldedMoveTo,
+    address: &'a str,
+    created_at: u64,
+    steps: Vec<(u32, u64, u64, &'a [String])>,
+}
+
+fn signed(wallet: WalletId, record: &MoveRecord) -> Result<Vec<u8>, ShieldedError> {
+    let signed = Signed {
+        domain: "dashwallet-desktop shielded move record",
+        wallet: wallet.to_string(),
+        v: record.v,
+        id: &record.id,
+        to: record.to,
+        address: &record.address,
+        created_at: record.created_at,
+        steps: (record.steps.iter())
+            .map(|s| (s.account, s.credits, s.fee, s.notes.as_slice()))
+            .collect(),
+    };
+    serde_json::to_vec(&signed).map_err(|e| {
+        PlatformError::Internal {
+            detail: e.to_string(),
+        }
+        .into()
+    })
+}
+
+/// `record`'s tag under `key` ([`MoveRecord::tag`]), hex.
+pub(crate) fn tag_of(
+    key: &dw_vault::ShieldedSpendKey,
+    wallet: WalletId,
+    record: &MoveRecord,
+) -> Result<String, ShieldedError> {
+    let tag = key
+        .move_record_tag(&signed(wallet, record)?)
+        .map_err(key_error)?;
+    Ok(hex::encode(tag))
+}
+
+fn key_error(e: dw_vault::SignerError) -> ShieldedError {
+    let e = match e {
+        dw_vault::SignerError::Locked => LeaseError::Locked,
+        _ => LeaseError::Vault("shielded move record key"),
+    };
+    PlatformError::from(e).into()
+}
+
+/// Whether `record`'s tag verifies under `key`; `Err` when the key could
+/// not be read (nothing known of the tag).
+fn tag_verifies(
+    key: &dw_vault::ShieldedSpendKey,
+    wallet: WalletId,
+    record: &MoveRecord,
+) -> Result<bool, ShieldedError> {
+    let Some(tag) = record.tag.as_deref().and_then(|t| hex::decode(t).ok()) else {
+        return Ok(false);
+    };
+    key.verify_move_record_tag(&signed(wallet, record)?, &tag)
+        .map_err(key_error)
 }
 
 /// Where a transition stands, derived ([module doc](self)).
@@ -276,7 +399,9 @@ pub enum ShieldedMoveState {
     Pending,
     Unfinished,
     Stopped,
-    /// A record of another version: shown, never acted on.
+    /// A record that does not read as this build's (another version, no
+    /// tag or one that did not verify, out of bounds): shown, never acted
+    /// on.
     Unreadable,
 }
 
@@ -759,7 +884,9 @@ pub(crate) async fn move_plan(
         }
         ShieldedMoveTo::Platform => None,
     };
-    Ok((pool::spend_quote(credits, fee, expected), steps))
+    let mut quote = pool::spend_quote(credits, fee, expected);
+    quote.transitions = steps.len() as u32;
+    Ok((quote, steps))
 }
 
 pub(crate) async fn move_quote(
@@ -826,15 +953,20 @@ pub(crate) async fn most(
     };
     let fee_kind = kind.fee_kind();
     let (one, one_every) = whole(&sources, fee_kind, version, limits, 1)?;
-    let (whole, whole_every) = match kind {
-        ShieldedSpendKind::Send => (one, one_every),
-        _ => whole(&sources, fee_kind, version, limits, ceiling)?,
+    let (whole, whole_every, rest) = match kind {
+        ShieldedSpendKind::Send => (one, one_every, 0),
+        _ => {
+            let (most, every) = whole(&sources, fee_kind, version, limits, ceiling)?;
+            let (all, _) = whole(&sources, fee_kind, version, limits, usize::MAX)?;
+            (most, every, all.saturating_sub(most))
+        }
     };
     Ok(ShieldedMost {
         one,
         one_every,
         whole,
         whole_every,
+        rest,
         spendable: ledger.spendable,
     })
 }
@@ -956,8 +1088,7 @@ pub(crate) fn view_of(
     let not_done = || (record.steps.iter().enumerate()).filter(|(i, _)| !done(*i));
     let moved = (record.steps.iter().enumerate())
         .filter(|(i, _)| done(*i))
-        .map(|(_, s)| s.credits)
-        .sum();
+        .fold(0u64, |t, (_, s)| t.saturating_add(s.credits));
     let left = free.map_or(0, |free| {
         not_done()
             .flat_map(|(_, s)| s.notes.iter())
@@ -965,9 +1096,9 @@ pub(crate) fn view_of(
             .fold(0u64, |t, v| t.saturating_add(*v))
     });
     let remaining = match state {
-        ShieldedMoveState::Unfinished => not_done()
-            .map(|(_, s)| s.credits.saturating_add(s.fee))
-            .sum(),
+        ShieldedMoveState::Unfinished => not_done().fold(0u64, |t, (_, s)| {
+            t.saturating_add(s.credits).saturating_add(s.fee)
+        }),
         _ => 0,
     };
     let expected_duffs = match (record.to, version) {
@@ -1032,9 +1163,19 @@ fn key_of(id: &str) -> String {
     format!("{MOVE_PREFIX}{id}")
 }
 
+/// `raw` as the record `id`: this build's version, tagged and in bounds,
+/// else what of it reads ([`Other`]). The tag is checked only where a key
+/// is at hand ([`authenticate`]).
 fn read_record(id: &str, raw: String) -> Result<Stored, Other> {
     match serde_json::from_str::<MoveRecord>(&raw) {
-        Ok(record) if record.v == RECORD_V && record.id == id => Ok(Stored { record, raw }),
+        Ok(record)
+            if record.v == RECORD_V
+                && record.id == id
+                && record.tag.is_some()
+                && record.totals().is_some() =>
+        {
+            Ok(Stored { record, raw })
+        }
         _ => {
             let value = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
             Err(Other {
@@ -1075,21 +1216,25 @@ pub(crate) async fn records(
         .appdb_op(move |db| {
             let rows = db.settings_with_prefix(&scope, MOVE_PREFIX)?;
             let left = db.settings_with_prefix(&scope, LEFT_PREFIX)?;
-            Ok((rows, left))
+            let forged = db.settings_with_prefix(&scope, FORGED_PREFIX)?;
+            Ok((rows, left, forged))
         })
         .await
         .map_err(engine)?;
-    let (rows, left) = rows;
-    let left: HashSet<String> = (left.into_iter())
-        .map(|(k, _)| k[LEFT_PREFIX.len()..].to_owned())
-        .collect();
+    let (rows, left, forged) = rows;
+    let ids = |rows: Vec<(String, String)>, prefix: &str| -> HashSet<String> {
+        (rows.into_iter())
+            .map(|(k, _)| k[prefix.len()..].to_owned())
+            .collect()
+    };
+    let (left, forged) = (ids(left, LEFT_PREFIX), ids(forged, FORGED_PREFIX));
     let mut all = Records::default();
     for (key, raw) in rows {
         let id = &key[MOVE_PREFIX.len()..];
-        match read_record(id, raw) {
+        match readable(id, raw, forged.contains(id)) {
             Ok(stored) => all.known.push(stored),
             Err(other) if !left.contains(&other.id) => {
-                tracing::warn!(%key, "a shielded move record is of another version");
+                tracing::warn!(%key, "a shielded move record is unreadable");
                 all.other.push(other);
             }
             Err(_) => {}
@@ -1101,11 +1246,35 @@ pub(crate) async fn records(
     Ok(all)
 }
 
+/// [`read_record`], and unreadable once its tag failed ([`FORGED_PREFIX`]).
+fn readable(id: &str, raw: String, forged: bool) -> Result<Stored, Other> {
+    match read_record(id, raw) {
+        Ok(stored) if forged => Err(Other {
+            id: id.to_owned(),
+            to: stored.record.to,
+            created_at: stored.record.created_at,
+        }),
+        read => read,
+    }
+}
+
 fn unreadable() -> ShieldedError {
     PlatformError::InvalidArgument {
-        detail: "the shielded move record is of another version".into(),
+        detail: "the shielded move record is unreadable".into(),
     }
     .into()
+}
+
+/// Marks the record `id` as one whose tag did not verify: it reads
+/// unreadable from then on, and is never run.
+async fn mark_forged(session: &NetworkSession, wallet: WalletId, id: &str) {
+    let (scope, key) = (scope(wallet), format!("{FORGED_PREFIX}{id}"));
+    let marked = session
+        .appdb_op(move |db| db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some("1"))]))
+        .await;
+    if let Err(e) = marked {
+        tracing::warn!(error = %e, "a shielded move record that did not verify was not marked");
+    }
 }
 
 async fn record(
@@ -1114,14 +1283,15 @@ async fn record(
     id: &str,
 ) -> Result<Result<Stored, Other>, ShieldedError> {
     let (scope, key) = (scope(wallet), key_of(id));
-    let value = session
-        .appdb_op(move |db| db.setting(&scope, &key))
+    let forged = format!("{FORGED_PREFIX}{id}");
+    let (value, forged) = session
+        .appdb_op(move |db| Ok((db.setting(&scope, &key)?, db.setting(&scope, &forged)?)))
         .await
         .map_err(engine)?;
     let raw = value.ok_or_else(|| PlatformError::InvalidArgument {
         detail: "no such shielded move".into(),
     })?;
-    Ok(read_record(id, raw))
+    Ok(readable(id, raw, forged.is_some()))
 }
 
 /// Writes `after` in place of the record stored as `before` (`None`: a new
@@ -1645,6 +1815,10 @@ async fn run_steps(
             *held = Some(armed.lease.clone());
             grant = armed.lease.id_string();
         }
+        if first {
+            authenticate(session, wallet, &armed.lease, &mut current).await?;
+            record = current.record().clone();
+        }
         // Arming settled every record, this one too: one that gained only
         // activity rows meanwhile is carried on from, as stored.
         if let Some(stored) = current.stored()
@@ -1725,6 +1899,33 @@ async fn run_steps(
     }
     ran.record = current.record().clone();
     Ok(ran)
+}
+
+/// Tags a new record, or checks a stored one's tag, under `lease`'s
+/// shielded spend key: the lease its grant began, before the call's first
+/// transition is handed off. A stored record whose tag does not verify is
+/// never run: it is marked, and reads unreadable from then on.
+async fn authenticate(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lease: &Lease,
+    current: &mut Current,
+) -> Result<(), ShieldedError> {
+    let key = lease
+        .call_shielded_spend_key()
+        .map_err(PlatformError::from)?;
+    match current {
+        Current::Fresh(record) => record.tag = Some(tag_of(&key, wallet, record)?),
+        Current::Stored(stored) => {
+            if !tag_verifies(&key, wallet, &stored.record)? {
+                let id = &stored.record.id;
+                tracing::warn!(%id, "a shielded move record's tag did not verify: never run");
+                mark_forged(session, wallet, id).await;
+                return Err(unreadable());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The record given up for good: no transition of it runs again. Best
@@ -1917,6 +2118,7 @@ pub(crate) async fn start(
         steps,
         dismissed: false,
         opening: false,
+        tag: None,
     };
     prune(session, wallet, lib).await;
     let ran = run(
@@ -1935,7 +2137,9 @@ pub(crate) async fn start(
 /// before anything is signed, the grant kept. Only the record's own
 /// transitions run, each only as reviewed, and only to the wallet's own
 /// address: another is `shielded.invalid_address` before the grant is
-/// read, and the move stops.
+/// read, and the move stops. A record whose tag does not verify under the
+/// lease the grant begins is `invalid_argument` before its first
+/// transition, nothing signed, and reads unreadable from then on.
 pub(crate) async fn finish(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -2011,8 +2215,8 @@ fn other_view(other: &Other) -> ShieldedMoveView {
 
 /// Gives up the rest of the move `id`: no transition of it runs again, and
 /// what is left stays in Shielded. A transition the library holds still
-/// finishes. A record of another version is left as it is and no longer
-/// shown.
+/// finishes. A record that does not read as this build's (unreadable) is
+/// left as it is and no longer shown.
 pub(crate) async fn dismiss(
     session: &Arc<NetworkSession>,
     wallet: WalletId,

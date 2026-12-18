@@ -55,6 +55,8 @@ export const ru: Record<string, Message> = {
   "transfer.review.rows.total": "Итого",
   "transfer.review.rows.totalAbout": "Итого, около",
   "transfer.review.rows.totalAtMost": "Итого, до",
+  "transfer.review.rows.steps": "Этапы",
+  "transfer.review.stepsCount": { one: "{count} этап", few: "{count} этапа", many: "{count} этапов", other: "{count} этапа" },
   "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "Баланс CoinJoin",
   "transfer.review.sources.identity": "Баланс личности",

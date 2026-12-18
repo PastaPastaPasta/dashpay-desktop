@@ -554,6 +554,7 @@ describe("Create Unsigned keeps the sheet's promise (U-05 D37)", () => {
     status: "needsSignatures",
     signability: "canSign",
     externalSent: 50_000_000,
+    finalizedTxid: null,
     unsignedTxid: "cd".repeat(32),
     ...over,
   });
@@ -809,6 +810,7 @@ describe("a payment to several recipients (QT-052)", () => {
       status: "needsSignatures",
       signability: "canSign",
       externalSent: 74_999_700,
+      finalizedTxid: null,
       unsignedTxid: "cd".repeat(32),
     });
     const ok = outputs.map(({ address, amount, isMine }) => ({ address, amount, isMine }));
@@ -826,6 +828,7 @@ describe("a payment to several recipients (QT-052)", () => {
       status: "needsSignatures",
       signability: "canSign",
       externalSent: 0,
+      finalizedTxid: null,
       unsignedTxid: "cd".repeat(32),
     });
     // An estimate that says 0.9 is sent for a 1 DASH entry: a PSBT paying 1 DASH is not what the sheet showed.

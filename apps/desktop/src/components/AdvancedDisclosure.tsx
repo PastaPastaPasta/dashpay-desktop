@@ -12,6 +12,7 @@ export function AdvancedDisclosure({
   summary,
   className = "onboarding-advanced",
   icon,
+  onOpenChange,
   children,
 }: {
   testId: string;
@@ -19,16 +20,21 @@ export function AdvancedDisclosure({
   className?: string;
   /** Among a list of rows: a phone draws it as one of them, with this icon. */
   icon?: VectorName;
+  onOpenChange?: (open: boolean) => void;
   /** The options; a function gets the sheet's close, for a choice that leaves the step. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const compact = useCompact();
   const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  const close = () => toggle(false);
   const body = typeof children === "function" ? children(close) : children;
   if (!compact)
     return (
-      <details className={className} data-testid={testId}>
+      <details className={className} data-testid={testId} onToggle={(e) => onOpenChange?.(e.currentTarget.open)}>
         <summary>{summary}</summary>
         {body}
       </details>
@@ -36,11 +42,11 @@ export function AdvancedDisclosure({
   return (
     <>
       {icon ? (
-        <ActionOnPhone icon={icon} tone="gray" variant="tintedGray" data-testid={testId} onClick={() => setOpen(true)}>
+        <ActionOnPhone icon={icon} tone="gray" variant="tintedGray" data-testid={testId} onClick={() => toggle(true)}>
           {summary}
         </ActionOnPhone>
       ) : (
-        <button type="button" className="advanced-link" data-testid={testId} onClick={() => setOpen(true)}>
+        <button type="button" className="advanced-link" data-testid={testId} onClick={() => toggle(true)}>
           {summary}
           <VectorIcon name="chevronRight" size={16} />
         </button>

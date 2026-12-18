@@ -12,12 +12,13 @@ import { RescanHoldAction } from "../RescanHoldAction";
 import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
 import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
+import { WalletName } from "../../components/walletName";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
-import { kindFrom, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
+import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -91,6 +92,8 @@ export function Pay({
   const allWallets = walletsQuery.data ?? [];
   const currentWallet = allWallets.find((w) => w.walletId === walletId);
   const watchOnly = currentWallet?.watchOnly;
+  const trezor = watchOnly === true && currentWallet?.trezor === true && (network.kind === "mainnet" || network.kind === "testnet");
+  const unsignedOnly = watchOnly === true && !trezor;
   const allWalletIds = useMemo(() => allWallets.map((w) => w.walletId), [allWallets]);
   const walletDashPay = useWalletDashPayInfoMap(allWalletIds);
   const otherWallets = useMemo(
@@ -140,6 +143,8 @@ export function Pay({
   // The request that follows a payment to a username, offered once it is sent.
   const [contactOffer, setContactOffer] = useState<FoundHit | null>(null);
   const reviewedUser = useRef<FoundHit | null>(null);
+  // The username the Dash wallet's payment just paid: leaving it, once sent, offers the request.
+  const routePaid = useRef<FoundHit | null>(null);
   // The address the open review pays them at: a later read of what they publish never changes or drops it.
   const [reviewedTip, setReviewedTip] = useState<TipRecipient>();
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
@@ -223,7 +228,7 @@ export function Pay({
   const nextRow = useRef(1);
   const simpleNote = contact !== null || targetWalletId !== null;
   const noteShown = noteOpen ?? (simpleNote ? note !== "" : label !== "" || message !== "");
-  const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && watchOnly === true));
+  const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && unsignedOnly));
   const setSubtractFee = useCallback((on: boolean) => {
     setSubtractFeeFirst(on);
     if (on) setMore((rows) => rows.map((r) => (r.subtractFee ? { ...r, subtractFee: false } : r)));
@@ -469,7 +474,7 @@ export function Pay({
     if (pageKeep.current) pageKeep.current.style.minHeight = "";
   }, [entry.revision, contact, targetWalletId, found?.identity]);
   const shieldedTo = address?.route === "shielded" && shieldedRoute !== null;
-  const addrError = address?.route === "shielded" && !shieldedTo ? addressProblem({ kind: "shielded" }) : null;
+  const addrError = trezor && address && address.route !== "core" ? t("pay.confirm.trezor.address") : address?.route === "shielded" && !shieldedTo ? addressProblem({ kind: "shielded" }) : null;
   const platform = address?.route === "platform";
 
   const detail = useContactDetail(walletId, identity ?? "", contact);
@@ -520,7 +525,7 @@ export function Pay({
   const pickKey = `${sourceKey}|${recipientPool ?? ""}`;
   const explicit = explicitSource?.key === pickKey ? explicitSource.source : null;
   const started = startedOn?.key === pickKey ? startedOn.choice : null;
-  const balanceSource = explicit ?? (started && started.source !== "mixed" ? started.source : recipientPool ?? "core");
+  const balanceSource = trezor ? "core" : explicit ?? (started && started.source !== "mixed" ? started.source : recipientPool ?? "core");
   const source: PaySource = balanceSource === "core" && advanced.coins === "mixed" ? "mixed" : balanceSource;
   const sourceNow = useRef(source);
   sourceNow.current = source;
@@ -607,7 +612,7 @@ export function Pay({
     setUserKind({ identity: found.identity, kind });
   });
   useEffect(() => {
-    if (started !== null || sheets.held) return;
+    if (trezor || started !== null || sheets.held) return;
     if (recipientPool) {
       if (!suggested || memo) return;
       const unsettled = pools.shieldedEstimating || pools.shieldedHold || shieldedRoute?.pendingShields.length || shieldedFlow.running || shieldedFlow.unseen;
@@ -639,12 +644,12 @@ export function Pay({
   const shielded = useShieldedPay({
     walletId, network, tip, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : tip && shieldedRoute && openPaymentTo(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending") : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
-  const pair = contact === null && !card && !external && address ? pairRoute(source, address.route) : null;
+  const pair = !trezor && contact === null && !card && !external && address ? pairRoute(source, address.route) : null;
   // A username is paid in one payment or not at all: a balance that would need a second step says which move comes first.
-  const userMoveFirst = !!tip && pair !== null && pair.kind !== "direct";
+  const userMoveFirst = !!tip && pair !== null && pair.kind !== "direct" && pair.kind !== "coreToShielded";
   const moveFirst = userMoveFirst || pair?.kind === "moveFirst" || pair?.kind === "mixedToPlatform";
   const platformPay = platform && source === "platform";
   const routeSource = userMoveFirst ? null : pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
@@ -659,6 +664,8 @@ export function Pay({
     else if (routeSource !== "core") setRouteCoinsShown(false);
   }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
+    // A payment to a username waits while an earlier one, from Shielded or to that address, may still go through.
+    : tip && shieldedRoute && earlierPayment(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
@@ -672,7 +679,7 @@ export function Pay({
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee } | null>(null);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -825,7 +832,7 @@ export function Pay({
         : tip ? tipName(tip)
         : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
     sheets.dismissNotice();
-    sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
+    sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || unsignedOnly));
   };
   const review = (from: "review" | "psbt") => {
     if (hasDuplicateAddress()) {
@@ -908,6 +915,7 @@ export function Pay({
   });
   const externalBlocked = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
+    : trezor ? t("pay.confirm.trezor.swap")
     : watchOnly ? t("pay.external.watchOnly")
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : externalAmount.shownError ?? externalAmount.maxError
@@ -995,7 +1003,7 @@ export function Pay({
         } else if (moveFirst) {
           return;
         } else if (routed) {
-          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined });
+          if (quote && !routeQuote.isFetching) setRouteConfirm({ quote, wallet: targetWallet ?? undefined, tip });
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
@@ -1004,6 +1012,7 @@ export function Pay({
       }}>
         <section className="pay-section">
           <RecipientField
+            addressOnly={trezor}
             walletId={walletId}
             network={network.dirName}
             owner={owner}
@@ -1019,7 +1028,7 @@ export function Pay({
             walletChecking={walletChecking}
             disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
             addressError={walletError ?? addrError ?? fieldError("address")}
-            shieldedHint={shieldedTo && !spendsOff && !tip}
+            shieldedHint={!trezor && shieldedTo && !spendsOff && !tip}
             note={tip ? t.rich(`dashpay.tips.receives.${tip.kind}`, { name: <span className="verbatim">{tipName(tip)}</span> }) : undefined}
             scanner={scanner}
             onText={changeRecipient}
@@ -1044,7 +1053,7 @@ export function Pay({
             onWallet={pickWallet}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
-            onMyself={contact === null && targetWalletId === null ? () => transferFor(b, walletId).start(undefined) : undefined}
+            onMyself={!trezor && contact === null && targetWalletId === null ? () => transferFor(b, walletId).start(undefined) : undefined}
             onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");
@@ -1098,7 +1107,7 @@ export function Pay({
                   number={i + 2}
                   network={network}
                   shown={shown}
-                  shieldedRoute={shieldedRoute !== null && !spendsOff}
+                  shieldedRoute={!trezor && shieldedRoute !== null && !spendsOff}
                   fieldError={(f) => fieldError(f, i + 1)}
                   onChange={(r, amount, settled) => setMore((rows) => rows.map((x) => (x.id === row.id ? { ...x, recipient: r, amount, settled } : x)))}
                   onSubtractFee={(on) => {
@@ -1111,7 +1120,15 @@ export function Pay({
             ))}
             {!external && (
               <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                {trezor ? (
+                  <div className="pay-trezor-source" data-testid="pay-trezor-source">
+                    <span className="field-label">{t("pay.contact.from.title")}</span>
+                    <WalletName name={currentWalletName ?? ""} />
+                    <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
+                  </div>
+                ) : (
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                )}
               </section>
             )}
             {amountUnderFrom && amountFields}
@@ -1196,9 +1213,9 @@ export function Pay({
                     )}
                     {phoneSheet === "advanced" && !balance.active && (
                       <Sheet title={t("pay.form.advanced")} width="small" testId="pay-more-options" onClose={() => setPhoneSheet(null)}>
-                        <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                         {contact === null && (
-                          <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                          <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                             setPhoneSheet(null);
                             closeOptions();
                             review("psbt");
@@ -1254,9 +1271,9 @@ export function Pay({
                 </div>
                 {!balance.active && (
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
-                    <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                     {contact === null && (
-                      <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                      <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                         closeOptions();
                         review("psbt");
                       }} buttonRef={psbtButton} summaryRef={psbtSummary} />
@@ -1297,7 +1314,7 @@ export function Pay({
             ) : !platform && !moveFirst && (
               <PayFooter
                 form={contact || tip ? "contact" : "address"}
-                reviewLabel={!routed && contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
+                reviewLabel={!routed && contact === null && unsignedOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
                 problem={footer.problem}
                 offer={routed || shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
                 fee={footer.fee}
@@ -1311,15 +1328,20 @@ export function Pay({
           </>
         )}
       </form>
-      {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
-      {contact === null && <RouteLines walletId={walletId} network={network} />}
-      {contact === null && <RouteSheet walletId={walletId} network={network} />}
-      {contact === null && <TransferSheet walletId={walletId} network={network} />}
+      {!trezor && contact === null && (
+        <>
+          {!platform && <HeldPlatformSend walletId={walletId} network={network} />}
+          <RouteLines walletId={walletId} network={network} />
+          <RouteSheet walletId={walletId} network={network} />
+          <TransferSheet walletId={walletId} network={network} />
+        </>
+      )}
       {/* A contact payment mounts no Transfer sheet: the CoinJoin flows Return to wallet starts are mounted here, outside the form. */}
       {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
-          tip={tip}
+          tip={routeConfirm.tip}
+          onLeave={() => finished(routePaid.current)}
           quote={routeConfirm.quote}
           wallet={routeConfirm.wallet}
           walletId={walletId}
@@ -1327,6 +1349,7 @@ export function Pay({
           onClose={(started) => {
             const routedWallet = routeConfirm.wallet;
             const paidWithCoins = routeConfirm.quote.source === "core" && routeConfirm.quote.coins !== null;
+            routePaid.current = started && found !== null && routeConfirm.tip?.identity === found.identity ? found : null;
             setRouteConfirm(null);
             if (started) {
               // The chosen coins are spent, or may be: the next payment starts without them, as after any send.
@@ -1363,6 +1386,7 @@ export function Pay({
           network={network}
           draft={payDraft}
           unsigned={phase.unsigned}
+          trezor={trezor}
           returnFocus={backToForm}
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}

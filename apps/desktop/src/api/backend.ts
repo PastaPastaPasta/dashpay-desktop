@@ -435,7 +435,7 @@ export interface Backend {
   trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;
   trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
-  trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
+  trezorSignPsbt(walletId: string, psbt: string, grantId: string, signal?: AbortSignal): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
   backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
@@ -718,7 +718,7 @@ export interface Backend {
   verifyMessage(address: string, signature: string, message: string): Promise<VerifyMessageResult>;
   analyzePsbt(walletId: string | null, psbt: string): Promise<PsbtAnalysis>;
   signPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
-  broadcastPsbt(psbt: string): Promise<string>;
+  broadcastPsbt(psbt: string, draft?: number): Promise<string>;
   /** dash-qt "Create Unsigned": the draft as a base64 PSBT; signs and reserves nothing. */
   draftCreateUnsigned(draft: number): Promise<string>;
   lockOutpoints(walletId: string, outpoints: OutPoint[]): Promise<null>;

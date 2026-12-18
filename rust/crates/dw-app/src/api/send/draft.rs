@@ -413,6 +413,7 @@ pub struct PsbtAnalysis {
     /// The unsigned transaction's txid: the same for every copy of the
     /// payment whatever its signatures or other PSBT fields (U-05 D40).
     pub unsigned_txid: String,
+    pub finalized_txid: Option<String>,
 }
 
 impl From<EnginePsbtAnalysis> for PsbtAnalysis {
@@ -426,6 +427,7 @@ impl From<EnginePsbtAnalysis> for PsbtAnalysis {
             signability,
             external_sent,
             unsigned_txid,
+            finalized_txid,
         } = a;
         PsbtAnalysis {
             outputs: outputs.into_iter().map(Into::into).collect(),
@@ -436,6 +438,7 @@ impl From<EnginePsbtAnalysis> for PsbtAnalysis {
             signability: signability.into(),
             external_sent,
             unsigned_txid: unsigned_txid.to_string(),
+            finalized_txid: finalized_txid.map(|txid| txid.to_string()),
         }
     }
 }
