@@ -912,13 +912,14 @@ export function useHeroSync(walletId: string): HeroSync {
 }
 
 /** Pages of `limit` records; `fetchNextPage` follows the engine's keyset cursor. */
-export function useHistory(walletId: string, filter: HistoryFilter, limit: number) {
+export function useHistory(walletId: string, filter: HistoryFilter, limit: number, enabled = true) {
   const b = useBackend();
   return useInfiniteQuery({
     queryKey: keys.history(walletId, filter, limit),
     queryFn: ({ pageParam }) => b.historyPage(walletId, { ...filter, cursor: pageParam, limit }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    enabled,
   });
 }
 

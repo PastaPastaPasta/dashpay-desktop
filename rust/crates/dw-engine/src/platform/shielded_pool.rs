@@ -1546,6 +1546,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         core_txid: None,
         not_before: None,
         not_after: None,
+        paid_from_core: false,
     }
 }
 
