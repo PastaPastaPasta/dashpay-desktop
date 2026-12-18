@@ -1748,12 +1748,15 @@
 }
 
 @keyframes compact-row-leave {
+  /* A row's own minimum height (a tap target) yields to the collapse. */
   from {
     height: var(--leave-height);
+    min-height: 0;
   }
 
   to {
     height: 0;
+    min-height: 0;
     padding-block: 0;
     border-block-width: 0;
     margin-block: 0 calc(-1 * var(--leave-gap, 0px));
