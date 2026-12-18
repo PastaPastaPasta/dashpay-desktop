@@ -35,7 +35,7 @@ import { GrantSheet } from "../tools/common";
 import { ContactGroups, NetworkResults } from "./ContactList";
 import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
-import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
+import { dropDetailFocusUnless, staying, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
 import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
@@ -234,7 +234,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const pageHeading = () => currentPage()?.querySelector<HTMLElement>("h1") ?? null;
   const arm = useRefocus(
     (contact) => requests.some((c) => c.contact === contact),
-    (i) => document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row')[i] ?? pageHeading(),
+    (i) => staying(document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row'))[i] ?? pageHeading(),
   );
   const rowDone = (c: ContactSummaryInfo) => (o: ActionOutcome | null) => {
     toast(o, false);
