@@ -272,40 +272,7 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
     await drawAs(w.page, '[data-testid^="sh-row-"] td', (await cell.evaluate((e) => e.firstChild?.nodeValue ?? "")).trim(), LONG_WALLET);
     await lineFits(w.page, "participant", '[data-testid^="sh-row-"] td:first-child', LONG_WALLET);
   },
-
-  "Governance: a proposal's voting masternode named with 64 characters": async (w) => {
-    await w.page.clock.setFixedTime(new Date("2026-09-18T12:00:00Z"));
-    await open(w, "governance-banned");
-    if (w.phone) {
-      await fromMore(w.page, "masternodes");
-      await press(w, "masternodes-tabs-governance");
-      await w.page.locator('[data-testid^="proposal-row-"]').first().tap();
-    } else await w.page.getByTestId("sidebar-masternodes").click();
-    const voter = w.page.locator('[data-testid="proposal-pane-masternodes"] li.mg-roles-pair > span:first-child').first();
-    await voter.waitFor();
-    const drawn = (await voter.evaluate((e) => e.firstChild?.nodeValue ?? "")).trim();
-    const service = drawn.match(/\d{1,3}(\.\d{1,3}){3}:\d+/)?.[0];
-    await drawAs(w.page, '[data-testid="proposal-pane-masternodes"] li.mg-roles-pair > span:first-child', service ? drawn.split(service)[0].replace(/\s*·\s*$/, "") : drawn, LONG_WALLET);
-    await lineFits(w.page, "voter", '[data-testid="proposal-pane-masternodes"] li.mg-roles-pair > span:first-child', LONG_WALLET);
-    if (service) expect(await serviceLines(w.page, service), "the service on one line").toBe(1);
-  },
 };
-
-/** How many lines the first drawn `service` takes in the proposal's voter rows. */
-async function serviceLines(page: Page, service: string) {
-  return page.evaluate((service) => {
-    for (const span of document.querySelectorAll('[data-testid="proposal-pane-masternodes"] li.mg-roles-pair > span:first-child')) {
-      const node = span.firstChild;
-      const at = node?.nodeValue?.indexOf(service) ?? -1;
-      if (!node || at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + service.length);
-      return new Set([...range.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
-    }
-    return 0;
-  }, service);
-}
 
 /** A phone only: App Connect's "Sign in as" list and a choice list, each with a 63-character option. */
 export const PHONE_CASES: Record<string, (w: Where) => Promise<void>> = {

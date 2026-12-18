@@ -3495,7 +3495,6 @@ select.verbatim,
 .saved-link-title,
 .sheet :is([data-testid="platform-cancel-body"], [data-testid="platform-cancel-outcome"] .sheet-text),
 :is([data-testid="mn-untrack-sheet"], [data-testid="mn-add-key-sheet"], [data-testid="mn-withdraw"]) .mg-sheet-body > p.mg-flush:first-child,
-.mg-roles-pair > span:first-child,
 .sh-participants td:first-child {
   min-width: 0;
   overflow-wrap: anywhere;
