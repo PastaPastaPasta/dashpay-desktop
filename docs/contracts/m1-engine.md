@@ -1,11 +1,11 @@
 > The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
-> and its Swift side ([`m1-swift.md`](m1-swift.md)) are retired; they are in git history before #1916.
+> and its Swift side (`m1-swift.md`) are retired; they are in git history (the Swift code before #1916).
 
 # M1 engine contract (`dw-ffi`)
 
 Status: **contract**, 2026-10-05. Code: `rust/crates/dw-ffi/src/api/*.rs`; generated Swift:
 `Sources/DashWalletCore/Generated/DashWalletCore.swift`. Design background: DESIGN-opus §1.5 (FFI rules),
-§1.8 (vault), §1.12 (runtime). The Swift side of the contract is [`m1-swift.md`](m1-swift.md). M2 adds calls,
+§1.8 (vault), §1.12 (runtime). The Swift side of the contract was `m1-swift.md` (retired). M2 adds calls,
 events and error codes and changes some M1 behaviour: see [`m2-engine.md`](m2-engine.md) §5.
 
 Every M1 call exists in the FFI now. A call whose engine side has not landed returns its domain's
