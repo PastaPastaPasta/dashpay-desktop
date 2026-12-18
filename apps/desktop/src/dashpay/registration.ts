@@ -172,8 +172,14 @@ export function canChoose(check: UsernameCheck | undefined, availability: NameAv
 // Step 2: the cost (IOS-067)
 
 export interface ConfirmModel {
-  /** The fee line's amount: the quote's total (lock and fee). */
+  /** The fee line's amount: the quote's total (lock and fee); from the Platform balance, what the grant
+   * binds (the funding and the fee bound), rounded up to the duff. */
   cost: string;
+  /** The fee line's label when it is not the username fee: from the Platform balance, "Total, up to". */
+  label?: string;
+  /** What a PIN step for this registration repeats as the grant's cap ("Total, up to"): the cost of a
+   * Platform quote, whose grant binds exactly that. */
+  cap?: string;
   lines: string[];
   /** D5: the quote's total above what the funding can spend now. */
   shortfall: string | null;
@@ -182,12 +188,12 @@ export interface ConfirmModel {
 /** A Shielded quote's lines (C-funding F20): the denomination that leaves the balance, the fee,
  * what the identity starts with and what stays after the names and the profile (that clause only
  * above zero), the change when there is some, and a note when the denomination is the whole
- * balance. The quote's grant is the denomination plus the names and the profile; its remaining
- * credits the denomination less the fee, the names and the profile. */
+ * balance. The quote's grant is the denomination, which pays the names and the profile too; its
+ * remaining credits the denomination less the fee, the names and the profile. */
 function shieldedLines(quote: RegistrationQuote, denomination: string, change: string | null, amount: (duffs: number) => string, balanceDuffs: number | null, discreet: boolean): string[] {
   const d = BigInt(denomination);
   const left = BigInt(quote.remainingCredits);
-  const start = left + (BigInt(quote.grant.maxCredits) - d);
+  const start = left + BigInt(quote.writesCredits);
   const c = REG_COPY.confirm.shielded;
   const initial = amount(creditsToDuffs(String(start)));
   const balance = start === left ? t("dashpay.identityOnly.starts", { amount: initial }) : c.starts(initial, left > 0n ? amount(creditsToDuffs(String(left))) : null);
@@ -244,11 +250,12 @@ export function confirmModel(
     return { cost: amount(creditsToDuffs(r.denomination)), lines, shortfall: null };
   }
   const p = quote.platform;
-  const cost = amount(p ? creditsToDuffsUp(BigInt(p.fundingCredits) + BigInt(p.feeCredits)) : quote.totalDuffs);
-  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeCredits)))] : [];
+  const cost = amount(p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs);
+  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
   if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
   return {
     cost,
+    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : {}),
     lines,
     shortfall: !p && quote.availableDuffs < quote.totalDuffs ? REG_COPY.confirm.shortfall(amount(quote.totalDuffs)) : null,
   };

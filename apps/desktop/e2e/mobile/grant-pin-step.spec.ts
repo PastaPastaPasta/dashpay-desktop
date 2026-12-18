@@ -213,6 +213,16 @@ const FLOWS: Record<string, Flow> = {
       await press(page.getByTestId("topup-pay"));
     },
   },
+  "TopUpSheet-platform": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await balanceSheet(page, "profile-top-up");
+      await page.getByTestId("topup-source-platform").tap();
+      await page.getByTestId("topup-next").tap();
+      await expect(page.getByTestId("topup-quote")).toBeVisible();
+      await press(page.getByTestId("topup-pay"));
+    },
+  },
   ShieldedSheet: {
     scenario: "funded",
     go: async (page) => {
@@ -818,7 +828,7 @@ test("a review read again with the same figures keeps its PIN step: what was typ
 // Reviews whose Total is an estimate the grant does not bind (Platform's metered fee has no cap): the
 // Total is unmarked (ReviewSummary `binds`), so their step shows no line.
 const NO_LINE = new Set(["TransferSheet-platformToShielded"]);
-const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
+const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "TopUpSheet-platform", "PayFromPlatform", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
 for (const name of WITH_TOTAL)
   test(`${name}: the line's figure is the cap of the grant the press asked for`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
@@ -832,11 +842,15 @@ for (const name of WITH_TOTAL)
       expect(line.trim(), "an estimate is not the PIN's line").toBe("");
       return;
     }
+    expect(line.trim(), "the step shows what the grant binds").not.toBe("");
     await enterPin(page, "grant-sheet-pin", PIN);
     await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
     const [ask] = await grantAsks(page);
-    const purposes = ask.args.purposes ?? [ask.args.purpose!];
-    const cap = purposes.reduce((sum, p) => sum + capOf(p), 0);
+    // A Platform send's grant names its quoted operation, whose cap is that quote's `credits`.
+    const operation = (ask.args as { operation?: string }).operation;
+    const cap = operation
+      ? (await page.evaluate((op) => Number(window.__dwFixture!.world.pending.platform!.operations[op].quote.credits), operation)) / 1000
+      : (ask.args.purposes ?? [ask.args.purpose!]).reduce((sum, p) => sum + capOf(p), 0);
     info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
     // A cap in credits is shown rounded up to the duff, never below what the PIN binds.
     expect(lineDuffs(line), `"${line}" against the grant's cap`).toBe(Math.ceil(cap));

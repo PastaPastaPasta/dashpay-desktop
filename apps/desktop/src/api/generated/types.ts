@@ -4356,12 +4356,21 @@ totalDuffs: number,
  */
 remainingCredits: string,
 /**
+ * What the registration's Platform writes take: the names and the
+ * profile (and, funded from the Dash wallet or an invitation, the
+ * identity create and the inviter's contact request). A Platform- or
+ * Shielded-funded identity pays them out of its funding.
+ */
+writesCredits: string,
+/**
  * What the funding can spend now (the set the start checks the total
  * against); 0 for funding that is not the Core balance.
  */
 availableDuffs: number,
 /**
- * The grant to ask for.
+ * The grant to ask for: from the Platform or Shielded balance, the
+ * funding alone (`platform.debitCredits`, the denomination), which
+ * pays the names and the profile too.
  */
 grant: GrantRequest,
 /**

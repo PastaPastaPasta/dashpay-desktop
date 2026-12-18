@@ -17,7 +17,7 @@ import { useCompact } from "../../app/layout";
 import { navigate, useUi } from "../../app/ui";
 import { AmountInput } from "../../components/AmountInput";
 import { DashButton, drawsGlyph, Glyph } from "../../components/basics";
-import { takenDuffs } from "../../components/ReviewSummary";
+import { reviewDuffs, takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useCostTable, usePendingTopUps, useTopUpQuote } from "../../dashpay/profileQueries";
@@ -368,6 +368,10 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const hidden = maxMasked(discreet, flow.duffs === null, masked);
   const credits = (c: string) => hidden ?? amount(creditsToDuffs(c));
+  // The grant binds the claims and the fee bound (`debitCredits`): the Total says it "up to", rounded up to
+  // the duff, the amount rounds down, and the fee is their difference, so the rows add up.
+  const d = q ? reviewDuffs(BigInt(q.debitCredits), [BigInt(q.debitCredits) - BigInt(q.credits)], BigInt(q.credits)) : null;
+  const duffs = (v: bigint) => hidden ?? amount(Number(v));
   return (
     <>
       {quote.isError ? (
@@ -381,7 +385,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
       ) : (
         <>
           <p className="sheet-text topup-platform-message" data-testid="topup-platform-message">
-            {FROM_PLATFORM_COPY.confirm(name, credits(q.credits), credits(String(BigInt(q.credits) + BigInt(q.feeCredits))), credits(q.feeCredits), q.inputs[0]?.address ?? "")}
+            {FROM_PLATFORM_COPY.confirm(name, credits(q.credits), duffs(d!.taken), duffs(d!.feesTotal), q.inputs[0]?.address ?? "")}
           </p>
           <div className="review-summary">
             <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote" {...summaryMark(t("components.pinStep.action.topUp", { amount: credits(q.credits) }), t("components.pinStep.tail.topUp", { who: name }))}>
@@ -392,16 +396,16 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
                 </dd>
               </div>
               <div className="detail-row">
-                <dt className="detail-label">{FROM_PLATFORM_COPY.fee}</dt>
-                <dd className="detail-value">
-                  <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
+                <dt className="detail-label">{t("transfer.review.platformFeeAtMost")}</dt>
+                <dd className="detail-value" data-testid="topup-quote-fee">
+                  <bdi dir="ltr">{duffs(d!.feesTotal)}</bdi>
                 </dd>
               </div>
-              {/* An estimate: the grant covers all the fee's address keeps, and Platform meters its fee from it. */}
-              <div className="detail-row topup-total review-summary-sum">
-                <dt className="detail-label">{t("transfer.review.rows.totalAbout")}</dt>
-                <dd className="detail-value">
-                  <bdi dir="ltr">{credits(String(BigInt(q.credits) + BigInt(q.feeCredits)))}</bdi>
+              {/* What the grant binds: the PIN step repeats it. */}
+              <div className="detail-row topup-total review-summary-total">
+                <dt className="detail-label">{t("transfer.review.rows.totalAtMost")}</dt>
+                <dd className="detail-value" data-testid="topup-quote-total">
+                  <bdi dir="ltr">{duffs(d!.taken)}</bdi>
                 </dd>
               </div>
             </dl>

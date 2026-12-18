@@ -130,6 +130,9 @@ function withdrawPlan(balance: bigint, amount: WithdrawAmount): bigint {
 export const FROM_PLATFORM_RULES = { fee: 1_000_000n, band: 3_000_000n, min: 200_000n } as const;
 const feeFor = (inputs: number) => 500_000n + 500_000n * BigInt(inputs);
 const keepFor = (inputs: number) => 3n * feeFor(inputs);
+/** The engine's bound on the fee Platform meters for a top-up from `inputs` addresses
+ * (`credit_costs::top_up_metered_bound` at the fixture's fee version, rounded up). */
+const boundFor = (inputs: number) => 30_000_000n + 31_500_000n * BigInt(inputs);
 const MIN_INPUT = 100_000n;
 
 /** The engine's plan (`top_up_plan`): input 0 is the first funded address that keeps the band for
@@ -172,8 +175,8 @@ function fromPlatformPlan(addresses: readonly PlatformAddressRow[], amount: With
       count = inputs.length;
       continue;
     }
-    const firstRow = ordered.find((a) => a.address === inputs[0]?.address);
-    const debit = credits + (firstRow ? BigInt(firstRow.credits) - BigInt(inputs[0].credits) : 0n);
+    // The grant covers the fee bound.
+    const debit = credits + boundFor(inputs.length);
     return { credits, inputs, debit, fee: feeFor(inputs.length) };
   }
 }
