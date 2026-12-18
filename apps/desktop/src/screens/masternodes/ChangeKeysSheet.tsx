@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { MasternodeDetail, MasternodeRow, NetworkInfo, ProTxOperation, UpdateRegistrarRequest, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useUi } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -61,7 +62,8 @@ export function ChangeKeysSheet({
 }) {
   const t = useT();
   const b = useBackend();
-  const sends = registrarUpdateSends(network);
+  const prefs = useUi((s) => s.prefs);
+  const sends = registrarUpdateSends(network, prefs);
   const shown = useDisplay(network);
   const refresh = useMasternodesRefresh();
   const ops = useMasternodeOperations(wallet.walletId);

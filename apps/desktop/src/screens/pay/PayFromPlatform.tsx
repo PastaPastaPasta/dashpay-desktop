@@ -17,7 +17,7 @@ import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { addressSendsOff, MAINNET_OFF_COPY } from "../../platform/mainnetOff";
+import { addressSendsOff, MAINNET_OFF_COPY, platformAddressSendsDisabledInSettings } from "../../platform/mainnetOff";
 import { hasUnansweredOp } from "../../platform/move";
 import { canRetry, heldSend, retryAsks, sendAmount, sendCanRetry, sendErrorText, sendFor, sendOutcomeCopy, sendRefusalText, sendWent, settledBy, staleConfirm, SEND_COPY as C, type PlatformSendFlow, type Settled } from "../../platform/send";
 import { GrantSheet } from "../tools/common";
@@ -253,6 +253,7 @@ export const platformSendMayLand = (walletId: string) => landingSends.has(wallet
 export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; onLeave?: (paid?: TipRecipient) => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
+  const prefs = useUi((s) => s.prefs);
   const flow = useModel(sendFor(b, walletId));
   const { shown, credits } = useCredits(network);
   const [max, setMax] = useState(false);
@@ -383,7 +384,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
       <>
         {notKept}
         <p className="field-hint" role="status" data-testid="platform-send-mainnet-off">
-          {MAINNET_OFF_COPY.moveAndSend}
+          {platformAddressSendsDisabledInSettings(prefs, network) ? t("settings.experimental.disabledInSettings") : MAINNET_OFF_COPY.moveAndSend}
         </p>
         {earlier}
         {sheet}

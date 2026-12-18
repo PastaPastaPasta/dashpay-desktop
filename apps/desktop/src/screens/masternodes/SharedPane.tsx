@@ -11,6 +11,7 @@ import { DashButton } from "../../components/basics";
 import type { Display } from "../../format/display";
 import { shortAddress, shortDate } from "../../governance/model";
 import { useT } from "../../i18n";
+import { useUi } from "../../app/ui";
 import { MnText, mnErrorText } from "../../masternodes/model";
 import { useSharedSessions, useSharedShares, useSharedStandby } from "../../masternodes/queries";
 import {
@@ -48,6 +49,8 @@ export function SharedSection({
   onOpenSession: (s: OpenSession) => void;
 }) {
   const t = useT();
+  const prefs = useUi((s) => s.prefs);
+  const sends = sharedSendsOn(network, prefs);
   const walletId = wallet.walletId;
   const [sheet, setSheet] = useState<MaintenanceSheet | null>(null);
   const shares = useSharedShares(walletId, row.proTxHash);
@@ -119,12 +122,12 @@ export function SharedSection({
       )}
       {actions && (
         <>
-          {!sharedSendsOn(network) && <MainnetDissolveNote />}
+          {!sends && <MainnetDissolveNote network={c.network} />}
           <span className="mg-actions" data-testid="sh-detail-actions">
             <DashButton variant="tintedBlue" size="small" data-testid="sh-dissolve-open" onClick={() => setSheet({ kind: "dissolve", segment: "alone" })}>
               {t(`${P}.dissolveAction`)}
             </DashButton>
-            {sharedSendsOn(network) && (
+            {sends && (
               <DashButton variant="tintedBlue" size="small" data-testid="sh-keychange-open" onClick={() => setSheet({ kind: "keyChange" })}>
                 {t(`${P}.changeKeysAction`)}
               </DashButton>

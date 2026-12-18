@@ -333,6 +333,9 @@ pub(crate) struct SyncState {
 /// the real one, `shielded_tests.rs` scripts a fake.
 pub(crate) trait ShieldedLib: Send + Sync {
     fn network(&self) -> Network;
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        feature.default_for_core(self.network())
+    }
     /// The session runs with Platform: without it no pass runs.
     fn platform_enabled(&self) -> bool {
         true
@@ -5531,6 +5534,11 @@ pub(crate) fn keyset_spends(pw: &PwLib) -> bool {
 /// session's network: on for mainnet and testnet. A test's session answers on
 /// unless it turns them off ([`force_keyset_spends`], `keyset_spends_off`).
 pub(crate) fn session_keyset_spends(session: &NetworkSession) -> bool {
+    if let Some(override_on) =
+        session.experimental_override(crate::ExperimentalFeature::ShieldedSpends)
+    {
+        return override_on;
+    }
     #[cfg(test)]
     {
         if (session.keyset_spends_off).load(Ordering::SeqCst) {
@@ -5591,6 +5599,10 @@ fn store_error(e: impl std::fmt::Display) -> PlatformError {
 impl ShieldedLib for PwShielded {
     fn network(&self) -> Network {
         self.pw.session.vault.network()
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        self.pw.session.feature_enabled(feature)
     }
 
     fn platform_enabled(&self) -> bool {

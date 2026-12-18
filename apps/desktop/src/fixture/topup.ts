@@ -19,6 +19,7 @@ import type { PlatformAddressRow, TopUpFromPlatformOutcome } from "../api/genera
 import { preCheck, type PlatformWorld } from "./pending";
 import { isHeldOp } from "../platform/move";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { EXP, experimentalOverride } from "../settings/experimental";
 
 /** A wallet's credits state: its top-up locks Platform has not taken, its fundings whose outcome
  * is unknown, the own contest as `contest_status` reads it (`null`: derived from the status), and
@@ -230,7 +231,9 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
 
   /** A top-up from Platform's refusals before the grant, in the engine's order. */
   function fromPlatformChecks(world: World, amount: WithdrawAmount) {
-    if (world.launch.network.kind === "mainnet" && world.addressSendsOff === true) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
+    const override = experimentalOverride(world.settings.ui, world.launch.network.dirName, EXP.platformAddressSends);
+    const off = override !== undefined ? !override : world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+    if (off) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
     const p = world.pending.platform;
     if (p === null || p.sendsActive === false) throw fail("platform.feature_off", "platform_addresses", { kind: "feature", feature: "platform_addresses" });
     const held = p.activity.find(isHeldOp);

@@ -10,6 +10,7 @@ import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
 import { BackupsTab, CoreExportCard } from "./Backups";
 import { CoinJoinTab } from "./CoinJoin";
+import { ExperimentalCard } from "./Experimental";
 import { GeneralAdvanced, GeneralTab, PhoneResetCard } from "./General";
 import { AdvancedTab } from "./Identities";
 import { LocalCurrencyCard } from "./LocalCurrency";
@@ -45,6 +46,7 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
               <GeneralAdvanced network={network} />
             </CompactOnly>
             <AdvancedTab network={network} />
+            <ExperimentalCard network={network} />
             <CoreExportCard activeWalletId={activeWalletId} />
             <CompactOnly>
               <PhoneResetCard />

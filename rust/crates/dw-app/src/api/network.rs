@@ -36,6 +36,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ("NetworkSession::avatars_dir", "internal: avatars cross as bytes"),
     ("NetworkSession::is_open", "internal: the binding drops a session it closes"),
     ("NetworkSession::platform_context_ready", "internal: `warnings` reports it (`platformContextUnavailable`), with the engine's notice"),
+    ("NetworkSession::feature_enabled", "internal: commands check active experimental feature overrides on the open session"),
 ];
 
 /// How to reach a network. Every field may be left out of the JSON; the
@@ -734,6 +735,13 @@ fn restore_network(state: &AppState, network: Option<String>) -> Result<DashNetw
     })
 }
 
+fn apply_session_settings(state: &AppState, s: &Arc<NetworkSession>) {
+    let ui = crate::settings::read(&state.data_root);
+    s.set_retain_block_filters(ui.retain_block_filters);
+    s.set_experimental_overrides(ui.engine_experimental_overrides(s.network()));
+    crate::shell::sleep::require_beats(s);
+}
+
 /// Opens `network`: as the window's ([`open_window_network`]) when it is
 /// the window's network, otherwise with `settings` over the launch flags
 /// and SPV not started.
@@ -750,8 +758,7 @@ async fn open_any_network(
     let s = (engines.wait().await?)
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
-    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
-    crate::shell::sleep::require_beats(&s);
+    apply_session_settings(state, &s);
     Ok(s)
 }
 
@@ -846,8 +853,7 @@ async fn open_window_network(
         .await?
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
-    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
-    crate::shell::sleep::require_beats(&s);
+    apply_session_settings(state, &s);
     if chosen {
         start_window_spv(state, &s, network).await;
     }

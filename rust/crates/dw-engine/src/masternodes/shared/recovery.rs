@@ -20,7 +20,7 @@ use serde::Deserialize;
 use super::super::MasternodesError;
 use super::super::protx::build::tx_size;
 use super::super::protx::ops::{overdue, tip_overdue};
-use super::super::protx::require_protx_sending;
+use super::super::protx::require_shared_sending;
 use super::super::shared_records::{
     AbandonSpend, AbandonSpendState, Blocked, BlockedReason, HandoffError, HandoffErrorOutcome,
     HandoffTx, RecoveryAction, SettledBy, Settlement, SharedKind, SharedRecovery, SharedRole,
@@ -919,7 +919,8 @@ impl NetworkSession {
         session: &SharedSession,
         chain: &ChainView,
     ) -> bool {
-        if require_protx_sending(self).is_err() || super::v24_context(self, wallet).await.is_err() {
+        if require_shared_sending(self).is_err() || super::v24_context(self, wallet).await.is_err()
+        {
             return false;
         }
         match session.kind {

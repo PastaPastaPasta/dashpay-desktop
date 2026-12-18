@@ -31,7 +31,7 @@ import { useDisplay } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
-import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
+import { addressSendsOff, MAINNET_OFF_COPY, platformAddressSendsDisabledInSettings } from "../platform/mainnetOff";
 import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/received";
 import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
@@ -405,11 +405,12 @@ function CopiedGlyph() {
 /** The selected Platform address uses a bare QR. `off`: the build
  * keeps the address off on this network (the balance's `sendsOff`), so the line takes its place and
  * nothing is read. */
-function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
+function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabled: boolean, off: boolean) {
   const t = useT();
   const compact = useCompact();
   const b = useBackend();
   const client = useQueryClient();
+  const prefs = useUi((s) => s.prefs);
   const address = usePlatformReceiveAddress(walletId, enabled && !off);
   useEffect(() => {
     if (!enabled || off) return;
@@ -427,7 +428,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       before: <>
         <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
         <p className="field-hint" role="status" data-testid="platform-receive-mainnet-off">
-          {MAINNET_OFF_COPY.receive}
+          {platformAddressSendsDisabledInSettings(prefs, network) ? t("settings.experimental.disabledInSettings") : MAINNET_OFF_COPY.receive}
         </p>
       </>,
       after: null,
@@ -1004,7 +1005,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   );
   const dashContent = useDashReceiveContent(walletId, network);
   const platformOff = addressSendsOff(platform.data);
-  const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
+  const platformContent = usePlatformReceiveContent(walletId, network, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
   const shieldedTokens = shieldedContent.ready && (
     <>

@@ -175,6 +175,10 @@ describe("the details sheet's lines: only refused transfers need any", () => {
     expect(texts(sheetCopy([refused], true))).toEqual([[RECOVER_OFF], []]);
   });
 
+  it("refused rows disabled in Settings on testnet: settings-aware intro and no recover footer", () => {
+    expect(texts(sheetCopy([refused], true, false))).toEqual([["Disabled in Settings for this network."], []]);
+  });
+
   it("a refused row says what is left of its full value", () => {
     expect(t("onboarding.unfinished.sheet.rowLeft", { left: "0.30", amount: "0.50" })).toBe("0.30 left of 0.50");
   });
