@@ -16,6 +16,7 @@ import { grantCapDuffs, QuestionSheet, Sheet } from "../components/sheet";
 import { summaryMark, type StepSummary } from "../components/stepSummary";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
+import { tipName } from "../dashpay/tips";
 import { creditsToDuffs } from "../api/pending";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
@@ -169,10 +170,13 @@ function finishWhy(kind: PendingKind, shielded: ShieldedFlow, fund: PlatformFund
 }
 
 /** The visible flow's run of a finish, as the finisher records it: `null` when the user cancelled. */
+/** Who a pending payment pays, as its review named them: the username Send paid, never its address. */
+const recipientName = (p: PendingTransfer): string | undefined => (p.recipientUser ? tipName(p.recipientUser) : undefined);
+
 /** What a pending transfer's Finish approves: its amount, and its recipient where it pays one. */
 const pendingWords = (p: PendingTransfer, exact: (duffs: number) => string): StepSummary => ({
   head: t("components.pinStep.finish", { amount: exact(p.duffs) }),
-  tail: p.recipient ? t("components.pinStep.tail.send", { who: p.recipient }) : "",
+  tail: p.recipient ? t("components.pinStep.tail.send", { who: recipientName(p) ?? p.recipient }) : "",
 });
 
 async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: PlatformFundFlow, said: StepSummary): Promise<UserFinish | null> {
@@ -181,7 +185,7 @@ async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: P
   if (flow.running) return null;
   // Pressed on a row of another sheet (a balance's, Home's): the request names that row's transfer.
   flow.grants.name(namedElsewhere(said));
-  if (kind === "shielded") await shielded.resume(txid, p.recipient ?? undefined, p.paymentPlan ?? undefined);
+  if (kind === "shielded") await shielded.resume(txid, p.recipient ?? undefined, p.paymentPlan ?? undefined, recipientName(p));
   else await fund.resume(txid);
   if (flow.step === "refused") return { kind: "refused", error: flow.error, ran: true };
   if (flow.step !== "done") return null;
@@ -241,7 +245,11 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
             {p.recipientUnavailable ? (
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
-              <span className="pending-transfer-amount">{tr.rich("pay.route.pendingTo", { recipient: compact ? <AddressLine address={p.recipient} /> : <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi> })}</span>
+              <span className="pending-transfer-amount">
+                {tr.rich("pay.route.pendingTo", {
+                  recipient: recipientName(p) ? <bdi className="verbatim pending-transfer-name" dir="ltr">{recipientName(p)}</bdi> : compact ? <AddressLine address={p.recipient} /> : <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi>,
+                })}
+              </span>
             ) : (
               <bdi dir="ltr" className="pending-transfer-amount">
                 {pendingText(fmt.duffs(p.duffs))}

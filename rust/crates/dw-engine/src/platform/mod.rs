@@ -236,7 +236,7 @@ pub use registration::{
 };
 pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
-    ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
+    ShieldPayee, ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
     ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSendOptions,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,

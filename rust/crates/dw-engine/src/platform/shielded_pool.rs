@@ -961,6 +961,7 @@ pub(crate) async fn marked_status(
                 let to = address.to_bech32m_string(session.vault.network());
                 pending.payment_plan = Some(resume_plan(session, wallet, txid, pending.duffs, &to));
                 pending.recipient = Some(to);
+                pending.recipient_user = payment_payee(session, wallet, txid).await;
             }
             Ok(None) => {}
             Err(error) => {
@@ -2744,6 +2745,7 @@ async fn pending_shields(lib: &impl ShieldedLib) -> Result<Vec<PendingShield>, S
             payment_plan: None,
             recipient_unavailable: false,
             recipient: None,
+            recipient_user: None,
             txid: o.lock.outpoint.txid.to_string(),
             duffs: o.lock.amount,
             proved: o.lock.status.has_proof(),
@@ -3027,6 +3029,52 @@ pub(super) async fn payment_recipient(
         .map_err(|_| PlatformError::Unavailable)
 }
 
+pub(super) fn payee_key(step: &str) -> String {
+    format!("payee:{step}")
+}
+
+/// A kept payee's stored value as the counterparty it names; `None` when it
+/// does not read as a valid [`super::shielded::ShieldPayee`].
+pub(super) fn read_payee(value: &str) -> Option<super::payments::Counterparty> {
+    (serde_json::from_str::<super::shielded::ShieldPayee>(value).ok())
+        .filter(super::shielded::ShieldPayee::valid)
+        .map(super::shielded::ShieldPayee::counterparty)
+}
+
+/// The payee kept beside the payment step `step` of `wallet`
+/// ([`super::shielded::ShieldPayee`]); `None` when none was kept or it does
+/// not read as one.
+pub(crate) fn kept_payee(
+    db: &dw_appdb::AppDb,
+    wallet: WalletId,
+    step: &str,
+) -> Result<Option<super::payments::Counterparty>, dw_appdb::AppDbError> {
+    let value = db.setting(&format!("shield-dispatch:{wallet}"), &payee_key(step))?;
+    Ok(value.as_deref().and_then(read_payee))
+}
+
+/// The username the Core balance's payment by lock `txid` paid, as Send
+/// named it ([`kept_payee`]); `None` for a payment to an address alone, one
+/// made before payees were kept, or one whose mark can't be read (the
+/// address names it then, as before).
+pub(super) async fn payment_payee(
+    session: &NetworkSession,
+    wallet: WalletId,
+    txid: Txid,
+) -> Option<super::payments::Counterparty> {
+    let step = session.leases.shield_payment_step(wallet, txid).ok()??;
+    match session
+        .appdb_op(move |db| kept_payee(db, wallet, &step))
+        .await
+    {
+        Ok(payee) => payee,
+        Err(error) => {
+            tracing::warn!(%txid, %error, "shield payment payee unavailable");
+            None
+        }
+    }
+}
+
 fn resume_plan(
     session: &NetworkSession,
     wallet: WalletId,
@@ -3195,7 +3243,7 @@ pub(crate) async fn shield_to(
     grant: &str,
     recipient: Option<&str>,
 ) -> Result<ShieldOutcome, ShieldedError> {
-    shield_from(session, wallet, lib, amount, grant, recipient, None).await
+    shield_from(session, wallet, lib, amount, grant, recipient, None, None).await
 }
 
 /// What a shield's lock is planned from once its step is known.
@@ -3216,6 +3264,7 @@ enum Held {
 
 /// [`shield_to`], a payment's lock funded from `coins` alone when given
 /// (coin control).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn shield_from(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -3224,6 +3273,7 @@ pub(crate) async fn shield_from(
     grant: &str,
     recipient: Option<&str>,
     coins: Option<&[OutPoint]>,
+    payee: Option<&super::shielded::ShieldPayee>,
 ) -> Result<ShieldOutcome, ShieldedError> {
     keyset_closed(lib)?;
     open_for_funding(session, wallet, lib).await?;
@@ -3290,9 +3340,19 @@ pub(crate) async fn shield_from(
         let value = format!("{:032x}:{}", rand::random::<u128>(), to.trim());
         let step = payment_step(&value);
         let key = step.clone();
+        let payee = payee
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(internal)?;
         session
             .appdb_op(move |db| {
-                db.set_setting_durable(&format!("shield-dispatch:{wallet}"), &key, Some(&value))
+                let scope = format!("shield-dispatch:{wallet}");
+                let payee_key = payee_key(&key);
+                let mut marks = vec![(scope.as_str(), key.as_str(), Some(value.as_str()))];
+                if let Some(payee) = &payee {
+                    marks.push((scope.as_str(), payee_key.as_str(), Some(payee.as_str())));
+                }
+                db.set_scoped_settings_durable(&marks)
             })
             .await
             .map_err(PlatformError::from)?;

@@ -41,7 +41,7 @@ export type ShieldedRequest =
   /** `to`: the Dash address Pay sends to; without it, the wallet's next receive address (Transfer). */
   | { kind: "out"; credits: string; to?: string }
   | { kind: "toPlatform"; credits: string }
-  | { kind: "resume"; txid: string; recipient?: string; paymentPlan?: string };
+  | { kind: "resume"; txid: string; recipient?: string; paymentPlan?: string; recipientName?: string };
 
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
@@ -788,8 +788,9 @@ export class ShieldedFlow extends Model {
     this.changed();
   }
 
-  /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm. */
-  async resume(txid: string, recipient?: string, paymentPlan?: string): Promise<void> {
+  /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm.
+   * `recipientName`: the username a payment to `recipient` was sent to, which its result names. */
+  async resume(txid: string, recipient?: string, paymentPlan?: string, recipientName?: string): Promise<void> {
     if (!!recipient !== !!paymentPlan) return;
     this.open = true;
     if (this.running) return this.changed();
@@ -797,7 +798,7 @@ export class ShieldedFlow extends Model {
     this.step = "form";
     this.result = null;
     this.error = null;
-    this.request = { kind: "resume", txid, ...(recipient && paymentPlan && { recipient, paymentPlan }) };
+    this.request = { kind: "resume", txid, ...(recipient && paymentPlan && { recipient, paymentPlan, ...(recipientName && { recipientName }) }) };
     this.changed();
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }
