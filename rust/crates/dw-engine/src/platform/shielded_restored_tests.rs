@@ -1227,34 +1227,35 @@ fn only_a_settled_lock_to_the_shielded_funding_account_may_pay_someone_else() {
         .script_pubkey()
     };
     let mined = TransactionContext::InBlock(BlockInfo::new(6, BlockHash::all_zeros(), 1_000));
-    let lock = |n: u8, credits: Vec<ScriptBuf>, context: TransactionContext, instant_locked: bool| {
-        let tx = Transaction {
-            version: 3,
-            lock_time: u32::from(n),
-            input: Vec::new(),
-            output: Vec::new(),
-            special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
-                AssetLockPayload {
-                    version: 1,
-                    credit_outputs: (credits.into_iter())
-                        .map(|script_pubkey| TxOut {
-                            value: 20_000_000,
-                            script_pubkey,
-                        })
-                        .collect(),
-                },
-            )),
+    let lock =
+        |n: u8, credits: Vec<ScriptBuf>, context: TransactionContext, instant_locked: bool| {
+            let tx = Transaction {
+                version: 3,
+                lock_time: u32::from(n),
+                input: Vec::new(),
+                output: Vec::new(),
+                special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
+                    AssetLockPayload {
+                        version: 1,
+                        credit_outputs: (credits.into_iter())
+                            .map(|script_pubkey| TxOut {
+                                value: 20_000_000,
+                                script_pubkey,
+                            })
+                            .collect(),
+                    },
+                )),
+            };
+            let entry = TxEntry {
+                tx,
+                context,
+                instant_locked,
+                first_seen: Some(900),
+                own_inputs: BTreeMap::new(),
+                abandoned: false,
+            };
+            (entry.tx.txid(), entry)
         };
-        let entry = TxEntry {
-            tx,
-            context,
-            instant_locked,
-            first_seen: Some(900),
-            own_inputs: BTreeMap::new(),
-            abandoned: false,
-        };
-        (entry.tx.txid(), entry)
-    };
     let funding = BTreeMap::from([
         (address(1), LockFamily::Shield),
         (address(2), LockFamily::Registration),
