@@ -11,7 +11,6 @@ failure issues (`issues: write`: the nightly's `report` and `main-result.yml`).
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main`, 02:47 UTC daily and manual | T0 on Linux, macOS and Windows; UI tests (Playwright, axe, tauri-driver) |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 03:17 UTC daily (default branch only), manual | T1 regtest suites; the shielded prover warm-up; the MG-04b release check; fuzzing (H-02); the kill -9 matrix (H-03) |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
-| [`gate.yml`](../.github/workflows/gate.yml) | manual only | G-02 measurement scripts on the chosen OSes |
 | [`tauri-selftest.yml`](../.github/workflows/tauri-selftest.yml) | manual only | the Tauri app (G-01) built, run with `--selftest` and launched for a screenshot on macOS and Windows |
 
 Every action a workflow uses directly is pinned to a commit SHA (the tag is in a comment).
@@ -224,7 +223,7 @@ Only `ci.yml` on `main` saves the regular Rust caches (`ci-Linux`, `ci-macOS`,
 keeps its own cache, since it also installs a nightly toolchain). Each restoring job installs its toolchains
 as the saving job does, since the key hashes every installed toolchain: only `rust/rust-toolchain.toml`'s on
 Linux, and that plus the image's stable on macOS and Windows. The manual
-`gate.yml` and `tauri-selftest.yml` still save from whatever branch they run on. A cache is saved only when its job
+`tauri-selftest.yml` still saves from whatever branch it runs on. A cache is saved only when its job
 succeeds, except `ci-Windows`, which is saved after a failed or timed-out clippy or test step too. Past the repository's cache limit (10 GB by default), GitHub evicts the least recently
 used caches, so a branch whose workflows still save their own caches can push `main`'s out. On 12-01 the main caches
 were `ci-Linux` 5.0 GB, `ci-macOS` 1.8 GB, `ci-Windows` 3.1 GB when last saved, and about 0.4 GB of node, apt and
@@ -236,7 +235,7 @@ The Windows deep-link job builds `dw-app` from `ci-Windows`, which no longer hol
 so it compiles more of its graph than before; it runs beside the engine job and finishes well before it.
 
 **Disk.** The hosted runners have less free disk than agentbox, so the workflows set
-`DWD_MIN_FREE_GB=5` for `scripts/disk-guard.sh`. The nightly, gate and release jobs and `ci.yml`'s Tauri E2E
+`DWD_MIN_FREE_GB=5` for `scripts/disk-guard.sh`. The nightly and release jobs and `ci.yml`'s Tauri E2E
 and deep-link jobs delete the preinstalled .NET, Android, GHC and CodeQL trees first
 (`ci/github/linux-free-disk.sh`). `Rust tests (Linux)` does not: its runner starts with about 90 GB free and
 ends a cold run with 71 GB free and a 16 GB `rust/target`; its last step reports the disk use.
@@ -495,32 +494,6 @@ an input slower than 30 s (`DW_FUZZ_TIMEOUT`) or more than 4 GB of memory (`DW_F
 minimise it with `cargo … fuzz tmin … <target> <input>`, fix the parser, and commit the minimised input under
 `rust/fuzz/regressions/<target>/` so the replay test fails without the fix.
 
-## `gate.yml` (UI gate, G-02)
-
-Run it on a gate branch:
-
-```sh
-gh workflow run gate.yml --ref <gate-branch> -f candidate=tauri -f os=all
-```
-
-The workflow provides the runners and toolchains; the gate task provides the measurement script
-**`ci/gate/<candidate>.sh`** on its branch, run with `bash` on every OS (Git Bash on Windows). Without that
-script the job fails and says so. `gate.yml` is registered on GitHub, so it can be dispatched on any branch
-that has it.
-
-| Set for the script | |
-|---|---|
-| `GATE_CANDIDATE` | `tauri` (the SwiftCrossUI candidate is retired) |
-| `GATE_OS` | `linux`, `macos` or `windows` |
-| `GATE_OUT` | an empty directory; everything in it is uploaded as the artifact `gate-<candidate>-<os>` |
-| arguments | the `args` input, split on whitespace (no globbing) |
-| every OS | Rust from `rust/rust-toolchain.toml` with a warm cache, protoc 29.3 |
-| Linux, `tauri` | WebKitGTK 4.1 development packages, Xvfb, AT-SPI, `xdotool`, ImageMagick, `webkit2gtk-driver` (`ci/github/linux-host-deps.sh tauri`) |
-| `tauri` | Node 24 and the pnpm version pinned in `apps/desktop/package.json`; `pnpm install --frozen-lockfile` already run in `apps/desktop`. Not exercised yet: `apps/desktop` exists only on the G-01 branch. |
-
-The scripts can use the launch-and-screenshot helpers in `ci/github/`. Playwright browsers, the
-10,000-transaction regtest wallet and anything else a measurement needs are fetched by the script itself.
-
 ## `release.yml` (PK-01, PK-02; 0.1)
 
 On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer starts it (pull requests that change the release scripts, `release.yml`, `packaging/` or the app version run only `script-tests` and `decide`; see Triggers below). One job per OS builds the release-profile app without the
@@ -723,9 +696,9 @@ first step and says so.
    in tauri#13419 do. Then drop the `--exclude`. On Windows, `clippy` checks `dw-app` and the deep-link job builds and links it.
 7. **Closed: the nightly SwiftCrossUI AT-SPI demo.** Retired with the Swift apps; the Tauri app's Linux
    screen-reader check is `apps/desktop/scripts/atspi-walk-docker.sh`.
-8. **The Tauri jobs are untested end to end.** `tauri-selftest.yml` and the `tauri` setup of `gate.yml` need a
-   ref that contains G-01, and G-01 is not on GitHub yet. Their first dispatch after G-01 lands is their
-   first real run.
+8. **The Tauri jobs are untested end to end.** `tauri-selftest.yml` needed a
+   ref that contains G-01, and G-01 is not on GitHub yet. Its first dispatch after G-01 lands is its
+   first real run. (`gate.yml` was retired after G-02/G-03.)
 9. **The U-07 jobs have not run on GitHub yet.** `ui-playwright` and `e2e-tauri-linux` were run locally
    with the same commands (the Playwright image; a private X display on agentbox). Their first
    run on GitHub is the first push of U-07.
