@@ -247,7 +247,7 @@ fn address_input_metered_bound(network: &PlatformVersion) -> u64 {
         .max(signature.verify_signature_ecdsa_secp256k1)
         .max(signature.verify_signature_bip13_script_hash);
     let hashing = &fees.hashing;
-    let blocks = (network.system_limits.max_state_transition_size as u64 + 9).div_ceil(64) + 1;
+    let blocks = (network.system_limits.max_state_transition_size + 9).div_ceil(64) + 1;
     let signable = (hashing.single_sha256_base).saturating_add(hashing.sha256_per_block * blocks);
     let pubkey = (hashing.single_sha256_base)
         .saturating_add(hashing.sha256_per_block * 2)

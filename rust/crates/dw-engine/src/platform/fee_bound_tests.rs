@@ -118,7 +118,7 @@ fn witnesses(inputs: usize, version: &PlatformVersion) -> u64 {
     let fees = &version.fee_version;
     let hashing = &fees.hashing;
     let n = inputs as u64;
-    let blocks = (version.system_limits.max_state_transition_size as u64 + 9).div_ceil(64) + 1;
+    let blocks = (version.system_limits.max_state_transition_size + 9).div_ceil(64) + 1;
     let ecdsa = KeyType::ECDSA_SECP256K1
         .signature_verify_cost(version)
         .unwrap();
