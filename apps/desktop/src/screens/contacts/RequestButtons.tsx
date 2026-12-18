@@ -81,7 +81,7 @@ export async function acceptMoment(row: HTMLElement | null, contact: string): Pr
   row.dataset.leaving = "";
   // The last request takes its section (title and card) with it, gap and all, so nothing below jumps.
   const section = row.closest<HTMLElement>(REQUEST_SECTIONS);
-  const others = [...(row.parentElement?.children ?? [])].filter((el) => el !== row && !(el as HTMLElement).dataset.leaving);
+  const others = [...(row.parentElement?.children ?? [])].filter((el) => el !== row && !(el as HTMLElement).dataset.leaving && !el.hasAttribute("data-collapsing"));
   const leave = section && others.length === 0 ? section : row;
   const height = leave.getBoundingClientRect().height;
   const gap = leave === section ? parseFloat(getComputedStyle(section.parentElement ?? section).rowGap) || 0 : 0;
@@ -102,10 +102,10 @@ export async function acceptMoment(row: HTMLElement | null, contact: string): Pr
   }, SETTLE_HOLD_MS);
 }
 
-/** The lists whose last request leaves with its section: Contact Requests and the bell's. */
 /** The list an ignored request is marked removed in, for its row to collapse (components/leavingRows.tsx). */
 export const REMOVED_CONTACTS = "contacts";
 
+/** The lists whose last request leaves with its section: Contact Requests and the bell's. */
 const REQUEST_SECTIONS = '[data-testid="contacts-group-requests"], [data-testid="notifications-requests"]';
 
 export function RequestButtons({

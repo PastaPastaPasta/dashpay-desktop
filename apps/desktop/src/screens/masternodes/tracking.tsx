@@ -11,7 +11,7 @@ import { useCompact } from "../../app/layout";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { isMarkedRemoved, Leaving, markRemoved, unmarkRemoved, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
+import { Leaving, markRemoved, unmarkRemoved, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { shortAddress } from "../../governance/model";
 import { useT } from "../../i18n";
 import {
@@ -338,7 +338,7 @@ export function KeysYouAdded({ row }: { row: MasternodeRow }) {
   const lines = attachedLines(row);
   // The block while it lists a key, and while the last key the user removed from it collapses: the block,
   // its title too, collapses with it.
-  const block = useLeavingRows("mn-keys-block", lines && lines.length > 0 ? [lines] : [], () => "keys", (ls) => ls.every((l) => isMarkedRemoved(REMOVED_KEYS, keyId(row, l.role))));
+  const block = useLeavingRows("mn-keys-block", lines && lines.length > 0 ? [lines] : [], () => "keys", { marks: (ls) => ls.map((l) => [REMOVED_KEYS, keyId(row, l.role)] as const) });
   const removingLine = lines?.find((l) => l.role === removing);
   // The key went (another window, a lock): drop the confirmation rather than reopen it when the role is back.
   useEffect(() => {

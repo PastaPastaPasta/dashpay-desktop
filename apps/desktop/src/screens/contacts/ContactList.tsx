@@ -6,7 +6,7 @@ import type { ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";
-import { isMarkedRemoved, Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
+import { Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { Avatar } from "./Avatar";
 import { isArriving, REMOVED_CONTACTS, useWithPinned } from "./RequestButtons";
 
@@ -72,7 +72,7 @@ export function ContactGroups({
   const list = useRef<HTMLDivElement>(null);
   const groups = useWithPinned(listed);
   // A group whose every row the user removed collapses as one, its title with it.
-  const leaving = useLeavingRows("contact-groups", groups, (g) => g.section, (g) => g.contacts.length > 0 && g.contacts.every((c) => isMarkedRemoved(REMOVED_CONTACTS, c.contact)));
+  const leaving = useLeavingRows("contact-groups", groups, (g) => g.section, { marks: (g) => g.contacts.map((c) => [REMOVED_CONTACTS, c.contact] as const) });
   // Arrows, Home and End move between the rows of the open groups, across groups (D13).
   const onKeyDown = (e: KeyboardEvent) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-contact]");

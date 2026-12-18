@@ -1739,7 +1739,7 @@
 /* A row the user removed (components/leavingRows.tsx): it fades as its height, and the spacing that goes with it,
    go to nothing, the rows below moving up with it; inert, it takes no tap. The curve is a request's Accept's
    (screens/contacts/RequestButtons.tsx), so the two read as one motion. Reduced motion never starts it. */
-[data-layout="compact"] [data-leaving] {
+[data-layout="compact"] [data-collapsing] {
   box-sizing: border-box;
   min-height: 0;
   overflow: hidden;

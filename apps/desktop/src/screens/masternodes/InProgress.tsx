@@ -11,7 +11,7 @@ import { useBackend } from "../../api/queries";
 import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { isMarkedRemoved, Leaving, useLeavingRows, markRemoved, unmarkRemoved, type LeavingProps } from "../../components/leavingRows";
+import { Leaving, useLeavingRows, markRemoved, unmarkRemoved, type LeavingProps } from "../../components/leavingRows";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { mnErrorText } from "../../masternodes/model";
@@ -81,7 +81,10 @@ type GroupProps = { ops: readonly ProTxOperation[]; wallet: WalletSummary; netwo
  * group then collapses with it, its title too. */
 export function InProgressGroup(props: GroupProps) {
   const listed = inProgress(props.ops).length > 0 || conflicted(props.ops).length > 0;
-  const group = useLeavingRows("mn-operations-group", listed ? [props.ops] : [], () => "in-progress", (ops) => conflicted(ops).length === 0 && inProgress(ops).every((o) => isMarkedRemoved(REMOVED_OPS, o.id)));
+  const group = useLeavingRows("mn-operations-group", listed ? [props.ops] : [], () => "in-progress", {
+    marks: (ops) => inProgress(ops).map((o) => [REMOVED_OPS, o.id] as const),
+    when: (ops) => conflicted(ops).length === 0,
+  });
   return group.shown.map(({ row, key, leaving }) => (
     <Leaving key={key} leaving={leaving} onGone={() => group.done(key)}>
       {(leave) => <InProgressRows {...props} ops={row} leave={leave} />}

@@ -26,8 +26,8 @@ import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
 import { useReceived } from "../../payments/received";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
-import { useActionToast, useRefocus } from "../contacts/afterAction";
-import { isMarkedRemoved, Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
+import { staying, useActionToast, useRefocus } from "../contacts/afterAction";
+import { Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { RequestButtons, REMOVED_CONTACTS } from "../contacts/RequestButtons";
 import { ContactActionTopUp } from "../contacts/RequestButton";
 import { Page } from "../Routes";
@@ -56,7 +56,7 @@ function useRequestDone(walletId: string, pending: ContactSummaryInfo[], root: R
   const toast = useActionToast(walletId);
   const arm = useRefocus(
     (contact) => pending.some((c) => c.contact === contact),
-    (i) => root.current?.querySelectorAll<HTMLElement>(".bell-row.has-actions > .bell-row-open")[i] ?? heading(),
+    (i) => staying(root.current?.querySelectorAll<HTMLElement>(".bell-row.has-actions > .bell-row-open") ?? [])[i] ?? heading(),
   );
   return (o, contact, index) => {
     toast(o, false);
@@ -275,7 +275,7 @@ type RequestsProps = {
 /** "Contact requests" while it has any, and while the last one the user removed from it collapses: the section
  * then collapses with it, its title too (components/leavingRows.tsx). */
 function LeavingRequests(props: RequestsProps) {
-  const section = useLeavingRows("request-sections", props.contacts.length > 0 ? [props.contacts] : [], () => "requests", (rows) => rows.every((c) => isMarkedRemoved(REMOVED_CONTACTS, c.contact)));
+  const section = useLeavingRows("request-sections", props.contacts.length > 0 ? [props.contacts] : [], () => "requests", { marks: (rows) => rows.map((c) => [REMOVED_CONTACTS, c.contact] as const) });
   return section.shown.map(({ row, key, leaving }) => (
     <Leaving key={key} leaving={leaving} onGone={() => section.done(key)}>
       {(leave) => <Requests {...props} contacts={row} leave={leave} />}
@@ -306,30 +306,32 @@ function Requests({
         {requests && <span className="inbox-count">{contacts.length.toLocaleString(locale)}</span>}
       </h3>
       <ul className="bell-rows ph-group">
-        {rows.shown.map(({ row: c, key, leaving }, i) => {
+        {rows.shown.map(({ row: c, key, leaving }) => {
           const sub = subtitle(c);
           const request = requests?.get(c.contact);
+          // Its place among the requests still there: focus goes to the one that takes it.
+          const i = rows.shown.filter((s) => !s.leaving).findIndex((s) => s.row === c);
           return (
             <Leaving key={key} leaving={leaving} onGone={() => rows.done(key)}>
               {(leave) => (
-            <li className="bell-row has-actions" data-testid="bell-request" data-contact={c.contact} {...leave}>
-              <button type="button" className="bell-row-open" onClick={() => onOpen(c.contact)}>
-                {request?.fresh && <span className="bell-dot" aria-label={t("notifications.section.new")} role="img" />}
-                <Avatar letters={avatarLetters(c)} identity={c.contact} />
-                <span className="bell-row-text">
-                  <span className="bell-row-title">
-                    <bdi>{shownName(c)}</bdi>
-                  </span>
-                  {sub && (
-                    <span className="bell-row-sub">
-                      <bdi>{sub}</bdi>
+                <li className="bell-row has-actions" data-testid="bell-request" data-contact={c.contact} {...leave}>
+                  <button type="button" className="bell-row-open" onClick={() => onOpen(c.contact)}>
+                    {request?.fresh && <span className="bell-dot" aria-label={t("notifications.section.new")} role="img" />}
+                    <Avatar letters={avatarLetters(c)} identity={c.contact} />
+                    <span className="bell-row-text">
+                      <span className="bell-row-title">
+                        <bdi>{shownName(c)}</bdi>
+                      </span>
+                      {sub && (
+                        <span className="bell-row-sub">
+                          <bdi>{sub}</bdi>
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
-                {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
-              </button>
-              <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
-            </li>
+                    {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
+                  </button>
+                  <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
+                </li>
               )}
             </Leaving>
           );
