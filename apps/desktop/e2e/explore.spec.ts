@@ -253,6 +253,7 @@ for (const theme of THEMES) {
     };
     await openExplore(page, theme);
     await download(page);
+    await page.getByTestId("explore-scope-nearby").click();
     await shot("02-need-place");
     await page.getByTestId("explore-location").click();
     await page.getByTestId("explore-place-input").fill("New");
@@ -261,8 +262,9 @@ for (const theme of THEMES) {
     await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).click();
     await expect(page.getByTestId("explore-detail")).toBeVisible();
     await shot("04-nearby");
+    await page.getByTestId("explore-scope-all").click();
     await page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" }).click();
-    await expect(page.getByTestId("explore-detail-name")).toHaveText("Hudson Market");
+    await expect(page.getByTestId("gift-purchase-pane")).toContainText("Hudson Market");
     await shot("05-merchant-gift-card");
     await page.getByTestId("explore-filters").click();
     await shot("06-filters");
