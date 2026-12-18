@@ -86,6 +86,8 @@ export class OnboardingModel extends Model {
   wordCount: CreateCount = 12;
   /** Bumped each time a new create phrase is generated; lets the screen reset its local state. */
   phraseGeneration = 0;
+  /** Error from regenerating the phrase when changing 12 ↔ 24 words on `showPhrase`. */
+  wordCountError: string | null = null;
   /** Display only: filled while the phrase step shows, cleared when it ends. */
   phraseWords: string[] = [];
   /** Phrase positions (0-based) to confirm, ascending. */
@@ -194,12 +196,12 @@ export class OnboardingModel extends Model {
     if (this.step === "showPhrase" && this.flow === "create") {
       await this.#exclusive(async () => {
         if (this.step !== "showPhrase" || this.flow !== "create" || next === this.wordCount) return;
-        this.failure = null;
+        this.wordCountError = null;
         let phrase: string;
         try {
           phrase = await this.api.generateMnemonic(next);
         } catch (e) {
-          if (!this.#stale) this.failure = failureText(e);
+          if (!this.#stale) this.wordCountError = failureText(e);
           return;
         }
         if (this.#stale) return;
@@ -219,7 +221,7 @@ export class OnboardingModel extends Model {
       });
       return;
     }
-    if (this.busy) return;
+    if (this.busy || this.flow !== null) return;
     this.wordCount = next;
     this.changed();
   }
@@ -295,7 +297,7 @@ export class OnboardingModel extends Model {
   /** The user wrote the phrase down: hide it and draw the verify challenge (D4). */
   confirmWrittenDown() {
     if (this.step !== "showPhrase" || this.busy || !this.#phrase) return;
-    this.failure = null;
+    this.wordCountError = null;
     const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random, this.#check?.positions);
     this.verifyChallenge = challenge;
     this.verifyChips = chips;
@@ -551,7 +553,7 @@ export class OnboardingModel extends Model {
     switch (this.step) {
       case "hardware":
       case "showPhrase":
-        this.failure = null;
+        this.wordCountError = null;
         if (this.phone && this.flow === "create") {
           this.phraseWords = [];
           this.#go("backupOffer");
@@ -802,6 +804,8 @@ export class OnboardingModel extends Model {
 
   #showPhrase() {
     if (!this.#phrase) return;
+    this.failure = null;
+    this.wordCountError = null;
     this.phraseWords = wordsOf(this.#phrase);
     this.#resetVerify();
     this.#go("showPhrase");
@@ -884,6 +888,7 @@ export class OnboardingModel extends Model {
     this.phraseWords = [];
     this.#resetVerify();
     this.entry.clear();
+    this.wordCountError = null;
     this.failure = null;
     this.walletId = null;
     this.withBip39Passphrase = false;

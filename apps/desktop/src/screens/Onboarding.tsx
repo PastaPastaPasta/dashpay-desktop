@@ -921,6 +921,7 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
 
 export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; onUnsaved: (unsaved: boolean) => void }) {
   const t = useT();
+  const compact = useCompact();
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -944,20 +945,18 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
     model.setBip39Passphrase(text);
     edit({ text: "", confirmation: "" });
   };
-  const warning = (
-    <p className="onboarding-warning" role="note" data-testid="create-bip39-warning">
-      {t("onboarding.createPassphrase.warning")}
-    </p>
-  );
-  const addedStatus = (
-    <div className="onboarding-advanced" data-testid="create-bip39-passphrase">
-      {warning}
-      <p className="form-ok" role="status" data-testid="create-bip39-added">
+  const renderAdded = (interactive: boolean) => (
+    <div className="onboarding-advanced" data-testid={interactive ? "create-bip39-passphrase" : undefined} aria-hidden={interactive ? undefined : true}>
+      <p className="onboarding-warning" role={interactive ? "note" : undefined} data-testid={interactive ? "create-bip39-warning" : undefined}>
+        {t("onboarding.createPassphrase.warning")}
+      </p>
+      <p className="form-ok" role={interactive ? "status" : undefined} data-testid={interactive ? "create-bip39-added" : undefined}>
         {t("onboarding.createPassphrase.added")}
       </p>
       <DashButton
         variant="tintedGray"
-        data-testid="create-bip39-remove"
+        data-testid={interactive ? "create-bip39-remove" : undefined}
+        tabIndex={interactive ? undefined : -1}
         onClick={() => {
           setAcknowledged(false);
           model.setBip39Passphrase("");
@@ -967,7 +966,13 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
       </DashButton>
     </div>
   );
-  const summary = t(!open && customized ? "onboarding.options.custom" : "onboarding.advanced");
+  const warning = (
+    <p className="onboarding-warning" role="note" data-testid="create-bip39-warning">
+      {t("onboarding.createPassphrase.warning")}
+    </p>
+  );
+  // On a phone the link sits behind the sheet, so its label stays steady while the sheet opens.
+  const summary = t((compact ? customized : !open && customized) ? "onboarding.options.custom" : "onboarding.advanced");
   return (
     <>
       <AdvancedDisclosure testId="create-advanced" summary={summary} onOpenChange={setOpen}>
@@ -976,18 +981,20 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
             <SwitchInput
               data-testid="onboarding-24-words"
               checked={model.wordCount === 24}
-              disabled={model.busy}
-              onChange={(e) => void model.setWordCount(e.target.checked ? 24 : 12)}
+              aria-disabled={model.busy || undefined}
+              onChange={(e) => {
+                if (!model.busy) void model.setWordCount(e.target.checked ? 24 : 12);
+              }}
             />
             {t("onboarding.welcome.words24")}
           </label>
-          {model.failure && (
+          {model.wordCountError && (
             <p className="form-problem" role="alert" data-testid="onboarding-wordcount-error">
-              {model.failure}
+              {model.wordCountError}
             </p>
           )}
           {added ? (
-            open && <div className="onboarding-advanced-section">{addedStatus}</div>
+            open && <div className="onboarding-advanced-section">{renderAdded(true)}</div>
           ) : (
             <div className="onboarding-advanced-section" data-testid="create-bip39-passphrase">
               <span className="scan-start-title">{t("onboarding.createPassphrase.submit")}</span>
@@ -1027,7 +1034,7 @@ export function CreateAdvanced({ model, onUnsaved }: { model: OnboardingModel; o
           )}
         </div>
       </AdvancedDisclosure>
-      {added && !open && addedStatus}
+      {added && (compact || !open) && renderAdded(!open)}
     </>
   );
 }

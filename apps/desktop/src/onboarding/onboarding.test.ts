@@ -164,14 +164,34 @@ describe("onboarding view model: create", () => {
     expect(model.wordCount).toBe(12);
     expect(model.phraseWords).toEqual(WORDS);
     expect(model.phraseGeneration).toBe(gen);
-    expect(model.failure).toBeTruthy();
+    expect(model.wordCountError).toBeTruthy();
+    expect(model.failure).toBeNull();
     expect(model.keepsVaultChoice).toBe(true);
     // Proceeding with the existing phrase clears the error and finishes normally.
     model.confirmWrittenDown();
-    expect(model.failure).toBeNull();
+    expect(model.wordCountError).toBeNull();
     await solve(model);
     expect(model.step).toBe("done");
     expect(world.imports[0].mnemonic).toBe(PHRASE);
+  });
+
+  it("clears a failed import's error on Back to showPhrase and ignores off-step setWordCount", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    model.confirmWrittenDown();
+    // Changing wordCount off showPhrase during an active create flow does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
+    expect(world.generateCalls).toEqual([12]);
+    world.importErrors = [appError("io")];
+    await solve(model);
+    expect(model.step).toBe("failed");
+    expect(model.failure).toBeTruthy();
+    model.back();
+    expect(model.step).toBe("showPhrase");
+    expect(model.failure).toBeNull();
+    expect(model.wordCountError).toBeNull();
   });
 
   it("stays on showPhrase when regenerating on a phone, and cancel resets wordCount to 12", async () => {
@@ -180,6 +200,9 @@ describe("onboarding view model: create", () => {
     model.phone = true;
     await model.startCreate();
     expect(model.step).toBe("backupOffer");
+    // Changing wordCount on backupOffer (mid-create) does nothing.
+    await model.setWordCount(24);
+    expect(model.wordCount).toBe(12);
     model.backUpNow();
     expect(model.step).toBe("showPhrase");
     await model.setWordCount(24);
