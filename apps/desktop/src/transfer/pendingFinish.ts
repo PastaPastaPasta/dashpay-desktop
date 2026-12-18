@@ -7,7 +7,7 @@
 // `LATE_MS` after this device first saw it, across restarts).
 
 import { isAppError } from "../api/backend";
-import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome } from "../api/generated/types";
+import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome, TxCounterparty } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { Model } from "../onboarding/model";
 import type { QuietFinish } from "../shielded/flow";
@@ -30,6 +30,8 @@ export interface PendingTransfer {
   recipient?: string | null;
   paymentPlan?: string | null;
   recipientUnavailable?: boolean;
+  /** The username Send paid `recipient` as: the payment names them, never the address. */
+  recipientUser?: TxCounterparty | null;
 }
 
 /** A Shielded payment to someone else: its amount is on its way to them, not to a balance of this wallet. */
@@ -151,7 +153,7 @@ export class PendingFinisher extends Model {
     const now = this.now();
     const out: PendingTransfer[] = [];
     for (const s of this.#inputs.shields ?? [])
-      out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true });
+      out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true, recipientUser: s.recipientUser ?? null });
     for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, f.proved, now));
     return out;
   }

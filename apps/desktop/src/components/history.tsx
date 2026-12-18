@@ -132,7 +132,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{titleNode}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
-          {decor?.party && <span className="tx-row-party">{decor.party}</span>}
+          {/* Isolated, so a @username keeps its @ in front in a right-to-left window. */}
+          {decor?.party && <bdi className="tx-row-party">{decor.party}</bdi>}
           {noteLine && <span className="tx-row-note">{noteLine}</span>}
           {(decor?.party || noteLine) && date && (
             <span className="tx-row-sep" aria-hidden="true">
