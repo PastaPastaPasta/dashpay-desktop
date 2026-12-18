@@ -81,6 +81,7 @@ const refusedScreen = (folder: string, cause: string, detail: Detail, wayOut: Wa
 type Samples = { [K in ErrorData["kind"]]: { code: AppError["code"]; data: Extract<ErrorData, { kind: K }> } };
 
 const SAMPLES: Samples = {
+  notDispatched: { code: "storage", data: { kind: "notDispatched" } },
   hardware: { code: "hardware", data: { kind: "hardware", reason: "mismatch" } },
   dexSellLimit: { code: "invalid_argument", data: { kind: "dexSellLimit", duffs: 200_000, minimum: true } },
   sharedMessage: { code: "masternodes.shared_message", data: { kind: "sharedMessage", reason: "bad_signature", share: 2 } },

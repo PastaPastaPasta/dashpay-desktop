@@ -4237,6 +4237,23 @@ select.verbatim,
   min-width: 0;
 }
 
+/* Max while it works out the most: a spinner over its label, in the same box. */
+.amount-entry > .amount-max {
+  position: relative;
+}
+
+.amount-entry > .amount-max[aria-busy="true"] > .amount-max-label {
+  opacity: 0;
+}
+
+.amount-entry > .amount-max > .spinner {
+  position: absolute;
+  inset: 0;
+  width: 1em;
+  height: 1em;
+  margin: auto;
+}
+
 /* MP-01: the fiat toggle keeps its width, and the other unit sits under the field. */
 .amount-toggle {
   flex: none;
@@ -4548,6 +4565,13 @@ select.verbatim,
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.pay-trezor-source {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  overflow-wrap: anywhere;
 }
 
 .pay-from > legend {
@@ -5204,6 +5228,39 @@ select.verbatim,
 .receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
   align-self: center;
   text-align: center;
+}
+
+.receive-address-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+}
+
+.detail-value .receive-address-line {
+  justify-content: flex-start;
+}
+
+.receive-address-line .copy-value {
+  align-items: center;
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-footnote-size);
+}
+
+.receive-verify {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-accent);
+  background: transparent;
+}
+
+.receive-verify:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
 }
 
 .receive-columns > .receive-card > .card-actions {
@@ -6018,6 +6075,110 @@ select.verbatim,
 
 .secret-form .form-problem:empty {
   display: none;
+}
+
+.trezor-address {
+  text-align: center;
+  padding: var(--dw-space-l) var(--dw-space-s);
+  background: var(--dw-role-field-fill);
+  border-radius: var(--dw-radius-standard);
+  font-size: var(--dw-type-body-size);
+}
+
+.sheet-small:has(.trezor-pin) {
+  width: 360px;
+}
+
+.trezor-pin .sheet-text {
+  text-align: center;
+  text-wrap: balance;
+}
+
+.trezor-pin-entered,
+.trezor-pin-grid {
+  width: min(100%, 232px);
+  align-self: center;
+}
+
+.trezor-pin-entered {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 40px;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+.trezor-pin-dots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, 6px);
+  place-content: center;
+  gap: 3px;
+  margin: 0 40px;
+}
+
+.trezor-pin-dots > [aria-hidden] {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--dw-role-accent);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+}
+
+.trezor-erase:disabled {
+  color: var(--dw-role-text-secondary);
+  opacity: var(--dw-opacity-disabled);
+}
+
+.trezor-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--dw-space-s);
+}
+
+.trezor-pin-cell {
+  display: grid;
+  place-items: center;
+  block-size: 60px;
+  padding: 0;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-standard);
+  color: var(--dw-role-text-secondary);
+  background: var(--dw-role-card-raised);
+  cursor: pointer;
+}
+
+.trezor-pin-cell::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trezor-erase:hover:not(:disabled),
+.trezor-pin-cell:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+.trezor-pin-cell:active:not(:disabled) {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+.trezor-pin-cell:disabled {
+  cursor: default;
+  opacity: var(--dw-opacity-disabled);
 }
 
 .strength {
@@ -10800,6 +10961,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-s);
 }
 
+.mg-check .mg-field-help {
+  display: block;
+}
+
 /* Vote sheet: masternodes with a checkbox, their weight and current vote. */
 .mg-nodes {
   margin: 0;
@@ -10852,6 +11017,56 @@ details[open]:not(.row-menu) > summary::before,
   text-align: end;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Withdraw all rewards: an evonode, where its withdrawal pays or how it went, and its amount. */
+.mg-reward-nodes .mg-node {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes.mg-reward-plain .mg-node {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.mg-reward-nodes .mg-node > label,
+.mg-reward-nodes .mg-node-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mg-reward-nodes .mg-node-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mg-node-amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* My masternodes' summary: Withdraw all rewards under its two figures. */
+.mg-summary > .mg-summary-action {
+  grid-column: 1 / -1;
+  margin-top: var(--dw-space-m);
+  border-inline-start: 0;
+}
+
+/* Import keys: what is pasted reads as dots, as Add a key's field does. */
+.mg-secret-lines {
+  -webkit-text-security: disc;
+}
+
+.mg-import-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 /* A username vote's present choice names its contender: "Alice (8ZtW…R97P)". */
@@ -10911,6 +11126,15 @@ details[open]:not(.row-menu) > summary::before,
 .dropdown-menu[data-placement="above"] {
   top: auto;
   bottom: calc(100% + var(--dw-space-xxs));
+}
+
+/* The rows, in one box of their own (components/Dropdown.tsx): a phone reveals them, not the panel. */
+.dropdown-rows,
+.dropdown-rows > ul {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 @keyframes dropdown-in {

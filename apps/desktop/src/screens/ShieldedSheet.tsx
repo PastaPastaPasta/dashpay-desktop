@@ -1,6 +1,7 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
 // shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
+import { tipName } from "../dashpay/tips";
 import { createContext, useContext, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
@@ -94,6 +95,8 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
   // Pay's sends name their recipient; Transfer's moves, the wallet's own balance.
   const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
+  // A payment to a username names them, never the address they publish.
+  const paidUser = request?.kind === "send" && request.tip ? tipName(request.tip) : undefined;
   const unshield = quote.expectedDuffs !== null;
   const payoutFee = unshield ? payoutFeeCredits(quote.credits, quote.expectedDuffs!) : 0n;
   return (
@@ -103,8 +106,9 @@ export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
       source="shielded"
       remember={remember}
       recipient={!!send}
-      destination={send ? undefined : t(`transfer.pools.${pool}`)}
-      address={send?.to}
+      destination={send ? paidUser : t(`transfer.pools.${pool}`)}
+      destinationVerbatim={!!paidUser}
+      address={paidUser ? undefined : send?.to}
       addressId="shielded-quote-to"
       received={unshield ? BigInt(quote.expectedDuffs!) * CREDITS_PER_DUFF : BigInt(quote.credits)}
       receivedId={unshield ? "shielded-quote-receive" : "shielded-quote-amount"}

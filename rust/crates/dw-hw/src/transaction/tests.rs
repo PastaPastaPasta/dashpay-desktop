@@ -67,7 +67,20 @@ fn fixture() -> (ExtendedPubKey, Psbt, KeyPaths, DerivationPath) {
 }
 
 pub(crate) fn emulator_payment() {
-    let (key, psbt, paths, change) = fixture();
+    let (key, mut psbt, mut paths, change) = fixture();
+    if std::env::var_os("DW_TREZOR_LOCKED_ONE").is_some() {
+        for index in 2..128 {
+            let mut data = psbt.inputs[0].clone();
+            let prev = data.non_witness_utxo.as_mut().unwrap();
+            prev.lock_time = index as u32;
+            let mut input = psbt.unsigned_tx.input[0].clone();
+            input.previous_output.txid = prev.txid();
+            psbt.unsigned_tx.output[1].value += prev.output[0].value;
+            psbt.unsigned_tx.input.push(input);
+            psbt.inputs.push(data);
+            paths.insert(index, paths[&0].clone());
+        }
+    }
     let payment = Payment::new(&key, &psbt, &paths, Some((1, change))).unwrap();
     let signed = crate::session(Emulator::new(true), key.network, Some(&key), |device, _| {
         payment.exchange(device)

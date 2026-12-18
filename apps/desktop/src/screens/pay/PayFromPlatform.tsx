@@ -4,7 +4,7 @@
 
 import { summaryMark } from "../../components/stepSummary";
 import { leaveFinishedFlow } from "../../app/navigation";
-import type { TipRecipient } from "../../dashpay/tips";
+import { tipName, type TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
 import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
@@ -39,18 +39,18 @@ function Row({ label, testId, children, total, address }: { label: string; testI
   );
 }
 
-function ConfirmRows({ q, credits }: { q: PlatformSendQuote; credits: (c: string) => string }) {
+function ConfirmRows({ q, credits, who }: { q: PlatformSendQuote; credits: (c: string) => string; who?: string }) {
   const t = useT();
   const recipientGets = String(BigInt(q.amountCredits) - BigInt(q.feeCredits));
   const taken = q.feeFromAmount ? q.credits : String(BigInt(q.amountCredits) + BigInt(q.feeCredits));
   return (
     <>
-      <dl className="detail-list topup-quote" data-testid="platform-send-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: credits(q.amountCredits) }), t("components.pinStep.tail.send", { who: q.to }))}>
+      <dl className="detail-list topup-quote" data-testid="platform-send-confirm" {...summaryMark(t("components.pinStep.action.send", { amount: credits(q.amountCredits) }), t("components.pinStep.tail.send", { who: who ?? q.to }))}>
         <Row label={C.rows.from} testId="platform-send-confirm-from">
           {C.rows.fromValue}
         </Row>
-        <Row label={C.rows.to} testId="platform-send-confirm-to" address>
-          {q.to}
+        <Row label={C.rows.to} testId="platform-send-confirm-to" address={!who}>
+          {who ? <span className="verbatim">{who}</span> : q.to}
         </Row>
         <Row label={C.rows.amount} testId="platform-send-confirm-amount">
           {q.feeFromAmount ? C.rows.amountEverything(credits(q.amountCredits)) : <bdi dir="ltr">{credits(q.amountCredits)}</bdi>}
@@ -92,7 +92,10 @@ function SendSheet({
   activity,
   onClose,
   onRetry,
+  onLeave = leaveFinishedFlow,
 }: {
+  /** Leaves a payment shown as sent (by default, back to where Send was opened from): `paid`, the username it paid. */
+  onLeave?: (paid?: TipRecipient) => void;
   flow: PlatformSendFlow;
   confirmed: Confirmed | null;
   credits: (c: string) => string;
@@ -109,7 +112,7 @@ function SendSheet({
   // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
   const finish = () => {
     close();
-    if (sent && !flow.running) leaveFinishedFlow();
+    if (sent && !flow.running) onLeave(confirmed?.tip);
   };
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
@@ -119,7 +122,7 @@ function SendSheet({
         {step === "confirm" && q && confirmed && (
           <>
             <p className="sheet-text">{C.confirmText}</p>
-            <ConfirmRows q={q} credits={credits} />
+            <ConfirmRows q={q} credits={credits} who={confirmed.tip && tipName(confirmed.tip)} />
             <div className="sheet-actions">
               <DashButton variant="tintedGray" size="large" data-testid="platform-send-cancel" disabled={flow.running} onClick={close}>
                 {C.cancel}
@@ -247,7 +250,7 @@ export const platformSendMayLand = (walletId: string) => landingSends.has(wallet
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
 
-export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
+export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, onLeave, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; onLeave?: (paid?: TipRecipient) => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
   const flow = useModel(sendFor(b, walletId));
@@ -355,7 +358,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, re
 
   const sheet = (
     <>
-      {sheetOpen && !sentInBackground && <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />}
+      {sheetOpen && !sentInBackground && <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} onLeave={onLeave} />}
       <GrantSheet grants={flow.grants} />
     </>
   );
@@ -401,9 +404,11 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, re
   return (
     <>
       {notKept}
-      <p className="placeholder-note" data-testid="platform-send-intro">
-        {C.intro}
-      </p>
+      {!tip && (
+        <p className="placeholder-note" data-testid="platform-send-intro">
+          {C.intro}
+        </p>
+      )}
       <FormField label={t("pay.form.amount", { unit: shown.name })} error={amount.error} hint={max ? C.max : balance.data ? C.from(credits(balance.data.credits)) : null}>
         {(p) => (
           <span className="amount-entry">

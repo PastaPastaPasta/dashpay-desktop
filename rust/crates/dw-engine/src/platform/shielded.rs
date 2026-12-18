@@ -731,30 +731,41 @@ impl DashPay {
         .await
     }
 
+    /// What paying `amount_duffs` to the Shielded address `to` from the
+    /// Core balance costs. With `coins` (coin control), from those coins
+    /// alone: the quote is bound to them, and refused when one cannot fund
+    /// an asset lock (`coins_locked`) or they do not cover it.
     pub async fn shield_payment_quote(
         &self,
         to: String,
         amount_duffs: u64,
+        coins: Option<Vec<dashcore::OutPoint>>,
     ) -> Result<ShieldQuote, ShieldedError> {
-        on_pool_keyset(
-            &self.session,
-            self.wallet_id,
-            move |session, lib| async move {
-                pool::payment_quote(&session, &lib, &to, amount_duffs).await
-            },
-        )
+        let wallet = self.wallet_id;
+        on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            match coins {
+                None => pool::payment_quote(&session, &lib, &to, amount_duffs).await,
+                Some(coins) => {
+                    pool::chosen_payment_quote(&session, wallet, &lib, &to, amount_duffs, &coins)
+                        .await
+                }
+            }
+        })
         .await
     }
 
+    /// Pays `amount_duffs` to the Shielded address `to` under `grant`, with
+    /// `coins` from those coins alone, as quoted.
     pub async fn shield_payment(
         &self,
         to: String,
         amount_duffs: u64,
         grant: String,
+        coins: Option<Vec<dashcore::OutPoint>>,
     ) -> Result<ShieldOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            pool::shield_to(
+            pool::shield_from(
                 &session,
                 wallet,
                 &lib,
@@ -763,6 +774,7 @@ impl DashPay {
                 },
                 &grant,
                 Some(&to),
+                coins.as_deref(),
             )
             .await
         })

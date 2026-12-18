@@ -11,6 +11,7 @@ import { JoinDashPayPage } from "./JoinDashPay";
 type PoolBalances = ReturnType<typeof usePoolBalances>;
 
 const state = vi.hoisted(() => ({
+  trezor: false,
   inputs: null as unknown as StatusInputs,
   quote: { totalDuffs: 3_002_260, availableDuffs: 1_000_000 } as { totalDuffs: number; availableDuffs: number } | undefined,
   readiness: null as ShieldedReadiness | null,
@@ -25,6 +26,7 @@ vi.mock("../../api/queries", async (original) => ({
   ...(await original<typeof import("../../api/queries")>()),
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
+  useWallets: () => ({ data: [{ walletId: "w", trezor: state.trezor }] }),
 }));
 vi.mock("../../coinjoin/queries", async (original) => ({
   ...(await original<typeof import("../../coinjoin/queries")>()),
@@ -41,6 +43,7 @@ vi.mock("../../dashpay/queries", async (original) => ({
 
 function renderPage(opts: {
   network?: NetworkKind;
+  trezor?: boolean;
   status?: DashPayStatus;
   availableDuffs?: number;
   discreet?: boolean;
@@ -48,6 +51,7 @@ function renderPage(opts: {
 } = {}) {
   const kind = opts.network ?? "mainnet";
   const unitName = kind === "mainnet" ? "DASH" : "tDASH";
+  state.trezor = !!opts.trezor;
   state.inputs = {
     status: opts.status ?? { kind: "noIdentity", reason: null },
     statusError: false,
@@ -74,6 +78,14 @@ describe("JoinDashPayPage shortfall on mainnet", () => {
   beforeEach(() => {
     resetWizards();
     ui.set({ route: "joinDashPay", invitation: null });
+  });
+
+  it("reserves the watch-only explanation for unpaired accounts", () => {
+    const status = { kind: "noIdentity", reason: "watchOnly" } as const;
+    expect(renderPage({ status })).toContain(JOIN_COPY.watchOnly);
+    const paired = renderPage({ status, trezor: true });
+    expect(paired).not.toContain(JOIN_COPY.watchOnly);
+    expect(paired).toContain("Use a separate software wallet to join.");
   });
 
   it("shows the plain shortfall on mainnet when Shielded readiness is unread and balance is short", () => {

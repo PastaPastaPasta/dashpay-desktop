@@ -371,6 +371,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// A draft PSBT failed local checks before reaching the broadcaster.
+    NotDispatched,
     #[serde(rename = "hardware")]
     Hardware { reason: HardwareReason },
     /// The provider's input-amount bound for a DASH sell quote.
@@ -726,6 +728,16 @@ pub enum HardwareReason {
     Usb,
     Transport,
     Firmware,
+    Model,
+    Version,
+    Backup,
+    Safety,
+    Universal,
+    NotReady,
+    WrongPin,
+    PinTimeout,
+    PassphraseMismatch,
+    InvalidInput,
     Refused,
     Cancelled,
     Protocol,
@@ -735,7 +747,8 @@ pub enum HardwareReason {
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
-    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
+    Missing, Multiple, Busy, Usb, Transport, Firmware, Model, Version, Backup, Safety, Universal,
+    NotReady, WrongPin, PinTimeout, PassphraseMismatch, InvalidInput, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).

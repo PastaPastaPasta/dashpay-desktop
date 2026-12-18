@@ -9,7 +9,8 @@
 #            on stable vX.Y.Z tags also packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
 #            on a candidate, macos-sign then signs, notarizes and staples it with CI's Developer ID;
 #   windows  an unsigned NSIS .exe installer;
-#   linux    an x86_64 AppImage and .deb, built on ubuntu-22.04 so they need glibc 2.35 at most;
+#   linux    an x86_64 AppImage and .deb, built on ubuntu-22.04 so they need glibc 2.35 at most; the
+#            AppImage bundles the pinned WebKitGTK the webkitgtk job builds on 22.04 (#2160), not 22.04's own;
 #   flatpak  a Flatpak bundle (GNOME runtime) repackaging the linux job's .deb;
 #   android  the phone app as an unsigned arm64 release APK (decide: mobile, every build but a stable tag or a signed
 #            candidate); on a candidate, android-sign then signs it with CI's candidate Android key;
@@ -178,6 +179,7 @@ jobs:
       - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
       - run: ci/github/linux-glibc-floor-test.sh
+      - run: ci/github/webkitgtk-build-test.sh
       - run: python3 -I ci/github/download-retries-test.py
       - run: ci/github/tauri-bundler-tools-test.sh
       - run: python3 -I ci/github/appimage-runtime-test.py
@@ -677,12 +679,36 @@ jobs:
           path: ${{ runner.temp }}/launch/
           if-no-files-found: warn
 
+  # The WebKitGTK the AppImage bundles (#2160): the pinned upstream (ci/github/webkitgtk.pin) built
+  # on ubuntu-22.04, so it is current and still needs glibc 2.35 at most. Its own job, in parallel
+  # with the macOS and Windows builds: the linux job below installs its /usr tree over 22.04's own
+  # WebKitGTK (2.50.4) before bundling. From source on every run, no Actions cache, as everywhere here.
+  webkitgtk:
+    name: WebKitGTK (pinned, Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    needs: decide
+    if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: ci/github/linux-free-disk.sh
+      - name: Build the pinned WebKitGTK
+        run: ci/github/webkitgtk-build.sh build "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webkitgtk-jammy
+          path: ${{ runner.temp }}/webkitgtk/
+          if-no-files-found: error
+
   # Ubuntu 22.04, not 24.04: the AppImage and .deb then need glibc 2.35 at most, so they start on Ubuntu
-  # 22.04 and Debian 12 (PK-01) as well as newer systems (#2155). The AppImage bundles 22.04's WebKitGTK.
+  # 22.04 and Debian 12 (PK-01) as well as newer systems (#2155).
   linux:
     name: Linux AppImage and .deb
     runs-on: ubuntu-22.04
-    needs: decide
+    needs: [decide, webkitgtk]
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 120
     env:
@@ -701,6 +727,24 @@ jobs:
         uses: ./.github/actions/linux-host-deps
         with:
           cache: 'false'
+      # The pinned WebKitGTK over 22.04's own, before anything compiles or bundles: the AppImage
+      # then bundles it (#2160). The .deb keeps using the system's WebKitGTK, so 22.04's own two
+      # libraries are kept aside first: the .deb's binary must import nothing they lack (below).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webkitgtk-jammy
+          path: ${{ runner.temp }}/webkitgtk
+      - name: Install the pinned WebKitGTK
+        run: |
+          mkdir -p "$RUNNER_TEMP/webkitgtk-2204"
+          cp -L /usr/lib/x86_64-linux-gnu/lib{webkit2gtk,javascriptcoregtk}-4.1.so.0 "$RUNNER_TEMP/webkitgtk-2204/"
+          echo "Ubuntu 22.04's own WebKitGTK: $(pkg-config --modversion webkit2gtk-4.1)"
+          sudo tar --no-same-owner -xf "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar" -C /
+          sudo ldconfig
+          pinned=$(ci/github/webkitgtk-build.sh version)
+          got=$(pkg-config --modversion webkit2gtk-4.1)
+          echo "installed WebKitGTK: $got (pinned $pinned)"
+          [[ "$got" == "$pinned" ]] || { echo "::error::installed WebKitGTK is $got, pinned $pinned" >&2; exit 1; }
       # Only that toolchain, as in rust-linux.
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
@@ -754,13 +798,20 @@ jobs:
       - name: Stage the bundles
         run: |
           appimage=$(ci/github/release-stage.sh "$RUNNER_TEMP/dist" "$VERSION" linux-x86_64.AppImage 'release/bundle/appimage/*.AppImage')
-          ci/github/release-stage.sh "$RUNNER_TEMP/dist" "$VERSION" linux-amd64.deb 'release/bundle/deb/*.deb'
+          deb=$(ci/github/release-stage.sh "$RUNNER_TEMP/dist" "$VERSION" linux-amd64.deb 'release/bundle/deb/*.deb')
           chmod +x "$appimage"
           echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/deb-root"
+          echo "DEB_BINARY=$RUNNER_TEMP/deb-root/usr/bin/dashpay-desktop" >> "$GITHUB_ENV"
       - name: The AppImage embeds the pinned runtime
         run: python3 -I ci/github/appimage-runtime.py appimage "$APPIMAGE"
-      - name: The binary and the AppImage need glibc 2.35 at most (Ubuntu 22.04, Debian 12)
-        run: ci/github/linux-glibc-floor.sh 2.35 rust/target/release/dashpay-desktop "$APPIMAGE"
+      # The .deb's own binary, not rust/target's: the file users get.
+      - name: The .deb's binary and the AppImage need glibc 2.35 at most (Ubuntu 22.04, Debian 12)
+        run: ci/github/linux-glibc-floor.sh 2.35 "$DEB_BINARY" "$APPIMAGE"
+      - name: The AppImage bundles the pinned WebKitGTK
+        run: ci/github/webkitgtk-build.sh check-appimage "$APPIMAGE" "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar"
+      - name: The .deb's binary runs on Ubuntu 22.04's own WebKitGTK
+        run: ci/github/webkitgtk-build.sh check-symbols "$DEB_BINARY" "$RUNNER_TEMP"/webkitgtk-2204/*.so.0
       - name: Launch the AppImage under Xvfb and take a screenshot
         run: |
           read -ra args <<<"$LAUNCH_ARGS"
@@ -906,9 +957,9 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           "$JAVA_HOME_17_X64/bin/java" -version
-      # The library is linked twice (the CLI's build, then Gradle's), the second time with the Gradle daemon up: about
-      # 15 GiB at its peak, measured on 4 jobs, on a 16 GB runner whose third trial run died there.
-      - name: 16 GiB of swap for the second link
+      # The library's thin-LTO link is the job's memory peak; it once ran twice, the second time beside the Gradle
+      # daemon, and runners died in it (#2520). mobile-cargo now links it once; the swap stays as a margin.
+      - name: 16 GiB of swap, a margin for the library's link
         run: |
           sudo fallocate -l 16G /dw-swap
           sudo chmod 600 /dw-swap
@@ -923,10 +974,18 @@ jobs:
         run: |
           free -h
           df -h / "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/android-diag"
+          # Every 15 s: memory and swap in use and the three largest processes, for android-diag.
+          while sleep 15; do
+            echo "$(date -u +%T) $(free -m | awk '/^Mem:/{u=$3} /^Swap:/{s=$3} END{printf "used=%dM swap=%dM", u, s}')" \
+              "$(ps -eo rss=,comm= --sort=-rss | head -n 3 | awk '{printf "%s=%dM ", $2, $1/1024}')"
+          done >"$RUNNER_TEMP/android-diag/memory.log" &
+          echo "SAMPLER_PID=$!" >> "$GITHUB_ENV"
           ci/github/android-release-build.sh "$RUNNER_TEMP/android" "$VERSION"
       - name: Memory and disk snapshot
         if: always()
         run: |
+          [[ -z "${SAMPLER_PID:-}" ]] || kill "$SAMPLER_PID" 2>/dev/null || true
           mkdir -p "$RUNNER_TEMP/android-diag"
           {
             echo "=== free -h ==="
@@ -935,6 +994,9 @@ jobs:
             df -h / "$RUNNER_TEMP"
             echo "=== dmesg oom/kill ==="
             dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -n 20 || true
+            echo "=== peak of memory.log (used + swap) ==="
+            awk '{u=$2; s=$3; gsub(/[^0-9]/, "", u); gsub(/[^0-9]/, "", s); if (u + s > m) {m = u + s; l = $0}}
+              END {print m "M: " l}' "$RUNNER_TEMP/android-diag/memory.log" || true
           } | tee "$RUNNER_TEMP/android-diag/resources.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -1121,13 +1183,13 @@ jobs:
   # The only job with write permissions. Reached by a push to main or to a v* tag only.
   publish:
     name: Publish (releases, continuous, attestations)
-    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]
+    needs: [decide, checksums, script-tests, script-tests-macos, dashpay-desktop-rc-feed]
     # Two independent conditions: the trigger, and the decide job's verdict. The status checks are explicit
     # because macos-sign and dashpay-desktop-rc-feed are skipped on every run but a signed candidate, and a skipped
     # ancestor skips a job whose `if` has no status function. They name each job instead of using failure(), which
     # also counts the flatpak job, an ancestor through checksums: checksums succeeds only when every build it
     # needs did, the Flatpak's failure aside where its if: allows it.
-    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
+    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && needs.script-tests-macos.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

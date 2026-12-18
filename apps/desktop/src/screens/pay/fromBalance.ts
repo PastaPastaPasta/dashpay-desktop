@@ -22,6 +22,8 @@ import type { StepSummary } from "../../components/stepSummary";
 import { platformHoldText } from "../../api/platformHold";
 import type { CoinChoice } from "./model";
 import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
+import { kindFrom, publishedKinds, type Published } from "../../dashpay/tips";
+import { routeOf } from "../../transfer/model";
 
 export type PaySource = PaymentSourceName | "mixed";
 
@@ -52,7 +54,9 @@ export interface FromInputs {
   mixedHeld?: number;
   recipientPool?: "platform" | "shielded";
   directAddress?: boolean;
-  tip?: boolean;
+  /** The recipient is a username, paid at an address they publish: each balance pays its own kind of
+   * address, so a row whose kind they do not publish names the balance that pays them. */
+  payUser?: Published;
   /** The typed address's kind, once read: every source can be picked for it, and a pair this form
    * does not send says which move comes first (sendMatrix.ts). */
   dest?: SendDest;
@@ -142,10 +146,15 @@ export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
   const shown = (duffs: number | undefined) => (duffs === undefined || i.discreet ? null : i.amount(duffs));
   const routed = (source: PaySource): { reason: string | null; next?: FromRow["next"] } => {
+    if (i.payUser) {
+      const to = publishedKinds(i.payUser)[0];
+      if (to === undefined || kindFrom(source, i.payUser) !== null) return { reason: null };
+      if (source === "mixed") return { reason: to === "platform" ? t("pay.route.moveFirst.mixedToPlatform") : t("dashpay.tips.payFrom", { balance: LABEL[to] }), next: "mixedToShielded" };
+      const move = routeOf(source, to);
+      return { reason: t("dashpay.tips.payFrom", { balance: LABEL[to] }), next: move === "unsupported" ? null : move };
+    }
     if (!i.directAddress || i.dest === undefined) return { reason: null };
     const route = pairRoute(source, i.dest);
-    if (i.tip && route.kind === "coreToShielded") return { reason: t("dashpay.tips.shieldedOnly") };
-    if (i.tip && route.kind === "twoStep") return { reason: t("dashpay.tips.directOnly") };
     const reason = pairNote(route, LABEL[source]);
     return reason === null ? { reason } : { reason, next: nextMove(route) };
   };

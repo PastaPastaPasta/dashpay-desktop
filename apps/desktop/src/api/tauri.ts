@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Backend } from "./backend";
 import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
+import { runTrezorOperation, type TrezorPromptApi } from "./trezorPrompt";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
@@ -60,6 +61,12 @@ export async function releaseListeners(): Promise<void> {
 
 /** The page's live event subscriptions (tests). */
 export const liveListenerCount = () => liveListeners.size;
+
+const TREZOR_PROMPTS: TrezorPromptApi = {
+  trezorCancel: (operationId) => cmd.trezorCancel(operationId),
+  trezorPrompt: (operationId) => cmd.trezorPrompt(operationId),
+  trezorReply: (operationId, promptId, answer, confirmation) => cmd.trezorReply(operationId, promptId, answer, confirmation),
+};
 
 /** The one `Backend`: dw-app's commands over IPC. In a fixture build outside Tauri the IPC is
  * the fixture backend's mock (src/fixture), so both modes run this same code. */
@@ -421,12 +428,15 @@ export class IpcBackend implements Backend {
   renameWallet = cmd.renameWallet;
   removeWallet = cmd.removeWallet;
   importWatchOnly = cmd.importWatchOnly;
-  trezorAccount = cmd.trezorAccount;
+  trezorAccount = () => runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorAccount(operationId));
   importTrezorAccount = cmd.importTrezorAccount;
   trezorMessageSupported = cmd.trezorMessageSupported;
-  trezorVerifyAddress = cmd.trezorVerifyAddress;
-  trezorSignMessage = cmd.trezorSignMessage;
-  trezorSignPsbt = cmd.trezorSignPsbt;
+  trezorVerifyAddress = (walletId: string, address: string) =>
+    runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorVerifyAddress(walletId, address, operationId));
+  trezorSignMessage = (walletId: string, address: string, message: string, grantId: string) =>
+    runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorSignMessage(walletId, address, message, grantId, operationId));
+  trezorSignPsbt = (walletId: string, psbt: string, grantId: string, signal?: AbortSignal) =>
+    runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorSignPsbt(walletId, psbt, grantId, operationId), signal);
   accountXpub = cmd.accountXpub;
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;
@@ -606,7 +616,7 @@ export class IpcBackend implements Backend {
   verifyMessage = cmd.verifyMessage;
   analyzePsbt = cmd.analyzePsbt;
   signPsbt = cmd.signPsbt;
-  broadcastPsbt = cmd.broadcastPsbt;
+  broadcastPsbt = (psbt: string, draft?: number) => cmd.broadcastPsbt(psbt, draft ?? null);
   draftCreateUnsigned = cmd.draftCreateUnsigned;
   lockOutpoints = cmd.lockOutpoints;
   unlockOutpoints = cmd.unlockOutpoints;
@@ -647,6 +657,8 @@ export class IpcBackend implements Backend {
   mnSetLabel = cmd.mnSetLabel;
   mnAttachKey = cmd.mnAttachKey;
   mnDetachKey = cmd.mnDetachKey;
+  mnImportKeys = cmd.mnImportKeys;
+  mnImportKeysFile = cmd.mnImportKeysFile;
   mnKeys = cmd.mnKeys;
   mnRevealKey = cmd.mnRevealKey;
   mnRegistrationKeys = cmd.mnRegistrationKeys;

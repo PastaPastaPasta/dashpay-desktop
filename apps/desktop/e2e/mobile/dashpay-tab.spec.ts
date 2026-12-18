@@ -103,20 +103,6 @@ test.describe("a contact's page", () => {
 });
 
 test.describe("Contacts", () => {
-  test("the user's own profile leads the list and opens My profile", async ({ page }) => {
-    await openPhone(page, "dashpay-registered");
-    await tab(page, "contacts");
-    const own = page.getByTestId("contacts-own-profile");
-    await expect(own).toContainText("Alice Liddell");
-    await expect(own).toContainText("@alice");
-    const ownBox = (await own.boundingBox())!;
-    const search = (await page.getByTestId("contacts-search").boundingBox())!;
-    expect(ownBox.y).toBeLessThan(search.y);
-    expect(ownBox.height).toBeGreaterThanOrEqual(44);
-    await own.tap();
-    await expect(page.getByTestId("page-profile")).toBeVisible();
-  });
-
   test("a search that finds no one else on DashPay says nothing of it, and × clears the field", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");

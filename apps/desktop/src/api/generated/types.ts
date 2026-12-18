@@ -1759,7 +1759,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -1905,7 +1905,7 @@ rateAt: number, source: RateSourceName, };
  * What a file is for: the dialog's title and filter, and the largest file
  * `open_file` reads.
  */
-export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution";
+export type FilePurpose = "psbt" | "csv" | "historyCsv" | "walletBackup" | "walletFile" | "coreExport" | "qrImage" | "avatarImage" | "sharedMasternodeMessage" | "standbyDissolution" | "masternodeKeys";
 
 /**
  * Tools ▸ Repair "Finish transfers". The totals count the unfinished
@@ -2108,7 +2108,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -2401,6 +2401,19 @@ export type KeyChangeView = { requested: KeyBase,
 current: KeyBase | null, funder: boolean, };
 
 export type KeyCheckName = "matched" | "key_mismatch" | "unchecked";
+
+/**
+ * One imported key's result for one masternode: `line` is its line in the
+ * text, from 1; `proTxHash` only once it is a masternode's (a key written
+ * in its place is never repeated); `roles` are the roles `result` speaks
+ * of; `tracked`: the import started tracking the masternode. Never the key.
+ */
+export type KeyImportLine = { line: number, proTxHash: string | null, result: KeyImportResultName, roles: Array<AttachedKeyRoleName>, tracked: boolean, };
+
+/**
+ * What became of one imported key for one masternode (`mn_import_keys`).
+ */
+export type KeyImportResultName = "added" | "already_added" | "key_exists" | "invalid" | "not_found" | "unknown_masternode" | "no_role" | "unavailable" | "failed";
 
 /**
  * Raw key material for "Import from hdseed, xprv or listdescriptors". A
@@ -4091,7 +4104,7 @@ externalSent: number | null,
  * The unsigned transaction's txid: the same for every copy of the
  * payment whatever its signatures or other PSBT fields (U-05 D40).
  */
-unsignedTxid: string, };
+unsignedTxid: string, finalizedTxid: string | null, };
 
 /**
  * `PsbtFailure`: a PSBT could not be read, signed or sent.
@@ -5835,6 +5848,8 @@ export type TransfersReport = { kind: LockKind, resumed: number, completed: numb
 
 export type TrezorAccount = { xpub: string, firstAddress: string, };
 
+export type TrezorPrompt = { "kind": "pin", promptId: string, } | { "kind": "passphrase", promptId: string, } | { "kind": "pairPassphrase", promptId: string, } | { "kind": "pairAddress", promptId: string, address: string, };
+
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).
  */
@@ -6634,7 +6649,7 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**
@@ -6648,7 +6663,7 @@ dpnsUsername: string | null,
 /**
  * No signing keys are available (the vault holds no seed for it).
  */
-watchOnly: boolean,
+watchOnly: boolean, trezor: boolean,
 /**
  * The vault holds the wallet's recovery phrase.
  */

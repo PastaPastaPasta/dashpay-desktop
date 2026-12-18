@@ -19,7 +19,8 @@ export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** What a payment link or Open URI put in Pay ▸ To an address. */
 export interface PayPrefill {
-  tip?: import("../dashpay/tips").TipRecipient;
+  /** A DashPay user to pay by username, at an address their profile publishes (Pay picks it). */
+  user?: import("../screens/pay/recipient").FoundHit;
   address: string;
   /** Duffs. */
   amount: number | null;
@@ -105,6 +106,8 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** The card (its test id) Settings opens at, as a search result asks; Settings clears it once there. */
+  settingsFocus: string | null;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
   exploreTab: ExploreTabId | null;
   /** The Spend & buy screen showing: on a phone each is a screen of its own, titled by its name. */
@@ -226,6 +229,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  settingsFocus: null,
   exploreTab: null,
   exploreShown: "spend",
   focusUpdates: false,

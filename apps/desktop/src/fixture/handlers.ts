@@ -47,6 +47,7 @@ import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
 import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
 import { toolsHandlers } from "./tools";
+import { trezorHandlers } from "./trezor";
 import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./topup";
 import { ratesHandlers } from "./rates";
 import { updatesHandlers } from "./updates";
@@ -305,7 +306,8 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       p.kind === "appDisconnect" ||
       p.kind === "appSign",
   );
-  if (credential.kind === "unencrypted" && w.lock.encrypted && (sensitive || w.lock.deviceUnlocked))
+  const scanOnly = purposes.every((p) => p.kind === "identityScan");
+  if (credential.kind === "unencrypted" && w.lock.encrypted && (sensitive || (w.lock.deviceUnlocked && !scanOnly)))
     throw fail("vault.credential_required", "the passphrase is required");
   const pays = purposes.some((p) => windowPurpose(p) || p.kind === "masternodeOp" || p.kind === "governance");
   if (credential.kind === "unencrypted" && w.lock.encrypted && w.lock.state === "unlocked" && pays && (w.paymentAuth || !windowCovers(w, purposes)))
@@ -924,6 +926,7 @@ export const HANDLERS: Handlers = {
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.
   ...settingsHandlers({ wallet, grant: checkGrant, useGrant, dpnsOf }),
+  ...trezorHandlers(),
   ...scanHandlers(),
   // CoinJoin (U-06): coinjoin.ts.
   ...coinjoinHandlers({ wallet, grant: checkGrant, useGrant }),

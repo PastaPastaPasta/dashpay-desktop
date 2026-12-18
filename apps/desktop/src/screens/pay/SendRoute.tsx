@@ -188,7 +188,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     flow.clearError();
     onClose(result !== null || started !== null);
   };
-  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, format, quote.source) : null;
+  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, format, quote.source, quote.source === "core" && quote.coins !== null) : null;
   // Refused while a payment is open (another one, or this one recorded before its move failed): its
   // sheet finishes or cancels it.
   const other = refused !== null ? (routes.data?.find(routeOpen) ?? null) : null;
@@ -293,6 +293,11 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
             {sourceLabel(quote.source)}
           </Row>
+          {quote.source === "core" && quote.coins && (
+            <Row label={t("pay.confirm.usingLabel")} testId="pay-route-confirm-coins">
+              {t("pay.route.confirm.onlyCoins", { count: quote.coins.length })}
+            </Row>
+          )}
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
             <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>

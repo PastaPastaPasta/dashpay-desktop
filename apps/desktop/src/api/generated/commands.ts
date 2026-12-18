@@ -147,6 +147,7 @@ import type {
   JsonValue,
   KeyChangeRequest,
   KeyCheckName,
+  KeyImportLine,
   KeyMaterialInput,
   LaunchInfo,
   Lease,
@@ -320,6 +321,7 @@ import type {
   TopUpOutcome,
   TopUpQuote,
   TrezorAccount,
+  TrezorPrompt,
   TxDetailExtrasInfo,
   TxDetails,
   TxEstimate,
@@ -1173,24 +1175,36 @@ export function importWallet(mnemonic: string, bip39Passphrase: string | null, o
   return invoke<string>("import_wallet", { mnemonic, bip39Passphrase, options });
 }
 
-export function trezorAccount(): Promise<TrezorAccount> {
-  return invoke<TrezorAccount>("trezor_account");
+export function trezorAccount(operationId: string): Promise<TrezorAccount> {
+  return invoke<TrezorAccount>("trezor_account", { operationId });
+}
+
+export function trezorPrompt(operationId: string): Promise<TrezorPrompt | null> {
+  return invoke<TrezorPrompt | null>("trezor_prompt", { operationId });
+}
+
+export function trezorCancel(operationId: string): Promise<boolean> {
+  return invoke<boolean>("trezor_cancel", { operationId });
+}
+
+export function trezorReply(operationId: string, promptId: string, answer: string | null, confirmation: string | null): Promise<boolean> {
+  return invoke<boolean>("trezor_reply", { operationId, promptId, answer, confirmation });
 }
 
 export function importTrezorAccount(xpub: string): Promise<string> {
   return invoke<string>("import_trezor_account", { xpub });
 }
 
-export function trezorVerifyAddress(walletId: string, address: string): Promise<null> {
-  return invoke<null>("trezor_verify_address", { walletId, address });
+export function trezorVerifyAddress(walletId: string, address: string, operationId: string): Promise<null> {
+  return invoke<null>("trezor_verify_address", { walletId, address, operationId });
 }
 
 export function trezorMessageSupported(message: string): Promise<boolean> {
   return invoke<boolean>("trezor_message_supported", { message });
 }
 
-export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string> {
-  return invoke<string>("trezor_sign_message", { walletId, address, message, grantId });
+export function trezorSignMessage(walletId: string, address: string, message: string, grantId: string, operationId: string): Promise<string> {
+  return invoke<string>("trezor_sign_message", { walletId, address, message, grantId, operationId });
 }
 
 /**
@@ -2001,16 +2015,16 @@ export function signPsbt(walletId: string, psbt: string, grantId: string): Promi
   return invoke<string>("sign_psbt", { walletId, psbt, grantId });
 }
 
-export function trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
-  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId });
+export function trezorSignPsbt(walletId: string, psbt: string, grantId: string, operationId: string): Promise<string> {
+  return invoke<string>("trezor_sign_psbt", { walletId, psbt, grantId, operationId });
 }
 
 /**
  * "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
  * cap and broadcasts it. Returns the txid.
  */
-export function broadcastPsbt(psbt: string): Promise<string> {
-  return invoke<string>("broadcast_psbt", { psbt });
+export function broadcastPsbt(psbt: string, draft: number | null): Promise<string> {
+  return invoke<string>("broadcast_psbt", { psbt, draft });
 }
 
 /**
@@ -3030,12 +3044,20 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
   return invoke<ShieldQuote>("shield_quote", { walletId, amount });
 }
 
-export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
-  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
+/**
+ * What paying `amountDuffs` to the Shielded address `to` from the Dash
+ * wallet costs. With `coins` (coin control), from those coins alone.
+ */
+export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number, coins: Array<OutPoint> | null): Promise<ShieldQuote> {
+  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs, coins });
 }
 
-export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
+/**
+ * Pays the Shielded address `to` from the Dash wallet under `grant`,
+ * with `coins` from those coins alone, as quoted.
+ */
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string, coins: Array<OutPoint> | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant, coins });
 }
 
 /**
@@ -4200,6 +4222,31 @@ export function mnSetLabel(proTxHash: string, label: string | null): Promise<nul
  */
 export function mnAttachKey(proTxHash: string, role: AttachedKeyRoleName, key: string): Promise<KeyCheckName> {
   return invoke<KeyCheckName>("mn_attach_key", { proTxHash, role, key });
+}
+
+/**
+ * Stores many keys at once: `text` holds one a line, `key` or
+ * `key:proTxHash` (WIF or 64 hex; `#` starts a comment). Each key goes
+ * to the masternode it names or to every one that holds it, for the
+ * roles it has there; the masternode is tracked first. `unlisted`: the
+ * user says what stands beside a WIF is a ProTx hash, so one that is
+ * no masternode the wallet knows is looked up on Platform (a
+ * masternode that left the list); without it such a value is sent
+ * nowhere, as it may be a key, and of two 64-hex values neither is
+ * sent either way. Needs an unlocked vault; no grant. No key is
+ * echoed: a row names its line.
+ */
+export function mnImportKeys(text: string, unlisted: boolean): Promise<Array<KeyImportLine>> {
+  return invoke<Array<KeyImportLine>>("mn_import_keys", { text, unlisted });
+}
+
+/**
+ * Shows the open dialog and imports the chosen key file as
+ * `mn_import_keys` does; `null` when the user cancelled. The file's
+ * text never reaches the renderer.
+ */
+export function mnImportKeysFile(unlisted: boolean): Promise<Array<KeyImportLine> | null> {
+  return invoke<Array<KeyImportLine> | null>("mn_import_keys_file", { unlisted });
 }
 
 /**
@@ -5595,11 +5642,14 @@ export type CommandArgs = {
   wallet_scan_height: { walletId: string };
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
-  trezor_account: {  };
+  trezor_account: { operationId: string };
+  trezor_prompt: { operationId: string };
+  trezor_cancel: { operationId: string };
+  trezor_reply: { operationId: string; promptId: string; answer: string | null; confirmation: string | null };
   import_trezor_account: { xpub: string };
-  trezor_verify_address: { walletId: string; address: string };
+  trezor_verify_address: { walletId: string; address: string; operationId: string };
   trezor_message_supported: { message: string };
-  trezor_sign_message: { walletId: string; address: string; message: string; grantId: string };
+  trezor_sign_message: { walletId: string; address: string; message: string; grantId: string; operationId: string };
   import_watch_only: { xpub: string; options: WatchOnlyOptions };
   remove_wallet: { walletId: string; grantId: string };
   rename_wallet: { walletId: string; name: string };
@@ -5696,8 +5746,8 @@ export type CommandArgs = {
   draft_create_unsigned: { draft: number };
   analyze_psbt: { walletId: string | null; psbt: string };
   sign_psbt: { walletId: string; psbt: string; grantId: string };
-  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string };
-  broadcast_psbt: { psbt: string };
+  trezor_sign_psbt: { walletId: string; psbt: string; grantId: string; operationId: string };
+  broadcast_psbt: { psbt: string; draft: number | null };
   utxos: { walletId: string; filter: UtxoFilter };
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
   unlock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
@@ -5829,8 +5879,8 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
-  shield_payment_quote: { walletId: string; to: string; amountDuffs: number };
-  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string };
+  shield_payment_quote: { walletId: string; to: string; amountDuffs: number; coins: Array<OutPoint> | null };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string; coins: Array<OutPoint> | null };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
@@ -5974,6 +6024,8 @@ export type CommandArgs = {
   mn_untrack: { proTxHash: string };
   mn_set_label: { proTxHash: string; label: string | null };
   mn_attach_key: { proTxHash: string; role: AttachedKeyRoleName; key: string };
+  mn_import_keys: { text: string; unlisted: boolean };
+  mn_import_keys_file: { unlisted: boolean };
   mn_detach_key: { proTxHash: string; role: AttachedKeyRoleName };
   mn_keys: { walletId: string; role: MasternodeKeyRoleName; start: number; count: number };
   mn_reveal_key: { walletId: string; role: MasternodeKeyRoleName; index: number; grant: string };
@@ -6223,6 +6275,9 @@ export type CommandResults = {
   create_wallet: CreatedWallet;
   import_wallet: string;
   trezor_account: TrezorAccount;
+  trezor_prompt: TrezorPrompt | null;
+  trezor_cancel: boolean;
+  trezor_reply: boolean;
   import_trezor_account: string;
   trezor_verify_address: null;
   trezor_message_supported: boolean;
@@ -6601,6 +6656,8 @@ export type CommandResults = {
   mn_untrack: UntrackOutcome;
   mn_set_label: null;
   mn_attach_key: KeyCheckName;
+  mn_import_keys: Array<KeyImportLine>;
+  mn_import_keys_file: Array<KeyImportLine> | null;
   mn_detach_key: boolean;
   mn_keys: Array<MasternodeKeyInfo>;
   mn_reveal_key: RevealedMasternodeKey;
@@ -6852,6 +6909,9 @@ export const COMMANDS: Record<CommandName, string> = {
   create_wallet: "wallets",
   import_wallet: "wallets",
   trezor_account: "wallets",
+  trezor_prompt: "wallets",
+  trezor_cancel: "wallets",
+  trezor_reply: "wallets",
   import_trezor_account: "wallets",
   trezor_verify_address: "wallets",
   trezor_message_supported: "wallets",
@@ -7230,6 +7290,8 @@ export const COMMANDS: Record<CommandName, string> = {
   mn_untrack: "masternodes",
   mn_set_label: "masternodes",
   mn_attach_key: "masternodes",
+  mn_import_keys: "masternodes",
+  mn_import_keys_file: "masternodes",
   mn_detach_key: "masternodes",
   mn_keys: "masternodes",
   mn_reveal_key: "masternodes",

@@ -236,7 +236,7 @@ export const pay = {
   psbt: {
     summary: "Unsigned transaction (PSBT)",
     watchOnly:
-      "This wallet can't sign. Create an unsigned transaction, then sign it on your Trezor Model T or in the wallet that holds the keys.",
+      "Export this payment to sign it in another wallet. To pay directly with a Trezor, connect it once through Settings → Wallets → Add wallet.",
     note: "Nothing is signed or sent. Copy or save the PSBT and sign it in another wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
@@ -292,6 +292,20 @@ export const pay = {
     selectedCoins: { one: "{count} selected coin", other: "{count} selected coins" },
     needPassphrase: "Enter your passphrase to send this payment.",
     title: "Confirm payment",
+    trezor: {
+      review: "Check the address, amount and fee on your Trezor. Approving on the device sends the payment.",
+      address: "Use a Dash address. Trezor can’t send to Shielded or Platform addresses.",
+      swap: "Trezor can’t sign swaps. Choose a software wallet to swap Dash.",
+      passphrase: "DashPay passphrase",
+      send: "Confirm on Trezor",
+      preparing: "Preparing payment…",
+      signing: "Waiting for approval on your Trezor…",
+      checking: "Checking the signed payment…",
+      unsupported: "Your Trezor can’t sign this payment. Check the available coins and fee, then review it again.",
+      unknown: "We couldn’t confirm whether the payment was sent.",
+      earlier: "This payment may already have been sent. Check Activity before paying again.",
+      incomplete: "Your Trezor didn’t finish signing. Nothing was sent.",
+    },
     titleUnsigned: "Unsigned transaction",
     acceptQuestion: "Accept {name}'s contact request and send this payment?",
     unsignedQuestion:
@@ -692,10 +706,14 @@ export const pay = {
       toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
       mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.",
       actionShielded: "Move to Shielded",
+      actionCore: "Move to Dash wallet",
       actionPlatform: "Move to Platform",
     },
     memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
-    selectedCoins: "Clear your coin selection to pay a Shielded address.",
+    /** The Dash wallet pays a Shielded address from coins the user chose: they hold too little. */
+    coinsShort: "Your selected coins hold {available}. This payment takes {needed} with the fee.",
+    /** One of the chosen coins cannot pay a Shielded address. */
+    coinsUnusable: "A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.",
     unknown: "Check Activity before sending again.",
     pendingTitle: "Payment pending",
     pendingNote: "Check Pending transfers on Home before sending again.",
@@ -711,6 +729,8 @@ export const pay = {
       amount: "Amount",
       from: "From",
       back: "Back",
+      /** What a payment from chosen coins uses: none but these, and not always all of them. */
+      onlyCoins: { one: "Only your selected coin", other: "Only your {count} selected coins" },
     },
     sheet: {
       sendingTo: "Sending to {recipient}",

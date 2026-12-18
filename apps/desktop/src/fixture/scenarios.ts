@@ -21,7 +21,7 @@ import { newCreditsWorld, topUpStep, withdrawalId, withdrawPayout, type CreditsW
 import { buildCoins, newReceiveWorld, newSendWorld, receiveAddress, type ReceiveWorld, type SendWorld } from "./send";
 import { seededRoute } from "./sendRoute";
 import { newToolsWorld, type ToolsWorld } from "./tools";
-import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
+import { fixtureTrezorXpub, newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
 import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./recovery";
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
@@ -33,7 +33,7 @@ import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from ".
 import { masternodesScenarios, noMasternodesWorld, type MasternodesWorld } from "./masternodes";
 import { newSharedWorld, sharedScenarios, type SharedWorld } from "./shared";
 import { transferScenarios } from "./transfer";
-import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs } from "./vault";
+import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs, walletIdOf } from "./vault";
 import { COIN } from "../format/amount";
 import { buildRows, caughtUp, FIXTURE_NOW, FUNDED_BALANCES, makeIds, prng, secs, XSS_PAYLOADS, ZERO_BALANCES, type HistoryVariant } from "./wallet";
 import type { WalletConnectWorld } from "./walletconnect";
@@ -327,7 +327,7 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
       name,
       customName: name,
       dpnsUsername: null,
-      watchOnly: false,
+      watchOnly: false, trezor: false,
       hasMnemonic: true,
       legacyIssued: false,
       raisedLookahead: false,
@@ -979,6 +979,15 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
 function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known" | "auto">> = {}): World {
   const own = receiveAddress(w.wallets[0], 0, null).address;
   w.sendRoutes = { [FIXTURE_WALLET_ID]: [{ ...seededRoute(source, state, own), ...seen }] };
+  return w;
+}
+
+function trezorWallet(theme: ThemeName | null, paired: boolean): World {
+  const w = withStatus(base(theme), { kind: "noIdentity", reason: "watchOnly" });
+  w.phrases = {};
+  w.lock = { ...w.lock, walletsWithSecrets: [] };
+  const walletId = paired ? FIXTURE_WALLET_ID : walletIdOf(`xpub ${fixtureTrezorXpub()}`);
+  w.wallets[0].summary = { ...w.wallets[0].summary, walletId, watchOnly: true, trezor: paired, hasMnemonic: false };
   return w;
 }
 
@@ -2686,6 +2695,8 @@ const SCENARIOS = {
     ];
     return w;
   },
+  "trezor": (t) => trezorWallet(t, true),
+  "trezor-unpaired": (t) => trezorWallet(t, false),
   /** The funded wallet watch-only: Pay opens Advanced ▸ Unsigned transaction (PSBT), Review makes a
    * PSBT, and the confirm sheet offers Create Unsigned only (P15, U-05 D18). */
   "watch-only": (t) => {

@@ -44,7 +44,7 @@ import { Page, Tabs, type Tab } from "../Routes";
 import { MoreMenu, Notice, StatusChip, useNowSecs, VoteBar } from "./common";
 import { CreateProposalSheet } from "./CreateProposalSheet";
 import { MineList } from "./Mine";
-import { MyMasternodes, WATCH_ONLY_NOTICE_ID } from "./MyMasternodes";
+import { MyMasternodes, type MasternodesFlow, WATCH_ONLY_NOTICE_ID } from "./MyMasternodes";
 import { RegisterSheet } from "./RegisterSheet";
 import type { ProTxOperation } from "../../api/generated/types";
 import { NamesTab } from "./NamesTab";
@@ -78,6 +78,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   const [filter, setFilter] = useState<ListFilter>("all");
   const [sheet, setSheet] = useState<"create" | "numbers" | null>(null);
   const [tracking, setTracking] = useState(false);
+  const [flow, setFlow] = useState<MasternodesFlow | null>(null);
   /** The registration wizard: new, or reopened at Prove on a saved External registration. */
   const [register, setRegister] = useState<{ resume?: ProTxOperation } | null>(null);
   /** The proposal the vote sheet is open on, as it was when Vote was pressed. */
@@ -167,6 +168,8 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
           testId="mn-page-more"
           items={[
             { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
+            { id: "import", title: t("masternodes.myMasternodes.importKeys.menu"), onSelect: () => setFlow("import") },
+            ...(wallet.watchOnly ? [] : [{ id: "withdrawAll", title: t("masternodes.withdrawAll.menu"), onSelect: () => setFlow("withdrawAll") }]),
             { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
             ...(wallet.watchOnly ? [] : [{ id: "shared", title: t("masternodes.shared.headerButton"), onSelect: () => setShared("start"), compactOnly: true }]),
           ]}
@@ -241,6 +244,8 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
             tracking={tracking}
             onTrackClose={() => setTracking(false)}
             onTrack={() => setTracking(true)}
+            flow={flow}
+            onFlow={setFlow}
             onVote={() => {
               setFilter("needsVote");
               setTab("governance");
