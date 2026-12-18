@@ -120,10 +120,6 @@ pub(crate) struct Seen {
     /// an owner-key withdrawal to the P2PKH of its 20 bytes, which nobody
     /// can spend.
     pub(crate) payout_p2sh: bool,
-    /// Drive's window pays a P2PKH script that isn't the latest payout in
-    /// the wallets' history: the wallet can't tell whether an owner-key
-    /// withdrawal pays the P2PKH of a P2SH payout's 20 bytes.
-    pub(crate) payout_unknown: bool,
 }
 
 impl Seen {
@@ -193,13 +189,11 @@ pub(crate) async fn look(
         None
     };
     let payout_p2sh = owner_payout_p2sh(&changes, identity.read.value.as_ref());
-    let payout_unknown = owner_payout_unknown(&changes, identity.read.value.as_ref());
     Ok(Seen {
         identity,
         header_tip,
         reason,
         payout_p2sh,
-        payout_unknown,
     })
 }
 
@@ -232,23 +226,6 @@ pub(super) fn unpaid_changes(
 /// P2SH script itself, nothing is refused.
 pub(super) fn owner_payout_p2sh(changes: &[PayoutChange], identity: Option<&Identity>) -> bool {
     latest_is_p2sh(changes) && identity.is_some_and(window_pays_p2pkh)
-}
-
-/// Whether the wallet can't tell if an owner-key withdrawal pays a script
-/// nobody can spend: Drive's window in `identity` pays a P2PKH script, which
-/// may be the 20 bytes of a P2SH payout (dashpay/platform#5840), and the
-/// latest payout of `changes` neither is P2SH nor is that script. That
-/// covers no registration or payout change in the history (a tracked
-/// masternode registered elsewhere), a latest change this version doesn't
-/// decode, and a history missing a later change made elsewhere. Neither the
-/// SPV list nor Platform's identity carries the payout script.
-pub(super) fn owner_payout_unknown(changes: &[PayoutChange], identity: Option<&Identity>) -> bool {
-    let Some(Window::Pays { script, .. }) = identity.map(window) else {
-        return false;
-    };
-    dashcore::Script::from_bytes(script.as_bytes()).is_p2pkh()
-        && !latest_is_p2sh(changes)
-        && !pays_latest_p2pkh(changes, script.as_bytes())
 }
 
 fn window_pays_p2pkh(identity: &Identity) -> bool {
@@ -509,9 +486,6 @@ pub(crate) struct Quote {
     pub(crate) expected_duffs: Option<u64>,
     pub(crate) rules: Rules,
     pub(crate) owner_destination: Option<Destination>,
-    /// The owner destination is fixed while the wallet can't see the
-    /// payout ([`Seen::payout_unknown`]).
-    pub(crate) owner_payout_unknown: bool,
     pub(crate) payout_destination: Option<Destination>,
     pub(crate) status: PlatformStatus,
     pub(crate) open: Option<WithdrawalRow>,
@@ -589,8 +563,6 @@ pub(crate) async fn quote(
         }
         _ => None,
     };
-    let owner_payout_unknown =
-        seen.payout_unknown && matches!(owner_destination, Some(Destination::Fixed { .. }));
     let payout_destination = payout_keys.first().and_then(|k| {
         let key = identity.public_keys().get(&k.identity_key)?;
         super::drive::script_of(key).map(|s| fixed(&s))
@@ -604,7 +576,6 @@ pub(crate) async fn quote(
         expected_duffs: expected,
         rules,
         owner_destination,
-        owner_payout_unknown,
         payout_destination,
         status: PlatformStatus {
             identity_found: true,

@@ -1515,7 +1515,6 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
                 "22".repeat(32),
                 WithdrawalReview::Owner {
                     address: String::new(),
-                    confirmed_not_p2sh: false,
                 },
                 WithdrawAmount::Credits { credits: 100_000 },
                 None,
@@ -1945,7 +1944,6 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         "22".repeat(32),
         WithdrawalReview::Owner {
             address: String::new(),
-            confirmed_not_p2sh: false,
         },
         amount(),
         None,

@@ -296,10 +296,7 @@ fn one_key_on_two_evonodes_is_stored_for_both_and_both_withdraw_under_one_creden
         (im.f.engine).block_on(im.mn.withdraw_credits(
             im.f.wallet,
             display_hex(&[PRO_TX, SECOND][n]),
-            WithdrawalReview::Owner {
-                address,
-                confirmed_not_p2sh: true,
-            },
+            WithdrawalReview::Owner { address },
             WithdrawAmount::Credits { credits },
             None,
             grant.to_owned(),
@@ -473,10 +470,7 @@ fn withdrawals_of_different_evonodes_run_side_by_side() {
         im.mn.withdraw_credits(
             im.f.wallet,
             display_hex(&[PRO_TX, SECOND][n]),
-            WithdrawalReview::Owner {
-                address,
-                confirmed_not_p2sh: true,
-            },
+            WithdrawalReview::Owner { address },
             WithdrawAmount::Credits { credits },
             None,
             grants[n].id.clone(),

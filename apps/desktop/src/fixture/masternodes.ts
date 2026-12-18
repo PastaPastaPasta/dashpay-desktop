@@ -92,6 +92,8 @@ export interface MasternodesWorld {
   rows: MasternodeRow[];
   /** Masternodes whose ProRegTx a loaded wallet holds, so an owner key can be checked. */
   registrations: string[];
+  /** Evonodes whose latest registered payout address is known to be P2SH. */
+  p2shPayouts?: string[];
   /** Labels of listed masternodes that are no row. */
   labels: Record<string, string>;
   /** Payouts to the main wallet, by ProTx hash, newest first. */
@@ -920,9 +922,8 @@ function rewardQuote(world: World, hash: string): MnWithdrawalQuote {
     expectedDuffs: claimableCredits === "0" ? null : Number(BigInt(claimableCredits) / 1000n) - 1000,
     ownerKey: held("owner") ? { source: { kind: "attached_owner" }, identityKeyId: 0 } : null,
     payoutKey: held("payout") ? { source: { kind: "attached_payout" }, identityKeyId: 1 } : null,
-    ownerDestination: held("owner") ? fixed : null,
+    ownerDestination: held("owner") ? (nodes.p2shPayouts?.includes(hash) ? { kind: "checking", reason: "owner_payout_p2sh" } : fixed) : null,
     payoutDestination: held("payout") ? fixed : null,
-    ownerPayoutUnknown: !!held("owner") && !nodes.registrations.includes(hash),
     open: nodes.withdrawals.find((record) => record.proTxHash === hash && ["signed", "sent", "refused", "couldnt_confirm"].includes(record.state)) ?? null,
   };
 }
@@ -1074,7 +1075,9 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
       if (target.key === "payout" && (target.reviewedKey.identityKeyId !== held.identityKeyId || target.reviewedKey.source.kind !== held.source.kind))
         throw fail("masternodes.withdraw_destination_changed", "Payout key changed");
       if (retryId !== (quote.open?.id ?? null) || (quote.open && quote.open.state !== "refused")) throw fail("masternodes.withdrawal_pending", "Withdrawal pending");
-      if (target.key === "owner" && (target.reviewedAddress !== rewardAddressOf(world.masternodes, proTxHash) || (quote.ownerPayoutUnknown && !target.confirmedNotP2sh)))
+      if (target.key === "owner" && quote.ownerDestination?.kind !== "fixed")
+        throw fail("masternodes.withdrawal_destination_checking", "Owner payout is P2SH");
+      if (target.key === "owner" && target.reviewedAddress !== rewardAddressOf(world.masternodes, proTxHash))
         throw fail("masternodes.withdraw_destination_changed", "Payout changed");
       if (BigInt(credits) < BigInt(quote.minCredits) || BigInt(credits) > BigInt(quote.claimableCredits)) throw fail("masternodes.withdrawal_amount_out_of_range", "Invalid amount");
       const purpose = world.grants.find((item) => !item.used && item.grant.walletId === walletId && item.grant.id === grant)?.grant.purpose;

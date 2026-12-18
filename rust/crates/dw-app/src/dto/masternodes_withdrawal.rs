@@ -176,7 +176,6 @@ pub struct MnWithdrawalQuote {
     #[ts(type = "string")]
     pub fee_credits: u64,
     pub owner_destination: Option<MnDestination>,
-    pub owner_payout_unknown: bool,
     pub payout_destination: Option<MnDestination>,
     pub open: Option<MnWithdrawal>,
 }
@@ -192,7 +191,6 @@ impl From<engine::WithdrawalQuote> for MnWithdrawalQuote {
             min_credits: quote.rules.min_credits,
             fee_credits: quote.rules.fee_credits,
             owner_destination: quote.owner_destination.map(Into::into),
-            owner_payout_unknown: quote.owner_payout_unknown,
             payout_destination: quote.payout_destination.map(Into::into),
             open: quote.open.map(Into::into),
         }
@@ -209,7 +207,6 @@ impl From<engine::WithdrawalQuote> for MnWithdrawalQuote {
 pub enum MnWithdrawalTarget {
     Owner {
         reviewed_address: String,
-        confirmed_not_p2sh: bool,
     },
     Payout {
         destination: String,
@@ -222,13 +219,9 @@ impl MnWithdrawalTarget {
         self,
     ) -> Result<(engine::WithdrawalReview, Option<String>), crate::error::AppError> {
         match self {
-            Self::Owner {
-                reviewed_address,
-                confirmed_not_p2sh,
-            } => Ok((
+            Self::Owner { reviewed_address } => Ok((
                 engine::WithdrawalReview::Owner {
                     address: reviewed_address,
-                    confirmed_not_p2sh,
                 },
                 None,
             )),
