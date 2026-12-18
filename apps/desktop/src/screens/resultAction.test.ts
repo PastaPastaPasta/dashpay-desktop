@@ -109,7 +109,7 @@ describe("Enter on a top-up", () => {
   });
 
   it("does not press Confirm & pay on the confirm step of a top-up from Shielded", () => {
-    const quote: ShieldedSpendQuote = { credits: "500000000000", feeCredits: "10000000", totalCredits: "500010000000", expectedDuffs: null, grant };
+    const quote: ShieldedSpendQuote = { credits: "500000000000", feeCredits: "10000000", totalCredits: "500010000000", expectedDuffs: null, grant, transitions: 1 };
     const html = topUp((f) => {
       f.source = "shielded";
       f.step = "confirm";

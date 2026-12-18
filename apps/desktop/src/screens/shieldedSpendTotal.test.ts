@@ -24,7 +24,7 @@ function total(balance: string | null): string {
   flow.kind = "send";
   const request = { kind: "send" as const, credits: "7000000000", to: "tdash1to", memo: null };
   flow.next(request);
-  const q: ShieldedSpendQuote = { credits: "7000000000", feeCredits: "500", totalCredits: "7000000500", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "7000000500" } };
+  const q: ShieldedSpendQuote = { credits: "7000000000", feeCredits: "500", totalCredits: "7000000500", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "7000000500" }, transitions: 1 };
   const status = balance === null ? null : ({ active: true, ready: true, balance, pending: "0", unrecordedSpends: [], pendingShields: [] } as unknown as ShieldedStatus);
   const html = renderWith(backend, inSheet(createElement(ShieldedBody, { flow, walletId: WALLET, network, status })), (c) =>
     c.setQueryData(keys.shieldedQuote(WALLET, JSON.stringify(request)), { kind: "spend", quote: q }, { updatedAt: Date.now() + 60_000 }),

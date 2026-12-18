@@ -5127,7 +5127,12 @@ export type ShieldedHoldReason = "inFlight" | "carriedOver";
  * own Dash wallet or Platform address); each `…Every` says it takes every
  * spendable note.
  */
-export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean, spendable: string, };
+export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean,
+/**
+ * What later moves would move after `whole`: 0 when `whole` takes
+ * every note that moves.
+ */
+rest: string, spendable: string, };
 
 /**
  * What a move call did.
@@ -5306,7 +5311,12 @@ export type ShieldedSpendQuote = { credits: string, feeCredits: string, totalCre
 /**
  * For an unshield, what reaches the Core address.
  */
-expectedDuffs: number | null, grant: GrantRequest, };
+expectedDuffs: number | null, grant: GrantRequest,
+/**
+ * How many transitions it takes, one after another: 1, or a move's
+ * plan (`shieldedMoveQuote`).
+ */
+transitions: number, };
 
 /**
  * Where a spend stands when the call returns. `pending`: the wallet

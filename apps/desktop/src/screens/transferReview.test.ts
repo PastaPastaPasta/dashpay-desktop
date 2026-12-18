@@ -16,7 +16,7 @@ import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { FundBody } from "./PlatformFundSheet";
 import { MoveBody } from "./PlatformMoveSheet";
-import { ShieldedReview } from "./ShieldedSheet";
+import { ShieldedReview, slowText } from "./ShieldedSheet";
 import { PlatformShieldFlow } from "../platform/shield";
 import { PlatformShieldBody } from "./PlatformShieldBody";
 import { renderWith } from "./testMarkup";
@@ -35,6 +35,27 @@ const fmt = { duffs, credits };
 function value(html: string, id: string, expected: string) {
   expect(html).toContain(`data-testid="${id}">${expected}</bdi>`);
 }
+
+it.each([
+  ["out", 11, "11 steps"],
+  ["toPlatform", 5, "5 steps"],
+  ["out", 1, null],
+  ["send", 1, null],
+] as const)("a Shielded %s review of %i transitions says how many steps it takes", (kind, transitions, says) => {
+  const q: ShieldedSpendQuote = { credits: "6555901704000", feeCredits: "44098296000", totalCredits: "6600000000000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "6600000000000" }, transitions };
+  const request = kind === "send" ? { kind, to, memo: null, credits: q.credits } : { kind, credits: q.credits };
+  const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "spend", quote: q }, request, fmt }));
+  if (says === null) expect(html).not.toContain("shielded-quote-steps");
+  else expect(html).toContain(`>Moves in</dt><dd class="detail-value"><span data-testid="shielded-quote-steps">${says}</span>`);
+});
+
+it("a move's confirmation says about how long its steps take: a minute's worth or less in the plain words, more in minutes", () => {
+  expect(slowText(1)).toBe("This takes up to a minute. Keep DashPay Desktop open.");
+  expect(slowText(2)).toBe("This takes up to a minute. Keep DashPay Desktop open.");
+  expect(slowText(3)).toBe("This takes about 2 minutes. Keep DashPay Desktop open.");
+  expect(slowText(11)).toBe("This takes about 4 minutes. Keep DashPay Desktop open.");
+  expect(slowText(24)).toBe("This takes about 9 minutes. Keep DashPay Desktop open.");
+});
 
 /** The review with its fee breakdown read in place: the popover's rows follow the fees line as rows of their own. */
 const flat = (html: string) => html.replace(/<div[^>]*class="review-fee-popover"[^>]*><dl class="review-fee-parts">(.*?)<\/dl><\/div><\/dd><\/div>/g, "</dd></div>$1");
@@ -178,6 +199,7 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
     credits: "500000000", feeCredits: "21234567", totalCredits: "521234567",
     expectedDuffs: kind === "out" ? 498_000 : null,
     grant: { maxDuffs: 0, maxCredits: "521234567" },
+    transitions: 1,
   };
   const request = kind === "send" ? { kind, to, memo: "Lunch", credits: q.credits } : { kind, credits: q.credits };
   const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "spend", quote: q }, request, fmt }));
@@ -212,6 +234,7 @@ it("shows a send's outside address in full, never cut, and copies it", async () 
   const q: ShieldedSpendQuote = {
     credits: "1000", feeCredits: "2000", totalCredits: "3000", expectedDuffs: null,
     grant: { maxDuffs: 0, maxCredits: "3000" },
+    transitions: 1,
   };
   const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "spend", quote: q }, request: { kind: "send", to, credits: q.credits, memo: null }, fmt }));
   expect(html).toMatch(new RegExp(`data-testid="shielded-quote-to"><span class="copy-value"><span class="mono">${to}</span>`));

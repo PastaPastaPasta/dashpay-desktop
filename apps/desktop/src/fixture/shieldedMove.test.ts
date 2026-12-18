@@ -12,7 +12,7 @@ import { WITHDRAW_RULES } from "./topup";
 
 let fixture: FixtureHandle;
 let backend: IpcBackend;
-function start(scenario: "shielded-nine-notes" | "shielded-nine-notes-stops" | "shielded-many-notes" | "shielded-tip-mixed" | "shielded-tip-mixed-many") {
+function start(scenario: "shielded-nine-notes" | "shielded-nine-notes-stops" | "shielded-many-notes" | "shielded-many-notes-own-key" | "shielded-tip-mixed" | "shielded-tip-mixed-many") {
   fixture = installFixture({ scenario });
   backend = new IpcBackend("fixture");
 }
@@ -101,16 +101,38 @@ describe("fixture move out of Shielded", () => {
     expect(fixture.world.pending.shielded!).toMatchObject({ balance: "0", notes: [], tipNotes: [] });
   });
 
-  it("with a tip account and more notes than eight transitions take, Max is the eight that move the most", async () => {
+  it("on a lease's own key, with a tip account and more notes than five transitions take, Max is the five that move the most, and the rest is later moves'", async () => {
     start("shielded-tip-mixed-many");
     const most = await backend.shieldedMost(W, "core");
-    expect(most).toMatchObject({ whole: String(300_000_000_000n - fee(3) + 7n * (150_000_000_000n - fee(6))), wholeEvery: false });
+    const tip = 150_000_000_000n - fee(6);
+    expect(most).toMatchObject({ whole: String(300_000_000_000n - fee(3) + 4n * tip), wholeEvery: false, rest: String(6n * tip) });
   });
 
-  it("over more notes than eight transitions take, Max is eight transitions' worth", async () => {
+  it("over sixty-six notes, more than eight transitions take, Max is every note less eleven transitions' fees, quoted as eleven, moved in one", async () => {
     start("shielded-many-notes");
+    const one = 60_000_000_000n - fee(6);
     const most = await backend.shieldedMost(W, "core");
-    expect(most).toMatchObject({ whole: String(8n * (60_000_000_000n - fee(6))), wholeEvery: false });
+    expect(most).toMatchObject({ whole: String(11n * one), wholeEvery: true, rest: "0" });
+    const q = await backend.shieldedMoveQuote(W, "core", most.whole);
+    expect(q).toMatchObject({ credits: most.whole, feeCredits: String(11n * fee(6)), totalCredits: "660000000000", transitions: 11 });
+    const o = await backend.shieldedMove(W, "core", most.whole, (await opGrant(q.totalCredits)).id, false);
+    expect(o.view).toMatchObject({ state: "done", transitions: 11 });
+    expect(fixture.world.pending.shielded!).toMatchObject({ balance: "0", notes: [] });
+  });
+
+  it("on a lease's own key, over the same notes, Max is five transitions' worth, the rest later moves', and more says move up to it first", async () => {
+    start("shielded-many-notes-own-key");
+    const one = 60_000_000_000n - fee(6);
+    const most = await backend.shieldedMost(W, "core");
+    expect(most).toMatchObject({ whole: String(5n * one), wholeEvery: false, rest: String(6n * one) });
+    expect((await backend.shieldedMoveQuote(W, "core", most.whole)).transitions).toBe(5);
+    await expect(backend.shieldedMoveQuote(W, "core", String(5n * one + 1n))).rejects.toMatchObject({ code: SHIELDED_CODES.tooManyNotes, data: { most: String(5n * one) } });
+  });
+
+  it("a quote of what one transition carries says one", async () => {
+    start("shielded-nine-notes");
+    expect((await backend.shieldedMoveQuote(W, "core", "10000000000")).transitions).toBe(1);
+    expect((await backend.shieldedMoveQuote(W, "core", String(WHOLE))).transitions).toBe(2);
   });
 });
 
