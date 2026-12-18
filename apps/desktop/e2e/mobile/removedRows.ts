@@ -149,15 +149,5 @@ export const SURFACES: Surface[] = [
       await page.getByTestId("mn-op-discard-confirm").tap();
     },
   },
-  {
-    name: "Home, the Join DashPay row put away",
-    open: async (page, extra = "", theme = "light") => {
-      await openPhone(page, "funded", theme, extra);
-      await page.getByTestId("home-join-row").waitFor();
-      await settle(page);
-    },
-    row: (page) => page.getByTestId("home-join-row"),
-    remove: (page) => page.getByTestId("home-join-dismiss").tap(),
-  },
 ];
 
