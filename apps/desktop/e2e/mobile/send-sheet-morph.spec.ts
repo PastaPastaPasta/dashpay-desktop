@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { confirmSend, leaveAndReturn, openPhone, settle } from "./phone";
+import { confirmSend, fromMore, giftSignInOnPhone, leaveAndReturn, openGiftOnPhone, openPhone, settle } from "./phone";
 
 // Send's result on a phone opens in its review's place (components/sheetMorph.ts): it starts at the review's
 // top, no slide in from the bottom, and travels to its own height in 200 ms while what it says fades in. Its
@@ -227,6 +227,47 @@ test("a lock on the way ends the travel, and nothing of the payment stays drawn"
   await page.getByTestId("lock-screen").waitFor();
   expect(await traveling(page)).toBeNull();
   await expect(page.locator(".sheet, .sheet-leaving")).toHaveCount(0);
+});
+
+/** A $25 PiggyCards card at Hudson Market, at its checkout's review: gift card checkouts pay through Send's
+ * review and result sheets; a sent order goes to the order, any other outcome to the result. */
+async function giftReview(page: Page, broadcast: Broadcast): Promise<Place> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await giftSignInOnPhone(page);
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByRole("button", { name: "Continue to Pay" }).tap();
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  await page.evaluate((b) => void (window.__dwFixture!.world.send.broadcast = b), broadcast);
+  return placeOf(page, "pay-confirm");
+}
+
+test("a gift card checkout's result opens in its review's place and travels to its own height", async ({ page }) => {
+  const at = await giftReview(page, "unknown");
+  await record(page);
+  await confirmSend(page);
+  await expectTravel(page, at, false);
+});
+
+test("a lock while a gift card checkout's result travels leaves nothing of it drawn", async ({ page }) => {
+  await giftReview(page, "rejected");
+  await holdTravel(page);
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result")).toHaveAttribute("data-morph", /.+/);
+  const said = (await page.getByTestId("pay-result").innerText()).split("\n").map((l) => l.trim()).filter((l) => l.length > 3);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  expect(await traveling(page)).toBeNull();
+  await expect(page.locator(".sheet, .sheet-leaving")).toHaveCount(0);
+  const shown = await page.locator("body").innerText();
+  expect(said.filter((l) => shown.includes(l)), "the result's lines still on screen").toEqual([]);
 });
 
 test("leaving the app on the way ends the travel at the result's own height", async ({ page }) => {
