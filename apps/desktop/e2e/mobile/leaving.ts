@@ -50,7 +50,7 @@ export const lefts = (page: Page) => page.evaluate(() => (window as unknown as {
  * many elements match `count`. */
 export function watchFrames(below: Locator, count = "") {
   return below.evaluate((el, count) => {
-    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number; after: string | null }[]; __stop: boolean };
+    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; rest: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number; after: string | null }[]; __stop: boolean };
     w.__frames = [];
     w.__stop = false;
     const ro = new ResizeObserver((entries) => {
@@ -67,10 +67,21 @@ export function watchFrames(below: Locator, count = "") {
       const from = holder ? holder.getBoundingClientRect().top - holder.scrollTop : NaN;
       const px = (name: string) => parseFloat((leaving as HTMLElement | null)?.style.getPropertyValue(name) ?? "");
       const share = leaving ? (px("--leave-height") + px("--leave-gap")) / px("--leave-height") : null;
+      // What the collapse still has to take: what is left of the row and its margins, down to the end's (none above,
+      // its gap taken up below), and the room its holder gives it while that goes with it.
+      const rest = (() => {
+        if (!leaving) return null;
+        const style = getComputedStyle(leaving);
+        const gap = parseFloat(style.getPropertyValue("--leave-gap")) || 0;
+        const holder = leaving.parentElement;
+        const room = holder && holder.getAnimations().length > 0 ? parseFloat(getComputedStyle(holder).paddingTop) : 0;
+        return leaving.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom) + gap + room;
+      })();
       const scroller = document.querySelector(".app-pages main") ?? document.scrollingElement!;
       w.__frames.push({
         leaving: leaving ? leaving.getBoundingClientRect().height : null,
         share: share !== null && Number.isFinite(share) ? share : null,
+        rest: rest !== null && Number.isFinite(rest) ? rest : null,
         at: performance.now(),
         top: r.top - from,
         vtop: el.isConnected ? r.top : NaN,
@@ -96,15 +107,16 @@ export function watchFrames(below: Locator, count = "") {
 export type Frame = Awaited<ReturnType<typeof frames>>[number];
 
 /** Between the last frame drawn with the row and the first without it, how far `value` moves beyond what was still
- * to go: the row's height left in that frame (none, unless frames were dropped) and its gap's share with it. */
+ * to go: the row's height left in that frame (none, unless frames were dropped), its gap's share with it, the gap above
+ * it and its holder's room going with it. */
 export function endJump(during: Frame[], value: (f: Frame) => number) {
   const last = during.at(-2)!;
-  return Math.abs(value(during.at(-1)!) - value(last) + last.leaving! * (last.share ?? 1));
+  return Math.abs(value(during.at(-1)!) - value(last) + (last.rest ?? last.leaving! * (last.share ?? 1)));
 }
 
 export const frames = (page: Page) =>
   page.evaluate(() => {
-    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number; after: string | null }[]; __stop: boolean };
+    const w = window as unknown as { __frames: { leaving: number | null; share: number | null; rest: number | null; at: number; top: number; vtop: number; left: number; right: number; scroll: number; count: number; after: string | null }[]; __stop: boolean };
     w.__stop = true;
     return w.__frames;
   });
@@ -199,7 +211,7 @@ export async function removeAndWatch(page: Page, s: Surface, under?: Locator) {
   // On screen too: a page pulled back by its scroll would show here.
   for (let i = 1; i < during.length; i++) expect(during[i].vtop, `frame ${i}: on screen the rows below never move down ${JSON.stringify(during.map((f) => [f.leaving, f.vtop, f.scroll]))}`).toBeLessThanOrEqual(during[i - 1].vtop + 1);
   // The last frame with the row and the first without it: no jump at the end.
-  expect(endJump(during, (f) => f.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.top, Math.round(f.at)]))}`).toBeLessThanOrEqual(1.5);
+  expect(endJump(during, (f) => f.top), `no second jump as the row goes: ${left.what} ${JSON.stringify(during.map((f) => [f.leaving, f.share, f.rest, f.top, Math.round(f.at)]))}`).toBeLessThanOrEqual(1.5);
   // It moved, over several frames, as far as the row took.
   expect(beforeInParent - during.at(-1)!.top, "it moved up in its list as far as the row took").toBeGreaterThan(8);
   // Unless the page dropped frames during it (50 ms or more between two it drew), one of them is between.

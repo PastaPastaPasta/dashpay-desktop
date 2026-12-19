@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
 import { openPhone, settle } from "./phone";
-import { type Surface } from "./removedRows";
+import { navDone, type Surface } from "./removedRows";
 import { endLeaving, holdLeaving, lefts, removeAndWatch, watchLeaving } from "./leaving";
 
 // On a phone, Home's join offer and the notices the user puts away collapse out of Home as a removed row does
@@ -102,6 +102,8 @@ interface Shot {
   /** The join offer's top, or null while it draws no box. */
   offer: number | null;
   collapsing: number;
+  /** The collapsing elements' heights and gaps above them, together. */
+  leaving: number;
   /** How far the collapses still under way have to go: each one's height and gap, and the tray's room while it goes. */
   remaining: number;
   tray: { padding: number; animation: string };
@@ -121,14 +123,18 @@ function watchHome(page: Page) {
         const scroller = document.querySelector<HTMLElement>("main.page-overview")!;
         const top = document.querySelector(history)!.getBoundingClientRect().top;
         const leaving = [...document.querySelectorAll<HTMLElement>("[data-collapsing]")];
-        const gap = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--leave-gap")) || 0;
         const height = (el: HTMLElement) => el.getBoundingClientRect().height;
-        const share = (el: HTMLElement) => height(el) * (1 + gap(el) / (parseFloat(el.style.getPropertyValue("--leave-height")) || 1));
+        // What is left of it to take: its height and margins, down to the end's (none above, its gap taken up below).
+        const share = (el: HTMLElement) => {
+          const style = getComputedStyle(el);
+          return height(el) + parseFloat(style.marginTop) + parseFloat(style.marginBottom) + (parseFloat(style.getPropertyValue("--leave-gap")) || 0);
+        };
         w.__home.push({
           history: top + scroller.scrollTop,
           screen: top,
           offer: o && o.getClientRects().length > 0 ? o.getBoundingClientRect().top : null,
           collapsing: leaving.length,
+          leaving: leaving.reduce((sum, el) => sum + height(el) + parseFloat(getComputedStyle(el).marginTop), 0),
           remaining: leaving.reduce((sum, el) => sum + share(el), 0) + (t.animationName === "compact-tray-leave" ? parseFloat(t.paddingTop) : 0),
           tray: { padding: parseFloat(t.paddingTop), animation: t.animationName },
         });
@@ -206,8 +212,13 @@ for (const scale of [1, 1.3])
       const shots = await homeShots(page);
       neverDown(shots, from);
       noEndJump(shots);
+      // History follows the collapse in every frame drawn of it (a starved page may draw none: then it went as on
+      // main, which removeAndWatch checks): above its end place by just the tray's room and what is left of the notice.
+      const end = shots.at(-1)!.history;
+      const drawn = shots.filter((s) => s.collapsing > 0);
+      for (const s of drawn) expect(s.history - end, `History follows the collapse ${tops(shots)}`).toBeCloseTo(s.tray.padding + s.leaving, 0);
       // The tray's room went with the collapse, not after it.
-      expect(shots.filter((s) => s.collapsing > 0 && s.tray.animation === "compact-tray-leave").length, tops(shots)).toBeGreaterThan(0);
+      for (const s of drawn) expect(s.tray.animation, tops(shots)).toBe("compact-tray-leave");
       // Home's place for focus after a notice (ProtocolAdvisoryBanner.tsx): here the page itself, as the advisory's
       // Dismiss gives it on main; main lost it for the others.
       await expect.poll(() => focusedId(page)).toBe("page-home");
@@ -254,43 +265,65 @@ test("the first of two notices: it collapses, the one under it following it up; 
   const shots = await homeShots(page);
   neverDown(shots, from);
   noEndJump(shots);
-  for (const s of shots) expect(s.tray, tops(shots)).toEqual({ padding: 16, animation: "none" });
+  for (const s of shots) expect(s.tray, tops(shots)).toEqual({ padding: 4, animation: "none" });
   // Home's place for focus: the notice left standing.
   await expect.poll(() => focusedId(page)).toBe("export-staging-dismiss");
 });
 
-test("the last of two notices while the first still collapses: each in its own place, the tray's room going with the last; nothing moves down or jumps", async ({ page }) => {
-  await two(page);
-  await watchLeaving(page);
-  await watchHome(page);
-  const from = await historyAt(page);
-  await GAP.remove(page);
-  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
-  await page.getByTestId("export-staging-dismiss").tap();
-  await expect.poll(async () => (await lefts(page)).length).toBe(2);
-  const shots = await homeShots(page);
-  neverDown(shots, from);
-  noEndJump(shots);
-  await expect(page.locator(TRAY)).toBeEmpty();
-  // Not into the first, still collapsing: it takes no focus.
-  await expect.poll(() => focusedId(page)).toBe("page-home");
-});
+const PRESS = { gap: '[data-testid="history-gap-not-now"]', export: '[data-testid="export-staging-dismiss"]' } as const;
+type Press = keyof typeof PRESS;
+/** Puts away each of `order` in turn, `ms` apart, by script: each press lands inside the collapse before it. */
+const pressEach = (page: Page, order: Press[], ms: number) =>
+  page.evaluate(
+    ({ sels, ms }) => {
+      const press = (sel: string) => document.querySelector<HTMLElement>(sel)!.click();
+      press(sels[0]);
+      sels.slice(1).forEach((sel, i) => setTimeout(() => press(sel), ms * (i + 1)));
+    },
+    { sels: order.map((o) => PRESS[o]), ms },
+  );
 
-test("the last of two notices while the first still collapses, the join offer behind them: the offer takes the last one's place at once; nothing moves down", async ({ page }) => {
-  await two(page, true);
-  await expect(page.locator(OFFER)).toHaveCount(1);
-  await watchLeaving(page);
-  await watchHome(page);
-  const from = await historyAt(page);
-  await GAP.remove(page);
-  await expect(page.locator("[data-collapsing]")).toHaveCount(1);
-  await page.getByTestId("export-staging-dismiss").tap();
-  await expect(page.locator(OFFER)).toBeVisible();
-  const shots = await homeShots(page);
-  expect((await lefts(page)).length, "the first collapses; the last gives the offer its place").toBe(1);
-  neverDown(shots, from);
-  noEndJump(shots);
-});
+/** The gap's notice over `exports` stuck exports' (no offer waiting, or `offer`). */
+async function stack(page: Page, exports: number, offer = false) {
+  if (!offer) await noOffer(page);
+  await GAP.open(page);
+  for (let i = 1; i <= exports; i++) await staging(page, `/home/user/.local/share/dashpay/export-${i}.tmp`);
+  await expect(page.locator(`${TRAY} > *`)).toHaveCount(1 + exports);
+  await settle(page);
+}
+
+for (const ms of [0, 60, 150]) {
+  for (const order of [["gap", "export"], ["export", "gap"], ["gap", "export", "export"]] as Press[][])
+    test(`${order.join(", then ")} put away ${ms} ms apart: each collapses in its own place, the tray's room with the last; nothing moves down or jumps`, async ({ page }) => {
+      await stack(page, order.length - 1);
+      await watchLeaving(page);
+      await watchHome(page);
+      const from = await historyAt(page);
+      await pressEach(page, order, ms);
+      await expect.poll(async () => (await lefts(page)).length).toBe(order.length);
+      const shots = await homeShots(page);
+      neverDown(shots, from);
+      noEndJump(shots);
+      await expect(page.locator(TRAY)).toBeEmpty();
+      // Not into one still collapsing: it takes no focus.
+      await expect.poll(() => focusedId(page)).toBe("page-home");
+    });
+
+  test(`the gap's notice, then the last one ${ms} ms later, the join offer behind them: the offer takes the last one's place at once; nothing moves down`, async ({ page }) => {
+    await stack(page, 1, true);
+    await expect(page.locator(OFFER)).toHaveCount(1);
+    await watchLeaving(page);
+    await watchHome(page);
+    const from = await historyAt(page);
+    await pressEach(page, ["gap", "export"], ms);
+    await expect(page.locator(OFFER)).toBeVisible();
+    const shots = await homeShots(page);
+    // The first collapses; the last, alone standing once the first is pressed, gives the offer its place.
+    expect((await lefts(page)).length).toBe(1);
+    neverDown(shots, from);
+    noEndJump(shots);
+  });
+}
 
 test("a notice put away as another arrives in the same read: the new one is drawn at once, the old one collapses, and History only moves up after the arrival", async ({ page }) => {
   await noOffer(page);
@@ -325,6 +358,7 @@ test("the saved invitation's × with another saved invitation: the other takes i
   await page.getByTestId("tab-activity").tap();
   await page.getByTestId("tab-home").tap();
   await page.getByTestId("home-invitation-card").waitFor();
+  await navDone(page);
   await settle(page);
   await watchLeaving(page);
   await watchHome(page);
