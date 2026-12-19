@@ -294,11 +294,11 @@
 }
 
 /* Under Requests, "Request received" says what the section already says. */
-[data-layout="compact"] [data-testid="contacts-group-requests"] .contact-row-note {
+[data-layout="compact"] .contacts-group-requests .contact-row-note {
   display: none;
 }
 
-[data-layout="compact"] [data-testid="contacts-group-requests"] .contact-row-trailing:not(:has(.chip)) {
+[data-layout="compact"] .contacts-group-requests .contact-row-trailing:not(:has(.chip)) {
   display: none;
 }
 

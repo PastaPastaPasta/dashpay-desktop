@@ -8,6 +8,7 @@ import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowCh
 import { useT } from "../../i18n";
 import { Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { Avatar } from "./Avatar";
+import { staying } from "./afterAction";
 import { isArriving, REMOVED_CONTACTS, useWithPinned } from "./RequestButtons";
 
 /** A row's chips, each with what it means as its tooltip. */
@@ -81,7 +82,7 @@ export function ContactGroups({
     const next = moveFocus(ids, row.dataset.contact ?? null, e.key);
     if (next === null) return;
     e.preventDefault();
-    list.current?.querySelector<HTMLElement>(`[data-contact="${CSS.escape(next)}"]`)?.focus();
+    staying(list.current?.querySelectorAll<HTMLElement>(`[data-contact="${CSS.escape(next)}"]`) ?? [])[0]?.focus();
   };
   return (
     <div className="tx-groups" ref={list} onKeyDown={onKeyDown} data-testid="contacts-groups">
@@ -113,7 +114,7 @@ function ContactGroup({
   const rowsId = useId();
   const rows = useLeavingRows(REMOVED_CONTACTS, group.contacts, (c) => c.contact);
   return (
-    <section className="tx-group card-l1 ph-section" aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`} {...leave}>
+    <section className={`tx-group card-l1 ph-section contacts-group-${group.section}`} aria-labelledby={titleId} data-testid={`contacts-group-${group.section}`} {...leave}>
       <h2 className="contacts-group-title ph-group-title" id={titleId}>
         {group.collapsible ? (
           <button type="button" className="contacts-disclosure" aria-expanded={group.open} aria-controls={rowsId} onClick={onToggle}>

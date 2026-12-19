@@ -129,7 +129,7 @@ export function NotificationsPopover({
           </div>
         )}
         <ReceivedSection walletId={walletId} network={network} limit={5} onOpen={(txid) => go(() => ui.set({ detail: txid }))} />
-        <LeavingRequests contacts={cut.pending} more={cut.morePending} actions={actions} hasKeys={hasKeys} onOpen={(c) => go(() => openContact(c))} onDone={onDone} testId="bell-requests" />
+        <LeavingRequests emptyAfter={!!empty} contacts={cut.pending} more={cut.morePending} actions={actions} hasKeys={hasKeys} onOpen={(c) => go(() => openContact(c))} onDone={onDone} testId="bell-requests" />
         {cut.fresh.length > 0 && <Events title={t("notifications.section.new")} events={cut.fresh} fresh more={cut.moreFresh} nameOf={nameOf} onOpen={(e) => go(() => openEvent(e))} testId="bell-new" />}
       </div>
       <DashButton variant="tintedBlue" size="small" className="bell-all" data-testid="bell-see-all" onClick={() => go(() => navigate("notifications"))}>
@@ -217,9 +217,10 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
         }
       />
     );
+  const empty = !hasPayments && shown.pending.length === 0 && shown.fresh.length === 0 && shown.earlier.length === 0 && EMPTY.notifications.action;
   return (
     <div className="notifications" data-testid="notifications" ref={root}>
-      {!hasPayments && shown.pending.length === 0 && shown.fresh.length === 0 && shown.earlier.length === 0 && EMPTY.notifications.action && (
+      {empty && (
         <EmptyState
           testId="notifications-empty"
           art={EMPTY.notifications.art}
@@ -235,7 +236,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
           }
         />
       )}
-      <LeavingRequests contacts={shown.pending} requests={compact ? undefined : requests} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />
+      <LeavingRequests emptyAfter={!!empty} contacts={shown.pending} requests={compact ? undefined : requests} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />
       {compact ? (
         // A phone lists each waiting request once, under Contact requests, and what was seen by day, as Activity does.
         <>
@@ -273,9 +274,13 @@ type RequestsProps = {
 };
 
 /** "Contact requests" while it has any, and while the last one the user removed from it collapses: the section
- * then collapses with it, its title too (components/leavingRows.tsx). */
-function LeavingRequests(props: RequestsProps) {
-  const section = useLeavingRows("request-sections", props.contacts.length > 0 ? [props.contacts] : [], () => "requests", { marks: (rows) => rows.map((c) => [REMOVED_CONTACTS, c.contact] as const) });
+ * then collapses with it, its title too (components/leavingRows.tsx); unless the view's empty state takes its
+ * place (`emptyAfter`), which it then does at once, as before: nothing moves. */
+function LeavingRequests({ emptyAfter, ...props }: RequestsProps & { emptyAfter: boolean }) {
+  const section = useLeavingRows("request-sections", props.contacts.length > 0 ? [props.contacts] : [], () => "requests", {
+    marks: (rows) => rows.map((c) => [REMOVED_CONTACTS, c.contact] as const),
+    when: () => !emptyAfter,
+  });
   return section.shown.map(({ row, key, leaving }) => (
     <Leaving key={key} leaving={leaving} onGone={() => section.done(key)}>
       {(leave) => <Requests {...props} contacts={row} leave={leave} />}

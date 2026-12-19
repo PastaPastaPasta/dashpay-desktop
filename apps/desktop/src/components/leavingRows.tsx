@@ -52,8 +52,8 @@ export interface Shown<T> {
 interface Kept<T> {
   row: T;
   key: string;
-  /** The row it stands before, or `null` at the end. */
-  before: string | null;
+  /** The row it stands after, or `null` at the start. */
+  after: string | null;
 }
 
 /** How a row that leaves the data counts as the user's removal. */
@@ -88,11 +88,12 @@ export function nextSeen<T>(seen: Seen<T>, last: { rows: readonly T[]; order: re
     if (now.has(key) || kept.some((k) => k.key === key)) continue;
     const its = marksOf(row, key);
     used.push(...its);
-    if (its.length > 0 && its.every(([l, k]) => isMarkedRemoved(l, k)) && may(row)) kept.push({ row, key, before: null });
+    if (its.length > 0 && its.every(([l, k]) => isMarkedRemoved(l, k)) && may(row)) kept.push({ row, key, after: null });
   }
-  // Each stands before the next row drawn after it that is still there, so it keeps its place.
+  // Each stands after the last row drawn before it that is still there (or first), so it keeps its place,
+  // whatever comes or goes after it.
   const there = new Set([...now, ...kept.map((k) => k.key)]);
-  for (const k of kept) k.before = last.order.slice(last.order.indexOf(k.key) + 1).find((o) => there.has(o)) ?? null;
+  for (const k of kept) k.after = last.order.slice(0, last.order.indexOf(k.key)).findLast((o) => there.has(o)) ?? null;
   kept.sort((a, b) => last.order.indexOf(a.key) - last.order.indexOf(b.key));
   return { sig: keys.join("\u0001"), kept, renewed, used };
 }
@@ -100,10 +101,10 @@ export function nextSeen<T>(seen: Seen<T>, last: { rows: readonly T[]; order: re
 /** `shown` with each kept row in its place. */
 export function withKept<T>(shown: Shown<T>[], kept: readonly Kept<T>[]): Shown<T>[] {
   const all = [...shown];
-  // Later ones first: a row that went before another still leaving stands before it.
-  for (const k of [...kept].reverse()) {
-    const at = k.before === null ? -1 : all.findIndex((s) => s.key === k.before);
-    all.splice(at < 0 ? all.length : at, 0, { row: k.row, key: k.key, leaving: true });
+  // In order: a row that went after another still leaving stands after it.
+  for (const k of kept) {
+    const at = k.after === null ? 0 : all.findIndex((s) => s.key === k.after) + 1;
+    all.splice(at > 0 || k.after === null ? at : all.length, 0, { row: k.row, key: k.key, leaving: true });
   }
   return all;
 }
@@ -122,6 +123,15 @@ export function useLeavingRows<T>(list: string, rows: readonly T[], keyOf: (row:
   useEffect(() => {
     for (const [l, k] of seen.used) unmarkRemoved(l, k);
   }, [seen.used]);
+  // And when the list goes with its rows (its owner shows something else): no mark outlives what it marked.
+  const marksOf = useRef((row: T, key: string) => options.marks?.(row, key) ?? [[list, key] as const]);
+  marksOf.current = (row, key) => options.marks?.(row, key) ?? [[list, key] as const];
+  useEffect(
+    () => () => {
+      for (const row of last.current.rows) for (const [l, k] of marksOf.current(row, keyOf(row))) unmarkRemoved(l, k);
+    },
+    [],
+  );
   const shown = withKept(
     rows.map((row, i) => ({ row, key: keys[i], leaving: false })),
     seen.kept,
@@ -135,7 +145,7 @@ export function useLeavingRows<T>(list: string, rows: readonly T[], keyOf: (row:
     setSeen((s) => {
       const gone = s.kept.find((k) => k.key === key);
       if (!gone) return s;
-      return { ...s, kept: s.kept.filter((k) => k !== gone).map((k) => (k.before === key ? { ...k, before: gone.before } : k)) };
+      return { ...s, kept: s.kept.filter((k) => k !== gone).map((k) => (k.after === key ? { ...k, after: gone.after } : k)) };
     });
   };
   return { shown: shown.map((s) => (seen.renewed[s.key] ? { ...s, key: `${s.key}${RENEWED}${seen.renewed[s.key]}` } : s)), done };

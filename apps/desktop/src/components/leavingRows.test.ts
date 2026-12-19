@@ -45,6 +45,15 @@ describe("rows the user removed", () => {
     expect(drawn(both, ["a"])).toEqual(["a", "b*", "d*"]);
   });
 
+  it("keeps a removed row first when it had nothing before it and something new comes in after", () => {
+    markRemoved(L, "a");
+    const s = step(start(["a"]), ["a"], ["a"], ["x"]);
+    expect(drawn(s, ["x"])).toEqual(["a*", "x"]);
+    markRemoved(L, "c");
+    const mid = step(start(["b", "c"]), ["b", "c"], ["b", "c"], ["b", "x"]);
+    expect(drawn(mid, ["b", "x"])).toEqual(["b", "c*", "x"]);
+  });
+
   it("uses up a group's marks when the group leaves, collapsing or not", () => {
     const group = (_: string, key: string): readonly Mark[] => (key === "g" ? [[L, "a"], [L, "b"]] : []);
     markRemoved(L, "a");

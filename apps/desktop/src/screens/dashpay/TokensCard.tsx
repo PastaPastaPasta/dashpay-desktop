@@ -99,7 +99,8 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
   const opened = liveOpened ?? (open && sendActive ? lastOpened.current : null);
   const compact = useCompact();
   const known = read.data !== undefined;
-  const leaving = useLeavingRows(REMOVED_TOKENS, rows, (r) => r.tokenId);
+  // The last token gives its place to "no tokens" at once, as before: nothing moves.
+  const leaving = useLeavingRows(REMOVED_TOKENS, rows, (r) => r.tokenId, { when: () => rows.length > 0 });
   const empty = (compact ? known : read.isSuccess) && rows.length === 0 && (
     <div className={compact ? "ph-item tokens-empty" : "tokens-empty"} data-testid="tokens-empty">
       <p className={compact ? "ph-item-title" : "profile-row-title"}>{t("tokens.empty")}</p>

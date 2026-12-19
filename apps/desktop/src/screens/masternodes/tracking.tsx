@@ -401,7 +401,8 @@ function RemoveKeySheet({ row, line, onClose }: { row: MasternodeRow; line: Atta
     setError(null);
     markRemoved(REMOVED_KEYS, keyId(row, line.role));
     try {
-      await backend.mnDetachKey(row.proTxHash, line.role);
+      // Already gone (removed elsewhere): this removal took nothing away.
+      if (!(await backend.mnDetachKey(row.proTxHash, line.role))) unmarkRemoved(REMOVED_KEYS, keyId(row, line.role));
       await refresh();
       onClose();
     } catch (e) {
